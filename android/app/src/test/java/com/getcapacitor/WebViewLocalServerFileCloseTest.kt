@@ -8,6 +8,7 @@
 
 package com.getcapacitor
 
+import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import androidx.test.core.app.ApplicationProvider
@@ -16,9 +17,8 @@ import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
+import org.junit.After
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
@@ -30,7 +30,9 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class WebViewLocalServerFileCloseTest {
-  @get:Rule val tempFolder = TemporaryFolder()
+  private val servedFiles = mutableListOf<File>()
+
+  @After fun deleteServedFiles() = servedFiles.forEach { it.delete() }
 
   private fun descriptorsOpenOn(file: File): Int {
     val target = file.canonicalPath
@@ -50,10 +52,13 @@ class WebViewLocalServerFileCloseTest {
   @Test
   fun closingAServedFileResponseClosesTheFileItWasReadFrom() {
     assumeTrue("needs /proc/self/fd to see open descriptors", File("/proc/self/fd").isDirectory)
-    val file = tempFolder.newFile("Songlengths.md5").apply { writeText("[Database]\n") }
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val file = File(context.filesDir, "Songlengths.md5").apply { writeText("[Database]\n") }
+    servedFiles.add(file)
     val bridge = mock(Bridge::class.java)
     `when`(bridge.scheme).thenReturn("https")
-    val server = WebViewLocalServer(ApplicationProvider.getApplicationContext(), bridge, null, arrayListOf("localhost"), true)
+    `when`(bridge.localUrl).thenReturn("https://localhost")
+    val server = WebViewLocalServer(context, bridge, null, arrayListOf("localhost"), true)
     server.hostAssets("public")
 
     val response = server.shouldInterceptRequest(fileRequest(file))

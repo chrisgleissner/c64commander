@@ -1,8 +1,8 @@
 diff --git a/node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/WebViewLocalServer.java b/node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/WebViewLocalServer.java
-index 66bfef7..80fce6a 100755
+index 60ad35b..dd9a40f 100755
 --- a/node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/WebViewLocalServer.java
 +++ b/node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/WebViewLocalServer.java
-@@ -774,6 +774,15 @@ public class WebViewLocalServer {
+@@ -853,6 +853,15 @@ public class WebViewLocalServer {
              InputStream is = getInputStream();
              return is != null ? is.skip(n) : 0;
          }
