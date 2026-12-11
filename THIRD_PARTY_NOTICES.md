@@ -392,7 +392,7 @@ Summary: 812 dependencies across NPM (793), Gradle (15), CocoaPods (4), SwiftPM 
 | NPM | concat-map | 0.0.1 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz](https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz) |
 | NPM | convert-source-map | 2.0.0 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz](https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz) |
 | NPM | cookie | 1.1.1 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/cookie/-/cookie-1.1.1.tgz](https://registry.npmjs.org/cookie/-/cookie-1.1.1.tgz) |
-| NPM | cross-spawn | 7.0.6 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz](https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz) |
+| NPM | cross-spawn | 7.1.2 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz](https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz) |
 | NPM | css-tree | 3.2.1 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz](https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz) |
 | NPM | css.escape | 1.5.1 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz](https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz) |
 | NPM | cssesc | 3.0.0 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/cssesc/-/cssesc-3.0.0.tgz](https://registry.npmjs.org/cssesc/-/cssesc-3.0.0.tgz) |
