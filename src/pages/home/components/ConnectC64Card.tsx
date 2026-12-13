@@ -10,6 +10,7 @@ import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { Wifi } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { HomeConnectionHelpCard } from "@/components/connection/HomeConnectionHelpCard";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { t } from "@/lib/i18n";
@@ -43,18 +44,24 @@ export const ConnectC64Card = () => {
       testId="home-connect-c64"
     >
       <div className="space-y-3 p-4 pt-0">
-        <p className="text-sm text-muted-foreground">
-          {knownDevice
-            ? t(
-                "home.connect.awayBody",
-                "It connects again by itself once this device is back on its network. Everything above works without it.",
-              )
-            : t(
-                "home.connect.body",
-                "Keep this device and your C64 Ultimate on the same network, with its network services on. Everything above works without one.",
-              )}
-        </p>
-        <p className="text-sm text-muted-foreground">Connect a C64 Ultimate to reach its settings.</p>
+        <HomeConnectionHelpCard
+          allGood={
+            <>
+              <p className="text-sm text-muted-foreground">
+                {knownDevice
+                  ? t(
+                      "home.connect.awayBody",
+                      "It connects again by itself once this device is back on its network. Everything above works without it.",
+                    )
+                  : t(
+                      "home.connect.body",
+                      "Keep this device and your C64 Ultimate on the same network, with its network services on. Everything above works without one.",
+                    )}
+              </p>
+              <p className="text-sm text-muted-foreground">Connect a C64 Ultimate to reach its settings.</p>
+            </>
+          }
+        />
         <div className="flex flex-wrap gap-2">
           <Button
             onClick={() => {

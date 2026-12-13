@@ -1233,8 +1233,7 @@ function HomePageContent() {
           ) : null}
 
           {/* After the tiles, as spec.md 6.1 orders it: its copy says "Everything above works without one". */}
-          {offlineArrangement ? <ConnectC64Card /> : null}
-          <HomeConnectionHelpCard />
+          {offlineArrangement ? <ConnectC64Card /> : <HomeConnectionHelpCard />}
 
           {/* Machine */}
           <MachineControls

@@ -6,14 +6,21 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import type { ReactNode } from "react";
 import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 
-/** Home shows the card while no C64 answers, and not at all in Demo Mode or SID Player. */
-export function HomeConnectionHelpCard() {
+/** Home has connection help to give while no C64 answers, and none in Demo Mode or SID Player. */
+export const useHomeShowsConnectionHelp = () => {
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
-  if (sidPlayer || connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE") return null;
-  return <ConnectedHelpCard testIdPrefix="home" />;
+  return !sidPlayer && connection.state !== "REAL_CONNECTED" && connection.state !== "DEMO_ACTIVE";
+};
+
+/** Shows `allGood` when nothing is diagnosed, so a surface can keep its own words for that case. */
+export function HomeConnectionHelpCard({ allGood }: { allGood?: ReactNode }) {
+  const shows = useHomeShowsConnectionHelp();
+  if (!shows) return allGood ?? null;
+  return <ConnectedHelpCard testIdPrefix="home" allGood={allGood} />;
 }

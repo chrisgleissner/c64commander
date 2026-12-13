@@ -13,6 +13,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ConnectC64Card } from "@/pages/home/components/ConnectC64Card";
 import { resetSavedDevicesCacheForTests } from "@/lib/savedDevices/store";
+import {
+  recordManualHost,
+  recordProbeOutcome,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 import { subscribeSectionOpenRequest } from "@/lib/ui/collapsibleSectionStore";
 
 const seedSelectedDevice = (lastSuccessfulConnectionAt: string | null) => {
@@ -40,8 +45,22 @@ const renderCard = () =>
   );
 
 describe("the card Home shows while no C64 Ultimate is connected", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    resetConnectionHelpStateForTests();
+  });
   afterEach(() => resetSavedDevicesCacheForTests());
+
+  it("shows what is wrong in place of its general advice once connection help knows, so Home shows one card", () => {
+    seedSelectedDevice(null);
+    recordManualHost("192.0.2.5");
+    recordProbeOutcome("192.0.2.5", "refused", null);
+    renderCard();
+
+    expect(screen.getByTestId("home-connection-help-card")).toHaveAttribute("data-situation", "c64-remote-control-off");
+    expect(screen.queryByText(/same network, with its network services on/)).toBeNull();
+    expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
+  });
 
   it("asks a user without a working device to set one up", () => {
     seedSelectedDevice(null);

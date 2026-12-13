@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useCallback, useContext, useSyncExternalStore } from "react";
+import { useCallback, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { UNSAFE_NavigationContext } from "react-router-dom";
 import { ConnectionHelpCard, type ConnectionHelpCardProps } from "@/components/connection/ConnectionHelpCard";
 import { variant } from "@/generated/variant";
@@ -35,6 +35,8 @@ export type ConnectedHelpCardProps = Pick<
   fallback?: SituationId;
   /** The card renders only for these diagnosed situations. */
   only?: readonly SituationId[];
+  /** Shown in place of the card when nothing is diagnosed. */
+  allGood?: ReactNode;
   /** Actions the surface already offers itself, left out of the card so no button appears twice. */
   omit?: readonly ConnectionHelpActionId[];
   close?: () => void;
@@ -79,6 +81,7 @@ export function ConnectedHelpCard({
   options,
   fallback,
   only,
+  allGood,
   omit,
   close,
   retry,
@@ -106,6 +109,7 @@ export function ConnectedHelpCard({
     [situation, close, retry, enterAddress, navigate, navigation],
   );
   if (only && !only.includes(diagnosed)) return null;
+  if (situation === "all-good" && allGood !== undefined && !cardProps.showAllGood) return <>{allGood}</>;
   const waiting =
     cardProps.waiting ?? (setupWatching && isSetupWatchSituation(situation) ? SETUP_WATCH_WAITING : undefined);
   return (
