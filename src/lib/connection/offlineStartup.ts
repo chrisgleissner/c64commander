@@ -95,7 +95,7 @@ export const readNativeNetworkStatus = async (): Promise<NativeNetworkStatus> =>
       return UNKNOWN_NETWORK_STATUS;
     }
     const answered = { online: status.online !== false, supported: status.supported === true };
-    recordNetworkStatus(answered);
+    recordNetworkStatus({ ...answered, transport: status.transport });
     return answered;
   } catch (error) {
     /*

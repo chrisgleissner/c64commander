@@ -6,7 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import type { NativeNetworkStatus } from "@/lib/native/deviceDiscovery";
+import { addLog } from "@/lib/logging";
+import type { NativeNetworkStatus, NativeNetworkTransport } from "@/lib/native/deviceDiscovery";
 
 /**
  * The phone's network state as last reported by the platform, so any module can ask synchronously
@@ -25,6 +26,8 @@ const listeners = new Set<EdgeListener>();
 /** How long a returning network is given to reach the device before a failed request counts. */
 export const NETWORK_SETTLE_MS = 10_000;
 
+export const getPhoneNetworkTransport = (): NativeNetworkTransport => lastStatus?.transport ?? "unknown";
+
 const isOffline = (status: NativeNetworkStatus | null) => status?.supported === true && status.online === false;
 
 export const isNetworkKnownOffline = () => isOffline(lastStatus);
@@ -39,7 +42,10 @@ export const isNetworkSettling = (now = Date.now()) =>
 export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   const wasOffline = isOffline(lastStatus);
   const known = lastStatus !== null;
-  lastStatus = { online: status.online !== false, supported: status.supported === true };
+  const previousTransport = getPhoneNetworkTransport();
+  const transport = status.transport ?? "unknown";
+  lastStatus = { online: status.online !== false, supported: status.supported === true, transport };
+  if (!known || transport !== previousTransport) addLog("info", "Setup journey", { step: "phone-network", transport });
   const nowOffline = isOffline(lastStatus);
   if (!known || wasOffline === nowOffline) return;
   const edge: NetworkEdge = nowOffline ? "offline" : "online";

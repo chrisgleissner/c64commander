@@ -73,9 +73,9 @@ describe("DeviceDiscoveryWeb", () => {
     window.dispatchEvent(new Event("offline"));
 
     expect(statuses).toEqual([
-      { online: true, supported: false },
-      { online: false, supported: true },
-      { online: true, supported: false },
+      { online: true, supported: false, transport: "unknown" },
+      { online: false, supported: true, transport: "unknown" },
+      { online: true, supported: false, transport: "unknown" },
     ]);
   });
 
@@ -86,7 +86,19 @@ describe("DeviceDiscoveryWeb", () => {
     const handle = await new DeviceDiscoveryWeb().addListener("networkStatusChange", (status) => statuses.push(status));
     await handle.remove();
 
-    expect(statuses).toEqual([{ online: false, supported: true }]);
+    expect(statuses).toEqual([{ online: false, supported: true, transport: "unknown" }]);
     onLine.mockRestore();
+  });
+
+  it("reports an unknown transport from getNetworkStatus", async () => {
+    await expect(new DeviceDiscoveryWeb().getNetworkStatus()).resolves.toEqual({
+      online: true,
+      supported: false,
+      transport: "unknown",
+    });
+  });
+
+  it("does nothing when asked to open Wi-Fi settings", async () => {
+    await expect(new DeviceDiscoveryWeb().openWifiSettings()).resolves.toBeUndefined();
   });
 });

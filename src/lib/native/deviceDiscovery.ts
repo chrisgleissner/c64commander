@@ -7,6 +7,8 @@
  */
 
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { addLog } from "@/lib/logging";
+import { getPlatform } from "@/lib/native/platform";
 
 export type NativeDeviceDiscoverySource = "hostname" | "lan-scan";
 
@@ -50,14 +52,20 @@ export type NativeDeviceDiscoveryResult = {
  * `supported` is false wherever the platform cannot answer the question; callers
  * must then treat connectivity as unknown rather than as offline.
  */
+export type NativeNetworkTransport = "wifi" | "ethernet" | "cellular" | "vpn" | "none" | "unknown";
+
 export type NativeNetworkStatus = {
   online: boolean;
   supported: boolean;
+  /** The network type the phone is using; absent from platforms that cannot tell, which read as "unknown". */
+  transport?: NativeNetworkTransport;
 };
 
 export type DeviceDiscoveryPlugin = {
   discover(options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult>;
   getNetworkStatus(): Promise<NativeNetworkStatus>;
+  /** Opens the system Wi-Fi settings screen; web and iOS have none and do nothing. */
+  openWifiSettings(): Promise<void>;
   /** Fires when the platform's answer to `getNetworkStatus` changes, so a reconnect need not wait for a poll. */
   addListener(
     eventName: "networkStatusChange",
@@ -68,3 +76,17 @@ export type DeviceDiscoveryPlugin = {
 export const DeviceDiscovery = registerPlugin<DeviceDiscoveryPlugin>("DeviceDiscovery", {
   web: () => import("./deviceDiscovery.web").then((module) => new module.DeviceDiscoveryWeb()),
 });
+
+/** Returns true when the settings screen was started; false where the platform has none, or it failed to open. */
+export const openWifiSettings = async (): Promise<boolean> => {
+  if (getPlatform() !== "android") return false;
+  try {
+    await DeviceDiscovery.openWifiSettings();
+    return true;
+  } catch (error) {
+    addLog("warn", "Failed to open the Wi-Fi settings screen", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+};

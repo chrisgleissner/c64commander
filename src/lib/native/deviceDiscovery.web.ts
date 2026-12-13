@@ -24,10 +24,12 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
     // reach. Production web builds never set this global, so the real facade stays `unsupported`.
     const injected = (globalThis as { __c64uMockNetworkStatus?: Partial<NativeNetworkStatus> }).__c64uMockNetworkStatus;
     if (injected) {
-      return { online: injected.online !== false, supported: injected.supported === true };
+      return { online: injected.online !== false, supported: injected.supported === true, transport: "unknown" };
     }
-    return { online: true, supported: false };
+    return { online: true, supported: false, transport: "unknown" };
   }
+
+  async openWifiSettings(): Promise<void> {}
 
   /*
    * `offline` is trustworthy where `online` is not: a browser that reports no network has none,
@@ -38,10 +40,14 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
     _eventName: "networkStatusChange",
     listener: (status: NativeNetworkStatus) => void,
   ): Promise<PluginListenerHandle> {
-    const onOffline = () => listener({ online: false, supported: true });
-    const onOnline = () => listener({ online: true, supported: false });
+    const onOffline = () => listener({ online: false, supported: true, transport: "unknown" });
+    const onOnline = () => listener({ online: true, supported: false, transport: "unknown" });
     // The current answer first, so the first event after it is recognised as a change.
-    listener(navigator.onLine ? { online: true, supported: false } : { online: false, supported: true });
+    listener(
+      navigator.onLine
+        ? { online: true, supported: false, transport: "unknown" }
+        : { online: false, supported: true, transport: "unknown" },
+    );
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return {
