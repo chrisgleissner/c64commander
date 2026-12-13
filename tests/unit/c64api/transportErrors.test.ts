@@ -20,8 +20,9 @@ describe("normalizeTransportError", () => {
   it("classifies DNS / unknown-host errors", () => {
     const result = normalizeTransportError(new Error("getaddrinfo ENOTFOUND u64"), { host: "u64" });
     expect(result.class).toBe("dns");
-    expect(result.userMessage).toMatch(/Couldn't resolve 'u64'/);
-    expect(result.userMessage).toMatch(/IP address/);
+    expect(result.userMessage).toBe(
+      "Couldn't find your C64 by that name. Enter the address shown on your C64 instead.",
+    );
   });
 
   it.each([
@@ -46,7 +47,9 @@ describe("normalizeTransportError", () => {
       { host: "c64u" },
     );
     expect(result.class).toBe("dns");
-    expect(result.userMessage).toMatch(/Couldn't resolve 'c64u'/);
+    expect(result.userMessage).toBe(
+      "Couldn't find your C64 by that name. Enter the address shown on your C64 instead.",
+    );
   });
 
   it("classifies the DNS marker c64api leaves after it flattens the message", () => {
@@ -60,22 +63,28 @@ describe("normalizeTransportError", () => {
   it("classifies no-route errors", () => {
     const result = normalizeTransportError(new Error("Network is unreachable"), { host: "c64u" });
     expect(result.class).toBe("no-route");
-    expect(result.userMessage).toMatch(/No route to 'c64u'/);
+    expect(result.userMessage).toBe("Couldn't reach your C64. Check that your phone or tablet is on the same Wi-Fi.");
   });
 
   it("classifies connection-refused errors", () => {
     const result = normalizeTransportError(new Error("connect ECONNREFUSED 1.2.3.4:80"));
     expect(result.class).toBe("refused");
-    expect(result.userMessage).toMatch(/firmware booting/);
+    expect(result.userMessage).toBe("Your C64 is there, but remote control is off.");
   });
 
   it("classifies connection reset / EPIPE errors", () => {
     expect(normalizeTransportError(new Error("read ECONNRESET")).class).toBe("reset");
+    expect(normalizeTransportError(new Error("read ECONNRESET")).userMessage).toBe(
+      "The connection dropped. Trying again.",
+    );
     expect(normalizeTransportError(new Error("write EPIPE")).class).toBe("reset");
   });
 
   it("classifies timeout / abort errors", () => {
     expect(normalizeTransportError(new Error("Request timed out")).class).toBe("timeout");
+    expect(normalizeTransportError(new Error("Request timed out")).userMessage).toBe(
+      "Your C64 didn't answer. Check that it is switched on and on the same Wi-Fi.",
+    );
     const abortError = Object.assign(new Error("Aborted"), { name: "AbortError" });
     expect(normalizeTransportError(abortError).class).toBe("timeout");
   });
@@ -83,13 +92,14 @@ describe("normalizeTransportError", () => {
   it("classifies CORS / Failed to fetch errors", () => {
     const result = normalizeTransportError(new TypeError("Failed to fetch"), { host: "u64" });
     expect(result.class).toBe("cors");
-    expect(result.userMessage).toMatch(/'u64'/);
+    expect(result.userMessage).toBe("Couldn't reach your C64 from this browser.");
   });
 
   it("falls back to unknown for unrecognised messages", () => {
     const result = normalizeTransportError(new Error("Quantum entanglement collapsed"));
     expect(result.class).toBe("unknown");
-    expect(result.userMessage).toContain("Quantum");
+    expect(result.userMessage).toBe("Something went wrong talking to your C64. Try again.");
+    expect(result.rawMessage).toBe("Quantum entanglement collapsed");
   });
 
   it("handles non-Error inputs", () => {
@@ -97,6 +107,26 @@ describe("normalizeTransportError", () => {
     expect(normalizeTransportError(null).class).toBe("unknown");
     expect(normalizeTransportError(undefined).class).toBe("unknown");
   });
+});
+
+it("keeps every user message free of technical words", () => {
+  const technicalWords = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/;
+  const rawInputs = [
+    "getaddrinfo ENOTFOUND u64",
+    "connect ENETUNREACH",
+    "connect ECONNREFUSED",
+    "socket hang up ECONNRESET",
+    "Request timed out",
+    "Failed to fetch",
+    "weird",
+  ];
+
+  for (const raw of rawInputs) {
+    const { userMessage } = normalizeTransportError(new Error(raw), { host: "c64u" });
+    expect(userMessage).not.toMatch(technicalWords);
+    expect(userMessage).not.toContain("firmware booting");
+    expect(userMessage).not.toContain("c64u");
+  }
 });
 
 // Captured from CapacitorHttp on a Pixel 4 (Android API 37) on 2026-12-13, as c64api wraps them.
