@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const probeMock = vi.fn();
 const discoverConnectionMock = vi.fn(async () => undefined);
-const toastMock = vi.fn();
 
 vi.mock("@/lib/connection/connectionManager", () => ({
   probeDeviceReachability: (...args: unknown[]) => probeMock(...args),
@@ -22,13 +21,11 @@ const discoveryMock = vi.hoisted(() => vi.fn(async () => ({ candidates: [] as un
 const relocateMock = vi.hoisted(() => vi.fn(async (find: () => Promise<unknown[]>) => (await find()).length > 0));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ startDeviceDiscovery: discoveryMock }));
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({ relocateSelectedDevice: relocateMock }));
-vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => toastMock(...args) }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { useSetupWatch } from "@/hooks/useSetupWatch";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 import {
   SETUP_WATCH_DISCOVERY_INTERVAL_MS,
   SETUP_WATCH_MAX_MS,
@@ -41,7 +38,6 @@ describe("useSetupWatch", () => {
     probeMock.mockReset();
     probeMock.mockResolvedValue({ ok: false, deviceInfo: null, error: "x", restOutcome: "refused" });
     discoverConnectionMock.mockClear();
-    toastMock.mockClear();
     discoveryMock.mockClear();
     relocateMock.mockClear();
   });
@@ -80,14 +76,13 @@ describe("useSetupWatch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("connects through the normal path and says so when the C64 answers", async () => {
+  it("connects through the normal path when the C64 answers", async () => {
     probeMock.mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate" }, error: null, restOutcome: "ok" });
     const { result } = renderHook(() => useSetupWatch("c64-forgot-settings", "c64u"));
 
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
 
     expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
-    expect(toastMock).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     expect(result.current).toBe(false);
   });

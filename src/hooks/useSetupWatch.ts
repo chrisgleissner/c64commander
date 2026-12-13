@@ -8,9 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
-import { toast } from "@/hooks/use-toast";
 import { getLifecycleState } from "@/lib/appLifecycle";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import { discoverConnection, getConnectionSnapshot, probeDeviceReachability } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
@@ -42,7 +40,6 @@ const createSetupWatchDeps = (): SetupWatchDeps => ({
 
 const connectFoundDevice = async () => {
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
-  toast({ title: SETUP_FOUND, alwaysVisible: true });
   await discoverConnection("manual");
 };
 

@@ -12,6 +12,8 @@ import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCri
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useSetupWatch } from "@/hooks/useSetupWatch";
+import { toast } from "@/hooks/use-toast";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 import { getC64API } from "@/lib/c64api";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
@@ -77,6 +79,17 @@ export function ConnectionHelpAutomation() {
     connectionHelp.facts.attemptedHost ?? null,
   );
   useEffect(() => recordSetupWatching(watching), [watching]);
+
+  const watchedBeforeConnecting = useRef(false);
+  useEffect(() => {
+    if (!connected) {
+      if (watching) watchedBeforeConnecting.current = true;
+      return;
+    }
+    if (!watchedBeforeConnecting.current) return;
+    watchedBeforeConnecting.current = false;
+    toast({ title: SETUP_FOUND, alwaysVisible: true });
+  }, [connected, watching]);
 
   return <ConnectionCriticalGuardDialog />;
 }

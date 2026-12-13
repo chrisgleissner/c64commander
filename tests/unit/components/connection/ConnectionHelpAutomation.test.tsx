@@ -20,7 +20,9 @@ const mocks = vi.hoisted(() => ({
   api: { getDeviceHost: () => "c64u" },
   neverConnected: false,
   addLog: vi.fn(),
+  toast: vi.fn(),
 }));
+vi.mock("@/hooks/use-toast", () => ({ toast: mocks.toast }));
 vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => mocks.neverConnected }));
 vi.mock("@/lib/logging", () => ({ addLog: mocks.addLog }));
 
@@ -42,6 +44,7 @@ vi.mock("@/components/config/ConnectionCriticalGuardDialog", () => ({
 import { ConnectionHelpAutomation } from "@/components/connection/ConnectionHelpAutomation";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
 import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 
 const C64U = { unique_id: "5D0464", product: "C64 Ultimate", firmware_version: "1.1.0" };
 
@@ -52,6 +55,8 @@ describe("ConnectionHelpAutomation", () => {
     mocks.appMode = "full";
     mocks.neverConnected = false;
     mocks.addLog.mockClear();
+    mocks.toast.mockClear();
+    mocks.useSetupWatch.mockImplementation(() => false);
     [mocks.takeDeviceSnapshot, mocks.openConnectionHelp, mocks.useSetupWatch, mocks.handleRepairAction].forEach(
       (mock) => mock.mockClear(),
     );
@@ -72,6 +77,32 @@ describe("ConnectionHelpAutomation", () => {
     mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U, unique_id: "AAAAAA" } };
     rerender(<ConnectionHelpAutomation />);
     expect(mocks.takeDeviceSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("says it found the C64 when it connects while the app was watching for it, however it connected", () => {
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    mocks.situation = "c64-off-or-moved";
+    mocks.useSetupWatch.mockImplementation(() => true);
+    const { rerender } = render(<ConnectionHelpAutomation />);
+    expect(mocks.toast).not.toHaveBeenCalled();
+
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U } };
+    mocks.situation = "all-good";
+    mocks.useSetupWatch.mockImplementation(() => false);
+    rerender(<ConnectionHelpAutomation />);
+    rerender(<ConnectionHelpAutomation />);
+
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(mocks.toast).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
+  });
+
+  it("says nothing when a C64 connects without the app having watched for it", () => {
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    const { rerender } = render(<ConnectionHelpAutomation />);
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U } };
+    rerender(<ConnectionHelpAutomation />);
+
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 
   it("reads nothing while no real C64 is connected", () => {
