@@ -17,7 +17,7 @@ import { isSameDiskDeviceHost } from "@/lib/disks/diskDeviceIdentity";
 import { bindCallsToDevice } from "@/lib/disks/deviceBoundCalls";
 import { getStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { pingFtp } from "@/lib/ftp/ftpClient";
-import { recordRepairing } from "@/lib/connection/doctorState";
+import { recordRepairing } from "@/lib/connection/connectionHelpState";
 import { createTelnetClient } from "@/lib/telnet/telnetClient";
 import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 
@@ -107,13 +107,12 @@ const checkTelnetPort = async (host: string, port: number): Promise<void> => {
   const action = {
     correlationId: `repair-telnet-${Date.now()}`,
     origin: "user" as const,
-    name: "connection-doctor.repair-telnet",
+    name: "connection-help.repair-telnet",
     componentName: "DeviceServiceRepair",
   };
   try {
-    await withTelnetInteraction(
-      { actionId: "connection-doctor-repair", intent: REPAIR_INTENT, action, host, port },
-      () => transport.connect(host, port),
+    await withTelnetInteraction({ actionId: "connection-help-repair", intent: REPAIR_INTENT, action, host, port }, () =>
+      transport.connect(host, port),
     );
   } finally {
     try {

@@ -17,10 +17,10 @@ import { isDnsFailureMessage } from "@/lib/c64api/dnsFailure";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { getDeviceStateSnapshot } from "@/lib/deviceInteraction/deviceStateStore";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { describeForUser } from "@/lib/userFacingErrors";
 import { isMissingRouteError } from "@/lib/connection/connectionFacts";
-import { recordRouteResult } from "@/lib/connection/doctorState";
+import { recordRouteResult } from "@/lib/connection/connectionHelpState";
 
 export type UiErrorReport = {
   operation: string;
@@ -231,7 +231,7 @@ export const reportUserError = ({
         alwaysVisible: true,
         action: React.createElement(
           ToastAction,
-          { altText: SHOW_ME_HOW_LABEL, onClick: () => openConnectionDoctor() },
+          { altText: SHOW_ME_HOW_LABEL, onClick: () => openConnectionHelp() },
           SHOW_ME_HOW_LABEL,
         ) as unknown as ToastActionElement,
       });

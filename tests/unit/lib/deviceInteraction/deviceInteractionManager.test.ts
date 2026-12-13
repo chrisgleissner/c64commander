@@ -56,7 +56,7 @@ const addLog = vi.fn();
 const addErrorLog = vi.fn();
 
 const noteServiceFailure = vi.fn();
-vi.mock("@/lib/connection/serviceFailureDoctor", () => ({
+vi.mock("@/lib/connection/serviceFailureConnectionHelp", () => ({
   noteServiceFailure: (...args: unknown[]) => noteServiceFailure(...args),
 }));
 

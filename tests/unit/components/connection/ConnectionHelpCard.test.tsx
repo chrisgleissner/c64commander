@@ -8,20 +8,24 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ConnectionDoctorCard } from "@/components/connection/ConnectionDoctorCard";
-import { getDoctorCopy, SETUP_WATCH_WAITING, type DoctorCopy } from "@/lib/connection/connectionDoctorCopy";
-import type { SituationId } from "@/lib/connection/connectionDoctor";
+import { ConnectionHelpCard } from "@/components/connection/ConnectionHelpCard";
+import {
+  getConnectionHelpCopy,
+  SETUP_WATCH_WAITING,
+  type ConnectionHelpCopy,
+} from "@/lib/connection/connectionHelpCopy";
+import type { SituationId } from "@/lib/connection/connectionHelp";
 
-const copyFor = (id: SituationId, family?: "c64u" | "u64" | "u2"): DoctorCopy =>
-  getDoctorCopy(id, { variant: "c64commander", platform: "android", family });
+const copyFor = (id: SituationId, family?: "c64u" | "u64" | "u2"): ConnectionHelpCopy =>
+  getConnectionHelpCopy(id, { variant: "c64commander", platform: "android", family });
 
-const renderCard = (id: SituationId, props: Partial<React.ComponentProps<typeof ConnectionDoctorCard>> = {}) => {
+const renderCard = (id: SituationId, props: Partial<React.ComponentProps<typeof ConnectionHelpCard>> = {}) => {
   const onAction = vi.fn();
-  render(<ConnectionDoctorCard situation={id} copy={copyFor(id)} onAction={onAction} {...props} />);
+  render(<ConnectionHelpCard situation={id} copy={copyFor(id)} onAction={onAction} {...props} />);
   return onAction;
 };
 
-describe("ConnectionDoctorCard", () => {
+describe("ConnectionHelpCard", () => {
   it("shows the title, the lead and the steps as a numbered list in copy order", () => {
     const copy = copyFor("c64-not-answering");
     renderCard("c64-not-answering");
@@ -34,7 +38,7 @@ describe("ConnectionDoctorCard", () => {
     expect(items).toHaveLength(copy.steps.length);
     expect(items.map((item) => item.textContent)).toEqual(copy.steps);
     items.forEach((_, index) => {
-      expect(screen.getByTestId(`connection-doctor-step-${index + 1}`)).toBe(items[index]);
+      expect(screen.getByTestId(`connection-help-step-${index + 1}`)).toBe(items[index]);
     });
   });
 
@@ -50,26 +54,26 @@ describe("ConnectionDoctorCard", () => {
     const strong = screen.getByText("Yes", { selector: "strong" });
     expect(strong).toBeInTheDocument();
     expect(strong.closest("li")?.textContent).toContain('choose Yes when asked "Save changes to Flash?"');
-    expect(screen.getByTestId("connection-doctor-card").textContent).not.toContain("**");
+    expect(screen.getByTestId("connection-help-card").textContent).not.toContain("**");
   });
 
   it("calls onAction with the primary and the secondary action ids", () => {
     const onAction = renderCard("c64-not-answering");
 
-    fireEvent.click(screen.getByTestId("connection-doctor-primary"));
-    fireEvent.click(screen.getByTestId("connection-doctor-secondary"));
+    fireEvent.click(screen.getByTestId("connection-help-primary"));
+    fireEvent.click(screen.getByTestId("connection-help-secondary"));
 
     expect(onAction).toHaveBeenNthCalledWith(1, "retry");
     expect(onAction).toHaveBeenNthCalledWith(2, "enter-address");
-    expect(screen.getByTestId("connection-doctor-primary")).toHaveTextContent("Try again");
-    expect(screen.getByTestId("connection-doctor-secondary")).toHaveTextContent("Enter address");
+    expect(screen.getByTestId("connection-help-primary")).toHaveTextContent("Try again");
+    expect(screen.getByTestId("connection-help-secondary")).toHaveTextContent("Enter address");
   });
 
   it("leaves the secondary button out when the copy has none", () => {
     renderCard("password-needed");
 
-    expect(screen.getByTestId("connection-doctor-primary")).toHaveTextContent("Enter password");
-    expect(screen.queryByTestId("connection-doctor-secondary")).toBeNull();
+    expect(screen.getByTestId("connection-help-primary")).toHaveTextContent("Enter password");
+    expect(screen.queryByTestId("connection-help-secondary")).toBeNull();
   });
 
   it("renders no step list for a situation without steps", () => {
@@ -79,7 +83,7 @@ describe("ConnectionDoctorCard", () => {
 
   it("renders nothing for all-good unless asked to show it", () => {
     const { container } = render(
-      <ConnectionDoctorCard situation="all-good" copy={copyFor("all-good")} onAction={vi.fn()} />,
+      <ConnectionHelpCard situation="all-good" copy={copyFor("all-good")} onAction={vi.fn()} />,
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -88,18 +92,18 @@ describe("ConnectionDoctorCard", () => {
     renderCard("all-good", { showAllGood: true });
 
     expect(screen.getByRole("heading", { name: "Everything is working" })).toBeInTheDocument();
-    expect(screen.queryByTestId("connection-doctor-primary")).toBeNull();
+    expect(screen.queryByTestId("connection-help-primary")).toBeNull();
   });
 
   it("prefixes every test id so two cards on one page stay unique", () => {
     renderCard("c64-not-answering", { testIdPrefix: "home", waiting: SETUP_WATCH_WAITING });
 
-    expect(screen.getByTestId("home-connection-doctor-card")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connection-doctor-primary")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connection-doctor-secondary")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connection-doctor-step-1")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connection-doctor-waiting")).toHaveTextContent(SETUP_WATCH_WAITING);
-    expect(screen.queryByTestId("connection-doctor-card")).toBeNull();
+    expect(screen.getByTestId("home-connection-help-card")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connection-help-primary")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connection-help-secondary")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connection-help-step-1")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connection-help-waiting")).toHaveTextContent(SETUP_WATCH_WAITING);
+    expect(screen.queryByTestId("connection-help-card")).toBeNull();
   });
 
   it("omits the title when the host surface shows it", () => {
@@ -109,7 +113,7 @@ describe("ConnectionDoctorCard", () => {
 
   it("gives every action button the 44 px minimum target", () => {
     renderCard("c64-not-answering");
-    expect(screen.getByTestId("connection-doctor-primary").className).toContain("min-h-11");
-    expect(screen.getByTestId("connection-doctor-secondary").className).toContain("min-h-11");
+    expect(screen.getByTestId("connection-help-primary").className).toContain("min-h-11");
+    expect(screen.getByTestId("connection-help-secondary").className).toContain("min-h-11");
   });
 });

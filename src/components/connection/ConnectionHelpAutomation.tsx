@@ -9,30 +9,30 @@
 import { useEffect, useRef } from "react";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCriticalGuardDialog";
-import { useConnectionDoctor } from "@/hooks/useConnectionDoctor";
+import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useSetupWatch } from "@/hooks/useSetupWatch";
 import { getC64API } from "@/lib/c64api";
 import { useAppMode } from "@/lib/appMode/appModeStore";
-import { registerRepairActionHandler } from "@/lib/connection/connectionDoctorActions";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
-import { recordRouteResult, recordSetupWatching } from "@/lib/connection/doctorState";
+import { recordRouteResult, recordSetupWatching } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction } from "@/lib/connection/repairActionHandler";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 
 const SETUP_OFFERS = new Set(["finish-setup", "finish-setup-keep"]);
 
 /**
- * The connection doctor's app-wide side: it reads the service state of each newly connected C64,
+ * The app-wide side of connection help: it reads the service state of each newly connected C64,
  * offers setup once per C64 and session, watches for a C64 that is being set up, runs repairs, and
  * hosts the dialog that guards settings which would cut the app off.
  */
-export function ConnectionDoctorAutomation() {
+export function ConnectionHelpAutomation() {
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
-  const doctor = useConnectionDoctor();
+  const connectionHelp = useConnectionHelp();
   const deviceInfo = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const offeredTo = useRef(new Set<string>());
 
@@ -66,16 +66,16 @@ export function ConnectionDoctorAutomation() {
     void takeDeviceSnapshot(api, { host: api.getDeviceHost(), product, firmware });
   }, [connected, uniqueId, product, firmware]);
 
-  const situation = doctor.diagnosis.id;
+  const situation = connectionHelp.diagnosis.id;
   useEffect(() => {
     if (sidPlayer || !uniqueId || !SETUP_OFFERS.has(situation) || offeredTo.current.has(uniqueId)) return;
     offeredTo.current.add(uniqueId);
-    openConnectionDoctor();
+    openConnectionHelp();
   }, [sidPlayer, situation, uniqueId]);
 
   const watching = useSetupWatch(
     connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE" ? null : situation,
-    doctor.facts.attemptedHost ?? null,
+    connectionHelp.facts.attemptedHost ?? null,
   );
   useEffect(() => recordSetupWatching(watching), [watching]);
 

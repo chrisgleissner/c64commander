@@ -34,13 +34,13 @@ vi.mock("@/lib/logging", async (importOriginal) => ({
   addLog: (...args: unknown[]) => addLog(...args),
 }));
 
-import { registerRepairActionHandler, runDoctorAction } from "@/lib/connection/connectionDoctorActions";
+import { registerRepairActionHandler, runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { getRepairConsent } from "@/lib/connection/repairConsent";
 
 const setupJourneyCalls = () => addLog.mock.calls.filter((call) => call[1] === "Connection setup");
 
-describe("runDoctorAction", () => {
+describe("runConnectionHelpAction", () => {
   let unregister: (() => void) | null = null;
 
   beforeEach(() => {
@@ -58,18 +58,18 @@ describe("runDoctorAction", () => {
       typeof setConnectedDeviceIdentity
     >[0]);
 
-    await runDoctorAction("not-now", { situation: "file-access-off" });
+    await runConnectionHelpAction("not-now", { situation: "file-access-off" });
     expect(getRepairConsent("5D0464")).toBe("not-asked");
 
     const close = vi.fn();
-    await runDoctorAction("not-now", { situation: "finish-setup", close });
+    await runConnectionHelpAction("not-now", { situation: "finish-setup", close });
     expect(getRepairConsent("5D0464")).toBe("declined");
     expect(close).toHaveBeenCalledTimes(1);
     setConnectedDeviceIdentity(null);
   });
 
   it("logs the chosen action once with its situation", async () => {
-    await runDoctorAction("retry", { situation: "c64-not-answering" });
+    await runConnectionHelpAction("retry", { situation: "c64-not-answering" });
 
     expect(addLog).toHaveBeenCalledWith("info", "Connection setup", {
       step: "card-action",
@@ -80,20 +80,20 @@ describe("runDoctorAction", () => {
   });
 
   it("retries with a manual rediscovery", async () => {
-    await runDoctorAction("retry", { situation: "c64-not-answering" });
+    await runConnectionHelpAction("retry", { situation: "c64-not-answering" });
     expect(discoverConnection).toHaveBeenCalledWith("manual");
   });
 
   it("retries through the surface's own retry when it has one", async () => {
     const retry = vi.fn();
-    await runDoctorAction("retry", { situation: "c64-not-answering", retry });
+    await runConnectionHelpAction("retry", { situation: "c64-not-answering", retry });
 
     expect(retry).toHaveBeenCalledTimes(1);
     expect(discoverConnection).not.toHaveBeenCalled();
   });
 
   it("opens the Wi-Fi settings", async () => {
-    await runDoctorAction("open-wifi-settings", { situation: "phone-off-network" });
+    await runConnectionHelpAction("open-wifi-settings", { situation: "phone-off-network" });
     expect(openWifiSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -101,7 +101,7 @@ describe("runDoctorAction", () => {
     const enterAddress = vi.fn();
     const close = vi.fn();
     const navigate = vi.fn();
-    await runDoctorAction("enter-address", { situation: "c64-not-answering", enterAddress, close, navigate });
+    await runConnectionHelpAction("enter-address", { situation: "c64-not-answering", enterAddress, close, navigate });
 
     expect(enterAddress).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
@@ -111,7 +111,7 @@ describe("runDoctorAction", () => {
   it("enters the address in the connection settings otherwise, closing the surface first", async () => {
     const close = vi.fn();
     const navigate = vi.fn();
-    await runDoctorAction("enter-address", { situation: "address-not-a-c64", close, navigate });
+    await runConnectionHelpAction("enter-address", { situation: "address-not-a-c64", close, navigate });
 
     expect(close).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith("/settings");
@@ -120,7 +120,7 @@ describe("runDoctorAction", () => {
   });
 
   it("logs a warning when no address entry can be reached", async () => {
-    await runDoctorAction("enter-address", { situation: "address-not-a-c64" });
+    await runConnectionHelpAction("enter-address", { situation: "address-not-a-c64" });
 
     expect(addLog).toHaveBeenCalledWith(
       "warn",
@@ -131,7 +131,7 @@ describe("runDoctorAction", () => {
 
   it("raises the password prompt for the selected device and closes the surface", async () => {
     const close = vi.fn();
-    await runDoctorAction("enter-password", { situation: "password-needed", close });
+    await runConnectionHelpAction("enter-password", { situation: "password-needed", close });
 
     expect(notifyAuthRequired).toHaveBeenCalledWith({ host: "192.0.2.9" });
     expect(close).toHaveBeenCalledTimes(1);
@@ -139,7 +139,7 @@ describe("runDoctorAction", () => {
 
   it.each(["not-now", "ok"] as const)("closes the surface for %s", async (actionId) => {
     const close = vi.fn();
-    await runDoctorAction(actionId, { situation: "finish-setup", close });
+    await runConnectionHelpAction(actionId, { situation: "finish-setup", close });
     expect(close).toHaveBeenCalledTimes(1);
   });
 
@@ -149,14 +149,14 @@ describe("runDoctorAction", () => {
       const handler = vi.fn();
       unregister = registerRepairActionHandler(handler);
 
-      await runDoctorAction(actionId, { situation: "finish-setup" });
+      await runConnectionHelpAction(actionId, { situation: "finish-setup" });
 
       expect(handler).toHaveBeenCalledWith(actionId, "finish-setup");
     },
   );
 
   it("warns and does nothing when no repair handler is registered", async () => {
-    await runDoctorAction("set-up", { situation: "finish-setup" });
+    await runConnectionHelpAction("set-up", { situation: "finish-setup" });
 
     expect(addLog).toHaveBeenCalledWith("warn", "Connection setup", {
       step: "repair-handler-missing",
@@ -169,7 +169,7 @@ describe("runDoctorAction", () => {
     const handler = vi.fn();
     registerRepairActionHandler(handler)();
 
-    await runDoctorAction("set-up", { situation: "finish-setup" });
+    await runConnectionHelpAction("set-up", { situation: "finish-setup" });
 
     expect(handler).not.toHaveBeenCalled();
   });
@@ -181,7 +181,7 @@ describe("runDoctorAction", () => {
     unregister = registerRepairActionHandler(newer);
     releaseOlder();
 
-    await runDoctorAction("set-up", { situation: "finish-setup" });
+    await runConnectionHelpAction("set-up", { situation: "finish-setup" });
 
     expect(newer).toHaveBeenCalledTimes(1);
     expect(older).not.toHaveBeenCalled();
@@ -190,7 +190,7 @@ describe("runDoctorAction", () => {
   it("logs an action that throws with its stack instead of throwing into the click handler", async () => {
     discoverConnection.mockRejectedValueOnce(new Error("probe exploded"));
 
-    await expect(runDoctorAction("retry", { situation: "c64-not-answering" })).resolves.toBeUndefined();
+    await expect(runConnectionHelpAction("retry", { situation: "c64-not-answering" })).resolves.toBeUndefined();
 
     expect(addLog).toHaveBeenCalledWith(
       "error",

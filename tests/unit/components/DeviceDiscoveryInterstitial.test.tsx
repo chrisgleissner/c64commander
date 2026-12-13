@@ -99,9 +99,9 @@ vi.mock("@/lib/uiErrors", () => ({
 }));
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
-import { getDoctorState, resetDoctorStateForTests } from "@/lib/connection/doctorState";
-import { SETUP_HINT } from "@/lib/connection/connectionDoctorCopy";
-import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpCopy";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 
 const candidate = (requiresPassword = false) => ({
@@ -160,8 +160,8 @@ describe("DeviceDiscoveryInterstitial", () => {
     updateSavedDevice.mockClear();
     reportUserError.mockClear();
     toast.mockClear();
-    resetDoctorStateForTests();
-    resetConnectionDoctorSheetForTests();
+    resetConnectionHelpStateForTests();
+    resetConnectionHelpSheetForTests();
     neverConnected = true;
   });
 
@@ -672,7 +672,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     expect(acknowledgeDeviceDiscoveryResults).toHaveBeenCalledTimes(1);
   });
-  describe("connection doctor", () => {
+  describe("connection help", () => {
     const scanning = () => {
       discoveryState = {
         ...discoveryState,
@@ -685,22 +685,22 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     it("records how many devices the search found", () => {
       renderDialog();
-      expect(getDoctorState().discovery).toEqual({ ran: true, count: 1 });
+      expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 1 });
     });
 
     it("records an empty search, and shows the card in place of a bare failure when nothing was found", () => {
       discoveryState = { ...discoveryState, candidates: [] };
       renderDialog();
 
-      expect(getDoctorState().discovery).toEqual({ ran: true, count: 0 });
-      const card = screen.getByTestId("startup-connection-doctor-card");
+      expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 0 });
+      const card = screen.getByTestId("startup-connection-help-card");
       expect(card).toHaveAttribute("data-situation", "c64-not-answering");
-      expect(screen.getByTestId("startup-connection-doctor-primary")).toHaveTextContent("Try again");
+      expect(screen.getByTestId("startup-connection-help-primary")).toHaveTextContent("Try again");
     });
 
     it("does not show the card over a list of found devices", () => {
       renderDialog();
-      expect(screen.queryByTestId("startup-connection-doctor-card")).toBeNull();
+      expect(screen.queryByTestId("startup-connection-help-card")).toBeNull();
     });
 
     it("moves focus to the host field when the card asks for an address", () => {
@@ -708,7 +708,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       renderDialog();
       screen.getByTestId("startup-manual-device-connect").focus();
 
-      fireEvent.click(screen.getByTestId("startup-connection-doctor-secondary"));
+      fireEvent.click(screen.getByTestId("startup-connection-help-secondary"));
 
       expect(screen.getByTestId("startup-manual-device-host-input")).toHaveFocus();
     });
@@ -721,10 +721,10 @@ describe("DeviceDiscoveryInterstitial", () => {
       fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
       fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
 
-      await waitFor(() => expect(getDoctorState().manualHost).toBe("192.0.2.50"));
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
       await waitFor(() => expect(screen.getByTestId("startup-manual-device-connect")).not.toBeDisabled());
       expect(screen.queryByText("HTTP 500 raw text")).toBeNull();
-      expect(screen.getByTestId("startup-connection-doctor-card")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-connection-help-card")).toBeInTheDocument();
     });
 
     it("forgets the typed host once it connects", async () => {
@@ -735,7 +735,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
 
       await waitFor(() => expect(switchSavedDevice).toHaveBeenCalled());
-      await waitFor(() => expect(getDoctorState().manualHost).toBeNull());
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBeNull());
     });
 
     it("forgets the typed host when the dialog is dismissed", async () => {
@@ -744,38 +744,38 @@ describe("DeviceDiscoveryInterstitial", () => {
       renderDialog();
       fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
       fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
-      await waitFor(() => expect(getDoctorState().manualHost).toBe("192.0.2.50"));
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
 
       fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
 
-      expect(getDoctorState().manualHost).toBeNull();
+      expect(getConnectionHelpState().manualHost).toBeNull();
     });
 
     it("offers the setup hint from the start of the very first search", () => {
       scanning();
       renderDialog();
 
-      expect(screen.getByTestId("connection-doctor-setup-hint-panel")).toHaveTextContent(SETUP_HINT.text);
-      const action = screen.getByTestId("connection-doctor-setup-hint");
+      expect(screen.getByTestId("connection-help-setup-hint-panel")).toHaveTextContent(SETUP_HINT.text);
+      const action = screen.getByTestId("connection-help-setup-hint");
       expect(action).toHaveTextContent(SETUP_HINT.action);
 
       fireEvent.click(action);
 
-      expect(getConnectionDoctorSheet()).toEqual({ open: true, situation: "c64-not-answering" });
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "c64-not-answering" });
     });
 
     it("shows no setup hint to someone whose C64 has connected before", () => {
       scanning();
       neverConnected = false;
       renderDialog();
-      expect(screen.queryByTestId("connection-doctor-setup-hint")).toBeNull();
+      expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
     });
 
     it("shows no setup hint during a search the user started, or once the search is over", () => {
       scanning();
       discoveryState = { ...discoveryState, trigger: "settings" };
       renderDialog();
-      expect(screen.queryByTestId("connection-doctor-setup-hint")).toBeNull();
+      expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
     });
 
     it("shows no setup hint over SID Player", () => {
@@ -783,7 +783,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       saveStartupModeByUser("sid-player");
       try {
         renderDialog();
-        expect(screen.queryByTestId("connection-doctor-setup-hint")).toBeNull();
+        expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
       } finally {
         saveStartupModeByUser("default");
       }

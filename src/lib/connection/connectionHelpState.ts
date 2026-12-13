@@ -10,7 +10,7 @@ import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 
 /**
- * What the connection doctor knows beyond the connection snapshot: how the last probe ended, what
+ * What connection help knows beyond the connection snapshot: how the last probe ended, what
  * discovery found, and how the last stream start or route call failed. Each is recorded where it
  * happens, so no caller has to pass it down.
  */
@@ -19,7 +19,7 @@ export type ProbeRecord = { outcome: RestProbeOutcome; product: string | null };
 /** Each service as the device last reported it; null when the item was missing or unrecognized. */
 export type NetworkServices = Readonly<Record<"wrc" | "ftp" | "telnet" | "dma" | "ident", boolean | null>>;
 
-export type DoctorState = Readonly<{
+export type ConnectionHelpState = Readonly<{
   /** Keyed by lower-cased device host, so a sweep of other saved devices cannot overwrite the target. */
   probes: Readonly<Record<string, ProbeRecord>>;
   /** A host the user typed, which wins over the selected device until it connects. */
@@ -35,7 +35,7 @@ export type DoctorState = Readonly<{
   repairing: boolean;
 }>;
 
-const INITIAL_STATE: DoctorState = {
+const INITIAL_STATE: ConnectionHelpState = {
   probes: {},
   manualHost: null,
   discovery: { ran: false, count: 0 },
@@ -46,17 +46,17 @@ const INITIAL_STATE: DoctorState = {
   repairing: false,
 };
 
-let state: DoctorState = INITIAL_STATE;
+let state: ConnectionHelpState = INITIAL_STATE;
 const listeners = new Set<() => void>();
 
-const update = (next: Partial<DoctorState>) => {
+const update = (next: Partial<ConnectionHelpState>) => {
   state = { ...state, ...next };
   listeners.forEach((listener) => listener());
 };
 
-export const getDoctorState = () => state;
+export const getConnectionHelpState = () => state;
 
-export const subscribeDoctorState = (listener: () => void) => {
+export const subscribeConnectionHelpState = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -101,7 +101,7 @@ export const recordRepairing = (repairing: boolean) => {
   if (state.repairing !== repairing) update({ repairing });
 };
 
-export const resetDoctorStateForTests = () => {
+export const resetConnectionHelpStateForTests = () => {
   state = INITIAL_STATE;
   listeners.clear();
 };

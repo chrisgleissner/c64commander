@@ -17,7 +17,7 @@
 import { addLog } from "@/lib/logging";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
 import { describeForeignSenders, foreignSenders } from "./foreignSenderGuard";
-import { recordStreamStartResult } from "@/lib/connection/doctorState";
+import { recordStreamStartResult } from "@/lib/connection/connectionHelpState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, parseAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";

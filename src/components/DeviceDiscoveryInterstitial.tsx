@@ -11,7 +11,7 @@ import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
-import { ConnectedDoctorCard } from "@/components/connection/ConnectedDoctorCard";
+import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
 import { FirstLaunchSetupHint } from "@/components/connection/FirstLaunchSetupHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +33,7 @@ import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwi
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
-import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/doctorState";
+import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/connectionHelpState";
 import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
@@ -534,7 +534,7 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               )}
             </div>
-            <ConnectedDoctorCard
+            <ConnectedHelpCard
               testIdPrefix="startup"
               fallback="c64-not-answering"
               enterAddress={focusManualHostField}

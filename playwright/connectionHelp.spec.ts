@@ -8,14 +8,14 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import { variant } from "../src/generated/variant";
-import type { SituationId } from "../src/lib/connection/connectionDoctor";
+import type { SituationId } from "../src/lib/connection/connectionHelp";
 import { createMockFtpServer } from "../tests/contract/mockFtpServer";
 import { createMockC64Server, type MockC64Server } from "../tests/mocks/mockC64Server";
 import {
   applyOfflineMode,
   dismissStartupDialog,
-  doctorCard,
-  doctorCopy,
+  connectionHelpCard,
+  connectionHelpCopy,
   expectConnected,
   expectNoForbiddenWords,
   expectSituation,
@@ -24,7 +24,7 @@ import {
   seedOfflineApp,
   setDeviceConfigItem,
   type OfflineMode,
-} from "./connectionDoctorHarness";
+} from "./connectionHelpHarness";
 import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
 import { seedFtpConfig, startFtpTestServers } from "./ftpTestUtils";
 import { installLiveViewStreamStub } from "./liveViewStreamStub";
@@ -32,10 +32,10 @@ import { allowWarnings } from "./testArtifacts";
 import { disableTraceAssertions } from "./traceUtils";
 
 /**
- * The connection doctor in front of a C64 that fails in each way the mock server can fail.
+ * Connection help in front of a C64 that fails in each way the mock server can fail.
  *
  * The app under test is whichever variant `src/generated/variant.ts` was built for; run the spec once
- * per variant to cover both editions. Every card is also checked for the technical words the doctor
+ * per variant to cover both editions. Every card is also checked for the technical words connection help
  * promises never to show.
  *
  * The web build cannot tell a refused connection from an unanswered one: a browser reports both as
@@ -80,12 +80,12 @@ const OFFLINE_CASES: OfflineCase[] = [
   },
 ];
 
-test.describe(`Connection doctor, offline (${variant.appId})`, () => {
+test.describe(`Connection help, offline (${variant.appId})`, () => {
   let server: MockC64Server;
 
   test.beforeEach(async () => {
     const testInfo = test.info();
-    disableTraceAssertions(testInfo, "Connection doctor coverage; trace assertions disabled.");
+    disableTraceAssertions(testInfo, "Connection help coverage; trace assertions disabled.");
     allowWarnings(testInfo, "The C64 is deliberately unreachable.");
     server = await createMockC64Server({});
   });
@@ -109,15 +109,15 @@ test.describe(`Connection doctor, offline (${variant.appId})`, () => {
         await page.goto("/", { waitUntil: "domcontentloaded" });
 
         if (!offline.knownGoodBefore) {
-          const startupCard = doctorCard(page, "startup");
+          const startupCard = connectionHelpCard(page, "startup");
           await expectSituation(startupCard, offline.situation);
           await expectNoForbiddenWords(startupCard, `startup card for ${offline.name}`);
-          await expect(startupCard.getByTestId("startup-connection-doctor-primary")).toHaveText(
-            doctorCopy(offline.situation).primary?.label ?? "",
+          await expect(startupCard.getByTestId("startup-connection-help-primary")).toHaveText(
+            connectionHelpCopy(offline.situation).primary?.label ?? "",
           );
           await dismissStartupDialog(page);
         }
-        const homeCard = doctorCard(page, "home");
+        const homeCard = connectionHelpCard(page, "home");
         await expectSituation(homeCard, offline.situation);
         await expectNoForbiddenWords(homeCard, `Home card for ${offline.name}`);
       });
@@ -170,12 +170,12 @@ type ConnectedCase = {
   situation: SituationId;
 };
 
-test.describe(`Connection doctor, connected (${variant.appId})`, () => {
+test.describe(`Connection help, connected (${variant.appId})`, () => {
   let server: MockC64Server;
 
   test.beforeEach(async () => {
     const testInfo = test.info();
-    disableTraceAssertions(testInfo, "Connection doctor coverage; trace assertions disabled.");
+    disableTraceAssertions(testInfo, "Connection help coverage; trace assertions disabled.");
     allowWarnings(testInfo, "The mock C64 deliberately fails the request under test.");
     server = await createMockC64Server({});
   });
@@ -213,11 +213,11 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
         await expectConnected(page);
         await startVideoStream(page);
 
-        const card = doctorCard(page, "live-view");
+        const card = connectionHelpCard(page, "live-view");
         await expectSituation(card, streamCase.situation);
         await expectNoForbiddenWords(card, `Live View card for ${streamCase.name}`);
-        await expect(card.getByTestId("live-view-connection-doctor-primary")).toHaveText(
-          doctorCopy(streamCase.situation).primary?.label ?? "",
+        await expect(card.getByTestId("live-view-connection-help-primary")).toHaveText(
+          connectionHelpCopy(streamCase.situation).primary?.label ?? "",
         );
       });
     }
@@ -237,12 +237,12 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       await page.getByTestId("machine-action-confirmation").getByRole("button").last().click();
       await openDiagnostics(page);
 
-      const card = doctorCard(page, "diagnostics");
+      const card = connectionHelpCard(page, "diagnostics");
       await expectSituation(card, "needs-newer-firmware");
       await expectNoForbiddenWords(card, "Diagnostics card for a bare 404");
     });
 
-    test(`${profile}: a bare 404 on machine:input leaves Diagnostics at all-good, because Remote Input never reports it to the doctor @layout`, async ({
+    test(`${profile}: a bare 404 on machine:input leaves Diagnostics at all-good, because Remote Input never reports it to connection help @layout`, async ({
       page,
     }) => {
       await seedConnectedApp(page, server);
@@ -256,7 +256,7 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       await page.getByTestId("remote-input-close").click();
       await openDiagnostics(page);
 
-      await expectSituation(doctorCard(page, "diagnostics"), "all-good");
+      await expectSituation(connectionHelpCard(page, "diagnostics"), "all-good");
     });
 
     const flashSaves = (mock: MockC64Server) =>
@@ -274,13 +274,13 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expectConnected(page);
 
-      const card = doctorCard(page, "");
-      const title = page.getByTestId("connection-doctor-sheet-title");
+      const card = connectionHelpCard(page, "");
+      const title = page.getByTestId("connection-help-sheet-title");
       await expectSituation(card, "finish-setup-keep", { title });
       const savesBefore = flashSaves(server);
-      await card.getByTestId("connection-doctor-primary").click();
+      await card.getByTestId("connection-help-primary").click();
 
-      await expect(page.getByTestId("connection-doctor-sheet")).toBeHidden();
+      await expect(page.getByTestId("connection-help-sheet")).toBeHidden();
       await expect(page.getByText("your C64 keeps them").first()).toBeVisible();
       const saves = flashSaves(server);
       expect(saves - savesBefore).toBe(1);
@@ -304,11 +304,11 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
         await page.goto("/", { waitUntil: "domcontentloaded" });
         await expectConnected(page);
 
-        const card = doctorCard(page, "");
-        await expectSituation(card, "finish-setup", { title: page.getByTestId("connection-doctor-sheet-title") });
+        const card = connectionHelpCard(page, "");
+        await expectSituation(card, "finish-setup", { title: page.getByTestId("connection-help-sheet-title") });
         const savesBefore = flashSaves(server);
         const clickedAt = await page.evaluate(() => new Date().toISOString());
-        await card.getByTestId("connection-doctor-primary").click();
+        await card.getByTestId("connection-help-primary").click();
 
         await expect
           .poll(() => server.requests.some((r) => r.method === "PUT" && /FTP%20File%20Service.*Enabled/.test(r.url)))
@@ -316,7 +316,7 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
         await new Promise((resolve) => setTimeout(resolve, 1_900));
         lateFtp = await createMockFtpServer({ rootDir: "playwright/fixtures/ftp-root", host, port });
 
-        await expect(page.getByTestId("connection-doctor-sheet")).toBeHidden({ timeout: 30_000 });
+        await expect(page.getByTestId("connection-help-sheet")).toBeHidden({ timeout: 30_000 });
         await expect(page.getByText("File access is on").first()).toBeVisible();
         expect(flashSaves(server) - savesBefore).toBe(1);
         const problems = await page.evaluate((since) => {
@@ -351,7 +351,7 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       },
     ];
     for (const serviceCase of serviceCases) {
-      test(`${profile}: ${serviceCase.name} after Set up for me shows ${serviceCase.situation} in the doctor sheet @layout`, async ({
+      test(`${profile}: ${serviceCase.name} after Set up for me shows ${serviceCase.situation} in the connection help sheet @layout`, async ({
         page,
       }) => {
         test.setTimeout(120_000);
@@ -370,15 +370,15 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
           await page.goto("/", { waitUntil: "domcontentloaded" });
           await expectConnected(page);
 
-          const card = doctorCard(page, "");
-          const title = page.getByTestId("connection-doctor-sheet-title");
+          const card = connectionHelpCard(page, "");
+          const title = page.getByTestId("connection-help-sheet-title");
           await expectSituation(card, "finish-setup", { title });
-          await expectNoForbiddenWords(page.getByTestId("connection-doctor-sheet"), "setup offer sheet");
+          await expectNoForbiddenWords(page.getByTestId("connection-help-sheet"), "setup offer sheet");
           await useWebTelnetPlugin(page);
-          await card.getByTestId("connection-doctor-primary").click();
+          await card.getByTestId("connection-help-primary").click();
 
           await expectSituation(card, serviceCase.situation, { title, timeout: 60_000 });
-          await expectNoForbiddenWords(page.getByTestId("connection-doctor-sheet"), `${serviceCase.name} sheet`);
+          await expectNoForbiddenWords(page.getByTestId("connection-help-sheet"), `${serviceCase.name} sheet`);
         } finally {
           await ftp.bridgeServer.close();
         }

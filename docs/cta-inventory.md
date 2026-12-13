@@ -1657,7 +1657,7 @@ expanded detail, only on a skipped check that recorded a reason]` — opens the
 
 ---
 
-### 5.2.2 Connection doctor cards and sheet
+### 5.2.2 Connection help cards and sheet
 
 One card explains why the C64 is not answering, or what is left to set up, and offers
 at most two buttons. The same card appears on several surfaces; each surface prefixes
@@ -1665,16 +1665,16 @@ its test ids, so the card is listed once here with its placements. Code-verified
 against source; the R/I marks are omitted, as in §5.1. Every button is the shared
 `Button` (44 px minimum) and is found by the focus engine of the scope it sits in.
 
-**The card** — `<prefix>-connection-doctor-card` (not a control). Title, lead, up to
-three numbered steps (`<prefix>-connection-doctor-step-<n>`, reading stops, not
+**The card** — `<prefix>-connection-help-card` (not a control). Title, lead, up to
+three numbered steps (`<prefix>-connection-help-step-<n>`, reading stops, not
 controls) and notes, then:
 
-- Primary action — button — `<prefix>-connection-doctor-primary` — Try again, Open
+- Primary action — button — `<prefix>-connection-help-primary` — Try again, Open
   Wi-Fi settings, Enter address, Enter password, Set up for me, Keep settings, Turn on
   file access, Turn on menu access, Show me how or OK, depending on the situation
-- Secondary action — button — `<prefix>-connection-doctor-secondary` — usually Not now
+- Secondary action — button — `<prefix>-connection-help-secondary` — usually Not now
   or Enter address; absent on some situations
-- A status line under the buttons (`<prefix>-connection-doctor-waiting`, not a control)
+- A status line under the buttons (`<prefix>-connection-help-waiting`, not a control)
   while the app watches for the C64 in the background
 
 Placements, with `<prefix>`:
@@ -1684,25 +1684,25 @@ Placements, with `<prefix>`:
 - `demo-interstitial` — inside the first-run dialog (`DemoModeInterstitial`)
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player
 - `live-view` — inside the Live View card when a stream could not start
-  (`live-view-connection-doctor-primary` only)
+  (`live-view-connection-help-primary` only)
 - `diagnostics` — at the top of Diagnostics (§5.2), always shown, including the
-  healthy state; wrapper `diagnostics-doctor`
-- no prefix — inside the doctor sheet below
+  healthy state; wrapper `diagnostics-connection-help`
+- no prefix — inside the connection help sheet below
 
-**Doctor sheet** (`connection-doctor-sheet`, title `connection-doctor-sheet-title`) —
+**Connection help sheet** (`connection-help-sheet`, title `connection-help-sheet-title`) —
 one app-level sheet that every "Show me how" opens. It holds the unprefixed card. The
 app opens it by itself once per C64 and session to offer setup after the first
 connection.
 
-**Other entries into the doctor**
+**Other entries into connection help**
 
-- Set up for me — button — `diagnostics-doctor-setup` — under the Diagnostics card,
+- Set up for me — button — `diagnostics-connection-help-setup` — under the Diagnostics card,
   only while a real C64 is connected and the card does not already offer setup
 - How to fix — button — `health-check-how-to-fix-<probe>` — in each failed row of the
   health check detail, in Diagnostics and in the device switcher (§5.2.1); opens the
   sheet
-- Show me how — button — `connection-doctor-setup-hint` — in a panel
-  (`connection-doctor-setup-hint-panel`, portaled to the page body) shown during the
+- Show me how — button — `connection-help-setup-hint` — in a panel
+  (`connection-help-setup-hint-panel`, portaled to the page body) shown during the
   first automatic search while no device has ever connected; opens the sheet
 - Show me how — toast action — on the "C64 Ultimate not reachable" notice (§5.4)
 - The badge explanation (`badge-explanation`) at the top of the device switcher is

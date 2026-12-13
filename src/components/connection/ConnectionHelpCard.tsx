@@ -8,14 +8,18 @@
 
 import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
-import type { SituationId } from "@/lib/connection/connectionDoctor";
-import type { DoctorAction, DoctorActionId, DoctorCopy } from "@/lib/connection/connectionDoctorCopy";
+import type { SituationId } from "@/lib/connection/connectionHelp";
+import type {
+  ConnectionHelpAction,
+  ConnectionHelpActionId,
+  ConnectionHelpCopy,
+} from "@/lib/connection/connectionHelpCopy";
 import { cn } from "@/lib/utils";
 
-export type ConnectionDoctorCardProps = {
+export type ConnectionHelpCardProps = {
   situation: SituationId;
-  copy: DoctorCopy;
-  onAction: (actionId: DoctorActionId) => void;
+  copy: ConnectionHelpCopy;
+  onAction: (actionId: ConnectionHelpActionId) => void;
   /** A line under the buttons while something runs in the background, such as the setup watch. */
   waiting?: string;
   /** Keeps test ids unique when two cards are on one page. */
@@ -37,7 +41,7 @@ export const renderEmphasis = (text: string) => {
   );
 };
 
-export function ConnectionDoctorCard({
+export function ConnectionHelpCard({
   situation,
   copy,
   onAction,
@@ -46,10 +50,10 @@ export function ConnectionDoctorCard({
   showAllGood = false,
   showTitle = true,
   className,
-}: ConnectionDoctorCardProps) {
+}: ConnectionHelpCardProps) {
   if (situation === "all-good" && !showAllGood) return null;
   const testId = (name: string) => (testIdPrefix ? `${testIdPrefix}-${name}` : name);
-  const renderButton = (action: DoctorAction, variant: "default" | "outline", name: string) => (
+  const renderButton = (action: ConnectionHelpAction, variant: "default" | "outline", name: string) => (
     <Button type="button" variant={variant} onClick={() => onAction(action.id)} data-testid={testId(name)}>
       {action.label}
     </Button>
@@ -58,7 +62,7 @@ export function ConnectionDoctorCard({
   return (
     <section
       className={cn("space-y-3 rounded-lg border border-border/70 bg-card p-4 text-base text-foreground", className)}
-      data-testid={testId("connection-doctor-card")}
+      data-testid={testId("connection-help-card")}
       data-situation={situation}
     >
       {showTitle ? <h3 className="text-base font-semibold leading-tight">{copy.title}</h3> : null}
@@ -66,7 +70,7 @@ export function ConnectionDoctorCard({
       {copy.steps.length > 0 ? (
         <ol className="list-decimal space-y-2 pl-6">
           {copy.steps.map((step, index) => (
-            <li key={step} data-testid={testId(`connection-doctor-step-${index + 1}`)}>
+            <li key={step} data-testid={testId(`connection-help-step-${index + 1}`)}>
               {renderEmphasis(step)}
             </li>
           ))}
@@ -79,12 +83,12 @@ export function ConnectionDoctorCard({
       ))}
       {copy.primary || copy.secondary ? (
         <div className="flex flex-wrap gap-2">
-          {copy.primary ? renderButton(copy.primary, "default", "connection-doctor-primary") : null}
-          {copy.secondary ? renderButton(copy.secondary, "outline", "connection-doctor-secondary") : null}
+          {copy.primary ? renderButton(copy.primary, "default", "connection-help-primary") : null}
+          {copy.secondary ? renderButton(copy.secondary, "outline", "connection-help-secondary") : null}
         </div>
       ) : null}
       {waiting ? (
-        <p role="status" className="text-sm text-muted-foreground" data-testid={testId("connection-doctor-waiting")}>
+        <p role="status" className="text-sm text-muted-foreground" data-testid={testId("connection-help-waiting")}>
           {waiting}
         </p>
       ) : null}

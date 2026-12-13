@@ -60,7 +60,7 @@ vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profil
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
 import { MODE_COPY } from "@/lib/appMode/copy";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
 describe("DemoModeInterstitial", () => {
   beforeEach(() => {
@@ -75,7 +75,7 @@ describe("DemoModeInterstitial", () => {
       password: "saved-pass",
       deviceHost: "mydevice.local",
     });
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
     declineDemoMode.mockReset();
     pinDemoModeByUserChoice.mockReset();
     updateC64APIConfig.mockReset();
@@ -210,7 +210,7 @@ describe("DemoModeInterstitial", () => {
       expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(MODE_COPY.firstRun.body);
       const labels = screen
         .getAllByRole("button")
-        .filter((button) => !button.closest('[data-testid="demo-interstitial-connection-doctor-card"]'))
+        .filter((button) => !button.closest('[data-testid="demo-interstitial-connection-help-card"]'))
         .map((button) => button.textContent)
         .filter((text) => text && !/close/i.test(text));
       expect(labels.slice(0, 2)).toEqual([MODE_COPY.firstRun.useSidPlayer, MODE_COPY.firstRun.tryDemoMode]);
@@ -254,10 +254,10 @@ describe("DemoModeInterstitial", () => {
       expect(screen.getByTestId("demo-interstitial-save-retry")).toBeInTheDocument();
     });
 
-    it("shows the connection doctor card in the body of the no C64 found dialog", () => {
+    it("shows the connection help card in the body of the no C64 found dialog", () => {
       render(<DemoModeInterstitial />);
 
-      const card = screen.getByTestId("demo-interstitial-connection-doctor-card");
+      const card = screen.getByTestId("demo-interstitial-connection-help-card");
       expect(card).toHaveAttribute("data-situation", "c64-not-answering");
       expect(screen.getByTestId("demo-interstitial-use-sid-player")).toBeInTheDocument();
     });
@@ -266,7 +266,7 @@ describe("DemoModeInterstitial", () => {
       demoInterstitialReason = "no-network";
       render(<DemoModeInterstitial />);
 
-      expect(screen.getByTestId("demo-interstitial-connection-doctor-card")).toHaveAttribute(
+      expect(screen.getByTestId("demo-interstitial-connection-help-card")).toHaveAttribute(
         "data-situation",
         "phone-off-network",
       );
@@ -275,7 +275,7 @@ describe("DemoModeInterstitial", () => {
     it("retries through the dialog's own retry when the card asks to try again", () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(screen.getByTestId("demo-interstitial-connection-doctor-primary"));
+      fireEvent.click(screen.getByTestId("demo-interstitial-connection-help-primary"));
 
       expect(declineDemoMode).toHaveBeenCalledWith({ retry: "manual" });
     });
@@ -283,7 +283,7 @@ describe("DemoModeInterstitial", () => {
     it("moves focus to the host field when the card asks for an address on a larger profile", () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(screen.getByTestId("demo-interstitial-connection-doctor-secondary"));
+      fireEvent.click(screen.getByTestId("demo-interstitial-connection-help-secondary"));
 
       expect(screen.getByTestId("demo-interstitial-host-input")).toHaveFocus();
     });
@@ -306,9 +306,9 @@ describe("DemoModeInterstitial", () => {
     });
   });
 
-  it("shows no doctor card in the Demo Mode offer made to someone whose device connected before", () => {
+  it("shows no connection help card in the Demo Mode offer made to someone whose device connected before", () => {
     render(<DemoModeInterstitial />);
-    expect(screen.queryByTestId("demo-interstitial-connection-doctor-card")).toBeNull();
+    expect(screen.queryByTestId("demo-interstitial-connection-help-card")).toBeNull();
   });
 
   it("SPM-FRST-01 a user whose device connected before is not offered SID Player first", () => {

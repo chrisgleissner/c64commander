@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { noteServiceFailure } from "@/lib/connection/serviceFailureDoctor";
+import { noteServiceFailure } from "@/lib/connection/serviceFailureConnectionHelp";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { recordDeviceGuard } from "@/lib/tracing/traceSession";

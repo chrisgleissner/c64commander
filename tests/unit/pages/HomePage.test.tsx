@@ -12,7 +12,11 @@ import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import HomePage from "../../../src/pages/HomePage";
 import { resetSavedDevicesCacheForTests } from "@/lib/savedDevices/store";
 import { readSectionStates } from "@/lib/ui/collapsibleSectionStore";
-import { recordManualHost, recordProbeOutcome, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import {
+  recordManualHost,
+  recordProbeOutcome,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 import { clearRamDumpFolderConfig, saveRamDumpFolderConfig } from "../../../src/lib/config/ramDumpFolderStore";
 import * as ramDumpStorage from "../../../src/lib/machine/ramDumpStorage";
 import {
@@ -1180,26 +1184,26 @@ describe("HomePage SID status", () => {
     expect(screen.getByTestId("home-drive-status-soft-iec").textContent).toMatch(/^(OK|DOS MISMATCH)$/);
   });
 
-  it("shows the connection doctor card on Home while no C64 answers, and clears it once none is wrong", () => {
-    resetDoctorStateForTests();
+  it("shows the connection help card on Home while no C64 answers, and clears it once none is wrong", () => {
+    resetConnectionHelpStateForTests();
     statusPayloadRef.current = { isConnected: false, isConnecting: false, deviceInfo: null };
     recordManualHost("192.0.2.5");
     recordProbeOutcome("192.0.2.5", "refused", null);
     try {
       renderHomePage();
-      expect(screen.getByTestId("home-connection-doctor-card")).toHaveAttribute(
+      expect(screen.getByTestId("home-connection-help-card")).toHaveAttribute(
         "data-situation",
         "c64-remote-control-off",
       );
     } finally {
-      resetDoctorStateForTests();
+      resetConnectionHelpStateForTests();
     }
   });
 
-  it("shows no connection doctor card on Home when nothing is wrong", () => {
-    resetDoctorStateForTests();
+  it("shows no connection help card on Home when nothing is wrong", () => {
+    resetConnectionHelpStateForTests();
     renderHomePage();
-    expect(screen.queryByTestId("home-connection-doctor-card")).toBeNull();
+    expect(screen.queryByTestId("home-connection-help-card")).toBeNull();
   });
 
   it("shows explicit disconnected build info values and offline message", () => {

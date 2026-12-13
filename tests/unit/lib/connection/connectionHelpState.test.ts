@@ -11,12 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const addLog = vi.fn();
 vi.mock("@/lib/logging", () => ({ addLog: (...args: unknown[]) => addLog(...args) }));
 
-import { getDoctorState, recordDiscoveryResult, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import {
+  getConnectionHelpState,
+  recordDiscoveryResult,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 
 describe("recordDiscoveryResult", () => {
   beforeEach(() => {
     addLog.mockReset();
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
   });
 
   it("logs the count of a search as a setup journey step, and a repeated count only once", () => {
@@ -28,6 +32,6 @@ describe("recordDiscoveryResult", () => {
       ["info", "Connection setup", { step: "discovery", count: 0 }],
       ["info", "Connection setup", { step: "discovery", count: 2 }],
     ]);
-    expect(getDoctorState().discovery).toEqual({ ran: true, count: 2 });
+    expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 2 });
   });
 });

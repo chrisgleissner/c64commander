@@ -9,19 +9,19 @@
 import { variant } from "@/generated/variant";
 import { toast } from "@/hooks/use-toast";
 import type { C64API } from "@/lib/c64api";
-import type { SituationId } from "@/lib/connection/connectionDoctor";
-import type { RepairActionId } from "@/lib/connection/connectionDoctorActions";
+import type { SituationId } from "@/lib/connection/connectionHelp";
+import type { RepairActionId } from "@/lib/connection/connectionHelpActions";
 import {
   getRepairFailureCopy,
   REPAIR_SUCCESS,
   REPAIR_SUCCESS_FILES,
   REPAIR_SUCCESS_MENU,
-} from "@/lib/connection/connectionDoctorCopy";
-import { closeConnectionDoctor, openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+} from "@/lib/connection/connectionHelpCopy";
+import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
-import { getNetworkServices } from "@/lib/connection/doctorState";
+import { getNetworkServices } from "@/lib/connection/connectionHelpState";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
 import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
 import { getHealthCheckStateSnapshot } from "@/lib/diagnostics/healthCheckState";
@@ -69,7 +69,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   if (target.uniqueId) setRepairConsent(target.uniqueId, "accepted");
   const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
   if (result.ok) {
-    closeConnectionDoctor();
+    closeConnectionHelp();
     toast({ title: successMessage(enable), alwaysVisible: true });
     recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
@@ -83,5 +83,5 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
     family: target.product ? deviceFamilyFromProduct(target.product) : undefined,
   });
   toast({ title: failure.lead, variant: "destructive" });
-  openConnectionDoctor(service === "telnet" ? "menu-access-off" : "file-access-off");
+  openConnectionHelp(service === "telnet" ? "menu-access-off" : "file-access-off");
 };

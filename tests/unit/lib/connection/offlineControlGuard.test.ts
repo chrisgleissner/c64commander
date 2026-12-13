@@ -14,35 +14,35 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 }));
 
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
-import { isNoC64Connected, openDoctorForOfflineControl } from "@/lib/connection/offlineControlGuard";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
+import { isNoC64Connected, openConnectionHelpForOfflineControl } from "@/lib/connection/offlineControlGuard";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
 describe("offlineControlGuard", () => {
   beforeEach(() => {
     connectionState = "OFFLINE_NO_DEMO";
-    resetConnectionDoctorSheetForTests();
+    resetConnectionHelpSheetForTests();
     resetNetworkStatusWatchForTests();
     saveStartupModeByUser("default");
   });
 
-  it("opens the doctor sheet when a control needs the C64 and none is connected", () => {
-    expect(openDoctorForOfflineControl()).toBe(true);
-    expect(getConnectionDoctorSheet()).toEqual({ open: true, situation: null });
+  it("opens the connection help sheet when a control needs the C64 and none is connected", () => {
+    expect(openConnectionHelpForOfflineControl()).toBe(true);
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
   });
 
   it.each(["REAL_CONNECTED", "DEMO_ACTIVE"])("does nothing while the connection is %s", (state) => {
     connectionState = state;
 
-    expect(openDoctorForOfflineControl()).toBe(false);
-    expect(getConnectionDoctorSheet().open).toBe(false);
+    expect(openConnectionHelpForOfflineControl()).toBe(false);
+    expect(getConnectionHelpSheet().open).toBe(false);
   });
 
   it("does nothing in SID Player, which has no C64 to need", () => {
     saveStartupModeByUser("sid-player");
     try {
       expect(isNoC64Connected()).toBe(false);
-      expect(openDoctorForOfflineControl()).toBe(false);
+      expect(openConnectionHelpForOfflineControl()).toBe(false);
     } finally {
       saveStartupModeByUser("default");
     }
@@ -50,21 +50,21 @@ describe("offlineControlGuard", () => {
 
   it("does nothing while the first search is still running", () => {
     connectionState = "DISCOVERING";
-    expect(openDoctorForOfflineControl()).toBe(false);
+    expect(openConnectionHelpForOfflineControl()).toBe(false);
   });
 
   it("opens when the phone's network is known to be down, whatever the connection state says", () => {
     connectionState = "UNKNOWN";
     recordNetworkStatus({ online: false, supported: true, transport: "none" });
 
-    expect(openDoctorForOfflineControl()).toBe(true);
+    expect(openConnectionHelpForOfflineControl()).toBe(true);
   });
 
   it("keeps the situation the sheet was already opened with", () => {
-    const sheet = getConnectionDoctorSheet;
-    openDoctorForOfflineControl();
+    const sheet = getConnectionHelpSheet;
+    openConnectionHelpForOfflineControl();
     const first = sheet();
-    openDoctorForOfflineControl();
+    openConnectionHelpForOfflineControl();
     expect(sheet()).toBe(first);
   });
 });

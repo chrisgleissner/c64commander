@@ -7,7 +7,7 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDoctorState } from "@/lib/connection/doctorState";
+import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
 
 const hoisted = vi.hoisted(() => ({
   calls: [] as string[],
@@ -186,12 +186,12 @@ describe("repairServices", () => {
     const { api } = createFakeApi();
     let repairingDuringSave = false;
     (api.saveConfig as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
-      repairingDuringSave = getDoctorState().repairing;
+      repairingDuringSave = getConnectionHelpState().repairing;
     });
     await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
 
     expect(repairingDuringSave).toBe(true);
-    expect(getDoctorState().repairing).toBe(false);
+    expect(getConnectionHelpState().repairing).toBe(false);
   });
 
   it("waits 2.5 s for the service to start listening before the first port check", async () => {

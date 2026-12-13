@@ -17,7 +17,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { SkippedProbeStatus } from "@/components/diagnostics/SkippedProbeStatus";
 import { Button } from "@/components/ui/button";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { cn } from "@/lib/utils";
 import { describeForUser } from "@/lib/userFacingErrors";
 
@@ -194,7 +194,7 @@ export function HealthCheckDetailView({
                       variant="outline"
                       size="sm"
                       className="mt-1"
-                      onClick={() => openConnectionDoctor()}
+                      onClick={() => openConnectionHelp()}
                       data-testid={`health-check-how-to-fix-${probeName.toLowerCase()}`}
                     >
                       How to fix

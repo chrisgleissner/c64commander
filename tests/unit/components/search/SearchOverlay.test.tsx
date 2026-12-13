@@ -61,7 +61,7 @@ import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { SKIP_ATTR } from "@/lib/input";
 import { requestSearchOpen } from "@/lib/search/overlayState";
 import { SEARCH_RECENT_KEY } from "@/lib/search/history";
-import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
 /*
@@ -275,9 +275,9 @@ describe("SearchOverlay", () => {
       expect(row.textContent).toContain("Needs a connected C64 Ultimate");
     });
 
-    it("opens the connection doctor, not a toast, when a row that needs the C64 is chosen while no C64 is reachable", async () => {
+    it("opens connection help, not a toast, when a row that needs the C64 is chosen while no C64 is reachable", async () => {
       flagsRef.current = { live_view_enabled: true };
-      resetConnectionDoctorSheetForTests();
+      resetConnectionHelpSheetForTests();
       recordNetworkStatus({ online: false, supported: true, transport: "none" });
       try {
         renderOverlay();
@@ -287,12 +287,12 @@ describe("SearchOverlay", () => {
 
         fireEvent.click(screen.getByTestId("search-result-home.section.live-view"));
 
-        await waitFor(() => expect(getConnectionDoctorSheet().open).toBe(true));
+        await waitFor(() => expect(getConnectionHelpSheet().open).toBe(true));
         expect(toastSpy).not.toHaveBeenCalled();
         await waitFor(() => expect(screen.queryByTestId("search-overlay")).toBeNull());
       } finally {
         resetNetworkStatusWatchForTests();
-        resetConnectionDoctorSheetForTests();
+        resetConnectionHelpSheetForTests();
       }
     });
 

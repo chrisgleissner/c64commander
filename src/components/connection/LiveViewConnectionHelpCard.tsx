@@ -6,16 +6,16 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { ConnectedDoctorCard } from "@/components/connection/ConnectedDoctorCard";
+import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
 import { useAvMirror } from "@/hooks/useAvMirror";
 
 const LIVE_VIEW_SITUATIONS = ["live-view-needs-cable", "live-view-phone-unreachable"] as const;
 
 /** Explains a refused stream start in the Live View card. Absent on a cartridge, which never reaches these situations. */
-export function LiveViewDoctorCard() {
+export function LiveViewConnectionHelpCard() {
   const { audio, video } = useAvMirror();
   if (audio.state !== "error" && video.state !== "error") return null;
   return (
-    <ConnectedDoctorCard testIdPrefix="live-view" options={{ includeStreamStart: true }} only={LIVE_VIEW_SITUATIONS} />
+    <ConnectedHelpCard testIdPrefix="live-view" options={{ includeStreamStart: true }} only={LIVE_VIEW_SITUATIONS} />
   );
 }

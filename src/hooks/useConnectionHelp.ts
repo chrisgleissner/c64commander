@@ -16,23 +16,23 @@ import {
   type ConnectionDiagnosis,
   type ConnectionFacts,
   type SituationId,
-} from "@/lib/connection/connectionDoctor";
-import { getDoctorCopy, type DoctorCopy } from "@/lib/connection/connectionDoctorCopy";
+} from "@/lib/connection/connectionHelp";
+import { getConnectionHelpCopy, type ConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
 import { buildConnectionFacts, deviceFamilyFromProduct, noteDiagnosis } from "@/lib/connection/connectionFacts";
 import {
-  getDoctorState,
+  getConnectionHelpState,
   getNetworkServices,
   getProbeRecord,
-  subscribeDoctorState,
-  type DoctorState,
+  subscribeConnectionHelpState,
+  type ConnectionHelpState,
   type NetworkServices,
-} from "@/lib/connection/doctorState";
+} from "@/lib/connection/connectionHelpState";
 import { getRepairConsent, subscribeRepairConsent, type RepairConsent } from "@/lib/connection/repairConsent";
 import { getPhoneNetworkTransport } from "@/lib/connection/networkStatusWatch";
 import type { ConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { getPlatform } from "@/lib/native/platform";
 
-export type ConnectionDoctorOptions = Pick<
+export type ConnectionHelpOptions = Pick<
   ConnectionFacts,
   "featureNeeds" | "servicesFromConfig" | "consent" | "ftp" | "telnet"
 > & {
@@ -40,17 +40,17 @@ export type ConnectionDoctorOptions = Pick<
   includeStreamStart?: boolean;
 };
 
-export type ConnectionDoctorResult = {
+export type ConnectionHelpResult = {
   facts: ConnectionFacts;
   diagnosis: ConnectionDiagnosis;
-  copy: DoctorCopy;
+  copy: ConnectionHelpCopy;
 };
 
-export const resolveDoctorPlatform = (platform: string): ConnectionFacts["platform"] =>
+export const resolveConnectionHelpPlatform = (platform: string): ConnectionFacts["platform"] =>
   platform === "android" || platform === "ios" ? platform : "web";
 
-type DoctorInputs = {
-  doctor: DoctorState;
+type ConnectionHelpInputs = {
+  connectionHelp: ConnectionHelpState;
   connection: Pick<ConnectionSnapshot, "state" | "deviceInfo">;
   savedDevices: Parameters<typeof buildConnectionFacts>[0]["savedDevices"];
   selectedHost: string | null;
@@ -58,17 +58,17 @@ type DoctorInputs = {
   phoneNetwork: ConnectionFacts["phoneNetwork"];
   /** The stored answer for the connected device; an explicit option wins. */
   consent?: RepairConsent;
-  options: ConnectionDoctorOptions;
+  options: ConnectionHelpOptions;
 };
 
 const servicesFromSnapshot = (services: NetworkServices | null): ConnectionFacts["servicesFromConfig"] =>
   services ? { ftp: services.ftp ?? undefined, telnet: services.telnet ?? undefined } : undefined;
 
 /** Pure, so the wiring between the stores and the classifier is tested without rendering. */
-export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string): ConnectionDoctorResult => {
-  const attemptedHost = inputs.doctor.manualHost ?? inputs.selectedHost ?? undefined;
+export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: string): ConnectionHelpResult => {
+  const attemptedHost = inputs.connectionHelp.manualHost ?? inputs.selectedHost ?? undefined;
   const record = getProbeRecord(attemptedHost);
-  const connected = inputs.connection.state === "REAL_CONNECTED" && !inputs.doctor.manualHost;
+  const connected = inputs.connection.state === "REAL_CONNECTED" && !inputs.connectionHelp.manualHost;
   const product = inputs.connection.deviceInfo?.product ?? record?.product ?? null;
   const facts = buildConnectionFacts({
     platform: inputs.platform,
@@ -80,7 +80,7 @@ export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string):
         ? { ok: record.outcome === "ok", deviceInfo: null, error: null, restOutcome: record.outcome }
         : null,
     savedDevices: inputs.savedDevices,
-    discovery: inputs.doctor.discovery,
+    discovery: inputs.connectionHelp.discovery,
     product,
     servicesFromConfig:
       inputs.options.servicesFromConfig ??
@@ -89,11 +89,11 @@ export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string):
     featureNeeds: inputs.options.featureNeeds,
     ftp: inputs.options.ftp,
     telnet: inputs.options.telnet,
-    streamStartError: inputs.options.includeStreamStart ? inputs.doctor.streamStartError : undefined,
-    routeError: inputs.doctor.routeError,
+    streamStartError: inputs.options.includeStreamStart ? inputs.connectionHelp.streamStartError : undefined,
+    routeError: inputs.connectionHelp.routeError,
   });
   const diagnosis = diagnoseConnection(facts);
-  const copy = getDoctorCopy(diagnosis.id, {
+  const copy = getConnectionHelpCopy(diagnosis.id, {
     variant: variantId,
     platform: inputs.platform,
     family: product ? deviceFamilyFromProduct(product) : undefined,
@@ -102,8 +102,12 @@ export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string):
   return { facts, diagnosis, copy };
 };
 
-export function useConnectionDoctor(options: ConnectionDoctorOptions = {}): ConnectionDoctorResult {
-  const doctor = useSyncExternalStore(subscribeDoctorState, getDoctorState, getDoctorState);
+export function useConnectionHelp(options: ConnectionHelpOptions = {}): ConnectionHelpResult {
+  const connectionHelp = useSyncExternalStore(
+    subscribeConnectionHelpState,
+    getConnectionHelpState,
+    getConnectionHelpState,
+  );
   const connection = useConnectionProbeState();
   const savedDevices = useSavedDevices();
   const uniqueId = connection.deviceInfo?.unique_id ?? null;
@@ -115,13 +119,13 @@ export function useConnectionDoctor(options: ConnectionDoctorOptions = {}): Conn
   const { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart } = options;
   const result = useMemo(
     () =>
-      deriveConnectionDoctor(
+      deriveConnectionHelp(
         {
-          doctor,
+          connectionHelp,
           connection,
           savedDevices: savedDevices.devices,
           selectedHost: getC64APIConfigSnapshot().deviceHost ?? null,
-          platform: resolveDoctorPlatform(getPlatform()),
+          platform: resolveConnectionHelpPlatform(getPlatform()),
           phoneNetwork: getPhoneNetworkTransport(),
           consent: uniqueId ? storedConsent : undefined,
           options: { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart },
@@ -129,7 +133,7 @@ export function useConnectionDoctor(options: ConnectionDoctorOptions = {}): Conn
         variant.appId,
       ),
     [
-      doctor,
+      connectionHelp,
       connection,
       savedDevices,
       uniqueId,

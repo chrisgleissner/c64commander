@@ -6,10 +6,10 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import type { DeviceFamily, SituationId } from "@/lib/connection/connectionDoctor";
+import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
 
-export type DoctorActionId =
+export type ConnectionHelpActionId =
   | "retry"
   | "enter-address"
   | "open-wifi-settings"
@@ -20,26 +20,26 @@ export type DoctorActionId =
   | "not-now"
   | "ok";
 
-export type DoctorAction = { id: DoctorActionId; label: string };
+export type ConnectionHelpAction = { id: ConnectionHelpActionId; label: string };
 
-export type DoctorCopy = {
+export type ConnectionHelpCopy = {
   title: string;
   lead: string;
   steps: string[];
   /** Lines shown under the steps. */
   notes: string[];
-  primary: DoctorAction | null;
-  secondary?: DoctorAction;
+  primary: ConnectionHelpAction | null;
+  secondary?: ConnectionHelpAction;
 };
 
-export type DoctorCopyContext = {
+export type ConnectionHelpCopyContext = {
   variant: string;
   family?: DeviceFamily;
   platform: "android" | "ios" | "web";
   address?: string;
 };
 
-const ACTION_LABELS: Record<DoctorActionId, string> = {
+const ACTION_LABELS: Record<ConnectionHelpActionId, string> = {
   retry: "Try again",
   "enter-address": "Enter address",
   "open-wifi-settings": "Open Wi-Fi settings",
@@ -51,14 +51,14 @@ const ACTION_LABELS: Record<DoctorActionId, string> = {
   ok: "OK",
 };
 
-const action = (id: DoctorActionId, label = ACTION_LABELS[id]): DoctorAction => ({ id, label });
+const action = (id: ConnectionHelpActionId, label = ACTION_LABELS[id]): ConnectionHelpAction => ({ id, label });
 
 export type NetworkServiceItem = "Web Remote Control Service" | "FTP File Service" | "Telnet Remote Menu Service";
 
 type MenuFamily = "c64u" | "u64" | "u2" | "unknown";
 
 /** The keypad edition only ever controls a Commodore 64 Ultimate. */
-const menuFamily = (context: DoctorCopyContext): MenuFamily =>
+const menuFamily = (context: ConnectionHelpCopyContext): MenuFamily =>
   isKeypadEdition(context.variant) ? "c64u" : (context.family ?? "unknown");
 
 const menuSteps = (family: MenuFamily, item: NetworkServiceItem): string[] => {
@@ -87,7 +87,10 @@ const OTHER_FAMILY_NOTE = "Using an Ultimate 64 or Ultimate-II+? Open its menu, 
 
 const familyNotes = (family: MenuFamily) => (family === "unknown" ? [OTHER_FAMILY_NOTE] : []);
 
-export const setupSteps = (context: DoctorCopyContext, item: NetworkServiceItem = "Web Remote Control Service") => ({
+export const setupSteps = (
+  context: ConnectionHelpCopyContext,
+  item: NetworkServiceItem = "Web Remote Control Service",
+) => ({
   steps: [...menuSteps(menuFamily(context), item), SAVE_STEP],
   notes: familyNotes(menuFamily(context)),
 });
@@ -99,7 +102,7 @@ const addressStep = (family: MenuFamily) =>
     ? "On your C64, open Network Settings to see its address."
     : "On your C64, open WI-FI NETWORK SETUP or WIRED NETWORK SETUP to see its address.";
 
-export const getDoctorCopy = (id: SituationId, context: DoctorCopyContext): DoctorCopy => {
+export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCopyContext): ConnectionHelpCopy => {
   const phone = appDeviceName(context.variant);
   const family = menuFamily(context);
   const setup = setupSteps(context);
@@ -265,7 +268,7 @@ export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps
 export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
 
 /** Device item names are allowed here: the user has to find them in the C64's own menu. */
-export const getRepairFailureCopy = (service: RepairService, context: DoctorCopyContext) => ({
+export const getRepairFailureCopy = (service: RepairService, context: ConnectionHelpCopyContext) => ({
   lead: "That didn't work. Your C64 did not accept the change. Try again, or switch it on in your C64's menu.",
   ...setupSteps(context, REPAIR_ITEMS[service]),
 });

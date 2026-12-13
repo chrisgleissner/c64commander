@@ -10,7 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
-import { getDoctorState, recordStreamStartResult, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import {
+  getConnectionHelpState,
+  recordStreamStartResult,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 import { AudioMirrorController } from "@/lib/streams/audioMirrorController";
 import { VideoMirrorController } from "@/lib/streams/videoMirrorController";
 import type { StreamReceiver } from "@/lib/streams/streamReceiver";
@@ -51,15 +55,15 @@ const controllers = [
   ["video", videoController],
 ] as const;
 
-describe.each(controllers)("the %s mirror reports its stream start to the connection doctor", (_name, create) => {
-  beforeEach(() => resetDoctorStateForTests());
+describe.each(controllers)("the %s mirror reports its stream start to connection help", (_name, create) => {
+  beforeEach(() => resetConnectionHelpStateForTests());
 
   it("records the error when the device refuses to start the stream", async () => {
     await create(async () => {
       throw noCable;
     }).start();
 
-    expect(getDoctorState().streamStartError).toBe(noCable);
+    expect(getConnectionHelpState().streamStartError).toBe(noCable);
   });
 
   it("clears an earlier failure once a stream starts", async () => {
@@ -67,6 +71,6 @@ describe.each(controllers)("the %s mirror reports its stream start to the connec
 
     await create(async () => ({})).start();
 
-    expect(getDoctorState().streamStartError).toBeUndefined();
+    expect(getConnectionHelpState().streamStartError).toBeUndefined();
   });
 });

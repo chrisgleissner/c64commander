@@ -12,8 +12,8 @@ import { resolveAppBarHeightPx } from "@/components/ui/interstitialStyles";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { useAppMode } from "@/lib/appMode/appModeStore";
-import { SETUP_HINT } from "@/lib/connection/connectionDoctorCopy";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpCopy";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isAutomaticDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
 
@@ -35,15 +35,15 @@ export function FirstLaunchSetupHint() {
       className="fixed inset-x-2 z-[60] flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-base text-foreground shadow-[var(--interstitial-shadow)]"
       style={{ top: `calc(var(--safe-area-inset-top, 0px) + ${resolveAppBarHeightPx()}px)` }}
       role="status"
-      data-testid="connection-doctor-setup-hint-panel"
+      data-testid="connection-help-setup-hint-panel"
     >
       <p>{SETUP_HINT.text}</p>
       <Button
         type="button"
         variant="outline"
         className="self-start"
-        onClick={() => openConnectionDoctor("c64-not-answering")}
-        data-testid="connection-doctor-setup-hint"
+        onClick={() => openConnectionHelp("c64-not-answering")}
+        data-testid="connection-help-setup-hint"
       >
         {SETUP_HINT.action}
       </Button>

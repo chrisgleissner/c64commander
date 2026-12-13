@@ -15,7 +15,7 @@ import {
   type TransportErrorClass,
 } from "@/lib/c64api/transportErrors";
 import { loadDiscoveryProbeTimeoutMs } from "@/lib/config/appSettings";
-import { recordProbeOutcome } from "@/lib/connection/doctorState";
+import { recordProbeOutcome } from "@/lib/connection/connectionHelpState";
 import { isNewProbeFailure, noteProbeAnswered } from "@/lib/connection/probeFailureLog";
 import { addLog } from "@/lib/logging";
 

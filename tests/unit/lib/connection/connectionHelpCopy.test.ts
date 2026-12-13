@@ -9,21 +9,21 @@
 import { describe, expect, it } from "vitest";
 import {
   BADGE_EXPLANATION,
-  getDoctorCopy,
+  getConnectionHelpCopy,
   getRepairFailureCopy,
   GUARD_COPY,
   REPAIR_SUCCESS,
   SETUP_FOUND,
   SETUP_HINT,
   SETUP_WATCH_WAITING,
-} from "@/lib/connection/connectionDoctorCopy";
-import { SITUATION_IDS } from "@/lib/connection/connectionDoctor";
+} from "@/lib/connection/connectionHelpCopy";
+import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
 
 const variants = ["c64commander", "c64u-remote"] as const;
 const platforms = ["android", "ios", "web"] as const;
 const families = ["c64u", "u64", "u2", "unknown", undefined] as const;
 
-const doctorCases = SITUATION_IDS.flatMap((id) =>
+const connectionHelpCases = SITUATION_IDS.flatMap((id) =>
   variants.flatMap((variant) =>
     platforms.flatMap((platform) =>
       families.map((family) => ({
@@ -31,7 +31,7 @@ const doctorCases = SITUATION_IDS.flatMap((id) =>
         variant,
         platform,
         family,
-        copy: getDoctorCopy(id, { variant, platform, family, address: "192.168.1.1" }),
+        copy: getConnectionHelpCopy(id, { variant, platform, family, address: "192.168.1.1" }),
       })),
     ),
   ),
@@ -61,7 +61,7 @@ const staticTexts = [
   GUARD_COPY.strong.confirm,
 ];
 
-const doctorTexts = (copy: (typeof doctorCases)[number]["copy"]): string[] => [
+const connectionHelpTexts = (copy: (typeof connectionHelpCases)[number]["copy"]): string[] => [
   copy.title,
   copy.lead,
   ...copy.steps,
@@ -73,8 +73,8 @@ const doctorTexts = (copy: (typeof doctorCases)[number]["copy"]): string[] => [
 const repairTexts = (copy: (typeof repairCases)[number]["copy"]): string[] => [copy.lead, ...copy.steps, ...copy.notes];
 
 const allTextCases = [
-  ...doctorCases.flatMap((entry) =>
-    doctorTexts(entry.copy).map((text) => ({
+  ...connectionHelpCases.flatMap((entry) =>
+    connectionHelpTexts(entry.copy).map((text) => ({
       text,
       label: `${entry.id}/${entry.variant}/${entry.platform}/${entry.family}`,
     })),
@@ -92,11 +92,11 @@ const forbiddenWordExceptions = ["FTP File Service", "Telnet Remote Menu Service
 const removeAllowedServiceNames = (text: string) =>
   forbiddenWordExceptions.reduce((result, phrase) => result.replaceAll(phrase, ""), text);
 
-describe("connection doctor copy", () => {
+describe("connection help copy", () => {
   it.each(SITUATION_IDS.flatMap((id) => variants.map((variant) => ({ id, variant }))))(
     "has copy for every situation in both variants: $id/$variant",
     ({ id, variant }) => {
-      const copies = doctorCases.filter((entry) => entry.id === id && entry.variant === variant);
+      const copies = connectionHelpCases.filter((entry) => entry.id === id && entry.variant === variant);
       expect(copies.length, `${id}/${variant} cases`).toBeGreaterThan(0);
       for (const { copy } of copies) {
         expect(copy.title.trim(), `${id}/${variant} title`).not.toBe("");
@@ -123,7 +123,7 @@ describe("connection doctor copy", () => {
   });
 
   it("keeps cards short", () => {
-    for (const { id, variant, platform, family, copy } of doctorCases) {
+    for (const { id, variant, platform, family, copy } of connectionHelpCases) {
       const label = `${id}/${variant}/${platform}/${family}`;
       expect(copy.steps.length, `${label} step count`).toBeLessThanOrEqual(3);
       expect(copy.title.length, `${label} title length`).toBeLessThanOrEqual(MAX_TITLE_LENGTH);
@@ -150,7 +150,7 @@ describe("connection doctor copy", () => {
   });
 
   it("offers at most one primary action", () => {
-    for (const { id, variant, platform, family, copy } of doctorCases) {
+    for (const { id, variant, platform, family, copy } of connectionHelpCases) {
       const label = `${id}/${variant}/${platform}/${family}`;
       if (copy.primary !== null) {
         expect(typeof copy.primary.label, `${label} primary label`).toBe("string");

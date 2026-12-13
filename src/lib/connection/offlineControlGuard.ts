@@ -8,7 +8,7 @@
 
 import { getAppMode } from "@/lib/appMode/appModeStore";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
-import { getConnectionDoctorSheet, openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionHelpSheet, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 
 /** True while a control that needs the C64 has nothing to talk to, and the app is not standing in for one. */
@@ -21,10 +21,10 @@ export const isNoC64Connected = (): boolean => {
 
 /**
  * The shared answer to a control that needs the C64 being used while none is connected.
- * Returns true when the doctor sheet was opened, so the caller can skip its own message.
+ * Returns true when the connection help sheet was opened, so the caller can skip its own message.
  */
-export const openDoctorForOfflineControl = (): boolean => {
+export const openConnectionHelpForOfflineControl = (): boolean => {
   if (!isNoC64Connected()) return false;
-  if (!getConnectionDoctorSheet().open) openConnectionDoctor();
+  if (!getConnectionHelpSheet().open) openConnectionHelp();
   return true;
 };

@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { ConnectedDoctorCard } from "@/components/connection/ConnectedDoctorCard";
+import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -135,7 +135,7 @@ export function DemoModeInterstitial() {
         </p>
         {firstRun ? (
           <div className="px-4 sm:px-6">
-            <ConnectedDoctorCard
+            <ConnectedHelpCard
               testIdPrefix="demo-interstitial"
               fallback={noNetwork ? "phone-off-network" : "c64-not-answering"}
               retry={() => declineDemoMode({ retry: "manual" })}

@@ -9,8 +9,8 @@
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { notifyAuthRequired } from "@/lib/auth/authChallenge";
-import type { SituationId } from "@/lib/connection/connectionDoctor";
-import type { DoctorActionId } from "@/lib/connection/connectionDoctorCopy";
+import type { SituationId } from "@/lib/connection/connectionHelp";
+import type { ConnectionHelpActionId } from "@/lib/connection/connectionHelpCopy";
 import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { discoverConnection } from "@/lib/connection/connectionManager";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
@@ -18,11 +18,11 @@ import { buildErrorLogDetails } from "@/lib/logging";
 import { openWifiSettings } from "@/lib/native/deviceDiscovery";
 import { requestSectionOpen } from "@/lib/ui/collapsibleSectionStore";
 
-export type RepairActionId = Extract<DoctorActionId, "set-up" | "turn-on-files" | "turn-on-menu">;
+export type RepairActionId = Extract<ConnectionHelpActionId, "set-up" | "turn-on-files" | "turn-on-menu">;
 
 export type RepairActionHandler = (actionId: RepairActionId, situation: SituationId) => void | Promise<void>;
 
-export type DoctorActionContext = {
+export type ConnectionHelpActionContext = {
   situation: SituationId;
   /** Closes whatever surface shows the card. */
   close?: () => void;
@@ -44,7 +44,7 @@ export const registerRepairActionHandler = (handler: RepairActionHandler): (() =
   };
 };
 
-const isRepairAction = (actionId: DoctorActionId): actionId is RepairActionId =>
+const isRepairAction = (actionId: ConnectionHelpActionId): actionId is RepairActionId =>
   actionId === "set-up" || actionId === "turn-on-files" || actionId === "turn-on-menu";
 
 const logStep = (step: string, details: Record<string, unknown>) =>
@@ -57,7 +57,7 @@ const declineSetupOffer = (situation: SituationId) => {
   if (uniqueId) setRepairConsent(uniqueId, "declined");
 };
 
-const openAddressEntry = (context: DoctorActionContext) => {
+const openAddressEntry = (context: ConnectionHelpActionContext) => {
   if (context.enterAddress) {
     context.enterAddress();
     return;
@@ -71,7 +71,10 @@ const openAddressEntry = (context: DoctorActionContext) => {
   requestSectionOpen("settings", "connection");
 };
 
-const dispatchAction = async (actionId: DoctorActionId, context: DoctorActionContext): Promise<void> => {
+const dispatchAction = async (
+  actionId: ConnectionHelpActionId,
+  context: ConnectionHelpActionContext,
+): Promise<void> => {
   switch (actionId) {
     case "retry":
       await (context.retry ? context.retry() : discoverConnection("manual"));
@@ -103,7 +106,10 @@ const dispatchAction = async (actionId: DoctorActionId, context: DoctorActionCon
 };
 
 /** Runs what a card button asks for. A failure is logged with its context and never thrown into the click handler. */
-export const runDoctorAction = async (actionId: DoctorActionId, context: DoctorActionContext): Promise<void> => {
+export const runConnectionHelpAction = async (
+  actionId: ConnectionHelpActionId,
+  context: ConnectionHelpActionContext,
+): Promise<void> => {
   logSetupJourney("info", "Connection setup", { step: "card-action", action: actionId, situation: context.situation });
   try {
     await dispatchAction(actionId, context);

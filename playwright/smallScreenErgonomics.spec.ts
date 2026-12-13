@@ -24,7 +24,7 @@ import {
   seedOfflineApp,
   setDeviceConfigItem,
   type OfflineMode,
-} from "./connectionDoctorHarness";
+} from "./connectionHelpHarness";
 import { allowWarnings } from "./testArtifacts";
 
 /**
@@ -792,7 +792,7 @@ for (const phone of PHONE_PROFILES) {
 }
 
 /**
- * Prose inside one surface that the doctor writes for the user to read: paragraphs and list items of
+ * Prose inside one surface that connection help writes for the user to read: paragraphs and list items of
  * at least twelve characters. The route sweep above only looks inside `main`, which excludes sheets.
  */
 const collectSurfaceBodyTextViolations = (
@@ -825,8 +825,8 @@ const collectSurfaceBodyTextViolations = (
     { minPx: floor, scope },
   );
 
-/** The text and target floors of any open surface, plus the body text floor for what the doctor says. */
-const measureDoctorSurface = async (page: Page, name: string, surface: Locator): Promise<string[]> => {
+/** The text and target floors of any open surface, plus the body text floor for what connection help says. */
+const measureConnectionHelpSurface = async (page: Page, name: string, surface: Locator): Promise<string[]> => {
   const problems = await measureOpenSurface(page, name, surface);
   const body = await collectSurfaceBodyTextViolations(page, MIN_BODY_TEXT_PX, `[${SURFACE_MARKER}]`);
   if (body.inspected === 0) problems.push(`${name}: no body text was measured`);
@@ -840,7 +840,7 @@ const OFFLINE_SITUATIONS: Array<{ mode: OfflineMode; knownGoodBefore: boolean; s
   { mode: "not-ultimate-404", knownGoodBefore: false, situation: "address-not-a-c64" },
 ];
 
-test.describe("Connection doctor ergonomics at the smallest supported size", () => {
+test.describe("Connection help ergonomics at the smallest supported size", () => {
   let server: Awaited<ReturnType<typeof createMockC64Server>>;
 
   test.beforeEach(async ({ page }, testInfo) => {
@@ -865,15 +865,17 @@ test.describe("Connection doctor ergonomics at the smallest supported size", () 
 
       const problems: string[] = [];
       if (!offline.knownGoodBefore) {
-        const startupCard = page.getByTestId("startup-connection-doctor-card");
+        const startupCard = page.getByTestId("startup-connection-help-card");
         await expect(startupCard).toHaveAttribute("data-situation", offline.situation, { timeout: 30_000 });
-        problems.push(...(await measureDoctorSurface(page, `Startup card (${offline.situation})`, startupCard)));
+        problems.push(
+          ...(await measureConnectionHelpSurface(page, `Startup card (${offline.situation})`, startupCard)),
+        );
         await dismissStartupDialog(page);
       }
-      const homeCard = page.getByTestId("home-connection-doctor-card");
+      const homeCard = page.getByTestId("home-connection-help-card");
       await expect(homeCard).toHaveAttribute("data-situation", offline.situation, { timeout: 30_000 });
       await homeCard.scrollIntoViewIfNeeded();
-      problems.push(...(await measureDoctorSurface(page, `Home card (${offline.situation})`, homeCard)));
+      problems.push(...(await measureConnectionHelpSurface(page, `Home card (${offline.situation})`, homeCard)));
 
       expect(
         problems,
@@ -882,17 +884,17 @@ test.describe("Connection doctor ergonomics at the smallest supported size", () 
     });
   }
 
-  test("the setup hint and the doctor sheet it opens meet the floors @layout", async ({ page }) => {
+  test("the setup hint and the connection help sheet it opens meet the floors @layout", async ({ page }) => {
     await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
     await applyOfflineMode(server, "timeout");
     const releaseSearch = await holdDeviceSearch(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    const hint = page.getByTestId("connection-doctor-setup-hint-panel");
-    const problems = await measureDoctorSurface(page, "Setup hint", hint);
-    await page.getByTestId("connection-doctor-setup-hint").click();
-    const sheet = page.getByTestId("connection-doctor-sheet");
-    problems.push(...(await measureDoctorSurface(page, "Doctor sheet (c64-not-answering)", sheet)));
+    const hint = page.getByTestId("connection-help-setup-hint-panel");
+    const problems = await measureConnectionHelpSurface(page, "Setup hint", hint);
+    await page.getByTestId("connection-help-setup-hint").click();
+    const sheet = page.getByTestId("connection-help-sheet");
+    problems.push(...(await measureConnectionHelpSurface(page, "Connection help sheet (c64-not-answering)", sheet)));
     releaseSearch();
 
     expect(
@@ -901,15 +903,15 @@ test.describe("Connection doctor ergonomics at the smallest supported size", () 
     ).toEqual([]);
   });
 
-  test("the doctor sheet that offers setup after connecting meets the floors @layout", async ({ page }) => {
+  test("the connection help sheet that offers setup after connecting meets the floors @layout", async ({ page }) => {
     await setDeviceConfigItem(server, "Network Settings", "FTP File Service", "Disabled");
     await seedConnectedApp(page, server, { setupDeclined: false });
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expectConnected(page);
 
-    const sheet = page.getByTestId("connection-doctor-sheet");
-    await expect(sheet.getByTestId("connection-doctor-card")).toHaveAttribute("data-situation", "finish-setup");
-    const problems = await measureDoctorSurface(page, "Doctor sheet (finish-setup)", sheet);
+    const sheet = page.getByTestId("connection-help-sheet");
+    await expect(sheet.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "finish-setup");
+    const problems = await measureConnectionHelpSurface(page, "Connection help sheet (finish-setup)", sheet);
 
     expect(
       problems,

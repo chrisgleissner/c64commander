@@ -8,13 +8,13 @@
 
 import { expect, type Locator, type Page } from "@playwright/test";
 import { variant } from "../src/generated/variant";
-import type { SituationId } from "../src/lib/connection/connectionDoctor";
-import { getDoctorCopy, type DoctorCopy } from "../src/lib/connection/connectionDoctorCopy";
+import type { SituationId } from "../src/lib/connection/connectionHelp";
+import { getConnectionHelpCopy, type ConnectionHelpCopy } from "../src/lib/connection/connectionHelpCopy";
 import type { MockC64Server } from "../tests/mocks/mockC64Server";
 import { seedUiMocks } from "./uiMocks";
 
 /**
- * Shared setup for the connection doctor specs: an app that cannot reach its C64, in each of the
+ * Shared setup for the connection help specs: an app that cannot reach its C64, in each of the
  * ways the mock server can fail, and the checks that apply to every card.
  */
 
@@ -55,7 +55,7 @@ type SeedOfflineOptions = {
   startupDiscoveryWindowMs?: number;
 };
 
-/** Seeds the app so that its selected C64 is the mock server, with the doctor's inputs set as asked. */
+/** Seeds the app so that its selected C64 is the mock server, with the connection help inputs set as asked. */
 export const seedOfflineApp = async (
   page: Page,
   server: MockC64Server,
@@ -112,8 +112,8 @@ export const seedOfflineApp = async (
 };
 
 /** The words a card is written in: the same strings the app renders, for this build's variant. */
-export const doctorCopy = (situation: SituationId): DoctorCopy =>
-  getDoctorCopy(situation, { variant: variant.appId, platform: "web" });
+export const connectionHelpCopy = (situation: SituationId): ConnectionHelpCopy =>
+  getConnectionHelpCopy(situation, { variant: variant.appId, platform: "web" });
 
 export const FORBIDDEN_WORDS = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/i;
 const DEVICE_MENU_ITEM_NAMES = ["FTP File Service", "Telnet Remote Menu Service", "Web Remote Control Service"];
@@ -128,8 +128,8 @@ export const expectNoForbiddenWords = async (surface: Locator, label: string) =>
   expect(forbiddenWordsIn(text), `${label} shows a technical word:\n${text}`).toBeNull();
 };
 
-export const doctorCard = (page: Page, prefix: string) =>
-  page.getByTestId(prefix ? `${prefix}-connection-doctor-card` : "connection-doctor-card");
+export const connectionHelpCard = (page: Page, prefix: string) =>
+  page.getByTestId(prefix ? `${prefix}-connection-help-card` : "connection-help-card");
 
 /** The card carries its own title, except inside the sheet, where the sheet header does; pass that as `title`. */
 export const expectSituation = async (
@@ -138,7 +138,7 @@ export const expectSituation = async (
   { timeout = 30_000, title = card.locator("h3") }: { timeout?: number; title?: Locator } = {},
 ) => {
   await expect(card).toHaveAttribute("data-situation", situation, { timeout });
-  await expect(title).toHaveText(doctorCopy(situation).title);
+  await expect(title).toHaveText(connectionHelpCopy(situation).title);
 };
 
 /** Closes the startup dialog the way a user does, so the card on Home underneath can be read. */
@@ -151,7 +151,7 @@ export const dismissStartupDialog = async (page: Page) => {
 
 const DECLINED_SETUP_OFFER = JSON.stringify({ "TEST-123": "declined" });
 
-/** Seeds a reachable mock C64. Setup is declined, so the app does not open the doctor sheet by itself. */
+/** Seeds a reachable mock C64. Setup is declined, so the app does not open the connection help sheet by itself. */
 export const seedConnectedApp = async (page: Page, server: MockC64Server, { setupDeclined = true } = {}) => {
   await seedUiMocks(page, server.baseUrl);
   await page.addInitScript(

@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
   repairServices: vi.fn(),
   takeDeviceSnapshot: vi.fn(async () => undefined),
   toast: vi.fn(),
-  openConnectionDoctor: vi.fn(),
-  closeConnectionDoctor: vi.fn(),
+  openConnectionHelp: vi.fn(),
+  closeConnectionHelp: vi.fn(),
   setRepairConsent: vi.fn(),
   runHealthCheck: vi.fn(async () => null),
   latestResult: null as unknown,
@@ -21,9 +21,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.repairServices }));
 vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
 vi.mock("@/hooks/use-toast", () => ({ toast: mocks.toast }));
-vi.mock("@/lib/connection/connectionDoctorSheet", () => ({
-  openConnectionDoctor: mocks.openConnectionDoctor,
-  closeConnectionDoctor: mocks.closeConnectionDoctor,
+vi.mock("@/lib/connection/connectionHelpSheet", () => ({
+  openConnectionHelp: mocks.openConnectionHelp,
+  closeConnectionHelp: mocks.closeConnectionHelp,
 }));
 vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
@@ -32,8 +32,8 @@ vi.mock("@/lib/diagnostics/healthCheckState", () => ({
   getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
 }));
 
-import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionDoctorCopy";
-import { recordNetworkServices, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpCopy";
+import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
 
 const SERVICES_OFF = { wrc: true, ftp: false, telnet: false, dma: false, ident: false };
@@ -46,7 +46,7 @@ const target = () => ({
 });
 
 describe("servicesToEnable", () => {
-  beforeEach(() => resetDoctorStateForTests());
+  beforeEach(() => resetConnectionHelpStateForTests());
 
   it("turns on both services when nothing is known", () => {
     expect(servicesToEnable("set-up", "finish-setup", "c64u")).toEqual(["ftp", "telnet"]);
@@ -70,13 +70,13 @@ describe("servicesToEnable", () => {
 
 describe("handleRepairAction", () => {
   beforeEach(() => {
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
     [
       mocks.repairServices,
       mocks.takeDeviceSnapshot,
       mocks.toast,
-      mocks.openConnectionDoctor,
-      mocks.closeConnectionDoctor,
+      mocks.openConnectionHelp,
+      mocks.closeConnectionHelp,
       mocks.setRepairConsent,
       mocks.runHealthCheck,
     ].forEach((mock) => mock.mockClear());
@@ -107,11 +107,11 @@ describe("handleRepairAction", () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES, alwaysVisible: true });
   });
 
-  it("closes the doctor sheet after a repair works, so the sheet no longer says the service is off", async () => {
+  it("closes the connection help sheet after a repair works, so the sheet no longer says the service is off", async () => {
     mocks.repairServices.mockResolvedValue({ ok: true });
     await handleRepairAction("turn-on-files", "file-access-off", target());
-    expect(mocks.closeConnectionDoctor).toHaveBeenCalledTimes(1);
-    expect(mocks.openConnectionDoctor).not.toHaveBeenCalled();
+    expect(mocks.closeConnectionHelp).toHaveBeenCalledTimes(1);
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 
   it("checks the C64 again after a repair when the last check failed the service it turned on", async () => {
@@ -140,8 +140,8 @@ describe("handleRepairAction", () => {
 
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
     expect(mocks.toast.mock.calls[0][0].title).toMatch(/^That didn't work/);
-    expect(mocks.openConnectionDoctor).toHaveBeenCalledWith("menu-access-off");
-    expect(mocks.closeConnectionDoctor).not.toHaveBeenCalled();
+    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-off");
+    expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
     expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
   });
 });

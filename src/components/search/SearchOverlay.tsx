@@ -31,7 +31,7 @@ import { resolveSearchHandler } from "@/lib/search/handlers";
 import { recordPickedEntry, recordRecentQuery, loadRecentQueries } from "@/lib/search/history";
 import { getSearchEntries } from "@/lib/search/registry";
 import { NEEDS_CONNECTED_DEVICE_REASON, resolveEntry } from "@/lib/search/requirements";
-import { openDoctorForOfflineControl } from "@/lib/connection/offlineControlGuard";
+import { openConnectionHelpForOfflineControl } from "@/lib/connection/offlineControlGuard";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { isSearchEntryShown } from "@/lib/appMode/searchVisibility";
 import { navigateToSearchTarget } from "@/lib/search/navigate";
@@ -260,7 +260,7 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
   const activate = useCallback(
     async (resolved: ResolvedSearchEntry) => {
       const { entry, enabled, remedyTarget, disabledReason } = resolved;
-      if (!enabled && disabledReason === NEEDS_CONNECTED_DEVICE_REASON && openDoctorForOfflineControl()) {
+      if (!enabled && disabledReason === NEEDS_CONNECTED_DEVICE_REASON && openConnectionHelpForOfflineControl()) {
         close();
         return;
       }

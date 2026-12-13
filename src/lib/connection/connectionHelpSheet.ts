@@ -7,44 +7,44 @@
  */
 
 import { useSyncExternalStore } from "react";
-import type { SituationId } from "@/lib/connection/connectionDoctor";
+import type { SituationId } from "@/lib/connection/connectionHelp";
 
-export type ConnectionDoctorSheetState = Readonly<{
+export type ConnectionHelpSheetState = Readonly<{
   open: boolean;
   /** Shown instead of the diagnosed situation, for callers that already know what went wrong. */
   situation: SituationId | null;
 }>;
 
-const CLOSED: ConnectionDoctorSheetState = { open: false, situation: null };
+const CLOSED: ConnectionHelpSheetState = { open: false, situation: null };
 
-let state: ConnectionDoctorSheetState = CLOSED;
+let state: ConnectionHelpSheetState = CLOSED;
 const listeners = new Set<() => void>();
 
-const publish = (next: ConnectionDoctorSheetState) => {
+const publish = (next: ConnectionHelpSheetState) => {
   state = next;
   listeners.forEach((listener) => listener());
 };
 
-export const getConnectionDoctorSheet = () => state;
+export const getConnectionHelpSheet = () => state;
 
-export const subscribeConnectionDoctorSheet = (listener: () => void) => {
+export const subscribeConnectionHelpSheet = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 };
 
-export const openConnectionDoctor = (situationOverride?: SituationId) =>
+export const openConnectionHelp = (situationOverride?: SituationId) =>
   publish({ open: true, situation: situationOverride ?? null });
 
-export const closeConnectionDoctor = () => {
+export const closeConnectionHelp = () => {
   if (state.open) publish(CLOSED);
 };
 
-export const useConnectionDoctorSheet = () =>
-  useSyncExternalStore(subscribeConnectionDoctorSheet, getConnectionDoctorSheet, getConnectionDoctorSheet);
+export const useConnectionHelpSheet = () =>
+  useSyncExternalStore(subscribeConnectionHelpSheet, getConnectionHelpSheet, getConnectionHelpSheet);
 
-export const resetConnectionDoctorSheetForTests = () => {
+export const resetConnectionHelpSheetForTests = () => {
   state = CLOSED;
   listeners.clear();
 };

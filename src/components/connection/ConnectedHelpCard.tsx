@@ -8,22 +8,26 @@
 
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { UNSAFE_NavigationContext } from "react-router-dom";
-import { ConnectionDoctorCard, type ConnectionDoctorCardProps } from "@/components/connection/ConnectionDoctorCard";
+import { ConnectionHelpCard, type ConnectionHelpCardProps } from "@/components/connection/ConnectionHelpCard";
 import { variant } from "@/generated/variant";
-import { useConnectionDoctor, type ConnectionDoctorOptions } from "@/hooks/useConnectionDoctor";
-import type { ConnectionFacts, SituationId } from "@/lib/connection/connectionDoctor";
-import { runDoctorAction } from "@/lib/connection/connectionDoctorActions";
-import { getDoctorCopy, SETUP_WATCH_WAITING, type DoctorActionId } from "@/lib/connection/connectionDoctorCopy";
-import { getDoctorState, subscribeDoctorState } from "@/lib/connection/doctorState";
+import { useConnectionHelp, type ConnectionHelpOptions } from "@/hooks/useConnectionHelp";
+import type { ConnectionFacts, SituationId } from "@/lib/connection/connectionHelp";
+import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
+import {
+  getConnectionHelpCopy,
+  SETUP_WATCH_WAITING,
+  type ConnectionHelpActionId,
+} from "@/lib/connection/connectionHelpCopy";
+import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
 import { isSetupWatchSituation } from "@/hooks/useSetupWatch";
 
-export type ConnectedDoctorCardProps = Pick<
-  ConnectionDoctorCardProps,
+export type ConnectedHelpCardProps = Pick<
+  ConnectionHelpCardProps,
   "waiting" | "testIdPrefix" | "showAllGood" | "showTitle" | "className"
 > & {
   /** Shown in place of the diagnosed situation. */
   situation?: SituationId;
-  options?: ConnectionDoctorOptions;
+  options?: ConnectionHelpOptions;
   /** Shown when nothing is diagnosed, for a surface that already knows the C64 did not answer. */
   fallback?: SituationId;
   /** The card renders only for these diagnosed situations. */
@@ -34,7 +38,7 @@ export type ConnectedDoctorCardProps = Pick<
 };
 
 const copyForSituation = (situation: SituationId, facts: ConnectionFacts) =>
-  getDoctorCopy(situation, {
+  getConnectionHelpCopy(situation, {
     variant: variant.appId,
     platform: facts.platform,
     family: facts.deviceFamily,
@@ -42,15 +46,21 @@ const copyForSituation = (situation: SituationId, facts: ConnectionFacts) =>
   });
 
 /** The diagnosed situation and its words, or the words of `override` when a caller already knows what went wrong. */
-export const useDoctorView = (override?: SituationId, options?: ConnectionDoctorOptions, fallback?: SituationId) => {
-  const doctor = useConnectionDoctor(options);
-  const situation = override ?? (doctor.diagnosis.id === "all-good" ? fallback : undefined) ?? doctor.diagnosis.id;
-  const copy = situation === doctor.diagnosis.id ? doctor.copy : copyForSituation(situation, doctor.facts);
-  return { diagnosed: doctor.diagnosis.id, situation, copy };
+export const useConnectionHelpView = (
+  override?: SituationId,
+  options?: ConnectionHelpOptions,
+  fallback?: SituationId,
+) => {
+  const connectionHelp = useConnectionHelp(options);
+  const situation =
+    override ?? (connectionHelp.diagnosis.id === "all-good" ? fallback : undefined) ?? connectionHelp.diagnosis.id;
+  const copy =
+    situation === connectionHelp.diagnosis.id ? connectionHelp.copy : copyForSituation(situation, connectionHelp.facts);
+  return { diagnosed: connectionHelp.diagnosis.id, situation, copy };
 };
 
 /** The card for the situation the app is in right now, wired to the shared action handler. */
-export function ConnectedDoctorCard({
+export function ConnectedHelpCard({
   situation: override,
   options,
   fallback,
@@ -59,18 +69,18 @@ export function ConnectedDoctorCard({
   retry,
   enterAddress,
   ...cardProps
-}: ConnectedDoctorCardProps) {
-  const { diagnosed, situation, copy } = useDoctorView(override, options, fallback);
+}: ConnectedHelpCardProps) {
+  const { diagnosed, situation, copy } = useConnectionHelpView(override, options, fallback);
   const setupWatching = useSyncExternalStore(
-    subscribeDoctorState,
-    () => getDoctorState().setupWatching,
-    () => getDoctorState().setupWatching,
+    subscribeConnectionHelpState,
+    () => getConnectionHelpState().setupWatching,
+    () => getConnectionHelpState().setupWatching,
   );
   const navigation = useContext(UNSAFE_NavigationContext);
   const navigate = useCallback((path: string) => navigation?.navigator.push(path), [navigation]);
   const onAction = useCallback(
-    (actionId: DoctorActionId) => {
-      void runDoctorAction(actionId, {
+    (actionId: ConnectionHelpActionId) => {
+      void runConnectionHelpAction(actionId, {
         situation,
         close,
         retry,
@@ -83,7 +93,5 @@ export function ConnectedDoctorCard({
   if (only && !only.includes(diagnosed)) return null;
   const waiting =
     cardProps.waiting ?? (setupWatching && isSetupWatchSituation(situation) ? SETUP_WATCH_WAITING : undefined);
-  return (
-    <ConnectionDoctorCard situation={situation} copy={copy} onAction={onAction} {...cardProps} waiting={waiting} />
-  );
+  return <ConnectionHelpCard situation={situation} copy={copy} onAction={onAction} {...cardProps} waiting={waiting} />;
 }

@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { diagnoseConnection, type ConnectionFacts, type SituationId } from "@/lib/connection/connectionDoctor";
+import { diagnoseConnection, type ConnectionFacts, type SituationId } from "@/lib/connection/connectionHelp";
 
 type Row = [label: string, facts: Partial<ConnectionFacts>, id: SituationId, likely: SituationId[]];
 

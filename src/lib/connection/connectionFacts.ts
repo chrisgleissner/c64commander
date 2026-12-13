@@ -16,7 +16,7 @@ import type {
   RepairConsent,
   ServiceProbe,
   StreamStartOutcome,
-} from "@/lib/connection/connectionDoctor";
+} from "@/lib/connection/connectionHelp";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { inferConnectedDeviceCode } from "@/lib/diagnostics/targetDisplayMapper";
 import { isHostResolveError } from "@/lib/streams/unicastStart";

@@ -8,7 +8,7 @@
 
 import fs from "node:fs/promises";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { getDoctorState, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { transportUserMessage } from "@/lib/c64api/transportErrors";
 import {
   reportUserError,
@@ -23,7 +23,7 @@ import { addErrorLog, addLog } from "@/lib/logging";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import { updateDeviceConnectionState } from "@/lib/deviceInteraction/deviceStateStore";
-import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 
 // Mock dependencies
 vi.mock("@/hooks/use-toast", () => ({
@@ -603,8 +603,8 @@ describe("uiErrors", () => {
       );
     });
 
-    it("tells the connection doctor about a route the C64 does not have, but not about a missing file", () => {
-      resetDoctorStateForTests();
+    it("tells connection help about a route the C64 does not have, but not about a missing file", () => {
+      resetConnectionHelpStateForTests();
       const missingFile = Object.assign(new Error("HTTP 404"), { c64uHttpStatus: 404, c64uResponseBodyIsJson: true });
       reportUserError({
         operation: "DISK_MOUNT",
@@ -612,7 +612,7 @@ describe("uiErrors", () => {
         description: missingFile.message,
         error: missingFile,
       });
-      expect(getDoctorState().routeError).toBeUndefined();
+      expect(getConnectionHelpState().routeError).toBeUndefined();
 
       const missingRoute = Object.assign(new Error("HTTP 404"), { c64uHttpStatus: 404 });
       reportUserError({
@@ -621,7 +621,7 @@ describe("uiErrors", () => {
         description: missingRoute.message,
         error: missingRoute,
       });
-      expect(getDoctorState().routeError).toBe(missingRoute);
+      expect(getConnectionHelpState().routeError).toBe(missingRoute);
     });
 
     it("leaves a description that is not a device failure as written", () => {
@@ -661,8 +661,8 @@ describe("uiErrors", () => {
       expect(toast).toHaveBeenCalledTimes(2);
     });
 
-    it("gives the offline notice a Show me how action that opens the connection doctor", () => {
-      resetConnectionDoctorSheetForTests();
+    it("gives the offline notice a Show me how action that opens connection help", () => {
+      resetConnectionHelpSheetForTests();
       goOffline();
 
       reportUserError({
@@ -676,11 +676,11 @@ describe("uiErrors", () => {
       };
       expect(action.props.altText).toBe("Show me how");
       expect(action.props.children).toBe("Show me how");
-      expect(getConnectionDoctorSheet().open).toBe(false);
+      expect(getConnectionHelpSheet().open).toBe(false);
 
       action.props.onClick();
 
-      expect(getConnectionDoctorSheet()).toEqual({ open: true, situation: null });
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
     });
 
     it("keeps reporting a failure that is not about reaching the device as an error", () => {

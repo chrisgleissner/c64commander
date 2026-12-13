@@ -7,20 +7,20 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { deriveConnectionDoctor, resolveDoctorPlatform } from "@/hooks/useConnectionDoctor";
+import { deriveConnectionHelp, resolveConnectionHelpPlatform } from "@/hooks/useConnectionHelp";
 import {
-  getDoctorState,
+  getConnectionHelpState,
   recordManualHost,
   recordNetworkServices,
   recordProbeOutcome,
   recordStreamStartResult,
-  resetDoctorStateForTests,
-} from "@/lib/connection/doctorState";
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 
-const derive = (overrides: Partial<Parameters<typeof deriveConnectionDoctor>[0]> = {}, variantId = "c64commander") =>
-  deriveConnectionDoctor(
+const derive = (overrides: Partial<Parameters<typeof deriveConnectionHelp>[0]> = {}, variantId = "c64commander") =>
+  deriveConnectionHelp(
     {
-      doctor: getDoctorState(),
+      connectionHelp: getConnectionHelpState(),
       connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null },
       savedDevices: [],
       selectedHost: "c64u",
@@ -38,8 +38,8 @@ const noCable = Object.assign(new Error("HTTP 500"), {
   c64uFirmwareErrors: ["No Operational Network Interface"],
 });
 
-describe("deriveConnectionDoctor", () => {
-  beforeEach(() => resetDoctorStateForTests());
+describe("deriveConnectionHelp", () => {
+  beforeEach(() => resetConnectionHelpStateForTests());
 
   it("diagnoses the selected host from its recorded probe outcome", () => {
     recordProbeOutcome("C64U", "refused", null);
@@ -54,7 +54,7 @@ describe("deriveConnectionDoctor", () => {
   it("prefers a host the user typed over the selected device", () => {
     recordProbeOutcome("192.168.1.1", "not-ultimate", null);
     recordManualHost("192.168.1.1");
-    const result = derive({ doctor: getDoctorState() });
+    const result = derive({ connectionHelp: getConnectionHelpState() });
     expect(result.diagnosis.id).toBe("address-not-a-c64");
     expect(result.copy.lead).toContain("192.168.1.1");
   });
@@ -81,33 +81,34 @@ describe("deriveConnectionDoctor", () => {
   it("reads a stream start failure only when asked to", () => {
     recordStreamStartResult(noCable);
     const connection = { state: "REAL_CONNECTED" as const, deviceInfo: { product: "C64 Ultimate" } as never };
-    expect(derive({ doctor: getDoctorState(), connection }).diagnosis.id).toBe("all-good");
-    expect(derive({ doctor: getDoctorState(), connection, options: { includeStreamStart: true } }).diagnosis.id).toBe(
-      "live-view-needs-cable",
-    );
+    expect(derive({ connectionHelp: getConnectionHelpState(), connection }).diagnosis.id).toBe("all-good");
+    expect(
+      derive({ connectionHelp: getConnectionHelpState(), connection, options: { includeStreamStart: true } }).diagnosis
+        .id,
+    ).toBe("live-view-needs-cable");
   });
 
   it("knows a saved device that answered before", () => {
     recordProbeOutcome("c64u", "timeout", null);
     const savedDevices = [{ host: "c64u", httpPort: 80, lastSuccessfulConnectionAt: "2026-12-01T10:00:00.000Z" }];
-    expect(derive({ doctor: getDoctorState(), savedDevices }).diagnosis.id).toBe("c64-off-or-moved");
+    expect(derive({ connectionHelp: getConnectionHelpState(), savedDevices }).diagnosis.id).toBe("c64-off-or-moved");
   });
 
   it("words the copy for the keypad edition", () => {
     recordProbeOutcome("c64u", "timeout", null);
-    expect(derive({ doctor: getDoctorState() }, "c64u-remote").copy.steps[0]).toBe(
+    expect(derive({ connectionHelp: getConnectionHelpState() }, "c64u-remote").copy.steps[0]).toBe(
       "On your C64, hold C= and press RESTORE.",
     );
   });
 });
 
-describe("resolveDoctorPlatform", () => {
+describe("resolveConnectionHelpPlatform", () => {
   it.each([
     ["android", "android"],
     ["ios", "ios"],
     ["web", "web"],
     ["electron", "web"],
   ])("maps %s to %s", (platform, expected) => {
-    expect(resolveDoctorPlatform(platform)).toBe(expected);
+    expect(resolveConnectionHelpPlatform(platform)).toBe(expected);
   });
 });

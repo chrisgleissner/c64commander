@@ -12,7 +12,7 @@ import { InteractionCancelledError } from "@/lib/deviceInteraction/interactionSc
 const addLog = vi.fn();
 vi.mock("@/lib/logging", () => ({ addLog: (...args: unknown[]) => addLog(...args) }));
 
-import { getNetworkServices, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { getNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 
 const networkSettings = (values: Record<string, string>) => ({
@@ -38,7 +38,7 @@ const journeyLogs = () => addLog.mock.calls.filter(([, message]) => message === 
 describe("takeDeviceSnapshot", () => {
   beforeEach(() => {
     addLog.mockReset();
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
   });
 
   it("reads the five services once and records them for the host", async () => {

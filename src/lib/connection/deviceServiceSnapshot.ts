@@ -11,7 +11,7 @@ import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { extractConfigValue } from "@/lib/config/configValueExtractor";
 import { getConfigCategoryItems } from "@/lib/config/validateConfigWrite";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
-import { getNetworkServices, recordNetworkServices, type NetworkServices } from "@/lib/connection/doctorState";
+import { getNetworkServices, recordNetworkServices, type NetworkServices } from "@/lib/connection/connectionHelpState";
 
 const NETWORK_SETTINGS = "Network Settings";
 const SERVICE_ITEMS: Record<keyof NetworkServices, string> = {
@@ -35,7 +35,7 @@ const sameServices = (a: NetworkServices | null, b: NetworkServices) =>
   a !== null && (Object.keys(b) as (keyof NetworkServices)[]).every((key) => a[key] === b[key]);
 
 /**
- * Reads which network services a freshly connected device has on, for the connection doctor and
+ * Reads which network services a freshly connected device has on, for connection help and
  * the setup journey. Only booleans leave this function: the category also carries the network
  * password, in plain text.
  */

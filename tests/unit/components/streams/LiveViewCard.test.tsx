@@ -10,7 +10,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { openAllCards, resetCardMemory } from "../../helpers/cards";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveViewCard } from "@/components/streams/LiveViewCard";
-import { recordStreamStartResult, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { recordStreamStartResult, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
 const mirror = vi.hoisted(() => ({ state: { video: { state: "off" }, audio: { state: "off" } } }));
 
@@ -45,7 +45,7 @@ vi.mock("@/components/streams/AvSyncPanel", () => ({
 
 describe("LiveViewCard", () => {
   beforeEach(() => {
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
     resetCardMemory();
     mirror.state = { video: { state: "off" }, audio: { state: "off" } };
   });
@@ -72,16 +72,16 @@ describe("LiveViewCard", () => {
     render(<LiveViewCard />);
     openAllCards();
 
-    expect(screen.getByTestId("live-view-connection-doctor-card")).toHaveAttribute(
+    expect(screen.getByTestId("live-view-connection-help-card")).toHaveAttribute(
       "data-situation",
       "live-view-needs-cable",
     );
   });
 
-  it("shows no doctor card while the feeds are healthy", () => {
+  it("shows no connection help card while the feeds are healthy", () => {
     render(<LiveViewCard />);
     openAllCards();
-    expect(screen.queryByTestId("live-view-connection-doctor-card")).toBeNull();
+    expect(screen.queryByTestId("live-view-connection-help-card")).toBeNull();
   });
 
   it("mounts the Stats panel while a stream is live", () => {

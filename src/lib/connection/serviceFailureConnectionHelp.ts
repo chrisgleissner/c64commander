@@ -8,8 +8,8 @@
 
 import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
-import { getDoctorState } from "@/lib/connection/doctorState";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
+import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
 
 export type DeviceService = "ftp" | "telnet";
 
@@ -32,14 +32,14 @@ const shownFor = new Set<string>();
  * while a repair is checking the port it just switched on.
  */
 export const noteServiceFailure = (service: DeviceService, intent: string | undefined, error: unknown) => {
-  if (intent !== "user" || getDoctorState().repairing || !isConnectFailure(error)) return;
+  if (intent !== "user" || getConnectionHelpState().repairing || !isConnectFailure(error)) return;
   const { uniqueId } = getConnectedDeviceIdentity();
   if (!uniqueId) return;
   const key = `${uniqueId}:${service}`;
   if (shownFor.has(key)) return;
   shownFor.add(key);
   logSetupJourney("info", "Connection setup", { step: "service-unavailable", service });
-  openConnectionDoctor(service === "ftp" ? "file-access-off" : "menu-access-off");
+  openConnectionHelp(service === "ftp" ? "file-access-off" : "menu-access-off");
 };
 
-export const resetServiceFailureDoctorForTests = () => shownFor.clear();
+export const resetServiceFailureConnectionHelpForTests = () => shownFor.clear();

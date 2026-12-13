@@ -16,7 +16,7 @@ import { KEY_SELECTED_ATTRIBUTE as SELECTED, enableKeypad, ringFocus } from "./f
 import { TAB_ROUTES } from "../src/lib/navigation/tabRoutes";
 import { installAudioFxMock } from "./audioFxMock";
 import { PLAYBACK_SESSION_KEY, SHARED_PLAYLIST_STORAGE_KEY } from "../src/pages/playFiles/playFilesUtils";
-import { applyOfflineMode, holdDeviceSearch, seedOfflineApp } from "./connectionDoctorHarness";
+import { applyOfflineMode, holdDeviceSearch, seedOfflineApp } from "./connectionHelpHarness";
 
 /**
  * The app driven by keys alone, on the smallest screen it supports.
@@ -1217,8 +1217,8 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
   });
 });
 
-/** The doctor card actions the app has run, read from the log it persists to local storage. */
-const loggedDoctorActions = (page: Page) =>
+/** The connection help card actions the app has run, read from the log it persists to local storage. */
+const loggedConnectionHelpActions = (page: Page) =>
   page.evaluate(() => {
     const entries = JSON.parse(localStorage.getItem("c64u_app_logs") ?? "[]") as Array<{
       message: string;
@@ -1239,7 +1239,7 @@ const expectReachedAndVisible = async (page: Page, button: Locator, label: strin
   expect(box!.y + box!.height, `${label} sits under the guidance bar`).toBeLessThanOrEqual(await guidanceBarTop(page));
 };
 
-test.describe("Keypad-only navigation of the connection doctor", () => {
+test.describe("Keypad-only navigation of connection help", () => {
   let server: Awaited<ReturnType<typeof createMockC64Server>>;
 
   test.beforeEach(async ({ page }, testInfo) => {
@@ -1258,7 +1258,7 @@ test.describe("Keypad-only navigation of the connection doctor", () => {
     await server.close();
   });
 
-  test("the keypad reaches both doctor buttons on Home while offline, each on screen, and OK acts on the primary @layout", async ({
+  test("the keypad reaches both connection help buttons on Home while offline, each on screen, and OK acts on the primary @layout", async ({
     page,
   }) => {
     await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
@@ -1268,40 +1268,40 @@ test.describe("Keypad-only navigation of the connection doctor", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("startup-device-discovery-dismiss")).toBeHidden();
 
-    const card = page.getByTestId("home-connection-doctor-card");
+    const card = page.getByTestId("home-connection-help-card");
     await expect(card).toHaveAttribute("data-situation", "c64-not-answering", { timeout: 30_000 });
-    const primary = card.getByTestId("home-connection-doctor-primary");
-    const secondary = card.getByTestId("home-connection-doctor-secondary");
+    const primary = card.getByTestId("home-connection-help-primary");
+    const secondary = card.getByTestId("home-connection-help-secondary");
 
-    await expectReachedAndVisible(page, primary, "the Home doctor primary button");
+    await expectReachedAndVisible(page, primary, "the Home connection help primary button");
     await page.keyboard.press("Enter");
     await expect
-      .poll(() => loggedDoctorActions(page), { message: "OK on the primary button did not run its action" })
+      .poll(() => loggedConnectionHelpActions(page), { message: "OK on the primary button did not run its action" })
       .toContain("retry@c64-not-answering");
 
-    await expectReachedAndVisible(page, secondary, "the Home doctor secondary button");
+    await expectReachedAndVisible(page, secondary, "the Home connection help secondary button");
   });
 
-  test("the keypad reaches both doctor buttons in the startup dialog and OK on the secondary opens the address field @layout", async ({
+  test("the keypad reaches both connection help buttons in the startup dialog and OK on the secondary opens the address field @layout", async ({
     page,
   }) => {
     await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await settle(page);
-    const card = page.getByTestId("startup-connection-doctor-card");
+    const card = page.getByTestId("startup-connection-help-card");
     await expect(card).toHaveAttribute("data-situation", "c64-not-answering", { timeout: 30_000 });
-    const primary = card.getByTestId("startup-connection-doctor-primary");
-    const secondary = card.getByTestId("startup-connection-doctor-secondary");
+    const primary = card.getByTestId("startup-connection-help-primary");
+    const secondary = card.getByTestId("startup-connection-help-secondary");
 
-    await expectReachedAndVisible(page, primary, "the startup dialog doctor primary button");
-    await expectReachedAndVisible(page, secondary, "the startup dialog doctor secondary button");
+    await expectReachedAndVisible(page, primary, "the startup dialog connection help primary button");
+    await expectReachedAndVisible(page, secondary, "the startup dialog connection help secondary button");
     await page.keyboard.press("Enter");
     await expect
-      .poll(() => loggedDoctorActions(page), { message: "OK on the secondary button did not run its action" })
+      .poll(() => loggedConnectionHelpActions(page), { message: "OK on the secondary button did not run its action" })
       .toContain("enter-address@c64-not-answering");
   });
 
-  test("the keypad opens the doctor sheet from the setup hint and reaches both sheet buttons, each on screen @layout", async ({
+  test("the keypad opens the connection help sheet from the setup hint and reaches both sheet buttons, each on screen @layout", async ({
     page,
   }) => {
     await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
@@ -1309,20 +1309,22 @@ test.describe("Keypad-only navigation of the connection doctor", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await settle(page);
 
-    const hint = page.getByTestId("connection-doctor-setup-hint");
+    const hint = page.getByTestId("connection-help-setup-hint");
     await expect(hint).toBeVisible({ timeout: 30_000 });
     await expectReachedAndVisible(page, hint, "the setup hint button");
     await page.keyboard.press("Enter");
-    const sheet = page.getByTestId("connection-doctor-sheet");
+    const sheet = page.getByTestId("connection-help-sheet");
     await expect(sheet).toBeVisible();
     await waitForAnimations(page);
 
-    const primary = sheet.getByTestId("connection-doctor-primary");
-    const secondary = sheet.getByTestId("connection-doctor-secondary");
+    const primary = sheet.getByTestId("connection-help-primary");
+    const secondary = sheet.getByTestId("connection-help-secondary");
     await expectReachedAndVisible(page, primary, "the sheet primary button");
     await page.keyboard.press("Enter");
     await expect
-      .poll(() => loggedDoctorActions(page), { message: "OK on the sheet primary button did not run its action" })
+      .poll(() => loggedConnectionHelpActions(page), {
+        message: "OK on the sheet primary button did not run its action",
+      })
       .toContain("retry@c64-not-answering");
     await expectReachedAndVisible(page, secondary, "the sheet secondary button");
     releaseSearch();

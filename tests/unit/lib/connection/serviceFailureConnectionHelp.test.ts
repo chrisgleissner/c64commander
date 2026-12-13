@@ -8,15 +8,18 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const openConnectionDoctor = vi.fn();
-vi.mock("@/lib/connection/connectionDoctorSheet", () => ({
-  openConnectionDoctor: (...args: unknown[]) => openConnectionDoctor(...args),
+const openConnectionHelp = vi.fn();
+vi.mock("@/lib/connection/connectionHelpSheet", () => ({
+  openConnectionHelp: (...args: unknown[]) => openConnectionHelp(...args),
 }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
-import { recordRepairing, resetDoctorStateForTests } from "@/lib/connection/doctorState";
-import { noteServiceFailure, resetServiceFailureDoctorForTests } from "@/lib/connection/serviceFailureDoctor";
+import { recordRepairing, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import {
+  noteServiceFailure,
+  resetServiceFailureConnectionHelpForTests,
+} from "@/lib/connection/serviceFailureConnectionHelp";
 import { TelnetError } from "@/lib/telnet/telnetTypes";
 
 const connectTo = (uniqueId: string | null) =>
@@ -26,30 +29,30 @@ const connectTo = (uniqueId: string | null) =>
 
 describe("noteServiceFailure", () => {
   beforeEach(() => {
-    openConnectionDoctor.mockClear();
-    resetDoctorStateForTests();
-    resetServiceFailureDoctorForTests();
+    openConnectionHelp.mockClear();
+    resetConnectionHelpStateForTests();
+    resetServiceFailureConnectionHelpForTests();
     connectTo("38C1BA");
   });
 
   it("opens the file access card when a file action cannot connect", () => {
     noteServiceFailure("ftp", "user", new Error("Failed to connect to /192.168.1.13:21"));
-    expect(openConnectionDoctor).toHaveBeenCalledWith("file-access-off");
+    expect(openConnectionHelp).toHaveBeenCalledWith("file-access-off");
   });
 
   it("opens the menu access card for a Telnet connection failure", () => {
     noteServiceFailure("telnet", "user", new TelnetError("no session", "CONNECTION_FAILED"));
-    expect(openConnectionDoctor).toHaveBeenCalledWith("menu-access-off");
+    expect(openConnectionHelp).toHaveBeenCalledWith("menu-access-off");
   });
 
   it("shows each card once per C64, and again for another C64", () => {
     const refused = new Error("Connection refused");
     noteServiceFailure("ftp", "user", refused);
     noteServiceFailure("ftp", "user", refused);
-    expect(openConnectionDoctor).toHaveBeenCalledTimes(1);
+    expect(openConnectionHelp).toHaveBeenCalledTimes(1);
     connectTo("5D0464");
     noteServiceFailure("ftp", "user", refused);
-    expect(openConnectionDoctor).toHaveBeenCalledTimes(2);
+    expect(openConnectionHelp).toHaveBeenCalledTimes(2);
   });
 
   it("stays out of background work, other failures, a repair in progress and a C64 that is not connected", () => {
@@ -61,6 +64,6 @@ describe("noteServiceFailure", () => {
     recordRepairing(false);
     connectTo(null);
     noteServiceFailure("ftp", "user", refused);
-    expect(openConnectionDoctor).not.toHaveBeenCalled();
+    expect(openConnectionHelp).not.toHaveBeenCalled();
   });
 });

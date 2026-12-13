@@ -10,7 +10,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HealthCheckDetailView } from "@/components/diagnostics/HealthCheckDetailView";
-import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import {
   resetHealthCheckProbeStates,
   resetHealthCheckStateSnapshot,
@@ -500,9 +500,9 @@ describe("HealthCheckDetailView", () => {
     });
   });
   describe("how to fix", () => {
-    beforeEach(() => resetConnectionDoctorSheetForTests());
+    beforeEach(() => resetConnectionHelpSheetForTests());
 
-    it("offers it on a failed probe and opens the doctor sheet", () => {
+    it("offers it on a failed probe and opens the connection help sheet", () => {
       const result = makeResult();
       result.probes.FTP = makeProbe("FTP", "Fail", 42, "Connection refused");
       render(<HealthCheckDetailView result={result} />);
@@ -510,7 +510,7 @@ describe("HealthCheckDetailView", () => {
       fireEvent.click(screen.getByTestId("health-check-how-to-fix-ftp"));
 
       expect(screen.getByTestId("health-check-how-to-fix-ftp")).toHaveTextContent("How to fix");
-      expect(getConnectionDoctorSheet().open).toBe(true);
+      expect(getConnectionHelpSheet().open).toBe(true);
     });
 
     it("offers it only on the failed rows", () => {

@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { ConnectedDoctorCard, useDoctorView } from "@/components/connection/ConnectedDoctorCard";
+import { ConnectedHelpCard, useConnectionHelpView } from "@/components/connection/ConnectedHelpCard";
 import {
   AppSheet,
   AppSheetBody,
@@ -15,20 +15,20 @@ import {
   AppSheetHeader,
   AppSheetTitle,
 } from "@/components/ui/app-surface";
-import { closeConnectionDoctor, useConnectionDoctorSheet } from "@/lib/connection/connectionDoctorSheet";
+import { closeConnectionHelp, useConnectionHelpSheet } from "@/lib/connection/connectionHelpSheet";
 
-function DoctorSheetBody({ situation }: { situation: ReturnType<typeof useConnectionDoctorSheet>["situation"] }) {
-  const { copy } = useDoctorView(situation ?? undefined);
+function ConnectionHelpSheetBody({ situation }: { situation: ReturnType<typeof useConnectionHelpSheet>["situation"] }) {
+  const { copy } = useConnectionHelpView(situation ?? undefined);
   return (
     <>
       <AppSheetHeader>
-        <AppSheetTitle data-testid="connection-doctor-sheet-title">{copy.title}</AppSheetTitle>
+        <AppSheetTitle data-testid="connection-help-sheet-title">{copy.title}</AppSheetTitle>
         <AppSheetDescription className="sr-only">{copy.lead}</AppSheetDescription>
       </AppSheetHeader>
       <AppSheetBody className="px-4 py-4">
-        <ConnectedDoctorCard
+        <ConnectedHelpCard
           situation={situation ?? undefined}
-          close={closeConnectionDoctor}
+          close={closeConnectionHelp}
           showAllGood
           showTitle={false}
         />
@@ -38,12 +38,12 @@ function DoctorSheetBody({ situation }: { situation: ReturnType<typeof useConnec
 }
 
 /** The one app-level sheet that every "show me how" button opens. */
-export function ConnectionDoctorSheet() {
-  const { open, situation } = useConnectionDoctorSheet();
+export function ConnectionHelpSheet() {
+  const { open, situation } = useConnectionHelpSheet();
   return (
-    <AppSheet open={open} onOpenChange={(next) => !next && closeConnectionDoctor()}>
-      <AppSheetContent data-testid="connection-doctor-sheet">
-        {open ? <DoctorSheetBody situation={situation} /> : null}
+    <AppSheet open={open} onOpenChange={(next) => !next && closeConnectionHelp()}>
+      <AppSheetContent data-testid="connection-help-sheet">
+        {open ? <ConnectionHelpSheetBody situation={situation} /> : null}
       </AppSheetContent>
     </AppSheet>
   );

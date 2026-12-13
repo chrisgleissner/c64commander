@@ -9,58 +9,58 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  closeConnectionDoctor,
-  getConnectionDoctorSheet,
-  openConnectionDoctor,
-  resetConnectionDoctorSheetForTests,
-  subscribeConnectionDoctorSheet,
-  useConnectionDoctorSheet,
-} from "@/lib/connection/connectionDoctorSheet";
+  closeConnectionHelp,
+  getConnectionHelpSheet,
+  openConnectionHelp,
+  resetConnectionHelpSheetForTests,
+  subscribeConnectionHelpSheet,
+  useConnectionHelpSheet,
+} from "@/lib/connection/connectionHelpSheet";
 
-describe("connectionDoctorSheet", () => {
-  beforeEach(() => resetConnectionDoctorSheetForTests());
+describe("connectionHelpSheet", () => {
+  beforeEach(() => resetConnectionHelpSheetForTests());
 
   it("starts closed with no situation", () => {
-    expect(getConnectionDoctorSheet()).toEqual({ open: false, situation: null });
+    expect(getConnectionHelpSheet()).toEqual({ open: false, situation: null });
   });
 
   it("opens on the diagnosed situation by default", () => {
-    openConnectionDoctor();
-    expect(getConnectionDoctorSheet()).toEqual({ open: true, situation: null });
+    openConnectionHelp();
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
   });
 
   it("opens on the situation the caller names", () => {
-    openConnectionDoctor("c64-not-answering");
-    expect(getConnectionDoctorSheet()).toEqual({ open: true, situation: "c64-not-answering" });
+    openConnectionHelp("c64-not-answering");
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "c64-not-answering" });
   });
 
   it("forgets the situation when it closes, so the next open starts from the diagnosis", () => {
-    openConnectionDoctor("c64-not-answering");
-    closeConnectionDoctor();
-    openConnectionDoctor();
-    expect(getConnectionDoctorSheet().situation).toBeNull();
+    openConnectionHelp("c64-not-answering");
+    closeConnectionHelp();
+    openConnectionHelp();
+    expect(getConnectionHelpSheet().situation).toBeNull();
   });
 
   it("notifies subscribers on open and close, and not on a close that changes nothing", () => {
     const listener = vi.fn();
-    const unsubscribe = subscribeConnectionDoctorSheet(listener);
+    const unsubscribe = subscribeConnectionHelpSheet(listener);
 
-    closeConnectionDoctor();
+    closeConnectionHelp();
     expect(listener).not.toHaveBeenCalled();
-    openConnectionDoctor();
-    closeConnectionDoctor();
+    openConnectionHelp();
+    closeConnectionHelp();
     expect(listener).toHaveBeenCalledTimes(2);
 
     unsubscribe();
-    openConnectionDoctor();
+    openConnectionHelp();
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it("re-renders a component that reads the sheet", () => {
-    const { result } = renderHook(() => useConnectionDoctorSheet());
+    const { result } = renderHook(() => useConnectionHelpSheet());
     expect(result.current.open).toBe(false);
 
-    act(() => openConnectionDoctor("password-needed"));
+    act(() => openConnectionHelp("password-needed"));
 
     expect(result.current).toEqual({ open: true, situation: "password-needed" });
   });

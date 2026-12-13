@@ -26,8 +26,8 @@ import { AvMirrorGovernorDriver } from "@/components/streams/AvMirrorGovernorDri
 import { LocalSidModelDriver } from "@/components/playback/LocalSidModelDriver";
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
-import { ConnectionDoctorAutomation } from "@/components/connection/ConnectionDoctorAutomation";
-import { ConnectionDoctorSheet } from "@/components/connection/ConnectionDoctorSheet";
+import { ConnectionHelpAutomation } from "@/components/connection/ConnectionHelpAutomation";
+import { ConnectionHelpSheet } from "@/components/connection/ConnectionHelpSheet";
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
 import { RefreshControlProvider } from "@/hooks/useRefreshControl";
 import { addErrorLog, addLog } from "@/lib/logging";
@@ -375,8 +375,8 @@ const AppRoutes = () => {
             <ConnectionController />
             <DemoModeInterstitial />
             <DeviceDiscoveryInterstitial />
-            <ConnectionDoctorSheet />
-            <ConnectionDoctorAutomation />
+            <ConnectionHelpSheet />
+            <ConnectionHelpAutomation />
             <DeviceAuthChallengeDialog />
             <LightingStudioDialogHost />
             {coverageProbeEnabled && TestHeartbeat ? (

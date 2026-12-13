@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { resetDiagnosticsOverlayState, setDiagnosticsOverlayActive } from "@/lib/diagnostics/diagnosticsOverlayState";
@@ -41,7 +41,7 @@ describe("logSetupJourney", () => {
   });
 
   it("keeps the device snapshot step when it is taken while Diagnostics is open", async () => {
-    resetDoctorStateForTests();
+    resetConnectionHelpStateForTests();
     setDiagnosticsOverlayActive(true);
     const response = {
       "Network Settings": { "FTP File Service": "Disabled", "Telnet Remote Menu Service": "Enabled" },
