@@ -1,0 +1,97 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it } from "vitest";
+import { deriveConnectionDoctor, resolveDoctorPlatform } from "@/hooks/useConnectionDoctor";
+import {
+  getDoctorState,
+  recordManualHost,
+  recordProbeOutcome,
+  recordStreamStartResult,
+  resetDoctorStateForTests,
+} from "@/lib/connection/doctorState";
+
+const derive = (overrides: Partial<Parameters<typeof deriveConnectionDoctor>[0]> = {}, variantId = "c64commander") =>
+  deriveConnectionDoctor(
+    {
+      doctor: getDoctorState(),
+      connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null },
+      savedDevices: [],
+      selectedHost: "c64u",
+      platform: "android",
+      phoneNetwork: "wifi",
+      options: {},
+      ...overrides,
+    },
+    variantId,
+  );
+
+const noCable = Object.assign(new Error("HTTP 500"), {
+  c64uHttpStatus: 500,
+  c64uResponseBodyIsJson: true,
+  c64uFirmwareErrors: ["No Operational Network Interface"],
+});
+
+describe("deriveConnectionDoctor", () => {
+  beforeEach(() => resetDoctorStateForTests());
+
+  it("diagnoses the selected host from its recorded probe outcome", () => {
+    recordProbeOutcome("C64U", "refused", null);
+    expect(derive().diagnosis.id).toBe("c64-remote-control-off");
+  });
+
+  it("ignores a probe recorded for another host", () => {
+    recordProbeOutcome("192.0.2.77", "refused", null);
+    expect(derive().facts.restOutcome).toBeUndefined();
+  });
+
+  it("prefers a host the user typed over the selected device", () => {
+    recordProbeOutcome("192.168.1.1", "not-ultimate", null);
+    recordManualHost("192.168.1.1");
+    const result = derive({ doctor: getDoctorState() });
+    expect(result.diagnosis.id).toBe("address-not-a-c64");
+    expect(result.copy.lead).toContain("192.168.1.1");
+  });
+
+  it("treats a live connection as answering even before a probe was recorded", () => {
+    expect(derive({ connection: { state: "REAL_CONNECTED", deviceInfo: null } }).diagnosis.id).toBe("all-good");
+  });
+
+  it("reads a stream start failure only when asked to", () => {
+    recordStreamStartResult(noCable);
+    const connection = { state: "REAL_CONNECTED" as const, deviceInfo: { product: "C64 Ultimate" } as never };
+    expect(derive({ doctor: getDoctorState(), connection }).diagnosis.id).toBe("all-good");
+    expect(derive({ doctor: getDoctorState(), connection, options: { includeStreamStart: true } }).diagnosis.id).toBe(
+      "live-view-needs-cable",
+    );
+  });
+
+  it("knows a saved device that answered before", () => {
+    recordProbeOutcome("c64u", "timeout", null);
+    const savedDevices = [{ host: "c64u", httpPort: 80, lastSuccessfulConnectionAt: "2026-12-01T10:00:00.000Z" }];
+    expect(derive({ doctor: getDoctorState(), savedDevices }).diagnosis.id).toBe("c64-forgot-settings");
+  });
+
+  it("words the copy for the keypad edition", () => {
+    recordProbeOutcome("c64u", "timeout", null);
+    expect(derive({ doctor: getDoctorState() }, "c64u-remote").copy.steps[0]).toBe(
+      "On your C64, hold C= and press RESTORE.",
+    );
+  });
+});
+
+describe("resolveDoctorPlatform", () => {
+  it.each([
+    ["android", "android"],
+    ["ios", "ios"],
+    ["web", "web"],
+    ["electron", "web"],
+  ])("maps %s to %s", (platform, expected) => {
+    expect(resolveDoctorPlatform(platform)).toBe(expected);
+  });
+});

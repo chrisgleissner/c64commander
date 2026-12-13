@@ -1,0 +1,76 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
+
+/**
+ * What the connection doctor knows beyond the connection snapshot: how the last probe ended, what
+ * discovery found, and how the last stream start or route call failed. Each is recorded where it
+ * happens, so no caller has to pass it down.
+ */
+export type ProbeRecord = { outcome: RestProbeOutcome; product: string | null };
+
+export type DoctorState = Readonly<{
+  /** Keyed by lower-cased device host, so a sweep of other saved devices cannot overwrite the target. */
+  probes: Readonly<Record<string, ProbeRecord>>;
+  /** A host the user typed, which wins over the selected device until it connects. */
+  manualHost: string | null;
+  discovery: { ran: boolean; count: number };
+  streamStartError: unknown;
+  routeError: unknown;
+}>;
+
+const INITIAL_STATE: DoctorState = {
+  probes: {},
+  manualHost: null,
+  discovery: { ran: false, count: 0 },
+  streamStartError: undefined,
+  routeError: undefined,
+};
+
+let state: DoctorState = INITIAL_STATE;
+const listeners = new Set<() => void>();
+
+const update = (next: Partial<DoctorState>) => {
+  state = { ...state, ...next };
+  listeners.forEach((listener) => listener());
+};
+
+export const getDoctorState = () => state;
+
+export const subscribeDoctorState = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+const probeKey = (host: string) => host.trim().toLowerCase();
+
+export const getProbeRecord = (host: string | null | undefined): ProbeRecord | null =>
+  host ? (state.probes[probeKey(host)] ?? null) : null;
+
+export const recordProbeOutcome = (host: string, outcome: RestProbeOutcome, product: string | null) => {
+  const previous = getProbeRecord(host);
+  if (previous?.outcome === outcome && previous.product === product) return;
+  update({ probes: { ...state.probes, [probeKey(host)]: { outcome, product } } });
+};
+
+export const recordManualHost = (host: string | null) => update({ manualHost: host });
+
+export const recordDiscoveryResult = (count: number) => update({ discovery: { ran: true, count } });
+
+/** Pass null once a stream started, so a fixed cable clears the card. */
+export const recordStreamStartResult = (error: unknown) => update({ streamStartError: error ?? undefined });
+
+export const recordRouteResult = (error: unknown) => update({ routeError: error ?? undefined });
+
+export const resetDoctorStateForTests = () => {
+  state = INITIAL_STATE;
+  listeners.clear();
+};

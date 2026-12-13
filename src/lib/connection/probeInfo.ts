@@ -15,6 +15,7 @@ import {
   type TransportErrorClass,
 } from "@/lib/c64api/transportErrors";
 import { loadDiscoveryProbeTimeoutMs } from "@/lib/config/appSettings";
+import { recordProbeOutcome } from "@/lib/connection/doctorState";
 import { isNewProbeFailure, noteProbeAnswered } from "@/lib/connection/probeFailureLog";
 import { addLog } from "@/lib/logging";
 
@@ -131,6 +132,19 @@ const classifyProbeFailure = (error: unknown, config: ProbeConnectionConfig): Pr
 export const runProbeInfo = async (
   config: ProbeConnectionConfig,
   options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<ProbeOutcome> => {
+  const outcome = await probeInfoOutcome(config, options);
+  recordProbeOutcome(
+    config.deviceHost,
+    outcome.result.restOutcome ?? "unknown",
+    outcome.result.deviceInfo?.product ?? null,
+  );
+  return outcome;
+};
+
+const probeInfoOutcome = async (
+  config: ProbeConnectionConfig,
+  options: { signal?: AbortSignal; timeoutMs?: number },
 ): Promise<ProbeOutcome> => {
   try {
     const api = new C64API(config.baseUrl, config.password, config.deviceHost);
