@@ -60,6 +60,7 @@ import { savePersistConfigToFlash } from "@/lib/config/appSettings";
 import {
   __resetConfigFlashPersistence,
   hasUnsavedConfigChanges,
+  noteConfigWriteForFlash,
   noteConfigWritten,
   noteTransientConfigWritten,
 } from "@/lib/config/configFlashPersistence";
@@ -111,6 +112,7 @@ const createFakeApi = (options: FakeOptions = {}) => {
       record(`write ${itemOf(item)}=${value}`);
       hoisted.writeOptions.push(writeOptionsArg);
       if (options.throwOnWrite === item) throw new Error(`write rejected for ${PASSWORD} by ${state.host}`);
+      noteConfigWriteForFlash(writeOptionsArg as Parameters<typeof noteConfigWriteForFlash>[0], async () => undefined);
       return { errors: [] };
     }),
     saveConfig: vi.fn(async () => {
@@ -150,6 +152,15 @@ afterAll(() => {
 });
 
 describe("repairServices", () => {
+  it("saves once when nothing else was pending, because its own writes are not a held playback override", async () => {
+    const { api } = createFakeApi();
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true, saved: true });
+    expect(hoisted.calls.filter((call) => call === "save")).toHaveLength(1);
+    expect(hasUnsavedConfigChanges()).toBe(false);
+  });
+
   it("writes, reads back and port-checks each service in order, then saves exactly once", async () => {
     const { api } = createFakeApi();
     const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
@@ -226,14 +237,15 @@ describe("repairServices", () => {
     }
   });
 
-  it("passes the transient-write flag on every write so the automatic flash save is not armed", async () => {
+  it("marks every write as untracked, so it neither arms nor holds the automatic flash save", async () => {
     const { api } = createFakeApi();
-    await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+    await repairServices(api, { enable: ["ftp", "telnet"], persist: false, uniqueId: null, ...retryNow });
 
     expect(hoisted.writeOptions).toHaveLength(2);
     for (const writeOptions of hoisted.writeOptions) {
-      expect(writeOptions).toMatchObject({ __c64uTransientConfigWrite: true, __c64uIntent: "user" });
+      expect(writeOptions).toMatchObject({ __c64uUntrackedConfigWrite: true, __c64uIntent: "user" });
     }
+    expect(hasUnsavedConfigChanges()).toBe(false);
   });
 
   it("stops after a failed read-back: later writes and the save are never sent", async () => {

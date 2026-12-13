@@ -58,7 +58,7 @@ const DEFAULT_PORT_CHECK_START_DELAY_MS = 2500;
 const PORT_CHECK_CONNECT_TIMEOUT_MS = 3000;
 const REPAIR_INTENT: InteractionIntent = "user";
 const USER_REQUEST = { __c64uIntent: REPAIR_INTENT } as const;
-const TRANSIENT_USER_WRITE = { __c64uTransientConfigWrite: true, __c64uIntent: REPAIR_INTENT } as const;
+const REPAIR_WRITE = { __c64uUntrackedConfigWrite: true, __c64uIntent: REPAIR_INTENT } as const;
 const FRESH_USER_READ = { __c64uBypassCache: true, __c64uIntent: REPAIR_INTENT } as const;
 
 export const readServiceState = async (
@@ -221,7 +221,7 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
     for (const service of new Set(options.enable)) {
       const item = SERVICE_ITEMS[service];
       await runStep(service, "write", async () => {
-        await boundApi.setConfigValue(NETWORK_SETTINGS, item, ENABLED, TRANSIENT_USER_WRITE);
+        await boundApi.setConfigValue(NETWORK_SETTINGS, item, ENABLED, REPAIR_WRITE);
       });
       await runStep(service, "read-back", async () => {
         const response = await boundApi.getConfigItem(NETWORK_SETTINGS, item, FRESH_USER_READ);

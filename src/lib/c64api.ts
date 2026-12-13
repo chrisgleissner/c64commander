@@ -45,12 +45,7 @@ import {
   validateConfigBatchWrite,
   validateConfigWrite,
 } from "@/lib/config/validateConfigWrite";
-import {
-  noteConfigWritten,
-  noteTransientConfigWritten,
-  noteTransientConfigWriteSettled,
-  notePersistedToFlash,
-} from "@/lib/config/configFlashPersistence";
+import { noteConfigWriteForFlash, notePersistedToFlash } from "@/lib/config/configFlashPersistence";
 import { normalizeConfigItem } from "@/lib/config/normalizeConfigItem";
 import { runWithImplicitAction } from "@/lib/tracing/actionTrace";
 import { signalDriveWritten } from "@/lib/c64api/driveWriteSignal";
@@ -918,6 +913,8 @@ type C64ReadRequestOptions = RequestInit & {
    * that was armed before the transient write and held by it may now go out. See HARD27-011.
    */
   __c64uTransientConfigRestore?: boolean;
+  /** A write whose caller saves to flash by itself, so it neither arms nor holds the automatic save. */
+  __c64uUntrackedConfigWrite?: boolean;
   /** A remote seek's CPU Speed write: spaced by `seekCpuSpeedWriteIntervalMs`, not the config cooldown. */
   __c64uSeekCpuSpeedWrite?: boolean;
   /**
@@ -2434,23 +2431,9 @@ export class C64API {
     return response;
   }
 
-  /**
-   * Tells the flash-persist policy what kind of write just landed.
-   *
-   * HARD27-011: this is the one place that decides it, so every config write funnel classifies
-   * alike. A restore releases a save the transient write was holding; a transient write holds it;
-   * anything else is a user setting and arms the save.
-   */
+  /** Tells the flash-persist policy what kind of write just landed (HARD27-011). */
   private noteConfigWriteForFlash(options: C64ReadRequestOptions): void {
-    if (options.__c64uTransientConfigRestore) {
-      noteTransientConfigWriteSettled();
-      return;
-    }
-    if (options.__c64uTransientConfigWrite) {
-      noteTransientConfigWritten();
-      return;
-    }
-    noteConfigWritten(() => this.saveConfig({ __c64uIntent: "user" }));
+    noteConfigWriteForFlash(options, () => this.saveConfig({ __c64uIntent: "user" }));
   }
 
   // HARD19-025: the firmware reports flash-save/load and reset-to-default failures

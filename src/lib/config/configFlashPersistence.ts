@@ -178,6 +178,31 @@ export const notePersistedToFlash = (): void => {
   clearQuietTimer();
 };
 
+export type ConfigWriteFlashOptions = {
+  __c64uTransientConfigWrite?: boolean;
+  __c64uTransientConfigRestore?: boolean;
+  __c64uUntrackedConfigWrite?: boolean;
+};
+
+/**
+ * Classifies a config write the device accepted. HARD27-011: every write funnel calls this, so they
+ * classify alike. A restore releases a save the transient write was holding; a transient write
+ * holds it; an untracked write (a repair that saves by itself) changes nothing; anything else is a
+ * user setting and arms the save.
+ */
+export const noteConfigWriteForFlash = (options: ConfigWriteFlashOptions, save: ConfigFlashSaver): void => {
+  if (options.__c64uUntrackedConfigWrite) return;
+  if (options.__c64uTransientConfigRestore) {
+    noteTransientConfigWriteSettled();
+    return;
+  }
+  if (options.__c64uTransientConfigWrite) {
+    noteTransientConfigWritten();
+    return;
+  }
+  noteConfigWritten(save);
+};
+
 /** True when a write has happened that flash does not have yet. */
 export const hasUnsavedConfigChanges = (): boolean => pendingSave;
 
