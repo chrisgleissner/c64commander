@@ -43,11 +43,13 @@ describe("openWifiSettings", () => {
 
   it("returns false and logs a warning on Android when the settings screen failed to open", async () => {
     mocks.platform = "android";
-    mocks.plugin.openWifiSettings.mockRejectedValue(new Error("no activity"));
+    const failure = new Error("no activity");
+    mocks.plugin.openWifiSettings.mockRejectedValue(failure);
 
     await expect(openWifiSettings()).resolves.toBe(false);
     expect(mocks.addLog).toHaveBeenCalledWith("warn", "Failed to open the Wi-Fi settings screen", {
       error: "no activity",
+      stack: failure.stack,
     });
   });
 });

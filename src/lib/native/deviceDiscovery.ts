@@ -86,6 +86,7 @@ export const openWifiSettings = async (): Promise<boolean> => {
   } catch (error) {
     addLog("warn", "Failed to open the Wi-Fi settings screen", {
       error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     return false;
   }

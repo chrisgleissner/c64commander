@@ -520,6 +520,9 @@ describe("logging", () => {
 // Leaving home fails in-flight device requests at dozens of call sites (mount, playback, config reads),
 // each of which logged its own error. With the phone known to have no network that is the expected
 // state: the entries stay, at info, so the log shows no errors for it.
+/** The phone-network setup journey entry that recordNetworkStatus writes is not one of the failures. */
+const failureLogs = () => getLogs().filter((entry) => entry.message !== "Setup journey");
+
 describe("device failures while the phone has no network", () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -540,7 +543,7 @@ describe("device failures while the phone has no network", () => {
       error: resolveTransportFailureMessage("timeout", { timedOut: true, timeoutMs: 15_000 }),
     });
 
-    expect(getLogs().map((entry) => entry.level)).toEqual(["info", "info", "info", "info"]);
+    expect(failureLogs().map((entry) => entry.level)).toEqual(["info", "info", "info", "info"]);
   });
 
   it("keeps the level of the same failure while the network is up", async () => {
@@ -563,7 +566,7 @@ describe("device failures while the phone has no network", () => {
     addErrorLog("FTP file read failed", { path: "/Flash/data/default.vpl", error: "Network is unreachable" });
     addErrorLog("FTP file read failed", { path: "/Flash/data/default.vpl", error: "Connection refused" });
 
-    expect(getLogs().map((entry) => [entry.level, entry.details])).toEqual([
+    expect(failureLogs().map((entry) => [entry.level, entry.details])).toEqual([
       ["error", expect.objectContaining({ error: "Connection refused" })],
       ["warn", expect.objectContaining({ error: "Network is unreachable" })],
       ["warn", expect.objectContaining({ error: expect.objectContaining({ name: "SocketException" }) })],

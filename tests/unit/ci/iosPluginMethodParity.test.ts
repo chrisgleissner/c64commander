@@ -98,6 +98,15 @@ export const KNOWN_IOS_METHOD_GAPS = new Map<string, Map<string, string>>([
     ]),
   ],
   [
+    "DeviceDiscovery",
+    new Map([
+      [
+        "openWifiSettings",
+        "iOS lets an app open only its own settings page, not the Wi-Fi screen; the wrapper returns false",
+      ],
+    ]),
+  ],
+  [
     "FolderPicker",
     new Map([["releasePersistedUris", "iOS security-scoped bookmarks are released when they go out of scope"]]),
   ],
