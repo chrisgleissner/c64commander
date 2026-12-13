@@ -176,6 +176,9 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
 
   const checkPort = async (service: RepairService) => {
     let lastError: unknown;
+    // The Ultimate reports the item Enabled before its listener accepts connections (measured on an
+    // Ultimate 64 Elite, 3.15a: the first Telnet connect right after the read-back was refused).
+    await sleep(retryDelayMs);
     for (let attempt = 1; attempt <= PORT_CHECK_ATTEMPTS; attempt += 1) {
       assertSameDevice();
       try {

@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   openConnectionDoctor: vi.fn(),
   closeConnectionDoctor: vi.fn(),
   setRepairConsent: vi.fn(),
+  runHealthCheck: vi.fn(async () => null),
+  latestResult: null as unknown,
 }));
 vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.repairServices }));
 vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
@@ -25,6 +27,10 @@ vi.mock("@/lib/connection/connectionDoctorSheet", () => ({
 }));
 vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
+vi.mock("@/lib/diagnostics/healthCheckEngine", () => ({ runHealthCheck: mocks.runHealthCheck }));
+vi.mock("@/lib/diagnostics/healthCheckState", () => ({
+  getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
+}));
 
 import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionDoctorCopy";
 import { recordNetworkServices, resetDoctorStateForTests } from "@/lib/connection/doctorState";
@@ -65,7 +71,16 @@ describe("servicesToEnable", () => {
 describe("handleRepairAction", () => {
   beforeEach(() => {
     resetDoctorStateForTests();
-    Object.values(mocks).forEach((mock) => mock.mockClear());
+    [
+      mocks.repairServices,
+      mocks.takeDeviceSnapshot,
+      mocks.toast,
+      mocks.openConnectionDoctor,
+      mocks.closeConnectionDoctor,
+      mocks.setRepairConsent,
+      mocks.runHealthCheck,
+    ].forEach((mock) => mock.mockClear());
+    mocks.latestResult = null;
   });
 
   it("records consent, repairs with one save, says it is done and reads the services again", async () => {
@@ -97,6 +112,22 @@ describe("handleRepairAction", () => {
     await handleRepairAction("turn-on-files", "file-access-off", target());
     expect(mocks.closeConnectionDoctor).toHaveBeenCalledTimes(1);
     expect(mocks.openConnectionDoctor).not.toHaveBeenCalled();
+  });
+
+  it("checks the C64 again after a repair when the last check failed the service it turned on", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.latestResult = { probes: { TELNET: { outcome: "Fail" }, FTP: { outcome: "Success" } } };
+    await handleRepairAction("turn-on-menu", "menu-access-off", target());
+    expect(mocks.runHealthCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not check again when the last check had no failure for the repaired service", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.latestResult = { probes: { TELNET: { outcome: "Success" }, FTP: { outcome: "Fail" } } };
+    await handleRepairAction("turn-on-menu", "menu-access-off", target());
+    mocks.latestResult = null;
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.runHealthCheck).not.toHaveBeenCalled();
   });
 
   it("opens the steps for the service that failed, and does not read the services again", async () => {

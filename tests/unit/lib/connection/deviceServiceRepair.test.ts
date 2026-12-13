@@ -194,6 +194,26 @@ describe("repairServices", () => {
     expect(getDoctorState().repairing).toBe(false);
   });
 
+  it("gives the service a retry delay to start listening before the first port check", async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = createFakeApi();
+      const repair = repairServices(api, {
+        enable: ["telnet"],
+        persist: false,
+        uniqueId: null,
+        portCheckRetryDelayMs: 1000,
+      });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(hoisted.calls).not.toContain("telnet connect");
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(repair).resolves.toEqual({ ok: true });
+      expect(hoisted.calls.filter((call) => call === "telnet connect")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("passes the transient-write flag on every write so the automatic flash save is not armed", async () => {
     const { api } = createFakeApi();
     await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });

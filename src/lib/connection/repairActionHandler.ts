@@ -23,6 +23,9 @@ import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
 import { getNetworkServices } from "@/lib/connection/doctorState";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
+import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
+import { getHealthCheckStateSnapshot } from "@/lib/diagnostics/healthCheckState";
+import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
 export type RepairTarget = Readonly<{
@@ -46,6 +49,19 @@ const successMessage = (enabled: readonly RepairService[]) => {
   return REPAIR_SUCCESS;
 };
 
+const PROBE_OF: Record<RepairService, "FTP" | "TELNET"> = { ftp: "FTP", telnet: "TELNET" };
+
+const recheckIfLastCheckFailed = (enabled: readonly RepairService[]) => {
+  const probes = getHealthCheckStateSnapshot().latestResult?.probes;
+  if (!enabled.some((service) => probes?.[PROBE_OF[service]]?.outcome === "Fail")) return;
+  runHealthCheck().catch((error: unknown) => {
+    addLog("warn", "Health check after repair failed", {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+  });
+};
+
 /** Runs the repair a card button asked for, once the user tapped it, and tells the user how it went. */
 export const handleRepairAction = async (actionId: RepairActionId, situation: SituationId, target: RepairTarget) => {
   const host = target.api.getDeviceHost();
@@ -55,6 +71,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   if (result.ok) {
     closeConnectionDoctor();
     toast({ title: successMessage(enable) });
+    recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
   }
