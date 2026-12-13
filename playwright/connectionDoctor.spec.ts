@@ -9,6 +9,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { variant } from "../src/generated/variant";
 import type { SituationId } from "../src/lib/connection/connectionDoctor";
+import { createMockFtpServer } from "../tests/contract/mockFtpServer";
 import { createMockC64Server, type MockC64Server } from "../tests/mocks/mockC64Server";
 import {
   applyOfflineMode,
@@ -283,6 +284,56 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       await expect(page.getByText("your C64 keeps them").first()).toBeVisible();
       const saves = flashSaves(server);
       expect(saves - savesBefore).toBe(1);
+    });
+
+    test(`${profile}: Set up for me turns file access on when the service starts listening 1.9 s after the write, as a real C64 does @layout`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const ftp = await startFtpTestServers();
+      const { host, port } = ftp.ftpServer;
+      await ftp.ftpServer.close();
+      let lateFtp: Awaited<ReturnType<typeof createMockFtpServer>> | null = null;
+      try {
+        await setDeviceConfigItem(server, "Network Settings", "FTP File Service", "Disabled");
+        await setDeviceConfigItem(server, "Network Settings", "Telnet Remote Menu Service", "Enabled");
+        await seedConnectedApp(page, server, { setupDeclined: false });
+        await seedFtpConfig(page, { host, port, bridgeUrl: ftp.bridgeServer.baseUrl });
+        await page.addInitScript(() => localStorage.removeItem("c64u_notification_visibility"));
+        await openProfile(page, profile);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await expectConnected(page);
+
+        const card = doctorCard(page, "");
+        await expectSituation(card, "finish-setup", { title: page.getByTestId("connection-doctor-sheet-title") });
+        const savesBefore = flashSaves(server);
+        const clickedAt = await page.evaluate(() => new Date().toISOString());
+        await card.getByTestId("connection-doctor-primary").click();
+
+        await expect
+          .poll(() => server.requests.some((r) => r.method === "PUT" && /FTP%20File%20Service.*Enabled/.test(r.url)))
+          .toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 1_900));
+        lateFtp = await createMockFtpServer({ rootDir: "playwright/fixtures/ftp-root", host, port });
+
+        await expect(page.getByTestId("connection-doctor-sheet")).toBeHidden({ timeout: 30_000 });
+        await expect(page.getByText("File access is on").first()).toBeVisible();
+        expect(flashSaves(server) - savesBefore).toBe(1);
+        const problems = await page.evaluate((since) => {
+          const logs = JSON.parse(localStorage.getItem("c64u_app_logs") ?? "[]") as Array<{
+            level: string;
+            message: string;
+            timestamp: string;
+          }>;
+          return logs
+            .filter((entry) => entry.timestamp >= since && (entry.level === "warn" || entry.level === "error"))
+            .map((entry) => entry.message);
+        }, clickedAt);
+        expect(problems).toEqual([]);
+      } finally {
+        await lateFtp?.close();
+        await ftp.bridgeServer.close();
+      }
     });
 
     const serviceCases = [
