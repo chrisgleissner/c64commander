@@ -6,7 +6,6 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { noteServiceFailure } from "@/lib/connection/serviceFailureConnectionHelp";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { recordDeviceGuard } from "@/lib/tracing/traceSession";
@@ -815,9 +814,24 @@ const applyTelnetConnectPacing = async (hostScope: string, action: TraceActionCo
   telnetConnectCooldownUntil.set(hostScope, Date.now() + cooldownMs);
 };
 
+/** Only a user action can open a card, so the check loads on the first failed one, not at startup. */
+const reportServiceFailure = (service: "ftp" | "telnet", intent: InteractionIntent, error: unknown) => {
+  if (intent !== "user") return;
+  import("@/lib/connection/serviceFailureConnectionHelp")
+    .then(({ noteServiceFailure }) => noteServiceFailure(service, intent, error))
+    .catch((loadError: unknown) => {
+      const failure = loadError instanceof Error ? loadError : new Error(String(loadError));
+      addLog("warn", "Connection help could not check a failed service connection", {
+        service,
+        error: failure.message,
+        stack: failure.stack,
+      });
+    });
+};
+
 export const withFtpInteraction = <T>(meta: FtpRequestMeta, handler: () => Promise<T>): Promise<T> =>
   runFtpInteraction(meta, handler).catch((error: unknown) => {
-    noteServiceFailure("ftp", meta.intent, error);
+    reportServiceFailure("ftp", meta.intent, error);
     throw error;
   });
 
@@ -943,7 +957,7 @@ const runFtpInteraction = async <T>(meta: FtpRequestMeta, handler: () => Promise
 
 export const withTelnetInteraction = <T>(meta: TelnetRequestMeta, handler: () => Promise<T>): Promise<T> =>
   runTelnetInteraction(meta, handler).catch((error: unknown) => {
-    noteServiceFailure("telnet", meta.intent, error);
+    reportServiceFailure("telnet", meta.intent, error);
     throw error;
   });
 

@@ -665,11 +665,11 @@ describe("deviceInteractionManager", () => {
 
     const failingHandler = vi.fn().mockRejectedValue(new Error("FTP failed"));
     await expect(withFtpInteraction(meta, failingHandler)).rejects.toThrow("FTP failed");
-    expect(noteServiceFailure).toHaveBeenCalledWith(
-      "ftp",
-      "system",
-      expect.objectContaining({ message: "FTP failed" }),
-    );
+    expect(noteServiceFailure).not.toHaveBeenCalled();
+    await expect(withFtpInteraction({ ...meta, intent: "user" }, failingHandler)).rejects.toThrow("FTP failed");
+    await expect
+      .poll(() => noteServiceFailure.mock.calls)
+      .toContainEqual(["ftp", "user", expect.objectContaining({ message: "FTP failed" })]);
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "FTP failed" });
     expect(addErrorLog).not.toHaveBeenCalledWith("FTP request failed", expect.any(Object));
   });
@@ -1528,11 +1528,11 @@ describe("deviceInteractionManager", () => {
     const handler = vi.fn().mockRejectedValue(new Error("Fast Telnet error"));
 
     await expect(withTelnetInteraction(meta, handler)).rejects.toThrow("Fast Telnet error");
-    expect(noteServiceFailure).toHaveBeenCalledWith(
-      "telnet",
-      meta.intent,
-      expect.objectContaining({ message: "Fast Telnet error" }),
-    );
+    await expect(withTelnetInteraction({ ...meta, intent: "user" }, handler)).rejects.toThrow("Fast Telnet error");
+    await expect
+      .poll(() => noteServiceFailure.mock.calls)
+      .toContainEqual(["telnet", "user", expect.objectContaining({ message: "Fast Telnet error" })]);
+    expect(noteServiceFailure).not.toHaveBeenCalledWith("telnet", "system", expect.anything());
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "Fast Telnet error" });
   });
 
