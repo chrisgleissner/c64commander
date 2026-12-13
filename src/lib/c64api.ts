@@ -1819,6 +1819,10 @@ export class C64API {
 
                   return parsedBody;
                 } catch (error) {
+                  const failedAfterMs = Math.max(
+                    0,
+                    Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt),
+                  );
                   lastError = error;
                   const fuzzBlocked = (error as { __fuzzBlocked?: boolean }).__fuzzBlocked;
                   const rawMessage = (error as Error).message || "Request failed";
@@ -1964,7 +1968,7 @@ export class C64API {
                   if (isAbort || isNetworkFailure) {
                     throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network", {
                       expected: expectedFailureOption,
-                      transportClass: classifyRestTransportFailure(rawMessage, timedOut, durationMs),
+                      transportClass: classifyRestTransportFailure(rawMessage, timedOut, failedAfterMs),
                     });
                   }
                   throw error;
