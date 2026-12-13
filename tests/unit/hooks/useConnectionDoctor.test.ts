@@ -11,6 +11,7 @@ import { deriveConnectionDoctor, resolveDoctorPlatform } from "@/hooks/useConnec
 import {
   getDoctorState,
   recordManualHost,
+  recordNetworkServices,
   recordProbeOutcome,
   recordStreamStartResult,
   resetDoctorStateForTests,
@@ -60,6 +61,21 @@ describe("deriveConnectionDoctor", () => {
 
   it("treats a live connection as answering even before a probe was recorded", () => {
     expect(derive({ connection: { state: "REAL_CONNECTED", deviceInfo: null } }).diagnosis.id).toBe("all-good");
+  });
+
+  it("offers to finish setup once the snapshot shows file access off and the user was never asked", () => {
+    recordNetworkServices("c64u", { wrc: true, ftp: false, telnet: false, dma: false, ident: false });
+    const connected = {
+      connection: { state: "REAL_CONNECTED" as const, deviceInfo: null },
+      consent: "not-asked" as const,
+    };
+    expect(derive(connected).diagnosis.id).toBe("finish-setup");
+    expect(derive({ ...connected, consent: "declined" }).diagnosis.id).toBe("all-good");
+  });
+
+  it("ignores a service snapshot while the device is not connected", () => {
+    recordNetworkServices("c64u", { wrc: true, ftp: false, telnet: false, dma: false, ident: false });
+    expect(derive({ consent: "not-asked" }).facts.servicesFromConfig).toBeUndefined();
   });
 
   it("reads a stream start failure only when asked to", () => {

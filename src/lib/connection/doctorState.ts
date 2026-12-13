@@ -15,6 +15,9 @@ import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
  */
 export type ProbeRecord = { outcome: RestProbeOutcome; product: string | null };
 
+/** Each service as the device last reported it; null when the item was missing or unrecognized. */
+export type NetworkServices = Readonly<Record<"wrc" | "ftp" | "telnet" | "dma" | "ident", boolean | null>>;
+
 export type DoctorState = Readonly<{
   /** Keyed by lower-cased device host, so a sweep of other saved devices cannot overwrite the target. */
   probes: Readonly<Record<string, ProbeRecord>>;
@@ -23,6 +26,8 @@ export type DoctorState = Readonly<{
   discovery: { ran: boolean; count: number };
   streamStartError: unknown;
   routeError: unknown;
+  /** Keyed like probes. */
+  services: Readonly<Record<string, NetworkServices>>;
 }>;
 
 const INITIAL_STATE: DoctorState = {
@@ -31,6 +36,7 @@ const INITIAL_STATE: DoctorState = {
   discovery: { ran: false, count: 0 },
   streamStartError: undefined,
   routeError: undefined,
+  services: {},
 };
 
 let state: DoctorState = INITIAL_STATE;
@@ -69,6 +75,12 @@ export const recordDiscoveryResult = (count: number) => update({ discovery: { ra
 export const recordStreamStartResult = (error: unknown) => update({ streamStartError: error ?? undefined });
 
 export const recordRouteResult = (error: unknown) => update({ routeError: error ?? undefined });
+
+export const getNetworkServices = (host: string | null | undefined): NetworkServices | null =>
+  host ? (state.services[probeKey(host)] ?? null) : null;
+
+export const recordNetworkServices = (host: string, services: NetworkServices) =>
+  update({ services: { ...state.services, [probeKey(host)]: services } });
 
 export const resetDoctorStateForTests = () => {
   state = INITIAL_STATE;

@@ -19,7 +19,15 @@ import {
 } from "@/lib/connection/connectionDoctor";
 import { getDoctorCopy, type DoctorCopy } from "@/lib/connection/connectionDoctorCopy";
 import { buildConnectionFacts, deviceFamilyFromProduct, noteDiagnosis } from "@/lib/connection/connectionFacts";
-import { getDoctorState, getProbeRecord, subscribeDoctorState, type DoctorState } from "@/lib/connection/doctorState";
+import {
+  getDoctorState,
+  getNetworkServices,
+  getProbeRecord,
+  subscribeDoctorState,
+  type DoctorState,
+  type NetworkServices,
+} from "@/lib/connection/doctorState";
+import { getRepairConsent, subscribeRepairConsent, type RepairConsent } from "@/lib/connection/repairConsent";
 import { getPhoneNetworkTransport } from "@/lib/connection/networkStatusWatch";
 import type { ConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { getPlatform } from "@/lib/native/platform";
@@ -48,8 +56,13 @@ type DoctorInputs = {
   selectedHost: string | null;
   platform: ConnectionFacts["platform"];
   phoneNetwork: ConnectionFacts["phoneNetwork"];
+  /** The stored answer for the connected device; an explicit option wins. */
+  consent?: RepairConsent;
   options: ConnectionDoctorOptions;
 };
+
+const servicesFromSnapshot = (services: NetworkServices | null): ConnectionFacts["servicesFromConfig"] =>
+  services ? { ftp: services.ftp ?? undefined, telnet: services.telnet ?? undefined } : undefined;
 
 /** Pure, so the wiring between the stores and the classifier is tested without rendering. */
 export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string): ConnectionDoctorResult => {
@@ -69,8 +82,10 @@ export const deriveConnectionDoctor = (inputs: DoctorInputs, variantId: string):
     savedDevices: inputs.savedDevices,
     discovery: inputs.doctor.discovery,
     product,
-    servicesFromConfig: inputs.options.servicesFromConfig,
-    consent: inputs.options.consent,
+    servicesFromConfig:
+      inputs.options.servicesFromConfig ??
+      (connected ? servicesFromSnapshot(getNetworkServices(attemptedHost)) : undefined),
+    consent: inputs.options.consent ?? inputs.consent,
     featureNeeds: inputs.options.featureNeeds,
     ftp: inputs.options.ftp,
     telnet: inputs.options.telnet,
@@ -91,6 +106,12 @@ export function useConnectionDoctor(options: ConnectionDoctorOptions = {}): Conn
   const doctor = useSyncExternalStore(subscribeDoctorState, getDoctorState, getDoctorState);
   const connection = useConnectionProbeState();
   const savedDevices = useSavedDevices();
+  const uniqueId = connection.deviceInfo?.unique_id ?? null;
+  const storedConsent = useSyncExternalStore(
+    subscribeRepairConsent,
+    () => getRepairConsent(uniqueId),
+    () => getRepairConsent(uniqueId),
+  );
   const { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart } = options;
   const result = useMemo(
     () =>
@@ -102,11 +123,24 @@ export function useConnectionDoctor(options: ConnectionDoctorOptions = {}): Conn
           selectedHost: getC64APIConfigSnapshot().deviceHost ?? null,
           platform: resolveDoctorPlatform(getPlatform()),
           phoneNetwork: getPhoneNetworkTransport(),
+          consent: uniqueId ? storedConsent : undefined,
           options: { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart },
         },
         variant.appId,
       ),
-    [doctor, connection, savedDevices, featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart],
+    [
+      doctor,
+      connection,
+      savedDevices,
+      uniqueId,
+      storedConsent,
+      featureNeeds,
+      servicesFromConfig,
+      consent,
+      ftp,
+      telnet,
+      includeStreamStart,
+    ],
   );
   const { id } = result.diagnosis;
   const likelyKey = result.diagnosis.likely.join(",");

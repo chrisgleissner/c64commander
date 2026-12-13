@@ -127,6 +127,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isBinaryPayloadBody = (value: unknown) => isRecord(value) && value.type === "binary";
 
+const NEVER_EXPORTED_KEY = /^(?:(?:network_?)?password|unique_?id|mac(?:_?address)?)$/i;
+
 export const sanitizeDiagnosticsExportPayload = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeDiagnosticsExportPayload(item));
@@ -134,6 +136,7 @@ export const sanitizeDiagnosticsExportPayload = (value: unknown): unknown => {
   if (!isRecord(value)) return value;
 
   const sanitized = Object.entries(value).reduce<Record<string, unknown>>((acc, [key, item]) => {
+    if (NEVER_EXPORTED_KEY.test(key)) return acc;
     if (key === "responsePayloadPreview" && "responseBody" in value && !isBinaryPayloadBody(value.responseBody)) {
       return acc;
     }
@@ -161,7 +164,10 @@ const buildDiagnosticsZipEntries = (scope: DiagnosticsExportScope, data: unknown
   if (scope === "all") {
     const supplemental = (payloads as DiagnosticsExportPayload).supplemental;
     if (supplemental) {
-      entries[`supplemental-${timestamp}.json`] = [strToU8(JSON.stringify(supplemental, null, 2)), {}];
+      entries[`supplemental-${timestamp}.json`] = [
+        strToU8(JSON.stringify(sanitizeDiagnosticsExportPayload(supplemental), null, 2)),
+        {},
+      ];
     }
   }
   return entries;
