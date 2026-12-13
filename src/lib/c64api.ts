@@ -16,7 +16,11 @@ import {
 } from "@/lib/secureStorage";
 import { updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
 import { notifyAuthRequired, notifyAuthSatisfied } from "@/lib/auth/authChallenge";
-import { isAuthRequiredHttpStatus } from "@/lib/c64api/transportErrors";
+import {
+  isAuthRequiredHttpStatus,
+  normalizeTransportError,
+  type TransportErrorClass,
+} from "@/lib/c64api/transportErrors";
 import { handleWebProxyGate } from "@/lib/c64api/webProxyGate";
 import { CategoryPresence } from "@/lib/c64api/categoryPresence";
 import {
@@ -221,17 +225,30 @@ type RestFailureKind = "timeout" | "abort" | "network" | "http-status";
 const annotateRestFailure = <T extends Error>(
   error: T,
   kind: RestFailureKind,
-  details: { httpStatus?: number; callerCancelled?: boolean; expected?: boolean } = {},
+  details: {
+    httpStatus?: number;
+    callerCancelled?: boolean;
+    expected?: boolean;
+    transportClass?: TransportErrorClass;
+  } = {},
 ): T => {
   Object.assign(error, {
     c64uRestFailureKind: kind,
     ...(details.httpStatus !== undefined ? { c64uHttpStatus: details.httpStatus } : {}),
+    ...(details.transportClass !== undefined ? { c64uTransportClass: details.transportClass } : {}),
     ...(details.callerCancelled ? { c64uCallerCancelled: true } : {}),
     // Carried to the action trace, which classifies the thrown error without seeing the request options.
     ...(details.expected ? { c64uExpectedFailure: true } : {}),
   });
   return error;
 };
+
+// The user-visible message is flattened to "Host unreachable", so the class is taken from the raw one.
+const classifyRestTransportFailure = (
+  rawMessage: string,
+  timedOut: boolean,
+  durationMs: number,
+): TransportErrorClass => (timedOut ? "timeout" : normalizeTransportError(rawMessage, { durationMs }).class);
 
 // Build a concise HTTP error message. When statusText is empty (common in HTTP/2)
 // omit the trailing colon so the message reads "HTTP 404" instead of "HTTP 404: ".
@@ -1934,6 +1951,7 @@ export class C64API {
                   if (isAbort || isNetworkFailure) {
                     throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network", {
                       expected: expectedFailureOption,
+                      transportClass: classifyRestTransportFailure(rawMessage, timedOut, durationMs),
                     });
                   }
                   throw error;
@@ -2190,7 +2208,9 @@ export class C64API {
               throw annotateRestFailure(createAbortError(), "abort", { callerCancelled: true });
             }
             if (isAbort || isNetworkFailure) {
-              throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network");
+              throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network", {
+                transportClass: classifyRestTransportFailure(rawMessage, timedOut, durationMs),
+              });
             }
             throw error;
           } finally {

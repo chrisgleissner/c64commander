@@ -89,6 +89,8 @@ vi.mock("@/lib/deviceInteraction/deviceStateStore", () => ({
 }));
 
 vi.mock("@/lib/c64api/transportErrors", () => ({
+  getHttpStatusFromError: () => null,
+  getTransportClassFromError: () => null,
   isAuthRequiredError: (error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error ?? "");
     return /^HTTP\s+(401|403)\b/.test(raw);

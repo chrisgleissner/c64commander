@@ -8,7 +8,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  ANDROID_CONNECT_REFUSED_MAX_MS,
   getHttpStatusFromError,
+  getTransportClassFromError,
   isAuthRequiredError,
   isAuthRequiredHttpStatus,
   normalizeTransportError,
@@ -94,6 +96,51 @@ describe("normalizeTransportError", () => {
     expect(normalizeTransportError("Failed to fetch").class).toBe("cors");
     expect(normalizeTransportError(null).class).toBe("unknown");
     expect(normalizeTransportError(undefined).class).toBe("unknown");
+  });
+});
+
+// Captured from CapacitorHttp on a Pixel 4 (Android API 37) on 2026-12-13, as c64api wraps them.
+const ANDROID_REFUSED = "Failed to fetch (Failed to connect to /192.168.1.13:81)";
+const ANDROID_ABSENT_HOST = "Failed to fetch (Failed to connect to /192.168.1.251:80)";
+const ANDROID_CONNECT_TIMEOUT =
+  "Failed to fetch (failed to connect to /10.255.255.1 (port 80) from /192.168.1.166 (port 40422) after 3000ms)";
+
+describe("normalizeTransportError on Android connect failures", () => {
+  it("classifies a connect failure that ended within the refusal window as refused", () => {
+    expect(normalizeTransportError(new Error(ANDROID_REFUSED), { durationMs: 39 }).class).toBe("refused");
+  });
+
+  it("classifies the same connect failure as no-route when it took as long as an absent host", () => {
+    expect(normalizeTransportError(new Error(ANDROID_ABSENT_HOST), { durationMs: 2311 }).class).toBe("no-route");
+  });
+
+  it("puts the refusal boundary at ANDROID_CONNECT_REFUSED_MAX_MS inclusive", () => {
+    const at = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS }).class;
+    const after = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS + 1 }).class;
+    expect([at, after]).toEqual(["refused", "no-route"]);
+  });
+
+  it("does not claim refused for a connect failure whose duration is unknown", () => {
+    expect(normalizeTransportError(ANDROID_REFUSED).class).toBe("no-route");
+  });
+
+  it("classifies a native connect timeout as timeout whatever its duration", () => {
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT, { durationMs: 3020 }).class).toBe("timeout");
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT, { durationMs: 10 }).class).toBe("timeout");
+  });
+});
+
+describe("getTransportClassFromError", () => {
+  it("reads the class c64api attached to the thrown error", () => {
+    const error = Object.assign(new Error("Host unreachable"), { c64uTransportClass: "refused" });
+    expect(getTransportClassFromError(error)).toBe("refused");
+  });
+
+  it("returns null when no known class is attached", () => {
+    expect(getTransportClassFromError(new Error("Host unreachable"))).toBeNull();
+    expect(getTransportClassFromError(Object.assign(new Error("x"), { c64uTransportClass: "bogus" }))).toBeNull();
+    expect(getTransportClassFromError("refused")).toBeNull();
+    expect(getTransportClassFromError(null)).toBeNull();
   });
 });
 

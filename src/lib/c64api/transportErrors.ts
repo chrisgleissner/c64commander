@@ -38,7 +38,36 @@ const getMessage = (error: unknown): string => {
  * - the diagnostics ring buffer transport entries
  * - Add-Device dialog error rows
  */
-export const normalizeTransportError = (error: unknown, context: { host?: string } = {}): TransportFailure => {
+const TRANSPORT_ERROR_CLASSES: ReadonlySet<string> = new Set<TransportErrorClass>([
+  "dns",
+  "no-route",
+  "refused",
+  "reset",
+  "timeout",
+  "cors",
+  "unknown",
+]);
+
+/**
+ * Android reports a refused connection and an absent host on the same subnet with the same text,
+ * "Failed to connect to /<ip>:<port>". Measured on a Pixel 4: a refusal arrives in about 40 ms, an
+ * absent host only after its ARP lookup gives up, about 2.3 s later.
+ */
+export const ANDROID_CONNECT_REFUSED_MAX_MS = 1000;
+
+const ANDROID_CONNECT_FAILURE = /failed to connect to \//i;
+const ANDROID_CONNECT_TIMEOUT = /failed to connect to \/.*\bafter \d+\s?ms/i;
+
+const classifyAndroidConnectFailure = (lower: string, durationMs: number | undefined): TransportErrorClass | null => {
+  if (!ANDROID_CONNECT_FAILURE.test(lower)) return null;
+  if (ANDROID_CONNECT_TIMEOUT.test(lower)) return "timeout";
+  return durationMs !== undefined && durationMs <= ANDROID_CONNECT_REFUSED_MAX_MS ? "refused" : "no-route";
+};
+
+export const normalizeTransportError = (
+  error: unknown,
+  context: { host?: string; durationMs?: number } = {},
+): TransportFailure => {
   const raw = getMessage(error);
   const lower = raw.toLowerCase();
   const hostLabel = context.host ? `'${context.host}'` : "device";
@@ -54,14 +83,18 @@ export const normalizeTransportError = (error: unknown, context: { host?: string
       rawMessage: raw,
     };
   }
-  if (/(network is unreachable|no route to host|enetunreach|ehostunreach)/i.test(lower)) {
+  const androidConnectClass = classifyAndroidConnectFailure(lower, context.durationMs);
+  if (
+    androidConnectClass === "no-route" ||
+    /(network is unreachable|no route to host|enetunreach|ehostunreach)/i.test(lower)
+  ) {
     return {
       class: "no-route",
       userMessage: `No route to ${hostLabel} (check WiFi).`,
       rawMessage: raw,
     };
   }
-  if (/(connection refused|econnrefused)/i.test(lower)) {
+  if (androidConnectClass === "refused" || /(connection refused|econnrefused)/i.test(lower)) {
     return {
       class: "refused",
       userMessage: `${hostLabel} is on the network but not responding (firmware booting?).`,
@@ -75,7 +108,10 @@ export const normalizeTransportError = (error: unknown, context: { host?: string
       rawMessage: raw,
     };
   }
-  if (/(request timed out|timeout|aborterror|aborted|deadline exceeded)/i.test(lower)) {
+  if (
+    androidConnectClass === "timeout" ||
+    /(request timed out|timeout|aborterror|aborted|deadline exceeded)/i.test(lower)
+  ) {
     return {
       class: "timeout",
       userMessage: `${hostLabel} timed out. Check that the device is powered on.`,
@@ -140,6 +176,15 @@ export const getHttpStatusFromError = (error: unknown): number | null => {
   if (typeof candidate.status === "number") return candidate.status;
   if (typeof candidate.message === "string") return parseHttpStatusFromMessage(candidate.message);
   return null;
+};
+
+/** The transport class c64api attached to a REST failure it threw, or null when none is attached. */
+export const getTransportClassFromError = (error: unknown): TransportErrorClass | null => {
+  if (!error || typeof error !== "object") return null;
+  const candidate = (error as { c64uTransportClass?: unknown }).c64uTransportClass;
+  return typeof candidate === "string" && TRANSPORT_ERROR_CLASSES.has(candidate)
+    ? (candidate as TransportErrorClass)
+    : null;
 };
 
 /**

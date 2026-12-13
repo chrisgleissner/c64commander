@@ -212,4 +212,28 @@ describe("C64API native device transport (BUG-066: reboot stale-connection recov
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(CapacitorHttp.request).not.toHaveBeenCalled();
   });
+
+  it("attaches the refused transport class to a connect failure Android reports at once", async () => {
+    vi.mocked(CapacitorHttp.request).mockRejectedValue(new Error("Failed to connect to /192.0.2.50:80"));
+    const api = new C64API(DEVICE_BASE, undefined, "192.0.2.50");
+
+    const error = await api
+      .getInfo({ timeoutMs: 1500, __c64uIntent: "system", __c64uBypassCache: true } as never)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ c64uTransportClass: "refused" });
+  });
+
+  it("attaches the timeout transport class to a native connect timeout", async () => {
+    vi.mocked(CapacitorHttp.request).mockRejectedValue(
+      new Error("failed to connect to /192.0.2.50 (port 80) from /192.0.2.9 (port 40422) after 1500ms"),
+    );
+    const api = new C64API(DEVICE_BASE, undefined, "192.0.2.50");
+
+    const error = await api
+      .getInfo({ timeoutMs: 1500, __c64uIntent: "system", __c64uBypassCache: true } as never)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ c64uTransportClass: "timeout" });
+  });
 });
