@@ -343,6 +343,20 @@ describe("repairServices", () => {
     expect(recordedCalls().filter((call) => call === "save")).toHaveLength(1);
   });
 
+  it("runs a concurrent request for a different service after the running one, instead of answering it with that result", async () => {
+    const { api } = createFakeApi();
+    const [files, menu] = await Promise.all([
+      repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow }),
+      repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow }),
+    ]);
+
+    expect(files).toEqual({ ok: true, saved: true });
+    expect(menu).toEqual({ ok: true, saved: true });
+    const calls = recordedCalls();
+    expect(calls).toContain(`write ${TELNET_ITEM}=Enabled`);
+    expect(calls.indexOf(`write ${TELNET_ITEM}=Enabled`)).toBeGreaterThan(calls.indexOf("save"));
+  });
+
   it("allows a new repair once the previous one finished", async () => {
     const { api } = createFakeApi();
     await repairServices(api, { enable: ["telnet"], persist: false, uniqueId: null, ...retryNow });

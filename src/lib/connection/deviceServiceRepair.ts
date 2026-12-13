@@ -127,16 +127,26 @@ const checkTelnetPort = async (host: string, port: number): Promise<void> => {
   }
 };
 
-let repairInFlight: Promise<RepairResult> | null = null;
+type RunningRepair = { key: string; result: Promise<RepairResult> };
 
+let running: RunningRepair | null = null;
+
+const repairKey = (options: RepairOptions) => `${[...options.enable].sort().join(",")}|${options.persist}`;
+
+/** A second request for the same repair shares the running one; a different repair waits for it to finish. */
 export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
-  if (repairInFlight) return repairInFlight;
+  const key = repairKey(options);
+  if (running?.key === key) return running.result;
+  const previous = running?.result;
+  const run = () => runRepair(api, options);
   recordRepairing(true);
-  repairInFlight = runRepair(api, options).finally(() => {
-    repairInFlight = null;
+  const result = (previous ? previous.then(run, run) : run()).finally(() => {
+    if (running?.result !== result) return;
+    running = null;
     recordRepairing(false);
   });
-  return repairInFlight;
+  running = { key, result };
+  return result;
 };
 
 const runRepair = async (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
