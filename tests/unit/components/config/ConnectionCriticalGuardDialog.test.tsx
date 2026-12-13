@@ -60,7 +60,11 @@ describe("the guard on settings that cut the app off", () => {
     await expect(outcome).resolves.toBe(false);
     expect(mutateAsync).not.toHaveBeenCalled();
     expect(values.replaceEntry).not.toHaveBeenCalled();
-    expect(addLog).toHaveBeenCalledWith("info", "Setup journey", { step: "guard", level: "strong", confirmed: false });
+    expect(addLog).toHaveBeenCalledWith("info", "Connection setup", {
+      step: "guard",
+      level: "strong",
+      confirmed: false,
+    });
   });
 
   it("writes once the user chooses to go ahead", async () => {

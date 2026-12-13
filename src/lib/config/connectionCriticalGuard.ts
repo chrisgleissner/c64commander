@@ -36,7 +36,7 @@ export const answerGuard = (confirmed: boolean) => {
   const current = pending;
   if (!current) return;
   publish(null);
-  logSetupJourney("info", "Setup journey", { step: "guard", level: current.request.level, confirmed });
+  logSetupJourney("info", "Connection setup", { step: "guard", level: current.request.level, confirmed });
   current.resolve(confirmed);
 };
 

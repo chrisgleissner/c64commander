@@ -282,12 +282,12 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
 
     await waitFor(() =>
-      expect(getLogs().find((entry) => entry.message === "Setup journey")?.details).toEqual({
+      expect(getLogs().find((entry) => entry.message === "Connection setup")?.details).toEqual({
         step: "manual-connect",
         outcome: "refused",
       }),
     );
-    expect(JSON.stringify(getLogs().filter((entry) => entry.message === "Setup journey"))).not.toContain(
+    expect(JSON.stringify(getLogs().filter((entry) => entry.message === "Connection setup"))).not.toContain(
       "192.168.1.146",
     );
   });

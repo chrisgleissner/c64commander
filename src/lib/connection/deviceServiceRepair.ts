@@ -119,7 +119,7 @@ const checkTelnetPort = async (host: string, port: number): Promise<void> => {
     try {
       await transport.disconnect();
     } catch (error) {
-      logSetupJourney("warn", "Setup journey: telnet port check could not disconnect", {
+      logSetupJourney("warn", "Connection setup: telnet port check could not disconnect", {
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -156,10 +156,10 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
   };
 
   const logStep = (service: RepairService | null, phase: RepairStepName | "save", ok: boolean, error?: unknown) => {
-    logSetupJourney("info", "Setup journey", { step: "repair", service, phase, ok });
+    logSetupJourney("info", "Connection setup", { step: "repair", service, phase, ok });
     if (ok) return;
     const failure = error instanceof Error ? error : new Error(String(error));
-    logSetupJourney("warn", "Setup journey: repair step failed", {
+    logSetupJourney("warn", "Connection setup: repair step failed", {
       service,
       phase,
       error: redact(failure.message, [startHost, api.getDeviceHost(), password]),

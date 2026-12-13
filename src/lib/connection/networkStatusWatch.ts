@@ -47,7 +47,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   const transport = status.transport ?? "unknown";
   lastStatus = { online: status.online !== false, supported: status.supported === true, transport };
   if (!known || transport !== previousTransport)
-    withDiagnosticsTraceOverrideSync(() => addLog("info", "Setup journey", { step: "phone-network", transport }));
+    withDiagnosticsTraceOverrideSync(() => addLog("info", "Connection setup", { step: "phone-network", transport }));
   const nowOffline = isOffline(lastStatus);
   if (!known || wasOffline === nowOffline) return;
   const edge: NetworkEdge = nowOffline ? "offline" : "online";

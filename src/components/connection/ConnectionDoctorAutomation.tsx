@@ -37,7 +37,7 @@ export function ConnectionDoctorAutomation() {
   const offeredTo = useRef(new Set<string>());
 
   useEffect(() => {
-    if (hasNeverConnectedDevice()) logSetupJourney("info", "Setup journey", { step: "first-launch" });
+    if (hasNeverConnectedDevice()) logSetupJourney("info", "Connection setup", { step: "first-launch" });
   }, []);
 
   useEffect(

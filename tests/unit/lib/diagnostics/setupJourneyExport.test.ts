@@ -15,21 +15,21 @@ describe("setup journey diagnostics export", () => {
     {
       id: "1",
       level: "info",
-      message: "Setup journey",
+      message: "Connection setup",
       timestamp: "2026-12-13T10:00:00.000Z",
       details: { step: "first-launch" },
     },
     {
       id: "2",
       level: "info",
-      message: "Setup journey",
+      message: "Connection setup",
       timestamp: "2026-12-13T10:00:01.000Z",
       details: { step: "discovery", count: 0 },
     },
     {
       id: "3",
       level: "info",
-      message: "Setup journey",
+      message: "Connection setup",
       timestamp: "2026-12-13T10:00:02.000Z",
       details: {
         step: "manual-connect",
@@ -40,7 +40,7 @@ describe("setup journey diagnostics export", () => {
     {
       id: "4",
       level: "info",
-      message: "Setup journey",
+      message: "Connection setup",
       timestamp: "2026-12-13T10:00:03.000Z",
       details: {
         step: "device-snapshot",
@@ -55,7 +55,7 @@ describe("setup journey diagnostics export", () => {
     {
       id: "5",
       level: "warn",
-      message: "Setup journey: repair step failed",
+      message: "Connection setup: repair step failed",
       timestamp: "2026-12-13T10:00:04.000Z",
       details: {
         step: "repair",

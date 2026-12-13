@@ -118,7 +118,7 @@ export const noteDiagnosis = (diagnosis: ConnectionDiagnosis) => {
   const key = `${diagnosis.id}|${diagnosis.likely.join(",")}`;
   if (key === lastLoggedDiagnosis) return;
   lastLoggedDiagnosis = key;
-  addLog("info", "Connection doctor", { situation: diagnosis.id, likely: diagnosis.likely });
+  addLog("info", "Connection check", { situation: diagnosis.id, likely: diagnosis.likely });
 };
 
 export const resetDiagnosisLogForTests = () => {

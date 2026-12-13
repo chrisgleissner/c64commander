@@ -25,8 +25,8 @@ describe("recordDiscoveryResult", () => {
     recordDiscoveryResult(2);
 
     expect(addLog.mock.calls).toEqual([
-      ["info", "Setup journey", { step: "discovery", count: 0 }],
-      ["info", "Setup journey", { step: "discovery", count: 2 }],
+      ["info", "Connection setup", { step: "discovery", count: 0 }],
+      ["info", "Connection setup", { step: "discovery", count: 2 }],
     ]);
     expect(getDoctorState().discovery).toEqual({ ran: true, count: 2 });
   });

@@ -19,7 +19,7 @@ import {
   subscribeNetworkEdges,
 } from "@/lib/connection/networkStatusWatch";
 
-const phoneNetworkLogs = () => addLog.mock.calls.filter(([, message]) => message === "Setup journey");
+const phoneNetworkLogs = () => addLog.mock.calls.filter(([, message]) => message === "Connection setup");
 
 describe("networkStatusWatch phone network transport", () => {
   beforeEach(() => {

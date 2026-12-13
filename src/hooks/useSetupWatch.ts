@@ -37,7 +37,7 @@ const createSetupWatchDeps = (): SetupWatchDeps => ({
 });
 
 const connectFoundDevice = async () => {
-  logSetupJourney("info", "Setup journey", { step: "setup-watch-found" });
+  logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   toast({ title: SETUP_FOUND });
   await discoverConnection("manual");
 };

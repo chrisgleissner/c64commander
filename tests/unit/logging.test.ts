@@ -25,6 +25,7 @@ import { resolveTransportFailureMessage } from "@/lib/c64api/requestFailureMessa
 
 vi.mock("@/lib/diagnostics/diagnosticsOverlayState", () => ({
   shouldSuppressDiagnosticsSideEffects: vi.fn().mockReturnValue(false),
+  withDiagnosticsTraceOverrideSync: <T>(fn: () => T) => fn(),
 }));
 
 const ensureWindow = () => {
@@ -521,7 +522,7 @@ describe("logging", () => {
 // each of which logged its own error. With the phone known to have no network that is the expected
 // state: the entries stay, at info, so the log shows no errors for it.
 /** The phone-network setup journey entry that recordNetworkStatus writes is not one of the failures. */
-const failureLogs = () => getLogs().filter((entry) => entry.message !== "Setup journey");
+const failureLogs = () => getLogs().filter((entry) => entry.message !== "Connection setup");
 
 describe("device failures while the phone has no network", () => {
   beforeEach(async () => {

@@ -38,7 +38,7 @@ export const noteServiceFailure = (service: DeviceService, intent: string | unde
   const key = `${uniqueId}:${service}`;
   if (shownFor.has(key)) return;
   shownFor.add(key);
-  logSetupJourney("info", "Setup journey", { step: "service-unavailable", service });
+  logSetupJourney("info", "Connection setup", { step: "service-unavailable", service });
   openConnectionDoctor(service === "ftp" ? "file-access-off" : "menu-access-off");
 };
 

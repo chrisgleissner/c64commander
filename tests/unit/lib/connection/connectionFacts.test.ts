@@ -178,8 +178,8 @@ describe("noteDiagnosis", () => {
     noteDiagnosis({ id: "all-good", likely: [] });
 
     expect(addLogMock.mock.calls).toEqual([
-      ["info", "Connection doctor", { situation: "c64-not-answering", likely: [] }],
-      ["info", "Connection doctor", { situation: "all-good", likely: [] }],
+      ["info", "Connection check", { situation: "c64-not-answering", likely: [] }],
+      ["info", "Connection check", { situation: "all-good", likely: [] }],
     ]);
   });
 });

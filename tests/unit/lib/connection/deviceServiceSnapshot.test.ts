@@ -32,7 +32,7 @@ const FACTORY = {
 
 const apiReturning = (values: Record<string, string>) => ({ getCategory: vi.fn(async () => networkSettings(values)) });
 
-const journeyLogs = () => addLog.mock.calls.filter(([, message]) => message === "Setup journey");
+const journeyLogs = () => addLog.mock.calls.filter(([, message]) => message === "Connection setup");
 
 describe("takeDeviceSnapshot", () => {
   beforeEach(() => {
@@ -62,7 +62,7 @@ describe("takeDeviceSnapshot", () => {
     expect(journeyLogs()).toEqual([
       [
         "info",
-        "Setup journey",
+        "Connection setup",
         {
           step: "device-snapshot",
           family: "c64u",
@@ -129,7 +129,7 @@ describe("takeDeviceSnapshot", () => {
     expect(getNetworkServices("c64u")).toBeNull();
     expect(addLog).toHaveBeenCalledWith(
       "warn",
-      "Setup journey: device snapshot failed",
+      "Connection setup: device snapshot failed",
       expect.objectContaining({ error: "readCategory failed", stack: failure.stack }),
     );
   });

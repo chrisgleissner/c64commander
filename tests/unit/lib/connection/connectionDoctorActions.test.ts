@@ -38,7 +38,7 @@ import { registerRepairActionHandler, runDoctorAction } from "@/lib/connection/c
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { getRepairConsent } from "@/lib/connection/repairConsent";
 
-const setupJourneyCalls = () => addLog.mock.calls.filter((call) => call[1] === "Setup journey");
+const setupJourneyCalls = () => addLog.mock.calls.filter((call) => call[1] === "Connection setup");
 
 describe("runDoctorAction", () => {
   let unregister: (() => void) | null = null;
@@ -71,7 +71,7 @@ describe("runDoctorAction", () => {
   it("logs the chosen action once with its situation", async () => {
     await runDoctorAction("retry", { situation: "c64-not-answering" });
 
-    expect(addLog).toHaveBeenCalledWith("info", "Setup journey", {
+    expect(addLog).toHaveBeenCalledWith("info", "Connection setup", {
       step: "card-action",
       action: "retry",
       situation: "c64-not-answering",
@@ -124,7 +124,7 @@ describe("runDoctorAction", () => {
 
     expect(addLog).toHaveBeenCalledWith(
       "warn",
-      "Setup journey",
+      "Connection setup",
       expect.objectContaining({ step: "address-entry-unavailable", situation: "address-not-a-c64" }),
     );
   });
@@ -158,7 +158,7 @@ describe("runDoctorAction", () => {
   it("warns and does nothing when no repair handler is registered", async () => {
     await runDoctorAction("set-up", { situation: "finish-setup" });
 
-    expect(addLog).toHaveBeenCalledWith("warn", "Setup journey", {
+    expect(addLog).toHaveBeenCalledWith("warn", "Connection setup", {
       step: "repair-handler-missing",
       action: "set-up",
       situation: "finish-setup",
@@ -194,7 +194,7 @@ describe("runDoctorAction", () => {
 
     expect(addLog).toHaveBeenCalledWith(
       "error",
-      "Setup journey: the card action failed",
+      "Connection setup: the card action failed",
       expect.objectContaining({
         action: "retry",
         situation: "c64-not-answering",

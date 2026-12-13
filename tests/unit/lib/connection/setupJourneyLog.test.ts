@@ -24,18 +24,18 @@ describe("logSetupJourney", () => {
   it("records a setup step while Diagnostics is open, where other info logs are held back", () => {
     setDiagnosticsOverlayActive(true);
     addLog("info", "Some background detail");
-    logSetupJourney("info", "Setup journey", { step: "repair", phase: "write", ok: true });
-    logSetupJourney("warn", "Setup journey: repair step failed", { phase: "port-check" });
+    logSetupJourney("info", "Connection setup", { step: "repair", phase: "write", ok: true });
+    logSetupJourney("warn", "Connection setup: repair step failed", { phase: "port-check" });
 
     const messages = getLogs().map((entry) => entry.message);
-    expect(messages).toContain("Setup journey");
-    expect(messages).toContain("Setup journey: repair step failed");
+    expect(messages).toContain("Connection setup");
+    expect(messages).toContain("Connection setup: repair step failed");
     expect(messages).not.toContain("Some background detail");
   });
 
   it("leaves Diagnostics suppression in place after the step is recorded", () => {
     setDiagnosticsOverlayActive(true);
-    logSetupJourney("info", "Setup journey", { step: "card-action" });
+    logSetupJourney("info", "Connection setup", { step: "card-action" });
     addLog("info", "Logged after the step");
     expect(getLogs().map((entry) => entry.message)).not.toContain("Logged after the step");
   });
@@ -51,7 +51,7 @@ describe("logSetupJourney", () => {
       { host: "u64", product: "Ultimate 64 Elite", firmware: "3.15a" },
     );
 
-    const snapshot = getLogs().find((entry) => entry.message === "Setup journey");
+    const snapshot = getLogs().find((entry) => entry.message === "Connection setup");
     expect(snapshot?.details).toMatchObject({ step: "device-snapshot", services: { ftp: false, telnet: true } });
   });
 });

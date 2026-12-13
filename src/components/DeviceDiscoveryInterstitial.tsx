@@ -338,7 +338,7 @@ export function DeviceDiscoveryInterstitial() {
     setManualError(null);
     try {
       const probe = await probeDeviceReachability({ deviceHost: target.deviceHost });
-      logSetupJourney("info", "Setup journey", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
+      logSetupJourney("info", "Connection setup", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
       if (probe.ok) {
         const deviceId = await persistManualDevice(target, probe);
         await switchToManualDevice(deviceId, target.host);

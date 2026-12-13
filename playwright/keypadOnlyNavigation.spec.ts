@@ -1225,7 +1225,7 @@ const loggedDoctorActions = (page: Page) =>
       details?: { step?: string; action?: string; situation?: string };
     }>;
     return entries
-      .filter((entry) => entry.message === "Setup journey" && entry.details?.step === "card-action")
+      .filter((entry) => entry.message === "Connection setup" && entry.details?.step === "card-action")
       .map((entry) => `${entry.details?.action}@${entry.details?.situation}`);
   });
 

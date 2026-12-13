@@ -78,7 +78,7 @@ export const recordManualHost = (host: string | null) => update({ manualHost: ho
 
 export const recordDiscoveryResult = (count: number) => {
   if (state.discovery.ran && state.discovery.count === count) return;
-  logSetupJourney("info", "Setup journey", { step: "discovery", count });
+  logSetupJourney("info", "Connection setup", { step: "discovery", count });
   update({ discovery: { ran: true, count } });
 };
 

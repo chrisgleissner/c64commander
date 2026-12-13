@@ -58,7 +58,7 @@ export const setRepairConsent = (uniqueId: string | null | undefined, answer: Re
     answers[key] = answer;
   }
   localStorage.setItem(REPAIR_CONSENT_KEY, JSON.stringify(answers));
-  logSetupJourney("info", "Setup journey", { step: "consent", answer });
+  logSetupJourney("info", "Connection setup", { step: "consent", answer });
   listeners.forEach((listener) => listener());
 };
 

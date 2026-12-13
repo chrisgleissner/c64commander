@@ -48,7 +48,7 @@ export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, conte
     ) as NetworkServices;
     if (sameServices(getNetworkServices(context.host), services)) return;
     recordNetworkServices(context.host, services);
-    logSetupJourney("info", "Setup journey", {
+    logSetupJourney("info", "Connection setup", {
       step: "device-snapshot",
       family: deviceFamilyFromProduct(context.product),
       firmware: context.firmware,
@@ -56,6 +56,9 @@ export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, conte
     });
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error));
-    logSetupJourney("warn", "Setup journey: device snapshot failed", { error: failure.message, stack: failure.stack });
+    logSetupJourney("warn", "Connection setup: device snapshot failed", {
+      error: failure.message,
+      stack: failure.stack,
+    });
   }
 };

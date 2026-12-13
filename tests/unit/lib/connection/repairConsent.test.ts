@@ -60,7 +60,7 @@ describe("repairConsent", () => {
     setRepairConsent("U-SECRET-ID", "declined");
 
     expect(addLog).toHaveBeenCalledTimes(1);
-    expect(addLog).toHaveBeenCalledWith("info", "Setup journey", { step: "consent", answer: "declined" });
+    expect(addLog).toHaveBeenCalledWith("info", "Connection setup", { step: "consent", answer: "declined" });
     expect(JSON.stringify(addLog.mock.calls)).not.toContain("U-SECRET-ID");
   });
 

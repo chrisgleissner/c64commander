@@ -48,7 +48,7 @@ const isRepairAction = (actionId: DoctorActionId): actionId is RepairActionId =>
   actionId === "set-up" || actionId === "turn-on-files" || actionId === "turn-on-menu";
 
 const logStep = (step: string, details: Record<string, unknown>) =>
-  logSetupJourney("warn", "Setup journey", { step, ...details });
+  logSetupJourney("warn", "Connection setup", { step, ...details });
 
 /** "Not now" on the setup offer is the user's answer for this C64; the offer does not come back. */
 const declineSetupOffer = (situation: SituationId) => {
@@ -104,14 +104,14 @@ const dispatchAction = async (actionId: DoctorActionId, context: DoctorActionCon
 
 /** Runs what a card button asks for. A failure is logged with its context and never thrown into the click handler. */
 export const runDoctorAction = async (actionId: DoctorActionId, context: DoctorActionContext): Promise<void> => {
-  logSetupJourney("info", "Setup journey", { step: "card-action", action: actionId, situation: context.situation });
+  logSetupJourney("info", "Connection setup", { step: "card-action", action: actionId, situation: context.situation });
   try {
     await dispatchAction(actionId, context);
   } catch (error) {
     const cause = error instanceof Error ? error : new Error(String(error));
     logSetupJourney(
       "error",
-      "Setup journey: the card action failed",
+      "Connection setup: the card action failed",
       buildErrorLogDetails(cause, { action: actionId, situation: context.situation }),
     );
   }

@@ -349,7 +349,7 @@ describe("repairServices", () => {
     const serialized = JSON.stringify(hoisted.addLog.mock.calls);
     expect(serialized).not.toContain(PASSWORD);
     expect(serialized).not.toContain(HOST);
-    expect(hoisted.addLog).toHaveBeenCalledWith("info", "Setup journey", {
+    expect(hoisted.addLog).toHaveBeenCalledWith("info", "Connection setup", {
       step: "repair",
       service: "ftp",
       phase: "write",
@@ -363,7 +363,7 @@ describe("repairServices", () => {
     await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
 
     for (const phase of ["write", "read-back", "port-check", "save"]) {
-      expect(hoisted.addLog).toHaveBeenCalledWith("info", "Setup journey", {
+      expect(hoisted.addLog).toHaveBeenCalledWith("info", "Connection setup", {
         step: "repair",
         service: phase === "save" ? null : "telnet",
         phase,

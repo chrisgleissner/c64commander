@@ -128,7 +128,7 @@ describe("ConnectionDoctorAutomation", () => {
 
   it("logs a first launch once, and nothing for a user who has connected before", () => {
     const { unmount } = render(<ConnectionDoctorAutomation />);
-    expect(mocks.addLog).not.toHaveBeenCalledWith("info", "Setup journey", { step: "first-launch" });
+    expect(mocks.addLog).not.toHaveBeenCalledWith("info", "Connection setup", { step: "first-launch" });
     unmount();
 
     mocks.neverConnected = true;
