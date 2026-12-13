@@ -146,7 +146,7 @@ export function DemoModeInterstitial() {
         ) : null}
         {noNetwork || (firstRun && compact) ? null : (
           <div className="space-y-2 px-4 py-2 sm:px-6">
-            <Label htmlFor="demo-device-host">C64U hostname / IP</Label>
+            <Label htmlFor="demo-device-host">Your C64's name or address</Label>
             <Input
               id="demo-device-host"
               data-testid="demo-interstitial-host-input"

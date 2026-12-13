@@ -1022,7 +1022,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.',
     "",
-    `Only Web Remote Control has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.`,
+    `Only Web Remote Control Service has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.`,
     "",
     "Live View, the picture and sound of your C64 on your " +
       appDeviceName(variant) +

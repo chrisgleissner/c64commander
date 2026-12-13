@@ -68,7 +68,7 @@ describe("guide chapters by app mode", () => {
     const chapter = buildGuideChapters({ variantId: "c64commander", flags: {}, appMode: "sid-player" })[0];
     expect(textOf(chapter)).toContain("Play");
     expect(textOf(chapter)).toMatch(/`1` to `3`/);
-    expect(textOf(chapter)).not.toMatch(/Web Remote Control|FTP File Service|Host or IP/);
+    expect(textOf(chapter)).not.toMatch(/Web Remote Control|FTP File Service|name or address/);
   });
 
   it("SPM-DOC-01 the SID Player keypad cheat sheet lists digits 1 to 3 and no machine key", () => {

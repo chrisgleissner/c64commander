@@ -33,6 +33,7 @@ import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
 import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/connectionHelpState";
+import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
 import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
@@ -349,6 +350,7 @@ export function DeviceDiscoveryInterstitial() {
         setPasswordError(null);
         return;
       }
+      setManualError(MANUAL_ADDRESS_NO_ANSWER);
     } catch (error) {
       reportUserError({
         operation: "STARTUP_MANUAL_DEVICE_CONNECT",
@@ -497,7 +499,7 @@ export function DeviceDiscoveryInterstitial() {
           >
             <div className="space-y-2">
               <Label htmlFor="startup-manual-device-host" className="text-sm">
-                Host or IP
+                Your C64's name or address
               </Label>
               <Input
                 id="startup-manual-device-host"
@@ -529,13 +531,14 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               ) : (
                 <p id="startup-manual-device-help" className="text-xs text-muted-foreground">
-                  Use the name shown in the C64 Ultimate network menu, or its IP.
+                  Use the name or address shown in your C64's network menu.
                 </p>
               )}
             </div>
             <LazyConnectedHelpCard
               testIdPrefix="startup"
               fallback="c64-not-answering"
+              retry={manualHostInput.trim() ? handleManualConnect : undefined}
               enterAddress={focusManualHostField}
             />
           </form>

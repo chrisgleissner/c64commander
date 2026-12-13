@@ -26,6 +26,8 @@ export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps
 
 export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
 
+export const MANUAL_ADDRESS_NO_ANSWER = "Your C64 didn't answer at that address. See below for what to check.";
+
 export const REPAIR_FAILED = "That didn't work. Your C64 did not accept the change.";
 
 export const REPAIR_SAVE_FAILED = "It could not be saved, so it stays on until your C64 is switched off.";
@@ -47,4 +49,4 @@ export const GUARD_COPY = {
 } as const;
 
 export const BADGE_EXPLANATION =
-  "Green: everything works. Yellow: something needs a look. Red or gray: your C64 isn't answering. Open for help.";
+  "Green: everything works. Yellow: something needs a look. Red: something is wrong. Gray: your C64 isn't answering, or has not been checked yet. Diagnostics shows what to do.";

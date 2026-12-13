@@ -101,7 +101,7 @@ vi.mock("@/lib/uiErrors", () => ({
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
 import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
-import { SETUP_HINT } from "@/lib/connection/connectionHelpMessages";
+import { MANUAL_ADDRESS_NO_ANSWER, SETUP_HINT } from "@/lib/connection/connectionHelpMessages";
 import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 
@@ -726,7 +726,22 @@ describe("DeviceDiscoveryInterstitial", () => {
       await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
       await waitFor(() => expect(screen.getByTestId("startup-manual-device-connect")).not.toBeDisabled());
       expect(screen.queryByText("HTTP 500 raw text")).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent(MANUAL_ADDRESS_NO_ANSWER);
       expect(await screen.findByTestId("startup-connection-help-card")).toBeInTheDocument();
+    });
+
+    it("tries the typed address again when Try again is chosen after it failed", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500" });
+      renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+      await waitFor(() => expect(screen.getByTestId("startup-manual-device-connect")).not.toBeDisabled());
+
+      fireEvent.click(await screen.findByTestId("startup-connection-help-primary"));
+
+      await waitFor(() => expect(probeDeviceReachability).toHaveBeenCalledTimes(2));
+      expect(probeDeviceReachability).toHaveBeenLastCalledWith({ deviceHost: "192.0.2.50" });
     });
 
     it("forgets the typed host once it connects", async () => {

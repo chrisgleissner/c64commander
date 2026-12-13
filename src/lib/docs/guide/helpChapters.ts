@@ -69,7 +69,7 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
         `Connect your ${appDeviceName(variantId)} to the same Wi-Fi as your C64, not a guest network, and switch off mobile data or a VPN if the app cannot find it.`,
         "Start the app. It looks for your C64 on the network.",
         "In **Choose your C64**, choose **Use** to connect, or **Save** to keep a machine for later.",
-        "If it shows **No C64 found**, type a name such as `c64u` or an IP address in **Host or IP**, then choose **Connect**.",
+        "If it shows **No C64 found**, type its name, such as `c64u`, or its address in **Your C64's name or address**, then choose **Connect**.",
         "Enter the network password if the machine asks for one.",
         "The badge at the top right turns into a green dot once your C64 answers.",
         "The app then offers to turn on file and menu access, and saves them so they stay on when your C64 is switched off.",
@@ -164,7 +164,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
       kind: "steps",
       items: [
         `Check that your ${appDeviceName(variantId)} uses the same Wi-Fi as your C64. Mobile data, a guest network or a VPN cannot reach it.`,
-        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**; choose **Set up for me** in Diagnostics and the app switches it on for you.",
+        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**; choose **Turn on file access** at the top of Diagnostics and the app switches it on for you.",
         "Tap the badge. While the app is offline, that also tries to connect again.",
         "If a host name does not work, enter the IP address in Settings → **Connection** and choose **Save & Connect**.",
         "If the app asks for a **Network password**, enter the one set on the machine.",
