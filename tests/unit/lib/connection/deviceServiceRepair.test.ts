@@ -7,6 +7,7 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDoctorState } from "@/lib/connection/doctorState";
 
 const hoisted = vi.hoisted(() => ({
   calls: [] as string[],
@@ -179,6 +180,18 @@ describe("repairServices", () => {
     await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
 
     expect(recordedCalls()).toEqual([`write ${TELNET_ITEM}=Enabled`, `read ${TELNET_ITEM}`, "telnet connect", "save"]);
+  });
+
+  it("marks a repair in progress while it runs, so its own port checks do not open the service card", async () => {
+    const { api } = createFakeApi();
+    let repairingDuringSave = false;
+    (api.saveConfig as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      repairingDuringSave = getDoctorState().repairing;
+    });
+    await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(repairingDuringSave).toBe(true);
+    expect(getDoctorState().repairing).toBe(false);
   });
 
   it("passes the transient-write flag on every write so the automatic flash save is not armed", async () => {

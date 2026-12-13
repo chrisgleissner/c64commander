@@ -55,6 +55,11 @@ const recordDeviceGuard = vi.fn();
 const addLog = vi.fn();
 const addErrorLog = vi.fn();
 
+const noteServiceFailure = vi.fn();
+vi.mock("@/lib/connection/serviceFailureDoctor", () => ({
+  noteServiceFailure: (...args: unknown[]) => noteServiceFailure(...args),
+}));
+
 vi.mock("@/lib/config/deviceSafetySettings", async (importOriginal) => ({
   loadDeviceSafetyConfig,
   subscribeDeviceSafetyUpdates,
@@ -660,6 +665,11 @@ describe("deviceInteractionManager", () => {
 
     const failingHandler = vi.fn().mockRejectedValue(new Error("FTP failed"));
     await expect(withFtpInteraction(meta, failingHandler)).rejects.toThrow("FTP failed");
+    expect(noteServiceFailure).toHaveBeenCalledWith(
+      "ftp",
+      "system",
+      expect.objectContaining({ message: "FTP failed" }),
+    );
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "FTP failed" });
     expect(addErrorLog).not.toHaveBeenCalledWith("FTP request failed", expect.any(Object));
   });
@@ -1518,6 +1528,11 @@ describe("deviceInteractionManager", () => {
     const handler = vi.fn().mockRejectedValue(new Error("Fast Telnet error"));
 
     await expect(withTelnetInteraction(meta, handler)).rejects.toThrow("Fast Telnet error");
+    expect(noteServiceFailure).toHaveBeenCalledWith(
+      "telnet",
+      meta.intent,
+      expect.objectContaining({ message: "Fast Telnet error" }),
+    );
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "Fast Telnet error" });
   });
 

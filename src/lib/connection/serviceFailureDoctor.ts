@@ -1,0 +1,45 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { getDoctorState } from "@/lib/connection/doctorState";
+import { addLog } from "@/lib/logging";
+
+export type DeviceService = "ftp" | "telnet";
+
+const CONNECT_FAILURE =
+  /refused|failed to connect|unable to connect|could not connect|econnrefused|connection (?:reset|closed)/i;
+const TELNET_CONNECT_CODES = new Set(["CONNECTION_FAILED", "CONNECTION_CLOSED"]);
+
+const isConnectFailure = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && TELNET_CONNECT_CODES.has(code)) return true;
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return CONNECT_FAILURE.test(message);
+};
+
+const shownFor = new Set<string>();
+
+/**
+ * Opens the "file access" or "menu access" card when something the user asked for could not reach
+ * that service on a C64 that otherwise answers. Once per service and C64 in a session, and never
+ * while a repair is checking the port it just switched on.
+ */
+export const noteServiceFailure = (service: DeviceService, intent: string | undefined, error: unknown) => {
+  if (intent !== "user" || getDoctorState().repairing || !isConnectFailure(error)) return;
+  const { uniqueId } = getConnectedDeviceIdentity();
+  if (!uniqueId) return;
+  const key = `${uniqueId}:${service}`;
+  if (shownFor.has(key)) return;
+  shownFor.add(key);
+  addLog("info", "Setup journey", { step: "service-unavailable", service });
+  openConnectionDoctor(service === "ftp" ? "file-access-off" : "menu-access-off");
+};
+
+export const resetServiceFailureDoctorForTests = () => shownFor.clear();

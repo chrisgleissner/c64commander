@@ -31,6 +31,8 @@ export type DoctorState = Readonly<{
   services: Readonly<Record<string, NetworkServices>>;
   /** The background setup watch is looking for the C64. */
   setupWatching: boolean;
+  /** A repair is switching services on and checking their ports. */
+  repairing: boolean;
 }>;
 
 const INITIAL_STATE: DoctorState = {
@@ -41,6 +43,7 @@ const INITIAL_STATE: DoctorState = {
   routeError: undefined,
   services: {},
   setupWatching: false,
+  repairing: false,
 };
 
 let state: DoctorState = INITIAL_STATE;
@@ -92,6 +95,10 @@ export const recordNetworkServices = (host: string, services: NetworkServices) =
 
 export const recordSetupWatching = (setupWatching: boolean) => {
   if (state.setupWatching !== setupWatching) update({ setupWatching });
+};
+
+export const recordRepairing = (repairing: boolean) => {
+  if (state.repairing !== repairing) update({ repairing });
 };
 
 export const resetDoctorStateForTests = () => {

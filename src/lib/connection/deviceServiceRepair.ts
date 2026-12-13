@@ -16,6 +16,7 @@ import { isSameDiskDeviceHost } from "@/lib/disks/diskDeviceIdentity";
 import { bindCallsToDevice } from "@/lib/disks/deviceBoundCalls";
 import { getStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { pingFtp } from "@/lib/ftp/ftpClient";
+import { recordRepairing } from "@/lib/connection/doctorState";
 import { addLog } from "@/lib/logging";
 import { createTelnetClient } from "@/lib/telnet/telnetClient";
 import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
@@ -125,8 +126,10 @@ let repairInFlight: Promise<RepairResult> | null = null;
 
 export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
   if (repairInFlight) return repairInFlight;
+  recordRepairing(true);
   repairInFlight = runRepair(api, options).finally(() => {
     repairInFlight = null;
+    recordRepairing(false);
   });
   return repairInFlight;
 };
