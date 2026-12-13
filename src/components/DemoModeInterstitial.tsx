@@ -138,7 +138,7 @@ export function DemoModeInterstitial() {
             <LazyConnectedHelpCard
               testIdPrefix="demo-interstitial"
               fallback={noNetwork ? "phone-off-network" : "c64-not-answering"}
-              retry={() => declineDemoMode({ retry: "manual" })}
+              omit={["retry"]}
               enterAddress={noNetwork || compact ? undefined : focusDemoHostField}
               close={() => void declineDemoMode()}
             />

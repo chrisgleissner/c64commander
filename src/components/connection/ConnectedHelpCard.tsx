@@ -16,7 +16,9 @@ import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions"
 import {
   getConnectionHelpCopy,
   servicesOffFrom,
+  type ConnectionHelpAction,
   type ConnectionHelpActionId,
+  type ConnectionHelpCopy,
 } from "@/lib/connection/connectionHelpCopy";
 import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpMessages";
 import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
@@ -33,9 +35,19 @@ export type ConnectedHelpCardProps = Pick<
   fallback?: SituationId;
   /** The card renders only for these diagnosed situations. */
   only?: readonly SituationId[];
+  /** Actions the surface already offers itself, left out of the card so no button appears twice. */
+  omit?: readonly ConnectionHelpActionId[];
   close?: () => void;
   retry?: () => void | Promise<void>;
   enterAddress?: () => void;
+};
+
+const withoutActions = (copy: ConnectionHelpCopy, omit: readonly ConnectionHelpActionId[] | undefined) => {
+  if (!omit?.length) return copy;
+  const [primary = null, secondary] = [copy.primary, copy.secondary].filter(
+    (action): action is ConnectionHelpAction => Boolean(action) && !omit.includes((action as ConnectionHelpAction).id),
+  );
+  return { ...copy, primary, secondary };
 };
 
 const copyForSituation = (situation: SituationId, facts: ConnectionFacts) =>
@@ -67,6 +79,7 @@ export function ConnectedHelpCard({
   options,
   fallback,
   only,
+  omit,
   close,
   retry,
   enterAddress,
@@ -95,5 +108,13 @@ export function ConnectedHelpCard({
   if (only && !only.includes(diagnosed)) return null;
   const waiting =
     cardProps.waiting ?? (setupWatching && isSetupWatchSituation(situation) ? SETUP_WATCH_WAITING : undefined);
-  return <ConnectionHelpCard situation={situation} copy={copy} onAction={onAction} {...cardProps} waiting={waiting} />;
+  return (
+    <ConnectionHelpCard
+      situation={situation}
+      copy={withoutActions(copy, omit)}
+      onAction={onAction}
+      {...cardProps}
+      waiting={waiting}
+    />
+  );
 }

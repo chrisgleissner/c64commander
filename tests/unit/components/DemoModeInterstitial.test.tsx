@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 
 let demoInterstitialVisible = true;
 let demoInterstitialReason: "discovery-failed" | "no-network" | null = "discovery-failed";
@@ -273,18 +273,18 @@ describe("DemoModeInterstitial", () => {
       );
     });
 
-    it("retries through the dialog's own retry when the card asks to try again", async () => {
+    it("offers a retry once, in the footer, and not again in the card", async () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(await screen.findByTestId("demo-interstitial-connection-help-primary"));
-
-      expect(declineDemoMode).toHaveBeenCalledWith({ retry: "manual" });
+      const card = await screen.findByTestId("demo-interstitial-connection-help-card");
+      expect(within(card).queryByRole("button", { name: /try again/i })).toBeNull();
+      expect(screen.getByTestId("demo-interstitial-retry")).toHaveTextContent(MODE_COPY.firstRun.retry);
     });
 
     it("moves focus to the host field when the card asks for an address on a larger profile", async () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(await screen.findByTestId("demo-interstitial-connection-help-secondary"));
+      fireEvent.click(await screen.findByTestId("demo-interstitial-connection-help-primary"));
 
       expect(screen.getByTestId("demo-interstitial-host-input")).toHaveFocus();
     });
