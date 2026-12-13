@@ -66,10 +66,11 @@ const TRANSPORT_ERROR_CLASSES: ReadonlySet<string> = new Set<TransportErrorClass
 
 /**
  * Android reports a refused connection and an absent host on the same subnet with the same text,
- * "Failed to connect to /<ip>:<port>". Measured on a Pixel 4: a refusal arrives in about 40 ms, an
- * absent host only after its ARP lookup gives up, about 2.3 s later.
+ * "Failed to connect to /<ip>:<port>". Measured: a refusal arrives in 9-40 ms; an absent host fails
+ * after its ARP lookup gives up, about 2.3 s, or in about 560 ms on the keypad phone while a recent
+ * failed lookup is still cached.
  */
-export const ANDROID_CONNECT_REFUSED_MAX_MS = 1000;
+export const ANDROID_CONNECT_REFUSED_MAX_MS = 300;
 
 const ANDROID_CONNECT_FAILURE = /failed to connect to \//i;
 const ANDROID_CONNECT_TIMEOUT = /failed to connect to \/.*\bafter \d+\s?ms/i;

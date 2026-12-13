@@ -144,6 +144,14 @@ describe("normalizeTransportError on Android connect failures", () => {
     expect(normalizeTransportError(new Error(ANDROID_ABSENT_HOST), { durationMs: 2311 }).class).toBe("no-route");
   });
 
+  it("classifies an absent host as no-route when a recent failed address lookup makes it fail fast", () => {
+    expect(normalizeTransportError(new Error(ANDROID_ABSENT_HOST), { durationMs: 562 }).class).toBe("no-route");
+  });
+
+  it("still classifies a refusal over a slow Wi-Fi round trip as refused", () => {
+    expect(normalizeTransportError(new Error(ANDROID_REFUSED), { durationMs: 250 }).class).toBe("refused");
+  });
+
   it("puts the refusal boundary at ANDROID_CONNECT_REFUSED_MAX_MS inclusive", () => {
     const at = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS }).class;
     const after = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS + 1 }).class;
