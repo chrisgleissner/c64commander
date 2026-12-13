@@ -7,7 +7,7 @@
  */
 
 import type { ReactNode } from "react";
-import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
+import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 
@@ -22,5 +22,5 @@ export const useHomeShowsConnectionHelp = () => {
 export function HomeConnectionHelpCard({ allGood }: { allGood?: ReactNode }) {
   const shows = useHomeShowsConnectionHelp();
   if (!shows) return allGood ?? null;
-  return <ConnectedHelpCard testIdPrefix="home" allGood={allGood} />;
+  return <LazyConnectedHelpCard testIdPrefix="home" allGood={allGood} />;
 }

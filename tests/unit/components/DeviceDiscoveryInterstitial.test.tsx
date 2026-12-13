@@ -101,7 +101,8 @@ vi.mock("@/lib/uiErrors", () => ({
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
 import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
-import { MANUAL_ADDRESS_NO_ANSWER, SETUP_HINT } from "@/lib/connection/connectionHelpMessages";
+import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
 import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 

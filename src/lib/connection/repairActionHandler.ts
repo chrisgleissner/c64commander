@@ -18,7 +18,7 @@ import {
   REPAIR_SUCCESS,
   REPAIR_SUCCESS_FILES,
   REPAIR_SUCCESS_MENU,
-} from "@/lib/connection/connectionHelpMessages";
+} from "@/lib/connection/connectionHelpActionMessages";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";

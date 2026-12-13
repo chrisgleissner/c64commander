@@ -44,7 +44,7 @@ vi.mock("@/components/config/ConnectionCriticalGuardDialog", () => ({
 import { ConnectionHelpAutomation } from "@/components/connection/ConnectionHelpAutomation";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
 import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpActionMessages";
 
 const C64U = { unique_id: "5D0464", product: "C64 Ultimate", firmware_version: "1.1.0" };
 

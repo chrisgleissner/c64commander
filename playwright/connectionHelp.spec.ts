@@ -9,7 +9,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { variant } from "../src/generated/variant";
 import type { SituationId } from "../src/lib/connection/connectionHelp";
-import { SETUP_FOUND } from "../src/lib/connection/connectionHelpMessages";
+import { SETUP_FOUND } from "../src/lib/connection/connectionHelpActionMessages";
 import { createMockFtpServer } from "../tests/contract/mockFtpServer";
 import { createMockC64Server, type MockC64Server } from "../tests/mocks/mockC64Server";
 import {

@@ -138,10 +138,13 @@ describe("ConnectionHelpSheet", () => {
 });
 
 describe("HomeConnectionHelpCard", () => {
-  it("shows the card while no C64 answers", () => {
+  it("shows the card while no C64 answers", async () => {
     refuseAt("192.0.2.5");
     render(<HomeConnectionHelpCard />);
-    expect(screen.getByTestId("home-connection-help-card")).toHaveAttribute("data-situation", "c64-remote-control-off");
+    expect(await screen.findByTestId("home-connection-help-card")).toHaveAttribute(
+      "data-situation",
+      "c64-remote-control-off",
+    );
   });
 
   it.each(["REAL_CONNECTED", "DEMO_ACTIVE"])("is absent while the connection is %s", (state) => {

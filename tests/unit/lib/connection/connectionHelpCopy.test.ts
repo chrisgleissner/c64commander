@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { getConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
 import * as connectionHelpMessages from "@/lib/connection/connectionHelpMessages";
+import * as connectionHelpActionMessages from "@/lib/connection/connectionHelpActionMessages";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
 
 const variants = ["c64commander", "c64u-remote"] as const;
@@ -36,7 +37,7 @@ const stringsIn = (value: unknown): string[] =>
       ? Object.values(value).flatMap(stringsIn)
       : [];
 
-const staticTexts = stringsIn(connectionHelpMessages);
+const staticTexts = [...stringsIn(connectionHelpMessages), ...stringsIn(connectionHelpActionMessages)];
 
 const connectionHelpTexts = (copy: (typeof connectionHelpCases)[number]["copy"]): string[] => [
   copy.title,

@@ -20,7 +20,7 @@ import {
   type ConnectionHelpActionId,
   type ConnectionHelpCopy,
 } from "@/lib/connection/connectionHelpCopy";
-import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpActionMessages";
 import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
 import { isSetupWatchSituation } from "@/hooks/useSetupWatch";
 

@@ -51,13 +51,16 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
   });
   afterEach(() => resetSavedDevicesCacheForTests());
 
-  it("shows what is wrong in place of its general advice once connection help knows, so Home shows one card", () => {
+  it("shows what is wrong in place of its general advice once connection help knows, so Home shows one card", async () => {
     seedSelectedDevice(null);
     recordManualHost("192.0.2.5");
     recordProbeOutcome("192.0.2.5", "refused", null);
     renderCard();
 
-    expect(screen.getByTestId("home-connection-help-card")).toHaveAttribute("data-situation", "c64-remote-control-off");
+    expect(await screen.findByTestId("home-connection-help-card")).toHaveAttribute(
+      "data-situation",
+      "c64-remote-control-off",
+    );
     expect(screen.queryByText(/same network, with its network services on/)).toBeNull();
     expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
   });

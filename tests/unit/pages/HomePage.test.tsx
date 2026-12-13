@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { flushLazyConnectionHelp } from "../components/flushLazyConnectionHelp";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
@@ -1184,14 +1185,14 @@ describe("HomePage SID status", () => {
     expect(screen.getByTestId("home-drive-status-soft-iec").textContent).toMatch(/^(OK|DOS MISMATCH)$/);
   });
 
-  it("shows the connection help card on Home while no C64 answers, and clears it once none is wrong", () => {
+  it("shows the connection help card on Home while no C64 answers, and clears it once none is wrong", async () => {
     resetConnectionHelpStateForTests();
     statusPayloadRef.current = { isConnected: false, isConnecting: false, deviceInfo: null };
     recordManualHost("192.0.2.5");
     recordProbeOutcome("192.0.2.5", "refused", null);
     try {
       renderHomePage();
-      expect(screen.getByTestId("home-connection-help-card")).toHaveAttribute(
+      expect(await screen.findByTestId("home-connection-help-card")).toHaveAttribute(
         "data-situation",
         "c64-remote-control-off",
       );
@@ -1200,9 +1201,10 @@ describe("HomePage SID status", () => {
     }
   });
 
-  it("shows no connection help card on Home when nothing is wrong", () => {
+  it("shows no connection help card on Home when nothing is wrong", async () => {
     resetConnectionHelpStateForTests();
     renderHomePage();
+    await flushLazyConnectionHelp();
     expect(screen.queryByTestId("home-connection-help-card")).toBeNull();
   });
 

@@ -39,7 +39,7 @@ import {
   REPAIR_SAVE_FAILED,
   REPAIR_SUCCESS,
   REPAIR_SUCCESS_FILES,
-} from "@/lib/connection/connectionHelpMessages";
+} from "@/lib/connection/connectionHelpActionMessages";
 import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
 

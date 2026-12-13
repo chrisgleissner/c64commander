@@ -7,7 +7,8 @@
  */
 
 import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
-import { PASSWORD_NEEDED_LEAD, type RepairService } from "@/lib/connection/connectionHelpMessages";
+import { PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
+import type { RepairService } from "@/lib/connection/connectionHelpActionMessages";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
 
 export type ConnectionHelpActionId =

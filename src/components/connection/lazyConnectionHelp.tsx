@@ -44,7 +44,7 @@ export const LazyConnectionHelpHost = () => {
 };
 
 export const LazyConnectedHelpCard = (props: ConnectedHelpCardProps) => (
-  <Suspense fallback={null}>
+  <Suspense fallback={props.allGood ?? null}>
     <Card {...props} />
   </Suspense>
 );

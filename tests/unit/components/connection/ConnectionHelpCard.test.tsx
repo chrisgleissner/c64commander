@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ConnectionHelpCard } from "@/components/connection/ConnectionHelpCard";
 import { getConnectionHelpCopy, type ConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
-import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpActionMessages";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 
 const copyFor = (id: SituationId, family?: "c64u" | "u64" | "u2"): ConnectionHelpCopy =>

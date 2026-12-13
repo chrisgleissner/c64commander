@@ -13,7 +13,7 @@ import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useSetupWatch } from "@/hooks/useSetupWatch";
 import { toast } from "@/hooks/use-toast";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpActionMessages";
 import { getC64API } from "@/lib/c64api";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";

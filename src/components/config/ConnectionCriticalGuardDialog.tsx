@@ -9,7 +9,7 @@
 import { useRef, useSyncExternalStore } from "react";
 import { ConfirmDestructiveDialog } from "@/components/ConfirmDestructiveDialog";
 import { answerGuard, getPendingGuard, subscribeGuard } from "@/lib/config/connectionCriticalGuard";
-import { GUARD_COPY } from "@/lib/connection/connectionHelpMessages";
+import { GUARD_COPY } from "@/lib/connection/connectionHelpActionMessages";
 
 export const ConnectionCriticalGuardDialog = () => {
   const request = useSyncExternalStore(subscribeGuard, getPendingGuard, getPendingGuard);
