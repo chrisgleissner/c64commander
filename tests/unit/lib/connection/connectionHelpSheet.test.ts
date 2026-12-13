@@ -21,17 +21,17 @@ describe("connectionHelpSheet", () => {
   beforeEach(() => resetConnectionHelpSheetForTests());
 
   it("starts closed with no situation", () => {
-    expect(getConnectionHelpSheet()).toEqual({ open: false, situation: null });
+    expect(getConnectionHelpSheet()).toEqual({ open: false, situation: null, fallback: null });
   });
 
   it("opens on the diagnosed situation by default", () => {
     openConnectionHelp();
-    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null, fallback: null });
   });
 
   it("opens on the situation the caller names", () => {
     openConnectionHelp("c64-not-answering");
-    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "c64-not-answering" });
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "c64-not-answering", fallback: null });
   });
 
   it("forgets the situation when it closes, so the next open starts from the diagnosis", () => {
@@ -62,6 +62,6 @@ describe("connectionHelpSheet", () => {
 
     act(() => openConnectionHelp("password-needed"));
 
-    expect(result.current).toEqual({ open: true, situation: "password-needed" });
+    expect(result.current).toEqual({ open: true, situation: "password-needed", fallback: null });
   });
 });

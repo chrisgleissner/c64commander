@@ -28,6 +28,8 @@ export type ConnectionHelpCardProps = {
   showAllGood?: boolean;
   /** A surface that already shows the title in its own header turns this off. */
   showTitle?: boolean;
+  /** Diagnostics matches the size and spacing of its own panels. */
+  density?: "comfortable" | "compact";
   className?: string;
 };
 
@@ -49,8 +51,10 @@ export function ConnectionHelpCard({
   testIdPrefix,
   showAllGood = false,
   showTitle = true,
+  density = "comfortable",
   className,
 }: ConnectionHelpCardProps) {
+  const compact = density === "compact";
   if (situation === "all-good" && !showAllGood) return null;
   const testId = (name: string) => (testIdPrefix ? `${testIdPrefix}-${name}` : name);
   const renderButton = (action: ConnectionHelpAction, variant: "default" | "outline", name: string) => (
@@ -61,14 +65,20 @@ export function ConnectionHelpCard({
 
   return (
     <section
-      className={cn("space-y-3 rounded-lg border border-border/70 bg-card p-4 text-base text-foreground", className)}
+      className={cn(
+        "border border-border/70 bg-card text-foreground",
+        compact ? "space-y-2 rounded-panel px-3 py-2 text-sm" : "space-y-3 rounded-lg p-4 text-base",
+        className,
+      )}
       data-testid={testId("connection-help-card")}
       data-situation={situation}
     >
-      {showTitle ? <h3 className="text-base font-semibold leading-tight">{copy.title}</h3> : null}
+      {showTitle ? (
+        <h3 className={cn("font-semibold leading-tight", compact ? "text-sm" : "text-base")}>{copy.title}</h3>
+      ) : null}
       <p>{copy.lead}</p>
       {copy.steps.length > 0 ? (
-        <ol className="list-decimal space-y-2 pl-6">
+        <ol className={cn("list-decimal pl-6", compact ? "space-y-1" : "space-y-2")}>
           {copy.steps.map((step, index) => (
             <li key={step} data-testid={testId(`connection-help-step-${index + 1}`)}>
               {renderEmphasis(step)}

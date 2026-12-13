@@ -112,9 +112,9 @@ const ADDED_ROWS: Row[] = [
   ["A5 unknown transport failure", { restOutcome: "unknown" }, "c64-not-answering", []],
   ["A6 other HTTP failure on /v1/info", { restOutcome: "http-error" }, "c64-not-answering", []],
   [
-    "A7 both services on, consent not asked",
+    "A7 both services on, consent not asked: nothing to offer",
     { restOutcome: "ok", servicesFromConfig: { ftp: true, telnet: true }, consent: "not-asked" },
-    "finish-setup-keep",
+    "all-good",
     [],
   ],
   [

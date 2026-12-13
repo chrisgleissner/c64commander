@@ -69,7 +69,7 @@ Turn on the services the app uses:
 
 Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.
 
-Only Web Remote Control has to be switched on by hand. Once the app is connected, it offers **Set up for me**, which switches on file and menu access and saves the settings for you.
+Only Web Remote Control has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.
 
 Live View, the picture and sound of your C64 on your phone or tablet, leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your phone or tablet can stay on Wi-Fi.
 
@@ -1212,7 +1212,7 @@ Find your symptom below. If none fits, open Diagnostics. It records what the app
 
 - A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".
 - If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself on Android; elsewhere, enter the new address.
-- If it is on and still not found, it probably forgot Web Remote Control Service when it was switched off. Turn it on again and save it this time.
+- If it is on and still not found, Web Remote Control Service is probably off again. Turn it on and choose Yes at "Save changes to Flash?", so it stays on.
 - Check that your phone or tablet is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.
 - Enter the address shown on your C64 by hand.
 - Leave the app open: it connects by itself as soon as your C64 answers.

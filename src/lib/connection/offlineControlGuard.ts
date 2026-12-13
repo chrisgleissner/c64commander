@@ -25,6 +25,6 @@ export const isNoC64Connected = (): boolean => {
  */
 export const openConnectionHelpForOfflineControl = (): boolean => {
   if (!isNoC64Connected()) return false;
-  if (!getConnectionHelpSheet().open) openConnectionHelp();
+  if (!getConnectionHelpSheet().open) openConnectionHelp(undefined, "c64-not-answering");
   return true;
 };

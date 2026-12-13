@@ -52,7 +52,7 @@ const logStep = (step: string, details: Record<string, unknown>) =>
 
 /** "Not now" on the setup offer is the user's answer for this C64; the offer does not come back. */
 const declineSetupOffer = (situation: SituationId) => {
-  if (situation !== "finish-setup" && situation !== "finish-setup-keep") return;
+  if (situation !== "finish-setup") return;
   const { uniqueId } = getConnectedDeviceIdentity();
   if (uniqueId) setRepairConsent(uniqueId, "declined");
 };

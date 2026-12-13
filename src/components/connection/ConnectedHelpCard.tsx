@@ -13,14 +13,18 @@ import { variant } from "@/generated/variant";
 import { useConnectionHelp, type ConnectionHelpOptions } from "@/hooks/useConnectionHelp";
 import type { ConnectionFacts, SituationId } from "@/lib/connection/connectionHelp";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
-import { getConnectionHelpCopy, type ConnectionHelpActionId } from "@/lib/connection/connectionHelpCopy";
+import {
+  getConnectionHelpCopy,
+  servicesOffFrom,
+  type ConnectionHelpActionId,
+} from "@/lib/connection/connectionHelpCopy";
 import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpMessages";
 import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
 import { isSetupWatchSituation } from "@/hooks/useSetupWatch";
 
 export type ConnectedHelpCardProps = Pick<
   ConnectionHelpCardProps,
-  "waiting" | "testIdPrefix" | "showAllGood" | "showTitle" | "className"
+  "waiting" | "testIdPrefix" | "showAllGood" | "showTitle" | "density" | "className"
 > & {
   /** Shown in place of the diagnosed situation. */
   situation?: SituationId;
@@ -40,6 +44,7 @@ const copyForSituation = (situation: SituationId, facts: ConnectionFacts) =>
     platform: facts.platform,
     family: facts.deviceFamily,
     address: facts.attemptedHost,
+    servicesOff: servicesOffFrom(facts.servicesFromConfig),
   });
 
 /** The diagnosed situation and its words, or the words of `override` when a caller already knows what went wrong. */
@@ -53,7 +58,7 @@ export const useConnectionHelpView = (
     override ?? (connectionHelp.diagnosis.id === "all-good" ? fallback : undefined) ?? connectionHelp.diagnosis.id;
   const copy =
     situation === connectionHelp.diagnosis.id ? connectionHelp.copy : copyForSituation(situation, connectionHelp.facts);
-  return { diagnosed: connectionHelp.diagnosis.id, situation, copy };
+  return { diagnosed: connectionHelp.diagnosis.id, situation, copy, facts: connectionHelp.facts };
 };
 
 /** The card for the situation the app is in right now, wired to the shared action handler. */

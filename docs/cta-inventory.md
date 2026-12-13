@@ -1670,8 +1670,8 @@ three numbered steps (`<prefix>-connection-help-step-<n>`, reading stops, not
 controls) and notes, then:
 
 - Primary action — button — `<prefix>-connection-help-primary` — Try again, Open
-  Wi-Fi settings, Enter address, Enter password, Set up for me, Keep settings, Turn on
-  file access, Turn on menu access, Show me how or OK, depending on the situation
+  Wi-Fi settings, Enter address, Enter password, Turn on file and menu access, Save
+  settings, Turn on file access, Turn on menu access, Show me how or OK, depending on the situation
 - Secondary action — button — `<prefix>-connection-help-secondary` — usually Not now
   or Enter address; absent on some situations
 - A status line under the buttons (`<prefix>-connection-help-waiting`, not a control)
@@ -1685,8 +1685,8 @@ Placements, with `<prefix>`:
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player
 - `live-view` — inside the Live View card when a stream could not start
   (`live-view-connection-help-primary` only)
-- `diagnostics` — at the top of Diagnostics (§5.2), always shown, including the
-  healthy state; wrapper `diagnostics-connection-help`
+- `diagnostics` — at the top of Diagnostics (§5.2), only while the connection has a
+  problem, in the compact size of the Diagnostics panels; wrapper `diagnostics-connection-help`
 - no prefix — inside the connection help sheet below
 
 **Connection help sheet** (`connection-help-sheet`, title `connection-help-sheet-title`) —
@@ -1696,8 +1696,9 @@ connection.
 
 **Other entries into connection help**
 
-- Set up for me — button — `diagnostics-connection-help-setup` — under the Diagnostics card,
-  only while a real C64 is connected and the card does not already offer setup
+- Turn on file access, Turn on menu access, or Turn on file and menu access — button —
+  `diagnostics-connection-help-setup` — at the top of Diagnostics, only while a real C64 is
+  connected with that service switched off; the label names what it turns on
 - How to fix — button — `health-check-how-to-fix-<probe>` — in each failed row of the
   health check detail, in Diagnostics and in the device switcher (§5.2.1); opens the
   sheet

@@ -17,7 +17,7 @@ import {
   type ConnectionFacts,
   type SituationId,
 } from "@/lib/connection/connectionHelp";
-import { getConnectionHelpCopy, type ConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
+import { getConnectionHelpCopy, servicesOffFrom, type ConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
 import { buildConnectionFacts, deviceFamilyFromProduct, noteDiagnosis } from "@/lib/connection/connectionFacts";
 import {
   getConnectionHelpState,
@@ -98,6 +98,7 @@ export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: st
     platform: inputs.platform,
     family: product ? deviceFamilyFromProduct(product) : undefined,
     address: attemptedHost,
+    servicesOff: servicesOffFrom(facts.servicesFromConfig),
   });
   return { facts, diagnosis, copy };
 };

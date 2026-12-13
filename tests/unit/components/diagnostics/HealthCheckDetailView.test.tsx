@@ -509,8 +509,39 @@ describe("HealthCheckDetailView", () => {
 
       fireEvent.click(screen.getByTestId("health-check-how-to-fix-ftp"));
 
-      expect(screen.getByTestId("health-check-how-to-fix-ftp")).toHaveTextContent("How to fix");
+      expect(screen.getByTestId("health-check-how-to-fix-ftp")).toHaveTextContent("Show how to fix");
       expect(getConnectionHelpSheet().open).toBe(true);
+    });
+
+    it("opens the file access card for a failed FTP check and the menu access card for a failed TELNET check", () => {
+      const result = makeResult();
+      result.probes.FTP = makeProbe("FTP", "Fail", 42);
+      result.probes.TELNET = makeProbe("TELNET", "Fail", 42);
+      render(<HealthCheckDetailView result={result} />);
+
+      fireEvent.click(screen.getByTestId("health-check-how-to-fix-ftp"));
+      expect(getConnectionHelpSheet().situation).toBe("file-access-off");
+      fireEvent.click(screen.getByTestId("health-check-how-to-fix-telnet"));
+      expect(getConnectionHelpSheet().situation).toBe("menu-access-off");
+    });
+
+    it("opens the diagnosed card for a failed REST check, falling back to the not-answering card", () => {
+      const result = makeResult();
+      result.probes.REST = makeProbe("REST", "Fail", 42);
+      render(<HealthCheckDetailView result={result} />);
+
+      fireEvent.click(screen.getByTestId("health-check-how-to-fix-rest"));
+      expect(getConnectionHelpSheet()).toMatchObject({ situation: null, fallback: "c64-not-answering" });
+    });
+
+    it("offers nothing on failed checks the connection help cannot fix", () => {
+      const result = makeResult();
+      result.probes.JIFFY = makeProbe("JIFFY", "Fail", 42);
+      result.probes.RASTER = makeProbe("RASTER", "Fail", 42);
+      render(<HealthCheckDetailView result={result} />);
+
+      expect(screen.queryByTestId("health-check-how-to-fix-jiffy")).toBeNull();
+      expect(screen.queryByTestId("health-check-how-to-fix-raster")).toBeNull();
     });
 
     it("offers it only on the failed rows", () => {

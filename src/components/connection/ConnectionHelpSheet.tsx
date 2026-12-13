@@ -17,8 +17,10 @@ import {
 } from "@/components/ui/app-surface";
 import { closeConnectionHelp, useConnectionHelpSheet } from "@/lib/connection/connectionHelpSheet";
 
-function ConnectionHelpSheetBody({ situation }: { situation: ReturnType<typeof useConnectionHelpSheet>["situation"] }) {
-  const { copy } = useConnectionHelpView(situation ?? undefined);
+type SheetState = ReturnType<typeof useConnectionHelpSheet>;
+
+function ConnectionHelpSheetBody({ situation, fallback }: Pick<SheetState, "situation" | "fallback">) {
+  const { situation: shown, copy } = useConnectionHelpView(situation ?? undefined, undefined, fallback ?? undefined);
   return (
     <>
       <AppSheetHeader>
@@ -26,12 +28,7 @@ function ConnectionHelpSheetBody({ situation }: { situation: ReturnType<typeof u
         <AppSheetDescription className="sr-only">{copy.lead}</AppSheetDescription>
       </AppSheetHeader>
       <AppSheetBody className="px-4 py-4">
-        <ConnectedHelpCard
-          situation={situation ?? undefined}
-          close={closeConnectionHelp}
-          showAllGood
-          showTitle={false}
-        />
+        <ConnectedHelpCard situation={shown} close={closeConnectionHelp} showAllGood showTitle={false} />
       </AppSheetBody>
     </>
   );
@@ -39,11 +36,11 @@ function ConnectionHelpSheetBody({ situation }: { situation: ReturnType<typeof u
 
 /** The one app-level sheet that every "show me how" button opens. */
 export function ConnectionHelpSheet() {
-  const { open, situation } = useConnectionHelpSheet();
+  const { open, situation, fallback } = useConnectionHelpSheet();
   return (
     <AppSheet open={open} onOpenChange={(next) => !next && closeConnectionHelp()}>
       <AppSheetContent data-testid="connection-help-sheet">
-        {open ? <ConnectionHelpSheetBody situation={situation} /> : null}
+        {open ? <ConnectionHelpSheetBody situation={situation} fallback={fallback} /> : null}
       </AppSheetContent>
     </AppSheet>
   );

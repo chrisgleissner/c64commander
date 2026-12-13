@@ -1329,4 +1329,48 @@ test.describe("Keypad-only navigation of connection help", () => {
     await expectReachedAndVisible(page, secondary, "the sheet secondary button");
     releaseSearch();
   });
+  test("the sheet takes the ring when it opens, keeps it inside while it is open, and Back closes it and returns the ring to the setup hint @layout", async ({
+    page,
+  }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    const releaseSearch = await holdDeviceSearch(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await settle(page);
+
+    const hint = page.getByTestId("connection-help-setup-hint");
+    await expect(hint).toBeVisible({ timeout: 30_000 });
+    await expectReachedAndVisible(page, hint, "the setup hint button");
+    await page.keyboard.press("Enter");
+    const sheet = page.getByTestId("connection-help-sheet");
+    await expect(sheet).toBeVisible();
+    await waitForAnimations(page);
+
+    const selectionIsInSheet = () =>
+      page.evaluate(
+        (attribute) =>
+          Boolean(document.querySelector(`[${attribute}="true"]`)?.closest('[data-testid="connection-help-sheet"]')),
+        SELECTED,
+      );
+    expect(await selectionIsInSheet(), "the ring did not move into the sheet when it opened").toBe(true);
+    for (const key of [
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowUp",
+      "ArrowUp",
+      "ArrowUp",
+      "ArrowUp",
+    ]) {
+      await page.keyboard.press(key);
+      expect(await selectionIsInSheet(), `${key} moved the ring behind the open sheet`).toBe(true);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await waitForAnimations(page);
+    await expect(hint).toHaveAttribute(SELECTED, "true");
+    expect(await isOnScreen(hint), "the setup hint is selected but not on screen").toBe(true);
+    releaseSearch();
+  });
 });

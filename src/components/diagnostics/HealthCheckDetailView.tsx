@@ -21,6 +21,12 @@ import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { cn } from "@/lib/utils";
 import { describeForUser } from "@/lib/userFacingErrors";
 
+const HOW_TO_FIX: Partial<Record<HealthCheckProbeType, () => void>> = {
+  REST: () => openConnectionHelp(undefined, "c64-not-answering"),
+  FTP: () => openConnectionHelp("file-access-off"),
+  TELNET: () => openConnectionHelp("menu-access-off"),
+};
+
 type Props = {
   result: HealthCheckRunResult | null;
   /** Partial probe results emitted during a live run — ticks probes off one at a time */
@@ -130,6 +136,7 @@ export function HealthCheckDetailView({
               const heldOpenSkipInfo = openSkipInfo?.probe === probeName ? openSkipInfo : null;
               const skipped = Boolean(heldOpenSkipInfo) || (settled && finalStatusLabel === "Skipped");
               const failed = settled && !skipped && (finalStatusLabel === "Fail" || finalStatusLabel === "Timeout");
+              const howToFix = failed ? HOW_TO_FIX[probeName] : undefined;
               const reasonText = settled && !skipped ? describeForUser(recordedReason) : "";
               const isDetailRow = reasonText.length > REASON_COMPACT_LIMIT;
               const ReasonElement = isDetailRow ? "p" : "span";
@@ -188,16 +195,16 @@ export function HealthCheckDetailView({
                       </ReasonElement>
                     ) : null}
                   </div>
-                  {failed ? (
+                  {howToFix ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       className="mt-1"
-                      onClick={() => openConnectionHelp()}
+                      onClick={howToFix}
                       data-testid={`health-check-how-to-fix-${probeName.toLowerCase()}`}
                     >
-                      How to fix
+                      Show how to fix
                     </Button>
                   ) : null}
                 </div>

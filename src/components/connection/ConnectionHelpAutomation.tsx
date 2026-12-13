@@ -22,7 +22,7 @@ import { recordRouteResult, recordSetupWatching } from "@/lib/connection/connect
 import { handleRepairAction } from "@/lib/connection/repairActionHandler";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 
-const SETUP_OFFERS = new Set(["finish-setup", "finish-setup-keep"]);
+const SETUP_OFFERS = new Set(["finish-setup"]);
 
 /**
  * The app-wide side of connection help: it reads the service state of each newly connected C64,

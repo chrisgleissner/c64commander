@@ -72,7 +72,7 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
         "If it shows **No C64 found**, type a name such as `c64u` or an IP address in **Host or IP**, then choose **Connect**.",
         "Enter the network password if the machine asks for one.",
         "The badge at the top right turns into a green dot once your C64 answers.",
-        "The app then offers **Set up for me**, which switches on file and menu access and keeps the settings when your C64 is switched off.",
+        "The app then offers to turn on file and menu access, and saves them so they stay on when your C64 is switched off.",
       ],
     },
     {

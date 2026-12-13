@@ -9,6 +9,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { variant } from "../src/generated/variant";
 import type { SituationId } from "../src/lib/connection/connectionHelp";
+import { SETUP_FOUND } from "../src/lib/connection/connectionHelpMessages";
 import { createMockFtpServer } from "../tests/contract/mockFtpServer";
 import { createMockC64Server, type MockC64Server } from "../tests/mocks/mockC64Server";
 import {
@@ -19,11 +20,13 @@ import {
   expectConnected,
   expectNoForbiddenWords,
   expectSituation,
+  holdDeviceSearch,
   forbiddenWordsIn,
   seedConnectedApp,
   seedOfflineApp,
   setDeviceConfigItem,
   type OfflineMode,
+  WEB_PROBE_TIMEOUT_MS,
 } from "./connectionHelpHarness";
 import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
 import { seedFtpConfig, startFtpTestServers } from "./ftpTestUtils";
@@ -123,6 +126,98 @@ test.describe(`Connection help, offline (${variant.appId})`, () => {
       });
     }
   }
+});
+
+test.describe(`Connection help on an unreliable link (${variant.appId})`, () => {
+  let server: MockC64Server;
+
+  test.beforeEach(async () => {
+    const testInfo = test.info();
+    disableTraceAssertions(testInfo, "Connection help coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The C64 is deliberately unreachable for part of the test.");
+    server = await createMockC64Server({});
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  test("a C64 that answers again after a dropout is connected by itself, and the app says so @layout", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await seedOfflineApp(page, server, { knownGoodBefore: true });
+    await page.addInitScript(() => localStorage.removeItem("c64u_notification_visibility"));
+    await applyOfflineMode(server, "timeout");
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    const homeCard = connectionHelpCard(page, "home");
+    await expectSituation(homeCard, "c64-off-or-moved");
+
+    server.setFaultMode("none");
+    server.setLatencyMs(null);
+
+    await expectConnected(page);
+    await expect(homeCard).toBeHidden();
+    await expect(page.getByText(SETUP_FOUND).first()).toBeVisible();
+  });
+
+  test("a slow C64 that still answers within the probe budget connects without a card @layout", async ({ page }) => {
+    await seedOfflineApp(page, server, { knownGoodBefore: true });
+    server.setLatencyMs(WEB_PROBE_TIMEOUT_MS / 2);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    await expectConnected(page);
+    await expect(connectionHelpCard(page, "home")).toBeHidden();
+  });
+});
+
+test.describe(`Connection help by touch (${variant.appId})`, () => {
+  test.use({ hasTouch: true });
+  let server: MockC64Server;
+
+  test.beforeEach(async () => {
+    const testInfo = test.info();
+    disableTraceAssertions(testInfo, "Connection help coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The C64 is deliberately unreachable.");
+    server = await createMockC64Server({});
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  test("a tap opens the sheet from the setup hint, a tap on its button acts, and a tap on close closes it @layout", async ({
+    page,
+  }) => {
+    await openProfile(page, "compact");
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    await applyOfflineMode(server, "timeout");
+    const releaseSearch = await holdDeviceSearch(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    await page.getByTestId("connection-help-setup-hint").tap();
+    const sheet = page.getByTestId("connection-help-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(page.getByTestId("connection-help-sheet-title")).toHaveText(
+      connectionHelpCopy("c64-not-answering").title,
+    );
+
+    await sheet.getByTestId("connection-help-primary").tap();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (JSON.parse(localStorage.getItem("c64u_app_logs") ?? "[]") as Array<{ details?: { action?: string } }>).some(
+            (entry) => entry.details?.action === "retry",
+          ),
+        ),
+      )
+      .toBe(true);
+
+    await sheet.getByRole("button", { name: /close/i }).tap();
+    await expect(sheet).toBeHidden();
+    releaseSearch();
+  });
 });
 
 const STREAM_START = /^\/v1\/streams\/[^/]+:start$/;
@@ -262,31 +357,27 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
     const flashSaves = (mock: MockC64Server) =>
       mock.requests.filter((request) => request.method === "PUT" && request.url.includes("save_to_flash")).length;
 
-    test(`${profile}: Keep settings saves once, then closes the sheet and says it is done even with the default errors-only notifications @layout`, async ({
+    test(`${profile}: a C64 with file and menu access already on gets no setup offer and no save @layout`, async ({
       page,
     }) => {
       for (const item of ["FTP File Service", "Telnet Remote Menu Service", "Web Remote Control Service"]) {
         await setDeviceConfigItem(server, "Network Settings", item, "Enabled");
       }
       await seedConnectedApp(page, server, { setupDeclined: false });
-      await page.addInitScript(() => localStorage.removeItem("c64u_notification_visibility"));
       await openProfile(page, profile);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expectConnected(page);
-
-      const card = connectionHelpCard(page, "");
-      const title = page.getByTestId("connection-help-sheet-title");
-      await expectSituation(card, "finish-setup-keep", { title });
-      const savesBefore = flashSaves(server);
-      await card.getByTestId("connection-help-primary").click();
+      await expect
+        .poll(() => server.requests.some((request) => /Network(%20| )Settings/.test(request.url)), {
+          message: "the app never read the Network Settings, so the absence of an offer proves nothing",
+        })
+        .toBe(true);
 
       await expect(page.getByTestId("connection-help-sheet")).toBeHidden();
-      await expect(page.getByText("your C64 keeps them").first()).toBeVisible();
-      const saves = flashSaves(server);
-      expect(saves - savesBefore).toBe(1);
+      expect(flashSaves(server)).toBe(0);
     });
 
-    test(`${profile}: Set up for me turns file access on when the service starts listening 1.9 s after the write, as a real C64 does @layout`, async ({
+    test(`${profile}: Turn on file and menu access turns file access on when the service starts listening 1.9 s after the write, as a real C64 does @layout`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -351,7 +442,7 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       },
     ];
     for (const serviceCase of serviceCases) {
-      test(`${profile}: ${serviceCase.name} after Set up for me shows ${serviceCase.situation} in the connection help sheet @layout`, async ({
+      test(`${profile}: ${serviceCase.name} after turning on file and menu access shows ${serviceCase.situation} in the connection help sheet @layout`, async ({
         page,
       }) => {
         test.setTimeout(120_000);

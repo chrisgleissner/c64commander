@@ -39,6 +39,8 @@ export type ConnectionHelpCopy = {
 
 export type ConnectionHelpCopyContext = {
   variant: string;
+  /** Which of the services the setup offer can switch on are off, when the app has read them. */
+  servicesOff?: { ftp: boolean; telnet: boolean };
   family?: DeviceFamily;
   platform: "android" | "ios" | "web";
   address?: string;
@@ -49,7 +51,7 @@ const ACTION_LABELS: Record<ConnectionHelpActionId, string> = {
   "enter-address": "Enter address",
   "open-wifi-settings": "Open Wi-Fi settings",
   "enter-password": "Enter password",
-  "set-up": "Set up for me",
+  "set-up": "Turn on file and menu access",
   "turn-on-files": "Turn on file access",
   "turn-on-menu": "Turn on menu access",
   "not-now": "Not now",
@@ -107,6 +109,25 @@ const addressStep = (family: MenuFamily) =>
     ? "On your C64, open Network Settings to see its address."
     : "On your C64, open WI-FI NETWORK SETUP or WIRED NETWORK SETUP to see its address.";
 
+const setupOffer = (off: ConnectionHelpCopyContext["servicesOff"]) => {
+  if (off?.ftp && !off.telnet) {
+    return {
+      lead: "Your C64 is connected, but file access is switched off. The app can switch it on and keep it on.",
+      primary: action("set-up", ACTION_LABELS["turn-on-files"]),
+    };
+  }
+  if (off?.telnet && !off.ftp) {
+    return {
+      lead: "Your C64 is connected, but menu access is switched off. The app can switch it on and keep it on.",
+      primary: action("set-up", ACTION_LABELS["turn-on-menu"]),
+    };
+  }
+  return {
+    lead: "Your C64 is connected. The app can switch on file and menu access for you, and keep them on.",
+    primary: action("set-up"),
+  };
+};
+
 export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCopyContext): ConnectionHelpCopy => {
   const phone = appDeviceName(context.variant);
   const family = menuFamily(context);
@@ -127,8 +148,8 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       };
     case "c64-forgot-settings":
       return {
-        title: "Your C64 forgot its settings",
-        lead: "It probably lost them when it was switched off. Switch remote control on again, and this time keep it:",
+        title: "Switch remote control on again",
+        lead: "Your C64 answered before, but its remote control is off now. Switch it on and save it, so it stays on:",
         steps: [...menuSteps(family, "Web Remote Control Service"), SAVE_STEP_EMPHASIZED],
         notes: familyNotes(family),
         primary: action("retry"),
@@ -189,25 +210,15 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
     case "finish-setup":
       return {
         title: "Finish setting up your C64",
-        lead: "Your C64 is connected. The app can switch on file and menu access for you, and keep these settings when you switch your C64 off.",
+        ...setupOffer(context.servicesOff),
         steps: [],
         notes: [],
-        primary: action("set-up"),
-        secondary: action("not-now"),
-      };
-    case "finish-setup-keep":
-      return {
-        title: "Keep your C64 set up",
-        lead: "The app can keep these settings when you switch your C64 off.",
-        steps: [],
-        notes: [],
-        primary: action("set-up", "Keep settings"),
         secondary: action("not-now"),
       };
     case "file-access-off":
       return {
         title: "File access is switched off",
-        lead: "Your C64 is connected, but browsing its files is turned off.",
+        lead: "Your C64 is connected, but file access is switched off. The app can switch it on for you.",
         steps: [],
         notes: [],
         primary: action("turn-on-files"),
@@ -216,7 +227,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
     case "menu-access-off":
       return {
         title: "Menu access is switched off",
-        lead: "This action needs menu access on your C64, which is turned off.",
+        lead: "This needs menu access on your C64, and it is switched off. The app can switch it on for you.",
         steps: [],
         notes: [],
         primary: action("turn-on-menu"),
@@ -267,3 +278,7 @@ export const getRepairFailureCopy = (service: RepairService, context: Connection
   lead: "That didn't work. Your C64 did not accept the change. Try again, or switch it on in your C64's menu.",
   ...setupSteps(context, REPAIR_ITEMS[service]),
 });
+
+/** The services a config read found off, as the setup offer needs them. */
+export const servicesOffFrom = (services: { ftp?: boolean; telnet?: boolean } | undefined) =>
+  services ? { ftp: services.ftp === false, telnet: services.telnet === false } : undefined;

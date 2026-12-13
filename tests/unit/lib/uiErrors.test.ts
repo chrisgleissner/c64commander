@@ -680,7 +680,7 @@ describe("uiErrors", () => {
 
       action.props.onClick();
 
-      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null, fallback: "c64-not-answering" });
     });
 
     it("keeps reporting a failure that is not about reaching the device as an error", () => {

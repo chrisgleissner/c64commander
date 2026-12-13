@@ -13,9 +13,11 @@ export type ConnectionHelpSheetState = Readonly<{
   open: boolean;
   /** Shown instead of the diagnosed situation, for callers that already know what went wrong. */
   situation: SituationId | null;
+  /** Shown when nothing is diagnosed, for callers that know something is wrong but not what. */
+  fallback: SituationId | null;
 }>;
 
-const CLOSED: ConnectionHelpSheetState = { open: false, situation: null };
+const CLOSED: ConnectionHelpSheetState = { open: false, situation: null, fallback: null };
 
 let state: ConnectionHelpSheetState = CLOSED;
 const listeners = new Set<() => void>();
@@ -34,8 +36,8 @@ export const subscribeConnectionHelpSheet = (listener: () => void) => {
   };
 };
 
-export const openConnectionHelp = (situationOverride?: SituationId) =>
-  publish({ open: true, situation: situationOverride ?? null });
+export const openConnectionHelp = (situationOverride?: SituationId, fallback?: SituationId) =>
+  publish({ open: true, situation: situationOverride ?? null, fallback: fallback ?? null });
 
 export const closeConnectionHelp = () => {
   if (state.open) publish(CLOSED);

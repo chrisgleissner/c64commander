@@ -49,7 +49,7 @@ export const applyOfflineMode = async (server: MockC64Server, mode: OfflineMode)
 };
 
 type SeedOfflineOptions = {
-  /** The saved device answered the app once before, which is what "forgot its settings" needs. */
+  /** The saved device answered the app once before, which is what the "remote control on again" card needs. */
   knownGoodBefore?: boolean;
   /** Keeps the first automatic search running, so the setup hint stays on screen. */
   startupDiscoveryWindowMs?: number;

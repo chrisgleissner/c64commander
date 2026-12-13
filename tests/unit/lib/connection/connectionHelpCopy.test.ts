@@ -161,3 +161,27 @@ describe("connection help copy", () => {
     }
   });
 });
+
+describe("the setup offer names what it switches on", () => {
+  const offer = (servicesOff?: { ftp: boolean; telnet: boolean }) =>
+    getConnectionHelpCopy("finish-setup", { variant: "c64commander", platform: "android", servicesOff });
+
+  it("offers file and menu access when both are off, or when it does not know", () => {
+    expect(offer({ ftp: true, telnet: true }).primary?.label).toBe("Turn on file and menu access");
+    expect(offer().primary?.label).toBe("Turn on file and menu access");
+  });
+
+  it("offers only file access when only file access is off", () => {
+    const copy = offer({ ftp: true, telnet: false });
+    expect(copy.primary?.label).toBe("Turn on file access");
+    expect(copy.lead).toContain("file access is switched off");
+    expect(copy.lead).not.toContain("menu");
+  });
+
+  it("offers only menu access when only menu access is off", () => {
+    const copy = offer({ ftp: false, telnet: true });
+    expect(copy.primary?.label).toBe("Turn on menu access");
+    expect(copy.lead).toContain("menu access is switched off");
+    expect(copy.lead).not.toContain("file");
+  });
+});

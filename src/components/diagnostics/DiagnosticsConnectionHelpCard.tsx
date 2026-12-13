@@ -11,28 +11,55 @@ import { Button } from "@/components/ui/button";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
+import { servicesOffFrom, type ConnectionHelpActionId } from "@/lib/connection/connectionHelpCopy";
 
-const SET_UP_LABEL = "Set up for me";
+type ServiceOffer = { message: string; label: string; action: ConnectionHelpActionId };
 
-/** The top of Diagnostics: what is wrong, or that nothing is, and the way into setup while a real C64 is connected. */
+const serviceOffer = (off: ReturnType<typeof servicesOffFrom>): ServiceOffer | null => {
+  if (off?.ftp && off.telnet) {
+    return {
+      message: "File and menu access are switched off.",
+      label: "Turn on file and menu access",
+      action: "set-up",
+    };
+  }
+  if (off?.ftp)
+    return { message: "File access is switched off.", label: "Turn on file access", action: "turn-on-files" };
+  if (off?.telnet)
+    return { message: "Menu access is switched off.", label: "Turn on menu access", action: "turn-on-menu" };
+  return null;
+};
+
+/** What is wrong with the connection, or a named offer when the C64 is connected with a service off. Nothing when all is well. */
 export function DiagnosticsConnectionHelpCard() {
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
-  const { situation } = useConnectionHelpView();
+  const { situation, facts } = useConnectionHelpView();
   if (sidPlayer) return null;
+  if (situation !== "all-good") {
+    return (
+      <div className="mb-3 shrink-0" data-testid="diagnostics-connection-help">
+        <ConnectedHelpCard testIdPrefix="diagnostics" density="compact" />
+      </div>
+    );
+  }
+  const offer = connection.state === "REAL_CONNECTED" ? serviceOffer(servicesOffFrom(facts.servicesFromConfig)) : null;
+  if (!offer) return null;
   return (
-    <div className="mb-3 shrink-0 space-y-2" data-testid="diagnostics-connection-help">
-      <ConnectedHelpCard testIdPrefix="diagnostics" showAllGood />
-      {connection.state === "REAL_CONNECTED" && situation !== "finish-setup" && situation !== "finish-setup-keep" ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void runConnectionHelpAction("set-up", { situation })}
-          data-testid="diagnostics-connection-help-setup"
-        >
-          {SET_UP_LABEL}
-        </Button>
-      ) : null}
-    </div>
+    <section
+      className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-panel border border-border/70 bg-card px-3 py-2"
+      data-testid="diagnostics-connection-help"
+    >
+      <p className="text-sm">{offer.message}</p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => void runConnectionHelpAction(offer.action, { situation })}
+        data-testid="diagnostics-connection-help-setup"
+      >
+        {offer.label}
+      </Button>
+    </section>
   );
 }

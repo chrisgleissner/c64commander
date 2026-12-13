@@ -28,7 +28,7 @@ describe("offlineControlGuard", () => {
 
   it("opens the connection help sheet when a control needs the C64 and none is connected", () => {
     expect(openConnectionHelpForOfflineControl()).toBe(true);
-    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null });
+    expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null, fallback: "c64-not-answering" });
   });
 
   it.each(["REAL_CONNECTED", "DEMO_ACTIVE"])("does nothing while the connection is %s", (state) => {

@@ -34,6 +34,7 @@ import { HomeConnectionHelpCard } from "@/components/connection/HomeConnectionHe
 import { LiveViewConnectionHelpCard } from "@/components/connection/LiveViewConnectionHelpCard";
 import { DiagnosticsConnectionHelpCard } from "@/components/diagnostics/DiagnosticsConnectionHelpCard";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
 import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 import {
@@ -44,6 +45,7 @@ import {
 } from "@/lib/connection/connectionHelpSheet";
 import {
   recordManualHost,
+  recordNetworkServices,
   recordProbeOutcome,
   recordStreamStartResult,
   resetConnectionHelpStateForTests,
@@ -214,13 +216,20 @@ describe("BadgeExplanation", () => {
 });
 
 describe("DiagnosticsConnectionHelpCard", () => {
-  it("says everything is working when nothing is wrong", () => {
-    render(<DiagnosticsConnectionHelpCard />);
-    expect(screen.getByRole("heading", { name: "Everything is working" })).toBeInTheDocument();
-    expect(screen.queryByTestId("diagnostics-connection-help-setup")).toBeNull();
+  const servicesOn = { wrc: true, ftp: true, telnet: true, dma: false, ident: false } as const;
+  const connectWith = (services: { ftp: boolean; telnet: boolean }) => {
+    connectionState = "REAL_CONNECTED";
+    probeState.state = "REAL_CONNECTED";
+    recordNetworkServices(getC64APIConfigSnapshot().deviceHost, { ...servicesOn, ...services });
+  };
+
+  it("shows nothing when nothing is wrong, because the health panel below already says so", () => {
+    connectWith({ ftp: true, telnet: true });
+    const { container } = render(<DiagnosticsConnectionHelpCard />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows what is wrong while no C64 answers, without the setup button", () => {
+  it("shows what is wrong while no C64 answers, without a setup offer", () => {
     refuseAt("192.0.2.5");
     render(<DiagnosticsConnectionHelpCard />);
     expect(screen.getByTestId("diagnostics-connection-help-card")).toHaveAttribute(
@@ -230,20 +239,32 @@ describe("DiagnosticsConnectionHelpCard", () => {
     expect(screen.queryByTestId("diagnostics-connection-help-setup")).toBeNull();
   });
 
-  it("offers Set up for me while a real C64 is connected and hands it to the repair handler", () => {
-    connectionState = "REAL_CONNECTED";
+  it("offers to turn on file access, by name, only when file access is off", () => {
+    connectWith({ ftp: false, telnet: true });
     const handler = vi.fn();
     const release = registerRepairActionHandler(handler);
     try {
       render(<DiagnosticsConnectionHelpCard />);
-
-      fireEvent.click(screen.getByTestId("diagnostics-connection-help-setup"));
-
-      expect(screen.getByTestId("diagnostics-connection-help-setup")).toHaveTextContent("Set up for me");
-      expect(handler).toHaveBeenCalledWith("set-up", "all-good");
+      const offer = screen.getByTestId("diagnostics-connection-help-setup");
+      expect(offer).toHaveTextContent("Turn on file access");
+      expect(screen.getByText("File access is switched off.")).toBeInTheDocument();
+      fireEvent.click(offer);
+      expect(handler).toHaveBeenCalledWith("turn-on-files", "all-good");
     } finally {
       release();
     }
+  });
+
+  it("offers to turn on menu access, by name, only when menu access is off", () => {
+    connectWith({ ftp: true, telnet: false });
+    render(<DiagnosticsConnectionHelpCard />);
+    expect(screen.getByTestId("diagnostics-connection-help-setup")).toHaveTextContent("Turn on menu access");
+  });
+
+  it("offers both by name when both are off", () => {
+    connectWith({ ftp: false, telnet: false });
+    render(<DiagnosticsConnectionHelpCard />);
+    expect(screen.getByTestId("diagnostics-connection-help-setup")).toHaveTextContent("Turn on file and menu access");
   });
 
   it("shows nothing in SID Player", () => {

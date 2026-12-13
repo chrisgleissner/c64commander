@@ -231,7 +231,7 @@ export const reportUserError = ({
         alwaysVisible: true,
         action: React.createElement(
           ToastAction,
-          { altText: SHOW_ME_HOW_LABEL, onClick: () => openConnectionHelp() },
+          { altText: SHOW_ME_HOW_LABEL, onClick: () => openConnectionHelp(undefined, "c64-not-answering") },
           SHOW_ME_HOW_LABEL,
         ) as unknown as ToastActionElement,
       });

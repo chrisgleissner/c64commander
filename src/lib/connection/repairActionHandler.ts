@@ -31,11 +31,10 @@ export type RepairTarget = Readonly<{
   firmware: string | null;
 }>;
 
-/** "Set up for me" turns on whichever of the two is not known to be on; "Keep settings" only saves. */
+/** The setup offer turns on whichever of the two is not known to be on. */
 export const servicesToEnable = (actionId: RepairActionId, situation: SituationId, host: string): RepairService[] => {
   if (actionId === "turn-on-files") return ["ftp"];
   if (actionId === "turn-on-menu") return ["telnet"];
-  if (situation === "finish-setup-keep") return [];
   const known = getNetworkServices(host);
   return (["ftp", "telnet"] as const).filter((service) => known?.[service] !== true);
 };

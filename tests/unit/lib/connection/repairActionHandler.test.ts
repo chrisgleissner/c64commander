@@ -57,10 +57,6 @@ describe("servicesToEnable", () => {
     expect(servicesToEnable("set-up", "finish-setup", "c64u")).toEqual(["ftp"]);
   });
 
-  it("only saves for Keep settings", () => {
-    expect(servicesToEnable("set-up", "finish-setup-keep", "c64u")).toEqual([]);
-  });
-
   it("turns on only the service a feature card names", () => {
     recordNetworkServices("c64u", SERVICES_OFF);
     expect(servicesToEnable("turn-on-files", "file-access-off", "c64u")).toEqual(["ftp"]);

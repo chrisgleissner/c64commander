@@ -41,7 +41,6 @@ export const SITUATION_IDS = [
   "address-not-a-c64",
   "password-needed",
   "finish-setup",
-  "finish-setup-keep",
   "file-access-off",
   "menu-access-off",
   "live-view-needs-cable",
@@ -104,7 +103,6 @@ const diagnoseServices = (facts: ConnectionFacts): ConnectionDiagnosis | null =>
   const services = facts.servicesFromConfig;
   if (facts.consent === "not-asked" && services) {
     if (services.ftp === false || services.telnet === false) return diagnosis("finish-setup");
-    if (services.ftp === true && services.telnet === true) return diagnosis("finish-setup-keep");
   }
   if (facts.featureNeeds === "ftp" && serviceUnavailable(services?.ftp, facts.ftp)) {
     return diagnosis("file-access-off");
