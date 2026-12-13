@@ -6,14 +6,17 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { ConfirmDestructiveDialog } from "@/components/ConfirmDestructiveDialog";
 import { answerGuard, getPendingGuard, subscribeGuard } from "@/lib/config/connectionCriticalGuard";
 import { GUARD_COPY } from "@/lib/connection/connectionHelpMessages";
 
 export const ConnectionCriticalGuardDialog = () => {
   const request = useSyncExternalStore(subscribeGuard, getPendingGuard, getPendingGuard);
-  const copy = GUARD_COPY[request?.level ?? "warn"];
+  const lastRequest = useRef(request);
+  if (request) lastRequest.current = request;
+  const shown = request ?? lastRequest.current;
+  const copy = GUARD_COPY[shown?.level ?? "warn"];
   return (
     <ConfirmDestructiveDialog
       open={request !== null}
@@ -21,7 +24,7 @@ export const ConnectionCriticalGuardDialog = () => {
         if (!open) answerGuard(false);
       }}
       onConfirm={() => answerGuard(true)}
-      title={request?.item ?? ""}
+      title={shown?.item ?? ""}
       description={copy.message}
       confirmLabel={copy.confirm}
       idPrefix="connection-guard"

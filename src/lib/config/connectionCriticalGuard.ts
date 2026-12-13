@@ -28,6 +28,12 @@ export const subscribeGuard = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0 && pending) {
+      addLog("warn", "Connection guard dialog went away with a question open; the write is not made", {
+        item: pending.request.item,
+      });
+      answerGuard(false);
+    }
   };
 };
 

@@ -39,12 +39,10 @@ export const GUARD_COPY = {
   warn: {
     message: "The app talks to your C64 through this setting. If you change it, the app may lose its connection.",
     confirm: "Change anyway",
-    cancel: "Cancel",
   },
   strong: {
     message: "The app will lose its connection until you switch this back on at your C64.",
     confirm: "Switch off anyway",
-    cancel: "Cancel",
   },
 } as const;
 
