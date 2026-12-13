@@ -18,7 +18,12 @@ const ROWS: Row[] = [
     "phone-off-network",
     ["c64-not-answering"],
   ],
-  ["2 vpn + timeout", { phoneNetwork: "vpn", restOutcome: "timeout" }, "phone-off-network", ["c64-not-answering"]],
+  [
+    "2 vpn + timeout: a VPN can still reach the home network",
+    { phoneNetwork: "vpn", restOutcome: "timeout" },
+    "c64-not-answering",
+    [],
+  ],
   ["3 no network", { phoneNetwork: "none" }, "phone-off-network", []],
   ["4 cellular but REST ok", { phoneNetwork: "cellular", restOutcome: "ok" }, "all-good", []],
   [
@@ -91,10 +96,10 @@ const ROWS: Row[] = [
 // Boundaries the implementation revealed beyond the specified table.
 const ADDED_ROWS: Row[] = [
   [
-    "A1 vpn wins over known good before",
+    "A1 a refusal through a VPN means the C64 was reached",
     { phoneNetwork: "vpn", restOutcome: "refused", knownGoodBefore: true },
-    "phone-off-network",
-    ["c64-not-answering"],
+    "c64-forgot-settings",
+    ["c64-remote-control-off"],
   ],
   [
     "A2 cellular but the C64 asked for a password",

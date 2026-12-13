@@ -56,7 +56,7 @@ export type ConnectionDiagnosis = { id: SituationId; likely: SituationId[] };
 const diagnosis = (id: SituationId, likely: SituationId[] = []): ConnectionDiagnosis => ({ id, likely });
 
 const DEVICE_ANSWERED: ReadonlySet<RestProbeOutcome> = new Set(["ok", "auth", "not-ultimate", "http-error"]);
-const PHONE_OFF_HOME_NETWORK: ReadonlySet<PhoneNetwork> = new Set(["cellular", "vpn", "none"]);
+const PHONE_OFF_HOME_NETWORK: ReadonlySet<PhoneNetwork> = new Set(["cellular", "none"]);
 
 const deviceAnswered = (facts: ConnectionFacts) =>
   facts.restOutcome !== undefined && DEVICE_ANSWERED.has(facts.restOutcome);
