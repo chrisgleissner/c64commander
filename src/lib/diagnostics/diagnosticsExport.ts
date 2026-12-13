@@ -127,7 +127,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isBinaryPayloadBody = (value: unknown) => isRecord(value) && value.type === "binary";
 
-const NEVER_EXPORTED_KEY = /^(?:(?:network_?)?password|unique_?id|mac(?:_?address)?)$/i;
+const NEVER_EXPORTED_KEY = /^(?:(?:network[_ ]?)?password|unique[_ ]?id|mac(?:[_ ]?address)?)$/i;
 
 export const sanitizeDiagnosticsExportPayload = (value: unknown): unknown => {
   if (Array.isArray(value)) {

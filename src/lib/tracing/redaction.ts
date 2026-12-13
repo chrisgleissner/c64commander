@@ -14,7 +14,10 @@ const AUTH_SCHEME_PREFIX_REGEX = /^(Bearer|Basic)(\s+)(.+)$/i;
 
 const isSensitiveKey = (key: string) => /password|token|authorization|auth|secret|credential|cookie/i.test(key);
 
-// Audit confirmed: Covers Authorization, Cookie, and common sensitive JSON keys (password, token, secret)
+/** A password is short enough that its first characters are a real part of it, so none is kept. */
+const isPasswordKey = (key: string) => /password/i.test(key);
+
+const redactSecret = (key: string, value: string) => (isPasswordKey(key) ? REDACTED : partiallyRedactSecret(value));
 
 const isUriValue = (value: string) => /^(content:\/\/|file:\/\/|filesystem:|saf:)/i.test(value.trim());
 
@@ -42,7 +45,7 @@ const partiallyRedactSecret = (value: string) => {
 const redactValue = (value: unknown, keyHint?: string): unknown => {
   if (typeof keyHint === "string" && isSensitiveKey(keyHint)) {
     if (typeof value === "string") {
-      return partiallyRedactSecret(value);
+      return redactSecret(keyHint, value);
     }
     if (Array.isArray(value)) {
       return value.map((entry) => redactValue(entry, keyHint));
@@ -70,10 +73,10 @@ export const redactHeaders = (headers: Record<string, string | string[] | undefi
     if (value === undefined) return;
     if (isSensitiveKey(key)) {
       if (Array.isArray(value)) {
-        redacted[key] = value.map((entry) => partiallyRedactSecret(entry));
+        redacted[key] = value.map((entry) => redactSecret(key, entry));
         return;
       }
-      redacted[key] = typeof value === "string" ? partiallyRedactSecret(value) : REDACTED;
+      redacted[key] = typeof value === "string" ? redactSecret(key, value) : REDACTED;
       return;
     }
     if (Array.isArray(value)) {

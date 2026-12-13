@@ -406,10 +406,10 @@ describe("traceSession", () => {
         data: expect.objectContaining({
           headers: {
             "content-type": "application/octet-stream",
-            "x-password": "sec...[redacted]",
+            "x-password": "[redacted]",
           },
           body: {
-            password: "sec...[redacted]",
+            password: "[redacted]",
             type: "blob",
             sizeBytes: 2,
           },
@@ -487,9 +487,9 @@ describe("traceSession", () => {
         data: expect.objectContaining({
           requestPayload: {
             host: "c64u",
-            password: "hun...[redacted]",
+            password: "[redacted]",
           },
-          requestPayloadPreview: expect.objectContaining({ ascii: expect.stringContaining("hun...[redacted]") }),
+          requestPayloadPreview: expect.objectContaining({ ascii: expect.stringContaining(`"password":"[redacted]"`) }),
         }),
       }),
     );
