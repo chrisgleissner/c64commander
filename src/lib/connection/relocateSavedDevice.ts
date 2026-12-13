@@ -32,6 +32,9 @@ export const relocateSelectedDevice = async (discover: DiscoverCandidates): Prom
   );
   if (!match) return false;
   updateSavedDevice(selected.id, { host: match.address, httpPort: match.httpPort });
+  // Moving clears the identity, because a new address may be another machine; this one answered
+  // as the same machine, so it keeps it.
+  updateSavedDevice(selected.id, { lastKnownUniqueId: identity.uniqueId, lastKnownHostname: identity.hostname });
   logSetupJourney("info", "Connection setup", { step: "relocated" });
   return true;
 };
