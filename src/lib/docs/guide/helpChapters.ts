@@ -51,21 +51,28 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
       kind: "steps",
       heading: "On your C64",
       items: [
-        "Open the machine's own menu and choose **Network Services & Timezone**.",
-        "Turn on **Web Remote Control Service**. The app cannot work without it.",
-        "Turn on **FTP File Service** to browse files, build playlists and mount disks.",
-        "Note the IP address shown under the network setup, in case the app cannot find the machine itself.",
+        "Hold **C=** and press **RESTORE** to open the menu, then choose **NETWORK SERVICES & TIMEZONE**.",
+        ...(isKeypadEdition(variantId)
+          ? []
+          : [
+              "On an Ultimate 64, press its button briefly, then F2, and choose **Network Settings**. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose **Network Settings**.",
+            ]),
+        "Set **Web Remote Control Service** to **Enabled**. A new C64 has it switched off, and the app cannot work without it.",
+        'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Otherwise your C64 forgets the setting when it is switched off.',
+        "Note the address shown under **WI-FI NETWORK SETUP** or **WIRED NETWORK SETUP**, in case the app cannot find your C64 by itself.",
       ],
     },
     {
       kind: "steps",
       heading: "In the app",
       items: [
+        `Connect your ${appDeviceName(variantId)} to the same Wi-Fi as your C64, not a guest network, and switch off mobile data or a VPN if the app cannot find it.`,
         "Start the app. It looks for your C64 on the network.",
         "In **Choose your C64**, choose **Use** to connect, or **Save** to keep a machine for later.",
         "If it shows **No C64 found**, type a name such as `c64u` or an IP address in **Host or IP**, then choose **Connect**.",
         "Enter the network password if the machine asks for one.",
         "The badge at the top right turns into a green dot once your C64 answers.",
+        "The app then offers **Set up for me**, which switches on file and menu access and keeps the settings when your C64 is switched off.",
       ],
     },
     {
@@ -147,13 +154,17 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
   blocks: [
     {
       kind: "text",
-      text: "When your C64 stops answering, a notice says **C64 Ultimate not reachable**, and the app reconnects by itself when the machine is back.",
+      text: "When your C64 stops answering, a notice says **C64 Ultimate not reachable**, and the app reconnects by itself when the machine is back. Choose **Show me how** to see what to do; the steps match what the app found.",
+    },
+    {
+      kind: "text",
+      text: 'If the app worked yesterday and not today, your C64 probably forgot **Web Remote Control Service** when it was switched off. Switch it on again and choose **Yes** at **"Save changes to Flash?"**.',
     },
     {
       kind: "steps",
       items: [
-        `Check that your ${appDeviceName(variantId)} and the C64 are on the same network.`,
-        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**.",
+        `Check that your ${appDeviceName(variantId)} uses the same Wi-Fi as your C64. Mobile data, a guest network or a VPN cannot reach it.`,
+        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**; choose **Set up for me** in Diagnostics and the app switches it on for you.",
         "Tap the badge. While the app is offline, that also tries to connect again.",
         "If a host name does not work, enter the IP address in Settings → **Connection** and choose **Save & Connect**.",
         "If the app asks for a **Network password**, enter the one set on the machine.",
@@ -163,6 +174,10 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
     {
       kind: "text",
       text: `If the web, FTP and Telnet services all refuse while the machine still answers a ping, switch ${targetDeviceShortName(variantId)} off and on again.`,
+    },
+    {
+      kind: "text",
+      text: `Live View sends picture and sound only through your C64's network cable, not over Wi-Fi. Plug a cable from your C64 into your router; your ${appDeviceName(variantId)} can stay on Wi-Fi.`,
     },
     {
       kind: "text",
@@ -310,7 +325,7 @@ export const badgeChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "A number beside the shape counts the problems found. With several saved devices, the device's short name comes first.",
+      text: "A number beside the shape counts the problems found. With several saved devices, the device's short name comes first. When the badge is not green, Diagnostics shows at the top what to do about it.",
     },
     {
       kind: "steps",

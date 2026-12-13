@@ -165,6 +165,28 @@ const profileImage = (profile, imagePath) => `../../img/app/${imagePath.replace(
 
 const image = (alt, profile, imagePath) => `![${alt}](${profileImage(profile, imagePath)})`;
 
+/**
+ * The setup a factory C64 Ultimate needs before any app can reach it, boxed on the first content page
+ * because it is the one step a reader cannot skip. Worded exactly like the app's setup card.
+ */
+const beforeYouStartBox = (variant) => [
+  "> **Before you start.** A new C64 keeps its remote control switched off. Switch it on once:",
+  ">",
+  "> 1. On your C64, hold C= and press RESTORE.",
+  "> 2. Choose NETWORK SERVICES & TIMEZONE and set Web Remote Control Service to Enabled.",
+  '> 3. Leave the menu and choose Yes when asked "Save changes to Flash?".',
+  ">",
+  ...(isC64uRemoteVariant(variant)
+    ? []
+    : [
+        "> On an Ultimate 64, press its button briefly, then F2, and choose Network Settings. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose Network Settings.",
+        ">",
+      ]),
+  `> Connect your ${appDeviceName(variant)} to the same Wi-Fi as your C64.`,
+  ">",
+  "> If Live View is what you want, plug your C64 into your router with a network cable.",
+];
+
 const sidPlayerChapter = (variant, profile) => {
   const phone = appDeviceName(variant);
   return [
@@ -972,6 +994,8 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "## Welcome",
     "",
+    ...beforeYouStartBox(variant),
+    "",
     `${appName} puts your C64 at your fingertips: its music, its games, its disks and its settings, over your own home network.`,
     "",
     "- **It plays.** SID music, games, demos and disk images, from your own files, from the machine itself, or from the great free archives.",
@@ -986,7 +1010,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     `Three things work together: ${appDeviceSubject(variant)}, ${targetDeviceShortName(variant)}, and the network between them.`,
     "",
-    "First, put the two on the same Wi-Fi or wired network. Then, on the machine itself, open **Network Services & Timezone**.",
+    `First, put the two on the same Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64. Then, on your C64, hold **C=** and press **RESTORE**, and open **NETWORK SERVICES & TIMEZONE**.`,
     "",
     docsImage("C64 Ultimate Network Services & Timezone menu", "setup/enable_services.png"),
     "",
@@ -995,6 +1019,16 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "- **Web Remote Control Service** carries almost everything: the controls, the status, the settings. The app cannot work without it.",
     "- **FTP File Service** carries the files, so the app can browse the machine, build playlists and mount disks.",
     "- **Telnet Remote Menu Service** carries a few extra actions that reach into the device menu. Turn it on if you want them.",
+    "",
+    'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.',
+    "",
+    `Only Web Remote Control has to be switched on by hand. Once the app is connected, it offers **Set up for me**, which switches on file and menu access and saves the settings for you.`,
+    "",
+    "Live View, the picture and sound of your C64 on your " +
+      appDeviceName(variant) +
+      ", leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your " +
+      appDeviceName(variant) +
+      " can stay on Wi-Fi.",
     "",
     `Now jot down the IP address shown under **Wired Network Setup** or **WI-FI Network Setup**. You will need it if the app cannot find ${targetDeviceShortName(variant)} by itself.`,
     "",
@@ -1929,7 +1963,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
           "",
           "**Keys** shows a full Commodore 64 keyboard, with the SHIFT, CTRL and C= modifiers, SHIFT LOCK, the function keys f1 to f8, and RESTORE. Tap a modifier once to apply it to the next key, or hold it down while you press another.",
           "",
-          "Above the keyboard, **BASIC commands** opens a short list: `LIST`, `RUN`, `LOAD\"$\",8` and `LOAD\"*\",8,1`. One press types the command and RETURN on your C64. They work only at the BASIC prompt, so leave any running program first. With a keypad, the same commands are in the controls menu as **Send LIST** and so on.",
+          'Above the keyboard, **BASIC commands** opens a short list: `LIST`, `RUN`, `LOAD"$",8` and `LOAD"*",8,1`. One press types the command and RETURN on your C64. They work only at the BASIC prompt, so leave any running program first. With a keypad, the same commands are in the controls menu as **Send LIST** and so on.',
           "",
           variant.runtime.defaultT9InputEnabled
             ? `While Remote Input is open, the keypad drives your C64. With the joystick, the **${variant.runtime.keyLabels.rightSoft}** opens a menu of the controls on the screen: switch between **Joystick** and **Keys**, open **Options** on a small screen, start or leave **Game Mode**, **Adjust view** when the picture is on, move to the other controls, **Release all**, or close Remote Input. Press it again to close the menu. While you use the other controls, the keypad moves between them instead of reaching your C64, and the **${variant.runtime.keyLabels.leftSoft}** gives the keypad back to your C64. In **Keys**, the keypad types on your C64 the way it types in the app's text fields: letters by multi-tap, \`#\` to switch between letters and digits, OK for RETURN, the D-pad for the cursor keys, and the **${variant.runtime.keyLabels.rightSoft}** to delete. Letters arrive as your C64's ordinary unshifted letters. While you type, the **${variant.runtime.keyLabels.leftSoft}** opens the menu, which is also where you close Remote Input.`
@@ -2261,12 +2295,13 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Find your symptom below. If none fits, open Diagnostics. It records what the app asked for and what came back, and that usually shows where the trouble is.",
     "",
-    "### Discovery finds nothing",
+    "### The app can't find my C64",
     "",
-    "- Check that both devices are on the same network.",
-    "- Check that Web Remote Control Service is turned on.",
-    "- Enter the hostname or IP address by hand.",
-    "- If the hostname does not work, try the IP address.",
+    '- A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".',
+    "- If it worked before, your C64 probably forgot the setting when it was switched off. Turn it on again and save it this time.",
+    `- Check that your ${appDeviceName(variant)} is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.`,
+    "- Enter the address shown on your C64 by hand.",
+    "- Leave the app open: it connects by itself as soon as your C64 answers.",
     "",
     "### Password required",
     "",
@@ -2518,7 +2553,7 @@ export const INDEX_TERMS = [
   { term: "Switch device", match: ["**Switch device**", "Switch device"] },
   { term: "devices, saved", match: ["Saved devices", "saved devices"] },
   { term: "Diagnostics", match: ["Reading Diagnostics"] },
-  { term: "discovery", match: ["Discovery finds nothing", "Discover devices"] },
+  { term: "discovery", match: ["The app can't find my C64", "Discover devices"] },
   { term: "Disk Explorer", match: ["Disk Explorer"] },
   { term: "disk groups", match: ["**group**"] },
   { term: "disk images", match: ["disk images"] },

@@ -27,6 +27,18 @@ Play SID music, run games and demos, mount disks, and control a Commodore 64 Ult
 
 ## Welcome
 
+> **Before you start.** A new C64 keeps its remote control switched off. Switch it on once:
+>
+> 1. On your C64, hold C= and press RESTORE.
+> 2. Choose NETWORK SERVICES & TIMEZONE and set Web Remote Control Service to Enabled.
+> 3. Leave the menu and choose Yes when asked "Save changes to Flash?".
+>
+> On an Ultimate 64, press its button briefly, then F2, and choose Network Settings. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose Network Settings.
+>
+> Connect your phone or tablet to the same Wi-Fi as your C64.
+>
+> If Live View is what you want, plug your C64 into your router with a network cable.
+
 C64 Commander puts your C64 at your fingertips: its music, its games, its disks and its settings, over your own home network.
 
 - **It plays.** SID music, games, demos and disk images, from your own files, from the machine itself, or from the great free archives.
@@ -45,7 +57,7 @@ In lists and pickers, the source called **C64U** means the storage on your conne
 
 Three things work together: the device running the app, the connected Ultimate-family device, and the network between them.
 
-First, put the two on the same Wi-Fi or wired network. Then, on the machine itself, open **Network Services & Timezone**.
+First, put the two on the same Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64. Then, on your C64, hold **C=** and press **RESTORE**, and open **NETWORK SERVICES & TIMEZONE**.
 
 ![C64 Ultimate Network Services & Timezone menu](../../img/setup/enable_services.png)
 
@@ -54,6 +66,12 @@ Turn on the services the app uses:
 - **Web Remote Control Service** carries almost everything: the controls, the status, the settings. The app cannot work without it.
 - **FTP File Service** carries the files, so the app can browse the machine, build playlists and mount disks.
 - **Telnet Remote Menu Service** carries a few extra actions that reach into the device menu. Turn it on if you want them.
+
+Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.
+
+Only Web Remote Control has to be switched on by hand. Once the app is connected, it offers **Set up for me**, which switches on file and menu access and saves the settings for you.
+
+Live View, the picture and sound of your C64 on your phone or tablet, leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your phone or tablet can stay on Wi-Fi.
 
 Now jot down the IP address shown under **Wired Network Setup** or **WI-FI Network Setup**. You will need it if the app cannot find the connected Ultimate-family device by itself.
 
@@ -1190,12 +1208,13 @@ Changing the CPU speed can drop the network for a moment while the device applie
 
 Find your symptom below. If none fits, open Diagnostics. It records what the app asked for and what came back, and that usually shows where the trouble is.
 
-### Discovery finds nothing
+### The app can't find my C64
 
-- Check that both devices are on the same network.
-- Check that Web Remote Control Service is turned on.
-- Enter the hostname or IP address by hand.
-- If the hostname does not work, try the IP address.
+- A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".
+- If it worked before, your C64 probably forgot the setting when it was switched off. Turn it on again and save it this time.
+- Check that your phone or tablet is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.
+- Enter the address shown on your C64 by hand.
+- Leave the app open: it connects by itself as soon as your C64 answers.
 
 ### Password required
 

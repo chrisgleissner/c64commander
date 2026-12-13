@@ -31,6 +31,24 @@ describe("manual generator", () => {
     expect(lightFirst.startsWith("**Light**, the default,")).toBe(true);
   });
 
+  it("opens the first content section of each edition with the Web Remote Control setup", async () => {
+    const contexts = await contextByVariant();
+    for (const context of Object.values(contexts)) {
+      const manual = renderManualMarkdown(context);
+      const firstSection = manual.split("\n## Welcome\n")[1]?.split("\n## ")[0] ?? "";
+      expect(firstSection).toContain("Web Remote Control Service");
+      expect(firstSection).toContain("Save changes to Flash");
+    }
+  });
+
+  it("makes the app not finding the C64 the first troubleshooting entry", async () => {
+    const contexts = await contextByVariant();
+    for (const context of Object.values(contexts)) {
+      const troubleshooting = renderManualMarkdown(context).split("\n## Troubleshooting\n")[1] ?? "";
+      expect(troubleshooting.match(/\n### (.+)\n/)?.[1]).toBe("The app can't find my C64");
+    }
+  });
+
   it("renders variant-specific names and feature references", async () => {
     const contexts = await contextByVariant();
     const c64uRemote = renderManualMarkdown(contexts["c64u-remote"]);

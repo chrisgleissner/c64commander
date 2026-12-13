@@ -117,7 +117,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "connecting",
     title: "Your connection",
-    body: "Shows whether your C64 is connected. Open it for details.",
+    body: "Green means your C64 answers. Open it to see what to do if not.",
     anchor: { path: "/", testIds: ["unified-health-badge"] },
     requiresDevice: true,
   },
