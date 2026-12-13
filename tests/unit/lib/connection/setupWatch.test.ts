@@ -141,19 +141,6 @@ describe("startSetupWatch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("stops when the card closes, even with a probe in flight", async () => {
-    const slow = deferred<typeof okProbe>();
-    const onFound = vi.fn();
-    const watch = startSetupWatch({ host: "c64u", onFound, deps: makeDeps({ probe: vi.fn(() => slow.promise) }) });
-
-    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
-    watch.stop();
-    slow.resolve(okProbe);
-    await advance(SETUP_WATCH_PROBE_INTERVAL_MS * 3);
-    expect(onFound).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   it("gives up after 10 minutes", async () => {
     const deps = makeDeps();
     startSetupWatch({ host: "c64u", onFound: vi.fn(), deps });
@@ -209,6 +196,53 @@ describe("startSetupWatch for a C64 that may have moved", () => {
     const watch = startSetupWatch({ host: "c64u", onFound: vi.fn(), deps: makeDeps({ relocate, canDiscover: false }) });
     await vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 2);
     expect(relocate).not.toHaveBeenCalled();
+    watch.stop();
+  });
+  it("still reports the C64 found when the watch was stopped while that successful check ran", async () => {
+    const pending = deferred<typeof okProbe>();
+    const onFound = vi.fn();
+    const watch = startSetupWatch({ host: "c64u", onFound, deps: makeDeps({ probe: vi.fn(() => pending.promise) }) });
+
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+    watch.stop();
+    pending.resolve(okProbe);
+    await advance(0);
+
+    expect(onFound).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report a failed check that finishes after the watch was stopped", async () => {
+    const pending = deferred<typeof failedProbe>();
+    const onFound = vi.fn();
+    const deps = makeDeps({ probe: vi.fn(() => pending.promise) });
+    const watch = startSetupWatch({ host: "c64u", onFound, deps });
+
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+    watch.stop();
+    pending.resolve(failedProbe);
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS * 3);
+
+    expect(onFound).not.toHaveBeenCalled();
+    expect(deps.probe).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("says when it gives up at the time limit", async () => {
+    const onExpired = vi.fn();
+    startSetupWatch({ host: "c64u", onFound: vi.fn(), onExpired, deps: makeDeps() });
+
+    await advance(SETUP_WATCH_MAX_MS - 1);
+    expect(onExpired).not.toHaveBeenCalled();
+    await advance(1);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports itself inactive when it has nothing it can do", () => {
+    expect(startSetupWatch({ host: null, onFound: vi.fn(), deps: makeDeps({ canDiscover: false }) }).active).toBe(
+      false,
+    );
+    const watch = startSetupWatch({ host: "c64u", onFound: vi.fn(), deps: makeDeps() });
+    expect(watch.active).toBe(true);
     watch.stop();
   });
 });

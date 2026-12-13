@@ -52,10 +52,13 @@ export function useSetupWatch(situation: SituationId | null, host: string | null
   const active = situation !== null && isSetupWatchSituation(situation);
   useEffect(() => {
     if (!active) return undefined;
-    setWatching(true);
     const watch = startSetupWatch({
       host,
       deps: createSetupWatchDeps(),
+      onExpired: () => {
+        setWatching(false);
+        logSetupJourney("info", "Connection setup", { step: "setup-watch-expired" });
+      },
       onFound: () => {
         setWatching(false);
         connectFoundDevice().catch((error) => {
@@ -66,6 +69,7 @@ export function useSetupWatch(situation: SituationId | null, host: string | null
         });
       },
     });
+    setWatching(watch.active);
     return () => {
       watch.stop();
       setWatching(false);

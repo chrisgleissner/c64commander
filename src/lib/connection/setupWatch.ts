@@ -25,7 +25,7 @@ export type SetupWatchDeps = {
   relocate?: () => Promise<boolean>;
 };
 
-export type SetupWatch = { stop: () => void };
+export type SetupWatch = { stop: () => void; active: boolean };
 
 /**
  * Watches for the C64 to come online while a setup card is open, so the user can switch the setting
@@ -35,9 +35,10 @@ export type SetupWatch = { stop: () => void };
 export const startSetupWatch = (options: {
   host: string | null;
   onFound: (found: { host: string | null }) => void;
+  onExpired?: () => void;
   deps: SetupWatchDeps;
 }): SetupWatch => {
-  const { host, onFound, deps } = options;
+  const { host, onFound, onExpired, deps } = options;
   const intervalMs = host ? SETUP_WATCH_PROBE_INTERVAL_MS : SETUP_WATCH_DISCOVERY_INTERVAL_MS;
   const ticksPerSearch = Math.round(SETUP_WATCH_DISCOVERY_INTERVAL_MS / SETUP_WATCH_PROBE_INTERVAL_MS);
   let ticks = 0;
@@ -53,7 +54,7 @@ export const startSetupWatch = (options: {
     limitTimer = null;
   };
 
-  if (!host && !deps.canDiscover) return { stop };
+  if (!host && !deps.canDiscover) return { stop, active: false };
 
   const lookOnce = async (): Promise<boolean> => {
     if (!host) return (await deps.discover()) > 0;
@@ -74,7 +75,9 @@ export const startSetupWatch = (options: {
         stack: (error as Error)?.stack,
       });
     } finally {
-      if (!stopped && found) {
+      // A C64 that answered is reported even when the watch was stopped meanwhile: the answer itself
+      // can change the card, and with it the watch, before this line runs.
+      if (found) {
         stop();
         onFound({ host });
       } else if (!stopped) {
@@ -84,6 +87,9 @@ export const startSetupWatch = (options: {
   };
 
   tickTimer = setTimeout(() => void tick(), intervalMs);
-  limitTimer = setTimeout(stop, SETUP_WATCH_MAX_MS);
-  return { stop };
+  limitTimer = setTimeout(() => {
+    stop();
+    onExpired?.();
+  }, SETUP_WATCH_MAX_MS);
+  return { stop, active: true };
 };

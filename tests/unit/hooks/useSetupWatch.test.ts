@@ -29,7 +29,11 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { useSetupWatch } from "@/hooks/useSetupWatch";
 import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
-import { SETUP_WATCH_DISCOVERY_INTERVAL_MS, SETUP_WATCH_PROBE_INTERVAL_MS } from "@/lib/connection/setupWatch";
+import {
+  SETUP_WATCH_DISCOVERY_INTERVAL_MS,
+  SETUP_WATCH_MAX_MS,
+  SETUP_WATCH_PROBE_INTERVAL_MS,
+} from "@/lib/connection/setupWatch";
 
 describe("useSetupWatch", () => {
   beforeEach(() => {
@@ -38,6 +42,8 @@ describe("useSetupWatch", () => {
     probeMock.mockResolvedValue({ ok: false, deviceInfo: null, error: "x", restOutcome: "refused" });
     discoverConnectionMock.mockClear();
     toastMock.mockClear();
+    discoveryMock.mockClear();
+    relocateMock.mockClear();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -45,6 +51,13 @@ describe("useSetupWatch", () => {
     const { result } = renderHook(() => useSetupWatch("password-needed", "c64u"));
     expect(result.current).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops saying it is watching when the watch reaches its time limit", async () => {
+    const { result } = renderHook(() => useSetupWatch("c64-remote-control-off", "c64u"));
+    expect(result.current).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_MAX_MS));
+    expect(result.current).toBe(false);
   });
 
   it("leaves no timer running after unmount", async () => {
