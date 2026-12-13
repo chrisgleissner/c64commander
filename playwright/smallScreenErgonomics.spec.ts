@@ -836,7 +836,7 @@ const measureDoctorSurface = async (page: Page, name: string, surface: Locator):
 
 const OFFLINE_SITUATIONS: Array<{ mode: OfflineMode; knownGoodBefore: boolean; situation: string }> = [
   { mode: "timeout", knownGoodBefore: false, situation: "c64-not-answering" },
-  { mode: "timeout", knownGoodBefore: true, situation: "c64-forgot-settings" },
+  { mode: "timeout", knownGoodBefore: true, situation: "c64-off-or-moved" },
   { mode: "not-ultimate-404", knownGoodBefore: false, situation: "address-not-a-c64" },
 ];
 

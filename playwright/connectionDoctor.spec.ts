@@ -69,7 +69,7 @@ const OFFLINE_CASES: OfflineCase[] = [
     name: "timeout for a C64 that answered before",
     mode: "timeout",
     knownGoodBefore: true,
-    situation: "c64-forgot-settings",
+    situation: "c64-off-or-moved",
   },
   { name: "a web server that answers 404 to everything", mode: "not-ultimate-404", situation: "address-not-a-c64" },
   {

@@ -90,7 +90,7 @@ describe("deriveConnectionDoctor", () => {
   it("knows a saved device that answered before", () => {
     recordProbeOutcome("c64u", "timeout", null);
     const savedDevices = [{ host: "c64u", httpPort: 80, lastSuccessfulConnectionAt: "2026-12-01T10:00:00.000Z" }];
-    expect(derive({ doctor: getDoctorState(), savedDevices }).diagnosis.id).toBe("c64-forgot-settings");
+    expect(derive({ doctor: getDoctorState(), savedDevices }).diagnosis.id).toBe("c64-off-or-moved");
   });
 
   it("words the copy for the keypad edition", () => {

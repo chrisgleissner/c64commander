@@ -175,3 +175,40 @@ describe("startSetupWatch", () => {
     expect(onFound).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("startSetupWatch for a C64 that may have moved", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps probing the saved address and searches for the same C64 elsewhere every discovery interval", async () => {
+    const relocate = vi.fn(async () => false);
+    const deps = makeDeps({ relocate });
+    const onFound = vi.fn();
+    const watch = startSetupWatch({ host: "c64u", onFound, deps });
+
+    await vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS - 1);
+    expect(relocate).not.toHaveBeenCalled();
+    expect(deps.probe).toHaveBeenCalledTimes(SETUP_WATCH_DISCOVERY_INTERVAL_MS / SETUP_WATCH_PROBE_INTERVAL_MS - 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(relocate).toHaveBeenCalledTimes(1);
+    expect(onFound).not.toHaveBeenCalled();
+    watch.stop();
+  });
+
+  it("reports the C64 found once the search moved the saved entry to its new address", async () => {
+    const deps = makeDeps({ relocate: vi.fn(async () => true) });
+    const onFound = vi.fn();
+    startSetupWatch({ host: "c64u", onFound, deps });
+
+    await vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS);
+    expect(onFound).toHaveBeenCalledWith({ host: "c64u" });
+  });
+
+  it("does not search where the platform cannot", async () => {
+    const relocate = vi.fn(async () => true);
+    const watch = startSetupWatch({ host: "c64u", onFound: vi.fn(), deps: makeDeps({ relocate, canDiscover: false }) });
+    await vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 2);
+    expect(relocate).not.toHaveBeenCalled();
+    watch.stop();
+  });
+});

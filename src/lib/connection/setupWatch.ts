@@ -21,6 +21,8 @@ export type SetupWatchDeps = {
   isBusy: () => boolean;
   isForeground: () => boolean;
   canDiscover: boolean;
+  /** Searches for the saved C64 at another address and moves its saved entry there; true when it did. */
+  relocate?: () => Promise<boolean>;
 };
 
 export type SetupWatch = { stop: () => void };
@@ -37,6 +39,8 @@ export const startSetupWatch = (options: {
 }): SetupWatch => {
   const { host, onFound, deps } = options;
   const intervalMs = host ? SETUP_WATCH_PROBE_INTERVAL_MS : SETUP_WATCH_DISCOVERY_INTERVAL_MS;
+  const ticksPerSearch = Math.round(SETUP_WATCH_DISCOVERY_INTERVAL_MS / SETUP_WATCH_PROBE_INTERVAL_MS);
+  let ticks = 0;
   let stopped = false;
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   let limitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -52,8 +56,10 @@ export const startSetupWatch = (options: {
   if (!host && !deps.canDiscover) return { stop };
 
   const lookOnce = async (): Promise<boolean> => {
-    if (host) return (await deps.probe(host)).ok;
-    return (await deps.discover()) > 0;
+    if (!host) return (await deps.discover()) > 0;
+    ticks += 1;
+    if (deps.relocate && deps.canDiscover && ticks % ticksPerSearch === 0) return deps.relocate();
+    return (await deps.probe(host)).ok;
   };
 
   const tick = async () => {

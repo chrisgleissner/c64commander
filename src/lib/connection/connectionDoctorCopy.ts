@@ -125,6 +125,21 @@ export const getDoctorCopy = (id: SituationId, context: DoctorCopyContext): Doct
         notes: familyNotes(family),
         primary: action("retry"),
       };
+    case "c64-off-or-moved":
+      return {
+        title: "Your C64 isn't answering",
+        lead:
+          context.platform === "android"
+            ? "The app is looking for it on your network, in case it has a new address. Meanwhile, check:"
+            : "Check these two things:",
+        steps: [
+          "Make sure your C64 is switched on.",
+          `Make sure your ${phone} uses the same Wi-Fi as your C64, not a guest network.`,
+        ],
+        notes: [],
+        primary: action("retry"),
+        secondary: action("enter-address"),
+      };
     case "c64-remote-control-off":
       return {
         title: "Your C64 is there, but remote control is off",

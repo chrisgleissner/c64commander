@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { InteractionCancelledError } from "@/lib/deviceInteraction/interactionScheduler";
 
 const addLog = vi.fn();
 vi.mock("@/lib/logging", () => ({ addLog: (...args: unknown[]) => addLog(...args) }));
@@ -132,5 +133,26 @@ describe("takeDeviceSnapshot", () => {
       "Connection setup: device snapshot failed",
       expect.objectContaining({ error: "readCategory failed", stack: failure.stack }),
     );
+  });
+  it("logs a read cancelled by a device switch or going offline at info, not as a failure", async () => {
+    const aborted = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+    const cancelled = new InteractionCancelledError(
+      "rest queued task cancelled: transition-offline",
+      "transition-offline",
+    );
+    for (const error of [aborted, cancelled]) {
+      await takeDeviceSnapshot(
+        { getCategory: vi.fn(async () => Promise.reject(error)) },
+        {
+          host: "c64u",
+          product: "C64 Ultimate",
+          firmware: "1.1.0",
+        },
+      );
+    }
+    expect(addLog).not.toHaveBeenCalledWith("warn", expect.anything(), expect.anything());
+    expect(addLog).toHaveBeenCalledWith("info", "Connection setup: device snapshot skipped", {
+      reason: "The operation was aborted",
+    });
   });
 });

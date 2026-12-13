@@ -39,6 +39,9 @@ const sameServices = (a: NetworkServices | null, b: NetworkServices) =>
  * the setup journey. Only booleans leave this function: the category also carries the network
  * password, in plain text.
  */
+const isCancellation = (error: Error) =>
+  error.name === "AbortError" || (error as { isCancellation?: boolean }).isCancellation === true;
+
 export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, context: DeviceSnapshotContext) => {
   try {
     const response = await api.getCategory(NETWORK_SETTINGS, { __c64uBypassCache: true, __c64uIntent: "system" });
@@ -56,6 +59,10 @@ export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, conte
     });
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error));
+    if (isCancellation(failure)) {
+      logSetupJourney("info", "Connection setup: device snapshot skipped", { reason: failure.message });
+      return;
+    }
     logSetupJourney("warn", "Connection setup: device snapshot failed", {
       error: failure.message,
       stack: failure.stack,

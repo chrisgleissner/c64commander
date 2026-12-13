@@ -1223,7 +1223,8 @@ Find your symptom below. If none fits, open Diagnostics. It records what the app
 ### The app can't find my C64
 
 - A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".
-- If it worked before, your C64 probably forgot the setting when it was switched off. Turn it on again and save it this time.
+- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself.
+- If it is on and still not found, it probably forgot Web Remote Control Service when it was switched off. Turn it on again and save it this time.
 - Check that your phone is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.
 - Enter the address shown on your C64 by hand.
 - Leave the app open: it connects by itself as soon as your C64 answers.

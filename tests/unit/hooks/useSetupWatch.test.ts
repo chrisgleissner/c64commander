@@ -18,7 +18,10 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => discoverConnectionMock(...(args as [])),
   getConnectionSnapshot: () => ({ state: "OFFLINE_NO_DEMO" }),
 }));
-vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ startDeviceDiscovery: vi.fn() }));
+const discoveryMock = vi.hoisted(() => vi.fn(async () => ({ candidates: [] as unknown[] })));
+const relocateMock = vi.hoisted(() => vi.fn(async (find: () => Promise<unknown[]>) => (await find()).length > 0));
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ startDeviceDiscovery: discoveryMock }));
+vi.mock("@/lib/connection/relocateSavedDevice", () => ({ relocateSelectedDevice: relocateMock }));
 vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => toastMock(...args) }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }));
@@ -26,7 +29,7 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { useSetupWatch } from "@/hooks/useSetupWatch";
 import { SETUP_FOUND } from "@/lib/connection/connectionDoctorCopy";
-import { SETUP_WATCH_PROBE_INTERVAL_MS } from "@/lib/connection/setupWatch";
+import { SETUP_WATCH_DISCOVERY_INTERVAL_MS, SETUP_WATCH_PROBE_INTERVAL_MS } from "@/lib/connection/setupWatch";
 
 describe("useSetupWatch", () => {
   beforeEach(() => {
@@ -74,5 +77,15 @@ describe("useSetupWatch", () => {
     expect(toastMock).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     expect(result.current).toBe(false);
+  });
+  it("searches the network for a known C64 that stopped answering, and connects where it found it", async () => {
+    discoveryMock.mockResolvedValueOnce({ candidates: [{ uniqueId: "5D0464", address: "192.168.1.150" }] });
+    renderHook(() => useSetupWatch("c64-off-or-moved", "c64u"));
+
+    await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+    expect(relocateMock).toHaveBeenCalledTimes(1);
+    expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: true }));
+    expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
   });
 });

@@ -28,10 +28,16 @@ const ROWS: Row[] = [
     ["c64-remote-control-off"],
   ],
   [
-    "4b timeout on wifi, known good before",
+    "4b timeout on wifi, known good before: switched off or a new address",
     { restOutcome: "timeout", phoneNetwork: "wifi", knownGoodBefore: true },
-    "c64-forgot-settings",
-    ["c64-not-answering"],
+    "c64-off-or-moved",
+    ["phone-off-network"],
+  ],
+  [
+    "4c no route, known good before: switched off or a new address",
+    { restOutcome: "no-route", phoneNetwork: "wifi", knownGoodBefore: true },
+    "c64-off-or-moved",
+    ["phone-off-network"],
   ],
   ["5 refused", { restOutcome: "refused" }, "c64-remote-control-off", ["address-not-a-c64"]],
   ["6 timeout on wifi", { restOutcome: "timeout", phoneNetwork: "wifi" }, "c64-not-answering", []],
@@ -149,9 +155,9 @@ const ADDED_ROWS: Row[] = [
     [],
   ],
   [
-    "A15 no-route with known good before stays not answering",
+    "A15 no-route without a known phone network, known good before: switched off or a new address",
     { restOutcome: "no-route", knownGoodBefore: true },
-    "c64-not-answering",
+    "c64-off-or-moved",
     ["phone-off-network"],
   ],
 ];

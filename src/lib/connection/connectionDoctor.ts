@@ -35,6 +35,7 @@ export type ConnectionFacts = {
 export const SITUATION_IDS = [
   "phone-off-network",
   "c64-forgot-settings",
+  "c64-off-or-moved",
   "c64-remote-control-off",
   "c64-not-answering",
   "address-not-a-c64",
@@ -68,8 +69,10 @@ const diagnoseUnreachable = (facts: ConnectionFacts): ConnectionDiagnosis | null
   if (facts.knownGoodBefore && facts.restOutcome === "refused") {
     return diagnosis("c64-forgot-settings", ["c64-remote-control-off"]);
   }
-  if (facts.knownGoodBefore && facts.restOutcome === "timeout") {
-    return diagnosis("c64-forgot-settings", ["c64-not-answering"]);
+  // Remote control switched off is refused at once; nothing answering at a known address means the
+  // C64 is off, has a new address, or the phone is on another network.
+  if (facts.knownGoodBefore && (facts.restOutcome === "timeout" || facts.restOutcome === "no-route")) {
+    return diagnosis("c64-off-or-moved", ["phone-off-network"]);
   }
   switch (facts.restOutcome) {
     case "refused":
