@@ -87,6 +87,30 @@ describe("takeDeviceSnapshot", () => {
     expect(getNetworkServices("c64u")?.ftp).toBe(true);
   });
 
+  it("reads the flat category shape a real Ultimate 64 Elite returns", async () => {
+    const realResponse = {
+      "Network Settings": {
+        "Host Name": "Ultimate-64-Elite-F83C87",
+        "Network Password": "hunter2-secret",
+        "Ultimate Ident Service": "Enabled",
+        "Ultimate DMA Service": "Enabled",
+        "Telnet Remote Menu Service": "Disabled",
+        "FTP File Service": "Enabled",
+        "Web Remote Control Service": "Enabled",
+      },
+      errors: [],
+    };
+    await takeDeviceSnapshot(
+      { getCategory: vi.fn(async () => realResponse) },
+      {
+        host: "u64",
+        product: "Ultimate 64 Elite",
+        firmware: "3.15a",
+      },
+    );
+    expect(getNetworkServices("u64")).toEqual({ wrc: true, ftp: true, telnet: false, dma: true, ident: true });
+  });
+
   it("records an unknown value as null rather than guessing", async () => {
     const { "Ultimate Ident Service": _omitted, ...withoutIdent } = FACTORY;
     await takeDeviceSnapshot(apiReturning({ ...withoutIdent, "FTP File Service": "Maybe" }), {
