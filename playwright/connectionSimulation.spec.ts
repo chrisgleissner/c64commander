@@ -173,6 +173,7 @@ const seedRoutingExpectations = async (page: Page, realBaseUrl: string, demoBase
       (window as Window & { __c64uAllowedBaseUrls?: string[] }).__c64uAllowedBaseUrls = demoArg
         ? [realArg, demoArg]
         : [realArg];
+      localStorage.setItem("c64u_repair_consent", JSON.stringify({ "TEST-123": "declined" }));
     },
     { realBaseUrl, demoBaseUrl: demoBaseUrl ?? null },
   );

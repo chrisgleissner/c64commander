@@ -1,0 +1,319 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { test, expect, type Page } from "@playwright/test";
+import { variant } from "../src/generated/variant";
+import type { SituationId } from "../src/lib/connection/connectionDoctor";
+import { createMockC64Server, type MockC64Server } from "../tests/mocks/mockC64Server";
+import {
+  applyOfflineMode,
+  dismissStartupDialog,
+  doctorCard,
+  doctorCopy,
+  expectConnected,
+  expectNoForbiddenWords,
+  expectSituation,
+  forbiddenWordsIn,
+  seedConnectedApp,
+  seedOfflineApp,
+  setDeviceConfigItem,
+  type OfflineMode,
+} from "./connectionDoctorHarness";
+import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
+import { seedFtpConfig, startFtpTestServers } from "./ftpTestUtils";
+import { installLiveViewStreamStub } from "./liveViewStreamStub";
+import { allowWarnings } from "./testArtifacts";
+import { disableTraceAssertions } from "./traceUtils";
+
+/**
+ * The connection doctor in front of a C64 that fails in each way the mock server can fail.
+ *
+ * The app under test is whichever variant `src/generated/variant.ts` was built for; run the spec once
+ * per variant to cover both editions. Every card is also checked for the technical words the doctor
+ * promises never to show.
+ *
+ * The web build cannot tell a refused connection from an unanswered one: a browser reports both as
+ * "Failed to fetch", which the app classifies as an unknown failure. Android separates them by message
+ * text and duration (`classifyAndroidConnectFailure`), so a refused connection reaches
+ * c64-remote-control-off there (c64-forgot-settings for a C64 that answered before) and reaches
+ * c64-not-answering here. A web page that answers 200 with HTML is likewise classified as an unknown
+ * failure, not as a different device. Each case asserts the situation the web build really reaches.
+ * A C64 that has already answered before is a saved device, which skips the startup dialog.
+ */
+
+const PROFILES = ["compact", "medium"] as const;
+
+type OfflineCase = {
+  name: string;
+  mode: OfflineMode;
+  knownGoodBefore?: boolean;
+  /** What the app shows in the browser. */
+  situation: SituationId;
+};
+
+const OFFLINE_CASES: OfflineCase[] = [
+  { name: "refused", mode: "refused", situation: "c64-not-answering", androidSituation: "c64-remote-control-off" },
+  {
+    name: "refused for a C64 that answered before",
+    mode: "refused",
+    knownGoodBefore: true,
+    situation: "c64-not-answering",
+  },
+  { name: "timeout", mode: "timeout", situation: "c64-not-answering" },
+  {
+    name: "timeout for a C64 that answered before",
+    mode: "timeout",
+    knownGoodBefore: true,
+    situation: "c64-forgot-settings",
+  },
+  { name: "a web server that answers 404 to everything", mode: "not-ultimate-404", situation: "address-not-a-c64" },
+  {
+    name: "a web page answering 200",
+    mode: "not-ultimate-html-200",
+    situation: "c64-not-answering",
+  },
+];
+
+test.describe(`Connection doctor, offline (${variant.appId})`, () => {
+  let server: MockC64Server;
+
+  test.beforeEach(async () => {
+    const testInfo = test.info();
+    disableTraceAssertions(testInfo, "Connection doctor coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The C64 is deliberately unreachable.");
+    server = await createMockC64Server({});
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  for (const profile of PROFILES) {
+    for (const offline of OFFLINE_CASES) {
+      test(`${profile}: ${offline.name} shows ${offline.situation} on Home, and on the startup dialog for a first connection @layout`, async ({
+        page,
+      }) => {
+        const { viewport, override } = DISPLAY_PROFILE_VIEWPORTS[profile];
+        await seedOfflineApp(page, server, { knownGoodBefore: offline.knownGoodBefore });
+        await page.addInitScript((profileOverride: string) => {
+          localStorage.setItem("c64u_display_profile_override", profileOverride);
+        }, override);
+        await applyOfflineMode(server, offline.mode);
+        await page.setViewportSize(viewport);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+
+        if (!offline.knownGoodBefore) {
+          const startupCard = doctorCard(page, "startup");
+          await expectSituation(startupCard, offline.situation);
+          await expectNoForbiddenWords(startupCard, `startup card for ${offline.name}`);
+          await expect(startupCard.getByTestId("startup-connection-doctor-primary")).toHaveText(
+            doctorCopy(offline.situation).primary?.label ?? "",
+          );
+          await dismissStartupDialog(page);
+        }
+        const homeCard = doctorCard(page, "home");
+        await expectSituation(homeCard, offline.situation);
+        await expectNoForbiddenWords(homeCard, `Home card for ${offline.name}`);
+      });
+    }
+  }
+});
+
+const STREAM_START = /^\/v1\/streams\/[^/]+:start$/;
+
+const activeSlot = (page: Page) => page.locator('[data-slot-active="true"]');
+
+const openProfile = async (page: Page, profile: (typeof PROFILES)[number]) => {
+  const { viewport, override } = DISPLAY_PROFILE_VIEWPORTS[profile];
+  await page.addInitScript((profileOverride: string) => {
+    localStorage.setItem("c64u_display_profile_override", profileOverride);
+  }, override);
+  await page.setViewportSize(viewport);
+};
+
+/**
+ * Test builds answer Telnet from a simulated device whenever the selected host is the mock server.
+ * Forgetting the mock server's address makes the repair use the web Telnet plugin, which a browser
+ * cannot open and which therefore refuses every connection.
+ */
+const useWebTelnetPlugin = (page: Page) =>
+  page.evaluate(() => {
+    const win = window as Window & { __c64uExpectedBaseUrl?: string; __c64uMockServerBaseUrl?: string };
+    delete win.__c64uExpectedBaseUrl;
+    delete win.__c64uMockServerBaseUrl;
+  });
+
+const openDiagnostics = async (page: Page) => {
+  const badge = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
+  // A plain click is intercepted by the app bar's own overlay at the compact width.
+  await badge.evaluate((node) => (node as HTMLButtonElement).click());
+  await expect(page.getByTestId("diagnostics-sheet")).toBeVisible();
+};
+
+const startVideoStream = async (page: Page) => {
+  const toggle = activeSlot(page).getByTestId("home-section-toggle-live-view");
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await toggle.scrollIntoViewIfNeeded();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await activeSlot(page).getByTestId("live-view-card").getByTestId("av-video-toggle").click();
+};
+
+type ConnectedCase = {
+  name: string;
+  situation: SituationId;
+};
+
+test.describe(`Connection doctor, connected (${variant.appId})`, () => {
+  let server: MockC64Server;
+
+  test.beforeEach(async () => {
+    const testInfo = test.info();
+    disableTraceAssertions(testInfo, "Connection doctor coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The mock C64 deliberately fails the request under test.");
+    server = await createMockC64Server({});
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  for (const profile of PROFILES) {
+    const streamCases: Array<ConnectedCase & { error: string; status: number }> = [
+      {
+        name: "stream start 500 with No Operational Network Interface",
+        situation: "live-view-needs-cable",
+        status: 500,
+        error: "No Operational Network Interface",
+      },
+      {
+        name: "unicast resolve 404 with Network Host Resolve Error",
+        situation: "live-view-phone-unreachable",
+        status: 404,
+        error: "Network Host Resolve Error",
+      },
+    ];
+    for (const streamCase of streamCases) {
+      test(`${profile}: ${streamCase.name} shows ${streamCase.situation} in the Live View card @layout`, async ({
+        page,
+      }) => {
+        await seedConnectedApp(page, server);
+        await installLiveViewStreamStub(page, { answerStreamRequests: false });
+        await openProfile(page, profile);
+        server.setRouteOverrides([
+          { method: "PUT", pathPattern: STREAM_START, status: streamCase.status, json: { errors: [streamCase.error] } },
+        ]);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await expectConnected(page);
+        await startVideoStream(page);
+
+        const card = doctorCard(page, "live-view");
+        await expectSituation(card, streamCase.situation);
+        await expectNoForbiddenWords(card, `Live View card for ${streamCase.name}`);
+        await expect(card.getByTestId("live-view-connection-doctor-primary")).toHaveText(
+          doctorCopy(streamCase.situation).primary?.label ?? "",
+        );
+      });
+    }
+
+    test(`${profile}: a bare 404 on machine:reset shows needs-newer-firmware at the top of Diagnostics @layout`, async ({
+      page,
+    }) => {
+      await seedConnectedApp(page, server);
+      await openProfile(page, profile);
+      server.setRouteOverrides([{ method: "PUT", pathPattern: /^\/v1\/machine:reset$/, status: 404 }]);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expectConnected(page);
+      await activeSlot(page)
+        .getByTestId("home-machine-controls")
+        .getByRole("button", { name: "Reset", exact: true })
+        .click();
+      await page.getByTestId("machine-action-confirmation").getByRole("button").last().click();
+      await openDiagnostics(page);
+
+      const card = doctorCard(page, "diagnostics");
+      await expectSituation(card, "needs-newer-firmware");
+      await expectNoForbiddenWords(card, "Diagnostics card for a bare 404");
+    });
+
+    test(`${profile}: a bare 404 on machine:input leaves Diagnostics at all-good, because Remote Input never reports it to the doctor @layout`, async ({
+      page,
+    }) => {
+      await seedConnectedApp(page, server);
+      await openProfile(page, profile);
+      server.setRouteOverrides([{ pathPattern: /^\/v1\/machine:input$/, status: 404 }]);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expectConnected(page);
+      await activeSlot(page).getByTestId("home-machine-inline-openRemoteInput").click();
+      await expect(page.getByTestId("remote-input-joystick-unavailable-reason")).toBeVisible();
+      await page.getByTestId("remote-input-key-a").dispatchEvent("click");
+      await page.getByTestId("remote-input-close").click();
+      await openDiagnostics(page);
+
+      await expectSituation(doctorCard(page, "diagnostics"), "all-good");
+    });
+
+    const serviceCases = [
+      {
+        name: "FTP refused",
+        off: "FTP File Service",
+        on: "Telnet Remote Menu Service",
+        situation: "file-access-off" as const,
+      },
+      {
+        name: "Telnet refused",
+        off: "Telnet Remote Menu Service",
+        on: "FTP File Service",
+        situation: "menu-access-off" as const,
+      },
+    ];
+    for (const serviceCase of serviceCases) {
+      test(`${profile}: ${serviceCase.name} after Set up for me shows ${serviceCase.situation} in the doctor sheet @layout`, async ({
+        page,
+      }) => {
+        test.setTimeout(120_000);
+        const ftp = await startFtpTestServers();
+        try {
+          await ftp.ftpServer.close();
+          await setDeviceConfigItem(server, "Network Settings", serviceCase.off, "Disabled");
+          await setDeviceConfigItem(server, "Network Settings", serviceCase.on, "Enabled");
+          await seedConnectedApp(page, server, { setupDeclined: false });
+          await seedFtpConfig(page, {
+            host: ftp.ftpServer.host,
+            port: ftp.ftpServer.port,
+            bridgeUrl: ftp.bridgeServer.baseUrl,
+          });
+          await openProfile(page, profile);
+          await page.goto("/", { waitUntil: "domcontentloaded" });
+          await expectConnected(page);
+
+          const card = doctorCard(page, "");
+          const title = page.getByTestId("connection-doctor-sheet-title");
+          await expectSituation(card, "finish-setup", { title });
+          await expectNoForbiddenWords(page.getByTestId("connection-doctor-sheet"), "setup offer sheet");
+          await useWebTelnetPlugin(page);
+          await card.getByTestId("connection-doctor-primary").click();
+
+          await expectSituation(card, serviceCase.situation, { title, timeout: 60_000 });
+          await expectNoForbiddenWords(page.getByTestId("connection-doctor-sheet"), `${serviceCase.name} sheet`);
+        } finally {
+          await ftp.bridgeServer.close();
+        }
+      });
+    }
+  }
+});
+
+test("the forbidden-word check rejects each technical word and allows the device menu item names", () => {
+  for (const text of ["HTTP 404", "an IP address", "the host", "a REST call", "timed out", "WebView", "Telnet"]) {
+    expect(forbiddenWordsIn(text), text).not.toBeNull();
+  }
+  for (const text of ["Choose FTP File Service", "Telnet Remote Menu Service", "Wi-Fi", "Hostess", "iPhone"]) {
+    expect(forbiddenWordsIn(text), text).toBeNull();
+  }
+});

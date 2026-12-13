@@ -251,6 +251,10 @@ export async function seedUiMocks(page: Page, baseUrl: string, options: UiMockSe
         localStorage.clear();
         sessionStorage.clear();
       }
+      // The offer to finish setup opens a sheet over the page, which specs about anything else must not meet.
+      if (!localStorage.getItem("c64u_repair_consent")) {
+        localStorage.setItem("c64u_repair_consent", JSON.stringify({ "TEST-123": "declined" }));
+      }
 
       const parseStoredPort = (value: string | null, fallback: number) => {
         const parsed = Number(value);

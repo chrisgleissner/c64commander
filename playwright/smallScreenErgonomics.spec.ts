@@ -15,6 +15,17 @@ import { TAB_ROUTES } from "../src/lib/navigation/tabRoutes";
 import { clickSourceSelectionButton } from "./sourceSelection";
 import { seedFtpConfig, startFtpTestServers } from "./ftpTestUtils";
 import { installAudioFxMock, installLiveViewAudioStub, startPhoneSoundAndOpenPlay } from "./audioFxMock";
+import {
+  applyOfflineMode,
+  dismissStartupDialog,
+  expectConnected,
+  holdDeviceSearch,
+  seedConnectedApp,
+  seedOfflineApp,
+  setDeviceConfigItem,
+  type OfflineMode,
+} from "./connectionDoctorHarness";
+import { allowWarnings } from "./testArtifacts";
 
 /**
  * Readability and reach on the smallest screen the app supports.
@@ -779,3 +790,130 @@ for (const phone of PHONE_PROFILES) {
     }
   });
 }
+
+/**
+ * Prose inside one surface that the doctor writes for the user to read: paragraphs and list items of
+ * at least twelve characters. The route sweep above only looks inside `main`, which excludes sheets.
+ */
+const collectSurfaceBodyTextViolations = (
+  page: Page,
+  floor: number,
+  scope: string,
+): Promise<Swept<BodyTextViolation>> =>
+  page.evaluate(
+    ({ minPx, scope }) => {
+      const offenders: Array<{ text: string; fontPx: number }> = [];
+      let inspected = 0;
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>(`${scope} :is(p, li)`))) {
+        const own = Array.from(element.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent ?? "")
+          .join("")
+          .trim();
+        if (own.length < 12) continue;
+        const style = window.getComputedStyle(element);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const fontPx = Number.parseFloat(style.fontSize);
+        if (!Number.isFinite(fontPx)) continue;
+        inspected += 1;
+        if (fontPx < minPx) offenders.push({ text: own.slice(0, 40), fontPx });
+      }
+      return { violations: offenders, inspected };
+    },
+    { minPx: floor, scope },
+  );
+
+/** The text and target floors of any open surface, plus the body text floor for what the doctor says. */
+const measureDoctorSurface = async (page: Page, name: string, surface: Locator): Promise<string[]> => {
+  const problems = await measureOpenSurface(page, name, surface);
+  const body = await collectSurfaceBodyTextViolations(page, MIN_BODY_TEXT_PX, `[${SURFACE_MARKER}]`);
+  if (body.inspected === 0) problems.push(`${name}: no body text was measured`);
+  for (const v of body.violations) problems.push(`${name}: body text ${v.fontPx}px  "${v.text}"`);
+  return problems;
+};
+
+const OFFLINE_SITUATIONS: Array<{ mode: OfflineMode; knownGoodBefore: boolean; situation: string }> = [
+  { mode: "timeout", knownGoodBefore: false, situation: "c64-not-answering" },
+  { mode: "timeout", knownGoodBefore: true, situation: "c64-forgot-settings" },
+  { mode: "not-ultimate-404", knownGoodBefore: false, situation: "address-not-a-c64" },
+];
+
+test.describe("Connection doctor ergonomics at the smallest supported size", () => {
+  let server: Awaited<ReturnType<typeof createMockC64Server>>;
+
+  test.beforeEach(async ({ page }, testInfo) => {
+    disableTraceAssertions(testInfo, "Layout-only coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The C64 is deliberately unreachable.");
+    server = await createMockC64Server();
+    await page.addInitScript(() => {
+      localStorage.setItem("c64u_display_profile_override", "compact");
+    });
+    await page.setViewportSize(DISPLAY_PROFILE_VIEWPORTS.compact.viewport);
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  for (const offline of OFFLINE_SITUATIONS) {
+    test(`the startup and Home cards for ${offline.situation} meet the floors @layout`, async ({ page }) => {
+      await seedOfflineApp(page, server, { knownGoodBefore: offline.knownGoodBefore, startupDiscoveryWindowMs: 500 });
+      await applyOfflineMode(server, offline.mode);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+
+      const problems: string[] = [];
+      if (!offline.knownGoodBefore) {
+        const startupCard = page.getByTestId("startup-connection-doctor-card");
+        await expect(startupCard).toHaveAttribute("data-situation", offline.situation, { timeout: 30_000 });
+        problems.push(...(await measureDoctorSurface(page, `Startup card (${offline.situation})`, startupCard)));
+        await dismissStartupDialog(page);
+      }
+      const homeCard = page.getByTestId("home-connection-doctor-card");
+      await expect(homeCard).toHaveAttribute("data-situation", offline.situation, { timeout: 30_000 });
+      await homeCard.scrollIntoViewIfNeeded();
+      problems.push(...(await measureDoctorSurface(page, `Home card (${offline.situation})`, homeCard)));
+
+      expect(
+        problems,
+        `Below the ${MIN_TEXT_PX}px text, ${MIN_BODY_TEXT_PX}px body or ${MIN_TARGET_PX}px target floor`,
+      ).toEqual([]);
+    });
+  }
+
+  test("the setup hint and the doctor sheet it opens meet the floors @layout", async ({ page }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    await applyOfflineMode(server, "timeout");
+    const releaseSearch = await holdDeviceSearch(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    const hint = page.getByTestId("connection-doctor-setup-hint-panel");
+    const problems = await measureDoctorSurface(page, "Setup hint", hint);
+    await page.getByTestId("connection-doctor-setup-hint").click();
+    const sheet = page.getByTestId("connection-doctor-sheet");
+    problems.push(...(await measureDoctorSurface(page, "Doctor sheet (c64-not-answering)", sheet)));
+    releaseSearch();
+
+    expect(
+      problems,
+      `Below the ${MIN_TEXT_PX}px text, ${MIN_BODY_TEXT_PX}px body or ${MIN_TARGET_PX}px target floor`,
+    ).toEqual([]);
+  });
+
+  test("the doctor sheet that offers setup after connecting meets the floors @layout", async ({ page }) => {
+    await setDeviceConfigItem(server, "Network Settings", "FTP File Service", "Disabled");
+    await seedConnectedApp(page, server, { setupDeclined: false });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expectConnected(page);
+
+    const sheet = page.getByTestId("connection-doctor-sheet");
+    await expect(sheet.getByTestId("connection-doctor-card")).toHaveAttribute("data-situation", "finish-setup");
+    const problems = await measureDoctorSurface(page, "Doctor sheet (finish-setup)", sheet);
+
+    expect(
+      problems,
+      `Below the ${MIN_TEXT_PX}px text, ${MIN_BODY_TEXT_PX}px body or ${MIN_TARGET_PX}px target floor`,
+    ).toEqual([]);
+  });
+});
