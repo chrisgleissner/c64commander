@@ -33,6 +33,8 @@ import {
 } from "@/lib/diagnostics/healthHistory";
 import { computeLatencyPercentiles } from "@/lib/diagnostics/latencyTracker";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
+import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import { getDeclinedServices } from "@/lib/connection/repairConsent";
 import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 import type { TelnetTransport } from "@/lib/telnet/telnetTypes";
 import { recordTelnetOperation } from "@/lib/tracing/traceSession";
@@ -1553,7 +1555,11 @@ const buildRunResult = (args: {
   };
 
   const connectivity = args.connectivity ?? deriveConnectivityState(getConnectionSnapshot().state);
-  const overallHealth = rollUpHealth(contributors, connectivity);
+  const overallHealth = rollUpHealth(
+    contributors,
+    connectivity,
+    getDeclinedServices(getConnectedDeviceIdentity().uniqueId),
+  );
   const latency = args.latency ?? computeLatencyPercentiles();
   const probes = {
     REST: args.rest.record,

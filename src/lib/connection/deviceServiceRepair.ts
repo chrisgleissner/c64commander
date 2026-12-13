@@ -1,0 +1,229 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import type { C64API } from "@/lib/c64api";
+import { stripPortFromDeviceHost } from "@/lib/c64api/hostConfig";
+import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import { extractConfigValue } from "@/lib/config/configValueExtractor";
+import { getConfigCategoryItems } from "@/lib/config/validateConfigWrite";
+import { withTelnetInteraction, type InteractionIntent } from "@/lib/deviceInteraction/deviceInteractionManager";
+import { isSameDiskDeviceHost } from "@/lib/disks/diskDeviceIdentity";
+import { bindCallsToDevice } from "@/lib/disks/deviceBoundCalls";
+import { getStoredFtpPort } from "@/lib/ftp/ftpConfig";
+import { pingFtp } from "@/lib/ftp/ftpClient";
+import { addLog } from "@/lib/logging";
+import { createTelnetClient } from "@/lib/telnet/telnetClient";
+import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
+
+export type RepairService = "ftp" | "telnet";
+export type RepairStepName = "write" | "read-back" | "port-check" | "save" | "device-changed";
+export type RepairResult =
+  { ok: true } | { ok: false; failedStep: { service: RepairService | null; step: RepairStepName }; error: unknown };
+
+export type ServiceState = { ftp: boolean | null; telnet: boolean | null };
+
+export type RepairApi = Pick<
+  C64API,
+  "getCategory" | "getConfigItem" | "setConfigValue" | "saveConfig" | "getInfo" | "getDeviceHost" | "getPassword"
+>;
+
+export type RepairOptions = {
+  enable: readonly RepairService[];
+  persist: boolean;
+  /** The unique id the repair started on; defaults to the connected device's. Compared again before the save. */
+  uniqueId?: string | null;
+  portCheckRetryDelayMs?: number;
+};
+
+const NETWORK_SETTINGS = "Network Settings";
+const SERVICE_ITEMS: Record<RepairService, string> = {
+  ftp: "FTP File Service",
+  telnet: "Telnet Remote Menu Service",
+};
+const ENABLED = "Enabled";
+const PORT_CHECK_ATTEMPTS = 3;
+const DEFAULT_PORT_CHECK_RETRY_DELAY_MS = 1000;
+const PORT_CHECK_CONNECT_TIMEOUT_MS = 3000;
+const REPAIR_INTENT: InteractionIntent = "user";
+const USER_REQUEST = { __c64uIntent: REPAIR_INTENT } as const;
+const TRANSIENT_USER_WRITE = { __c64uTransientConfigWrite: true, __c64uIntent: REPAIR_INTENT } as const;
+const FRESH_USER_READ = { __c64uBypassCache: true, __c64uIntent: REPAIR_INTENT } as const;
+
+export const readServiceState = async (
+  api: Pick<RepairApi, "getCategory">,
+  intent: InteractionIntent = REPAIR_INTENT,
+): Promise<ServiceState> => {
+  const response = await api.getCategory(NETWORK_SETTINGS, { __c64uBypassCache: true, __c64uIntent: intent });
+  const items = getConfigCategoryItems(response, NETWORK_SETTINGS);
+  const stateOf = (service: RepairService): boolean | null => {
+    const item = items[SERVICE_ITEMS[service]];
+    if (item === undefined) return null;
+    const value = extractConfigValue(item);
+    if (value === ENABLED) return true;
+    return value === "Disabled" ? false : null;
+  };
+  return { ftp: stateOf("ftp"), telnet: stateOf("telnet") };
+};
+
+class DeviceChangedError extends Error {
+  constructor() {
+    super("The connected device changed during the repair; nothing more was sent.");
+    this.name = "DeviceChangedError";
+  }
+}
+
+class StepFailure extends Error {
+  constructor(
+    readonly service: RepairService | null,
+    readonly step: RepairStepName,
+    readonly cause: unknown,
+  ) {
+    super(`Repair step ${step} failed`);
+    this.name = "StepFailure";
+  }
+}
+
+const IPV4_PATTERN = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g;
+
+const redact = (text: string, secrets: readonly (string | null | undefined)[]): string =>
+  secrets
+    .filter((secret): secret is string => Boolean(secret))
+    .reduce((acc, secret) => acc.split(secret).join("[redacted]"), text.replace(IPV4_PATTERN, "[redacted]"));
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const checkTelnetPort = async (host: string, port: number): Promise<void> => {
+  const transport = createTelnetClient({ connectTimeoutMs: PORT_CHECK_CONNECT_TIMEOUT_MS });
+  const action = {
+    correlationId: `repair-telnet-${Date.now()}`,
+    origin: "user" as const,
+    name: "connection-doctor.repair-telnet",
+    componentName: "DeviceServiceRepair",
+  };
+  try {
+    await withTelnetInteraction(
+      { actionId: "connection-doctor-repair", intent: REPAIR_INTENT, action, host, port },
+      () => transport.connect(host, port),
+    );
+  } finally {
+    try {
+      await transport.disconnect();
+    } catch (error) {
+      addLog("warn", "Setup journey: telnet port check could not disconnect", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+};
+
+let repairInFlight: Promise<RepairResult> | null = null;
+
+export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
+  if (repairInFlight) return repairInFlight;
+  repairInFlight = runRepair(api, options).finally(() => {
+    repairInFlight = null;
+  });
+  return repairInFlight;
+};
+
+const runRepair = async (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
+  const startHost = api.getDeviceHost();
+  const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
+  const password = api.getPassword();
+  const retryDelayMs = options.portCheckRetryDelayMs ?? DEFAULT_PORT_CHECK_RETRY_DELAY_MS;
+  const boundApi = bindCallsToDevice(api, startHost, () => api.getDeviceHost(), "repairing network services");
+  const portHost = stripPortFromDeviceHost(startHost);
+
+  const hasDeviceChanged = () => {
+    const host = api.getDeviceHost();
+    return host !== startHost && !isSameDiskDeviceHost(host, startHost);
+  };
+  const assertSameDevice = () => {
+    if (hasDeviceChanged()) throw new DeviceChangedError();
+  };
+
+  const logStep = (service: RepairService | null, phase: RepairStepName | "save", ok: boolean, error?: unknown) => {
+    addLog("info", "Setup journey", { step: "repair", service, phase, ok });
+    if (ok) return;
+    const failure = error instanceof Error ? error : new Error(String(error));
+    addLog("warn", "Setup journey: repair step failed", {
+      service,
+      phase,
+      error: redact(failure.message, [startHost, api.getDeviceHost(), password]),
+      stack: redact(failure.stack ?? "", [startHost, api.getDeviceHost(), password]),
+    });
+  };
+
+  const runStep = async (service: RepairService | null, step: RepairStepName, action: () => Promise<void>) => {
+    try {
+      await action();
+      logStep(service, step, true);
+    } catch (error) {
+      const changed = error instanceof DeviceChangedError || hasDeviceChanged();
+      const failedStep = changed ? "device-changed" : step;
+      logStep(service, failedStep, false, error);
+      throw new StepFailure(service, failedStep, error);
+    }
+  };
+
+  const checkPort = async (service: RepairService) => {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= PORT_CHECK_ATTEMPTS; attempt += 1) {
+      assertSameDevice();
+      try {
+        if (service === "ftp") {
+          await pingFtp({
+            host: portHost,
+            port: getStoredFtpPort(),
+            password,
+            connectTimeoutMs: PORT_CHECK_CONNECT_TIMEOUT_MS,
+            __c64uIntent: REPAIR_INTENT,
+          });
+        } else {
+          await checkTelnetPort(portHost, getStoredTelnetPort());
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt < PORT_CHECK_ATTEMPTS) await sleep(retryDelayMs);
+      }
+    }
+    throw lastError;
+  };
+
+  try {
+    for (const service of new Set(options.enable)) {
+      const item = SERVICE_ITEMS[service];
+      await runStep(service, "write", async () => {
+        await boundApi.setConfigValue(NETWORK_SETTINGS, item, ENABLED, TRANSIENT_USER_WRITE);
+      });
+      await runStep(service, "read-back", async () => {
+        const response = await boundApi.getConfigItem(NETWORK_SETTINGS, item, FRESH_USER_READ);
+        const value = extractConfigValue(getConfigCategoryItems(response, NETWORK_SETTINGS)[item]);
+        if (value !== ENABLED) throw new Error(`The device did not keep ${item} enabled (reads ${String(value)})`);
+      });
+      await runStep(service, "port-check", () => checkPort(service));
+    }
+    if (options.persist) {
+      await runStep(null, "save", async () => {
+        assertSameDevice();
+        if (startUniqueId) {
+          const info = await boundApi.getInfo(USER_REQUEST);
+          if (info?.unique_id && info.unique_id !== startUniqueId) throw new DeviceChangedError();
+        }
+        await boundApi.saveConfig(USER_REQUEST);
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof StepFailure) {
+      return { ok: false, failedStep: { service: error.service, step: error.step }, error: error.cause };
+    }
+    throw error;
+  }
+};

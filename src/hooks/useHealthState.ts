@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useC64Connection } from "@/hooks/useC64Connection";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
+import { getDeclinedServices, getRepairConsent, subscribeRepairConsent } from "@/lib/connection/repairConsent";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { AUTH_REQUIRED_PROBE_ERROR } from "@/lib/connection/connectionManager";
 import { isRevalidatingConnection, subscribeConnectionRevalidation } from "@/lib/connection/connectionRevalidation";
@@ -101,6 +102,9 @@ export function useHealthState(): OverallHealthState {
   } = useC64Connection();
   const [traceEvents, setTraceEvents] = useState(readHealthTraceEvents);
   const [recheckGeneration, setRecheckGeneration] = useState(getHealthRecheckGeneration);
+  const repairConsentVersion = useSyncExternalStore(subscribeRepairConsent, () =>
+    getRepairConsent(deviceInfo?.unique_id),
+  );
 
   useEffect(
     () =>
@@ -215,7 +219,7 @@ export function useHealthState(): OverallHealthState {
 
     return applyIdentityHealthGate(
       {
-        state: rollUpHealth(contributors, connectivity),
+        state: rollUpHealth(contributors, connectivity, getDeclinedServices(deviceInfo?.unique_id)),
         connectivity,
         host,
         connectedDeviceLabel,
@@ -237,6 +241,7 @@ export function useHealthState(): OverallHealthState {
     savedDevices,
     traceEvents,
     recheckGeneration,
+    repairConsentVersion,
   ]);
 
   const hasProblems = health.problemCount > 0;

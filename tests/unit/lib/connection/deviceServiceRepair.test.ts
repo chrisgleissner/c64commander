@@ -1,0 +1,370 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const hoisted = vi.hoisted(() => ({
+  calls: [] as string[],
+  everyCall: [] as string[],
+  writeOptions: [] as unknown[],
+  pingBehavior: { failTimes: 0 },
+  telnetBehavior: { failTimes: 0 },
+  telnetDisconnect: vi.fn(),
+  addLog: vi.fn(),
+}));
+
+vi.mock("@/lib/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/logging")>()),
+  addLog: hoisted.addLog,
+}));
+
+vi.mock("@/lib/ftp/ftpClient", () => ({
+  pingFtp: vi.fn(async () => {
+    hoisted.calls.push("ping ftp");
+    if (hoisted.pingBehavior.failTimes > 0) {
+      hoisted.pingBehavior.failTimes -= 1;
+      throw new Error("connection refused");
+    }
+    return { ok: true };
+  }),
+}));
+
+vi.mock("@/lib/telnet/telnetClient", () => ({
+  createTelnetClient: vi.fn(() => ({
+    connect: vi.fn(async () => {
+      hoisted.calls.push("telnet connect");
+      if (hoisted.telnetBehavior.failTimes > 0) {
+        hoisted.telnetBehavior.failTimes -= 1;
+        throw new Error("connection refused");
+      }
+    }),
+    disconnect: hoisted.telnetDisconnect,
+  })),
+}));
+
+vi.mock("@/lib/deviceInteraction/deviceInteractionManager", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deviceInteraction/deviceInteractionManager")>()),
+  withTelnetInteraction: async (_meta: unknown, handler: () => Promise<unknown>) => handler(),
+}));
+
+import { readServiceState, repairServices, type RepairApi } from "@/lib/connection/deviceServiceRepair";
+
+const FTP_ITEM = "FTP File Service";
+const TELNET_ITEM = "Telnet Remote Menu Service";
+const FORBIDDEN_ITEMS = ["Web Remote Control Service", "Ultimate DMA Service", "Ultimate Ident Service"];
+const PASSWORD = "hunter2-secret";
+const HOST = "192.168.7.42";
+const ITEM_NAMES = [FTP_ITEM, TELNET_ITEM];
+
+type FakeOptions = {
+  readBackValue?: (item: string) => string;
+  throwOnWrite?: string;
+  onCall?: (call: string) => void;
+  infoUniqueId?: string | null;
+};
+
+const createFakeApi = (options: FakeOptions = {}) => {
+  const state = { host: HOST };
+  const record = (call: string) => {
+    hoisted.calls.push(call);
+    options.onCall?.(call);
+  };
+  const itemOf = (item: string) => ITEM_NAMES.find((name) => item === name) ?? item;
+  const api = {
+    getDeviceHost: () => state.host,
+    getPassword: () => PASSWORD,
+    getCategory: vi.fn(async (category: string) => {
+      record(`getCategory ${category}`);
+      return {
+        [category]: {
+          items: {
+            [FTP_ITEM]: { selected: "Enabled" },
+            [TELNET_ITEM]: { selected: "Disabled" },
+            "Network Password": { selected: PASSWORD },
+          },
+        },
+        errors: [],
+      };
+    }),
+    getConfigItem: vi.fn(async (category: string, item: string) => {
+      record(`read ${itemOf(item)}`);
+      const value = options.readBackValue?.(item) ?? "Enabled";
+      return { [category]: { items: { [item]: { selected: value } } }, errors: [] };
+    }),
+    setConfigValue: vi.fn(async (_category: string, item: string, value: string, writeOptionsArg: unknown) => {
+      record(`write ${itemOf(item)}=${value}`);
+      hoisted.writeOptions.push(writeOptionsArg);
+      if (options.throwOnWrite === item) throw new Error(`write rejected for ${PASSWORD}`);
+      return { errors: [] };
+    }),
+    saveConfig: vi.fn(async () => {
+      record("save");
+      return { errors: [] };
+    }),
+    getInfo: vi.fn(async () => {
+      record("info");
+      return { unique_id: options.infoUniqueId ?? "AAAA" };
+    }),
+  };
+  return { api: api as unknown as RepairApi, state };
+};
+
+const recordedCalls = () => [...hoisted.calls];
+const retryNow = { portCheckRetryDelayMs: 0 };
+
+beforeEach(() => {
+  hoisted.everyCall.push(...hoisted.calls);
+  hoisted.calls.length = 0;
+  hoisted.writeOptions.length = 0;
+  hoisted.pingBehavior.failTimes = 0;
+  hoisted.telnetBehavior.failTimes = 0;
+  hoisted.telnetDisconnect.mockReset();
+  hoisted.addLog.mockClear();
+});
+
+afterAll(() => {
+  hoisted.everyCall.push(...hoisted.calls);
+  expect(hoisted.everyCall.length).toBeGreaterThan(0);
+  for (const forbidden of FORBIDDEN_ITEMS) {
+    expect(hoisted.everyCall.filter((call) => call.includes(forbidden))).toEqual([]);
+  }
+  expect(hoisted.everyCall.filter((call) => call.includes("POST"))).toEqual([]);
+});
+
+describe("repairServices", () => {
+  it("writes, reads back and port-checks each service in order, then saves exactly once", async () => {
+    const { api } = createFakeApi();
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true });
+    expect(recordedCalls()).toEqual([
+      `write ${FTP_ITEM}=Enabled`,
+      `read ${FTP_ITEM}`,
+      "ping ftp",
+      `write ${TELNET_ITEM}=Enabled`,
+      `read ${TELNET_ITEM}`,
+      "telnet connect",
+      "save",
+    ]);
+    expect(recordedCalls().filter((call) => call === "save")).toHaveLength(1);
+  });
+
+  it("sends no save when persist is false", async () => {
+    const { api } = createFakeApi();
+    const result = await repairServices(api, {
+      enable: ["ftp", "telnet"],
+      persist: false,
+      uniqueId: null,
+      ...retryNow,
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(recordedCalls()).toEqual([
+      `write ${FTP_ITEM}=Enabled`,
+      `read ${FTP_ITEM}`,
+      "ping ftp",
+      `write ${TELNET_ITEM}=Enabled`,
+      `read ${TELNET_ITEM}`,
+      "telnet connect",
+    ]);
+  });
+
+  it("repairs only the services requested", async () => {
+    const { api } = createFakeApi();
+    await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(recordedCalls()).toEqual([`write ${TELNET_ITEM}=Enabled`, `read ${TELNET_ITEM}`, "telnet connect", "save"]);
+  });
+
+  it("passes the transient-write flag on every write so the automatic flash save is not armed", async () => {
+    const { api } = createFakeApi();
+    await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(hoisted.writeOptions).toHaveLength(2);
+    for (const writeOptions of hoisted.writeOptions) {
+      expect(writeOptions).toMatchObject({ __c64uTransientConfigWrite: true, __c64uIntent: "user" });
+    }
+  });
+
+  it("stops after a failed read-back: later writes and the save are never sent", async () => {
+    const { api } = createFakeApi({ readBackValue: () => "Disabled" });
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "read-back" } });
+    expect(recordedCalls()).toEqual([`write ${FTP_ITEM}=Enabled`, `read ${FTP_ITEM}`]);
+  });
+
+  it("names the second service when only its read-back fails", async () => {
+    const { api } = createFakeApi({ readBackValue: (item) => (item === TELNET_ITEM ? "Disabled" : "Enabled") });
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "telnet", step: "read-back" } });
+    expect(recordedCalls()).not.toContain("save");
+  });
+
+  it("saves nothing when the FTP port check never succeeds, after three attempts", async () => {
+    hoisted.pingBehavior.failTimes = 99;
+    const { api } = createFakeApi();
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "port-check" } });
+    expect(recordedCalls()).toEqual([
+      `write ${FTP_ITEM}=Enabled`,
+      `read ${FTP_ITEM}`,
+      "ping ftp",
+      "ping ftp",
+      "ping ftp",
+    ]);
+  });
+
+  it("accepts a port that opens on the third attempt", async () => {
+    hoisted.telnetBehavior.failTimes = 2;
+    const { api } = createFakeApi();
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true });
+    expect(recordedCalls().filter((call) => call === "telnet connect")).toHaveLength(3);
+    expect(recordedCalls().at(-1)).toBe("save");
+  });
+
+  it("saves nothing when the telnet port check fails", async () => {
+    hoisted.telnetBehavior.failTimes = 99;
+    const { api } = createFakeApi();
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "telnet", step: "port-check" } });
+    expect(recordedCalls()).not.toContain("save");
+    expect(hoisted.telnetDisconnect).toHaveBeenCalledTimes(3);
+  });
+
+  it("saves nothing and writes nothing more when a write throws", async () => {
+    const { api } = createFakeApi({ throwOnWrite: FTP_ITEM });
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "write" } });
+    expect(recordedCalls()).toEqual([`write ${FTP_ITEM}=Enabled`]);
+  });
+
+  it("aborts with device-changed when the connected device changes partway and sends nothing more", async () => {
+    const holder: { state?: { host: string } } = {};
+    const { api, state } = createFakeApi({
+      onCall: (call) => {
+        if (call === "ping ftp") return;
+        if (call === `read ${FTP_ITEM}`) holder.state!.host = "10.9.9.9";
+      },
+    });
+    holder.state = state;
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "device-changed" } });
+    expect(recordedCalls()).toEqual([`write ${FTP_ITEM}=Enabled`, `read ${FTP_ITEM}`]);
+  });
+
+  it("aborts with device-changed when the unique id reported before the save differs", async () => {
+    const { api } = createFakeApi({ infoUniqueId: "BBBB" });
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: "AAAA", ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: null, step: "device-changed" } });
+    expect(recordedCalls()).toEqual([`write ${TELNET_ITEM}=Enabled`, `read ${TELNET_ITEM}`, "telnet connect", "info"]);
+  });
+
+  it("checks the unique id and then saves when it matches", async () => {
+    const { api } = createFakeApi({ infoUniqueId: "AAAA" });
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: "AAAA", ...retryNow });
+
+    expect(result).toEqual({ ok: true });
+    expect(recordedCalls().slice(-2)).toEqual(["info", "save"]);
+  });
+
+  it("reports a failed save as the save step", async () => {
+    const { api } = createFakeApi();
+    (api.saveConfig as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("flash busy"));
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: null, step: "save" } });
+  });
+
+  it("runs a second concurrent request as the same repair so the save is sent once", async () => {
+    const { api } = createFakeApi();
+    const [first, second] = await Promise.all([
+      repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow }),
+      repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow }),
+    ]);
+
+    expect(first).toEqual({ ok: true });
+    expect(second).toBe(first);
+    expect(recordedCalls().filter((call) => call === "save")).toHaveLength(1);
+  });
+
+  it("allows a new repair once the previous one finished", async () => {
+    const { api } = createFakeApi();
+    await repairServices(api, { enable: ["telnet"], persist: false, uniqueId: null, ...retryNow });
+    await repairServices(api, { enable: ["telnet"], persist: false, uniqueId: null, ...retryNow });
+
+    expect(recordedCalls().filter((call) => call.startsWith("write"))).toHaveLength(2);
+  });
+
+  it("logs each step without the password or the host, and logs failures at warn", async () => {
+    const { api } = createFakeApi({ throwOnWrite: FTP_ITEM });
+    await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    const serialized = JSON.stringify(hoisted.addLog.mock.calls);
+    expect(serialized).not.toContain(PASSWORD);
+    expect(serialized).not.toContain(HOST);
+    expect(hoisted.addLog).toHaveBeenCalledWith("info", "Setup journey", {
+      step: "repair",
+      service: "ftp",
+      phase: "write",
+      ok: false,
+    });
+    expect(hoisted.addLog.mock.calls.some(([level]) => level === "warn")).toBe(true);
+  });
+
+  it("logs a successful step as ok", async () => {
+    const { api } = createFakeApi();
+    await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    for (const phase of ["write", "read-back", "port-check", "save"]) {
+      expect(hoisted.addLog).toHaveBeenCalledWith("info", "Setup journey", {
+        step: "repair",
+        service: phase === "save" ? null : "telnet",
+        phase,
+        ok: true,
+      });
+    }
+  });
+});
+
+describe("readServiceState", () => {
+  it("reads Enabled as true and Disabled as false", async () => {
+    const { api } = createFakeApi();
+    await expect(readServiceState(api)).resolves.toEqual({ ftp: true, telnet: false });
+  });
+
+  it("reports an item the device does not list as null", async () => {
+    const getCategory = vi.fn(async () => ({ "Network Settings": { items: {} }, errors: [] }));
+    await expect(readServiceState({ getCategory })).resolves.toEqual({ ftp: null, telnet: null });
+  });
+
+  it("never writes the network password of the response into a log", async () => {
+    const { api } = createFakeApi();
+    await readServiceState(api);
+
+    expect(JSON.stringify(hoisted.addLog.mock.calls)).not.toContain(PASSWORD);
+  });
+
+  it("reads from the single category endpoint bypassing the cache", async () => {
+    const { api } = createFakeApi();
+    await readServiceState(api);
+
+    expect(api.getCategory).toHaveBeenCalledWith(
+      "Network Settings",
+      expect.objectContaining({ __c64uBypassCache: true }),
+    );
+  });
+});

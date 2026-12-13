@@ -595,14 +595,23 @@ export const deriveAppContributorHealth = (events: TraceEvent[], scope?: DeviceS
 
 // §7.4 — Overall health roll-up (worst-contributor-wins)
 export const rollUpHealth = (
-  contributors: Record<ContributorKey, ContributorHealth>,
+  allContributors: Record<ContributorKey, ContributorHealth>,
   connectivity: ConnectivityState,
+  declinedServices: readonly ContributorKey[] = [],
 ): HealthState => {
   // §7.2 — Offline (and its auth-rejected sub-case) override health to Unavailable
   if (connectivity === "Offline" || connectivity === "Auth") return "Unavailable";
   // §7.5 — Not yet connected → Idle
   if (connectivity === "Not yet connected" || connectivity === "SID Player") return "Idle";
 
+  // A service the user declined to repair is off on purpose, so it does not count against the device.
+  const contributors = Object.fromEntries(
+    Object.entries(allContributors).filter(
+      ([key]) =>
+        !(OPTIONAL_SERVICE_KEYS as readonly string[]).includes(key) ||
+        !declinedServices.includes(key as ContributorKey),
+    ),
+  ) as Partial<Record<ContributorKey, ContributorHealth>>;
   const states = Object.values(contributors).map((c) => c.state);
   if (states.some((s) => s === "Unavailable")) return "Unavailable";
 

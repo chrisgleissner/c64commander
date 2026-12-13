@@ -545,6 +545,42 @@ describe("rollUpHealth", () => {
     expect(rollUpHealth(contributors, "Online")).toBe("Unavailable");
   });
 
+  it("does not degrade the badge for an unreachable FTP service the user declined to repair", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Healthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Healthy"),
+    };
+    expect(rollUpHealth(contributors, "Online", ["FTP"])).toBe("Healthy");
+  });
+
+  it("still degrades the badge for an unreachable FTP service nobody declined", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Healthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Healthy"),
+    };
+    expect(rollUpHealth(contributors, "Online")).toBe("Degraded");
+    expect(rollUpHealth(contributors, "Online", ["TELNET"])).toBe("Degraded");
+  });
+
+  it("keeps a declined service from hiding a REST failure", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Unhealthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Unhealthy"),
+    };
+    expect(rollUpHealth(contributors, "Online", ["FTP", "TELNET"])).toBe("Unhealthy");
+  });
+
+  it("ignores a declined entry for a contributor that is not an optional service", () => {
+    const contributors = { App: withState("Healthy"), REST: withState("Unhealthy"), FTP: idleContributor() };
+    expect(rollUpHealth(contributors as never, "Online", ["REST"])).toBe("Unhealthy");
+  });
+
   // HARD19-027 (D5): FTP and Telnet are optional c64u services; an unreachable
   // optional service caps the overall result at Degraded rather than reporting a
   // REST-perfect device as whole-device Unhealthy.
