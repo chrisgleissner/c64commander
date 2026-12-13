@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  announceServicesRepaired: vi.fn(),
   repairServices: vi.fn(),
   takeDeviceSnapshot: vi.fn(async () => undefined),
   toast: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/lib/connection/connectionHelpSheet", () => ({
   closeConnectionHelp: mocks.closeConnectionHelp,
 }));
 vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
+vi.mock("@/lib/connection/serviceRepairEvents", () => ({ announceServicesRepaired: mocks.announceServicesRepaired }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 vi.mock("@/lib/diagnostics/healthCheckEngine", () => ({ runHealthCheck: mocks.runHealthCheck }));
 vi.mock("@/lib/diagnostics/healthCheckState", () => ({
@@ -82,6 +84,7 @@ describe("handleRepairAction", () => {
       mocks.closeConnectionHelp,
       mocks.setRepairConsent,
       mocks.runHealthCheck,
+      mocks.announceServicesRepaired,
     ].forEach((mock) => mock.mockClear());
     mocks.latestResult = null;
   });
@@ -118,6 +121,32 @@ describe("handleRepairAction", () => {
       description: REPAIR_NOT_SAVED,
       alwaysVisible: true,
     });
+  });
+
+  it("tells open screens which services it turned on, so a failed file listing can try again", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.announceServicesRepaired).toHaveBeenCalledWith(["ftp"]);
+  });
+
+  it("tells open screens the service is on when only the save failed", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: null, step: "save" },
+      error: new Error("flash busy"),
+    });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.announceServicesRepaired).toHaveBeenCalledWith(["ftp"]);
+  });
+
+  it("announces nothing when the service could not be turned on", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: "ftp", step: "port-check" },
+      error: new Error("still refused"),
+    });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.announceServicesRepaired).not.toHaveBeenCalled();
   });
 
   it("closes the connection help sheet after a repair works, so the sheet no longer says the service is off", async () => {

@@ -33,6 +33,7 @@ import type { SourceEntry, SelectedItem, SourceLocation } from "@/lib/sourceNavi
 import { SOURCE_LABELS } from "@/lib/sourceNavigation/sourceTerms";
 import type { AddItemsProgressState } from "./AddItemsProgressOverlay";
 import { useSourceNavigator } from "@/lib/sourceNavigation/useSourceNavigator";
+import { useRefreshAfterFileAccessRepair } from "@/components/itemSelection/useRefreshAfterFileAccessRepair";
 import { ItemSelectionView, type GoUpOnBack } from "./ItemSelectionView";
 import { ItemSelectionSearch } from "./ItemSelectionSearch";
 import { ArchiveSelectionView, archiveResultKey } from "./ArchiveSelectionView";
@@ -178,6 +179,7 @@ export const ItemSelectionDialog = ({
   const browser = useSourceNavigator(isArchiveSource ? null : source);
   const clearBrowseErrorRef = useRef(browser.clearError);
   clearBrowseErrorRef.current = browser.clearError;
+  useRefreshAfterFileAccessRepair(open && source?.type === "ultimate", browser.error, browser.refresh);
 
   // A browse failure is shown inside the sheet (and logged by the navigator). As a toast it was drawn under the
   // sheet, so nothing happened on screen, and it was raised again each time the sheet reopened.

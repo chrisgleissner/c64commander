@@ -24,6 +24,7 @@ import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
 import { getNetworkServices } from "@/lib/connection/connectionHelpState";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
+import { announceServicesRepaired } from "@/lib/connection/serviceRepairEvents";
 import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
 import { getHealthCheckStateSnapshot } from "@/lib/diagnostics/healthCheckState";
 import { addLog } from "@/lib/logging";
@@ -81,6 +82,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   if (result.ok) {
     closeConnectionHelp();
     toast(successToast(enable, result.saved));
+    announceServicesRepaired(enable);
     recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
@@ -92,6 +94,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   if (result.failedStep.step === "save") {
     closeConnectionHelp();
     toast({ ...successToast(enable, false), description: REPAIR_SAVE_FAILED });
+    announceServicesRepaired(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
   }

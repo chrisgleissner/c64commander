@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ItemSelectionDialog, type SourceGroup } from "@/components/itemSelection/ItemSelectionDialog";
 import { reportUserError } from "@/lib/uiErrors";
+import { announceServicesRepaired } from "@/lib/connection/serviceRepairEvents";
+import { act } from "@testing-library/react";
 
 vi.mock("@/lib/uiErrors", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/uiErrors")>();
@@ -67,6 +69,17 @@ describe("ItemSelectionDialog browse failures", () => {
     localStorage.clear();
     listEntries.mockClear();
     vi.mocked(reportUserError).mockClear();
+  });
+
+  it("lists the folder again and clears the failure once connection help turns file access on", async () => {
+    listEntries.mockRejectedValueOnce(new Error("Connection refused"));
+    render(renderBrowser(true));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Connection refused");
+
+    act(() => announceServicesRepaired(["ftp"]));
+
+    expect(await screen.findByRole("button", { name: "Open Temp" })).toBeVisible();
+    expect(screen.queryByTestId("item-selection-browse-error")).toBeNull();
   });
 
   it("shows a folder that cannot be read inside the browser, not as a toast behind it", async () => {
