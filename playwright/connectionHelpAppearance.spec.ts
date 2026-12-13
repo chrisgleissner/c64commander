@@ -168,6 +168,18 @@ const measureSheet = (sheet: Locator) =>
     { text: MIN_TEXT_PX, body: MIN_BODY_TEXT_PX, target: MIN_TARGET_PX },
   );
 
+const expectAppearanceApplied = async (page: Page, appearance: Appearance) => {
+  const html = page.locator("html");
+  await expect(html, "the seeded app style did not take effect").toHaveAttribute("data-app-style", appearance.style);
+  if (appearance.mode === "dark") await expect(html).toHaveClass(/\bdark\b/);
+  else await expect(html).not.toHaveClass(/\bdark\b/);
+  const scale = TEXT_SCALE_OPTIONS.find((option) => option.id === appearance.textScale)!.scale;
+  expect(
+    await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--text-scale").trim()),
+    "the seeded text size did not take effect",
+  ).toBe(String(scale));
+};
+
 const checkSheet = async (page: Page, name: string) => {
   const sheet = page.getByTestId("connection-help-sheet");
   await expect(sheet, `${name}: the sheet did not open`).toBeVisible({ timeout: 15_000 });
@@ -193,8 +205,8 @@ test.describe("Connection help sheet in every screen size, style and text size",
   for (const profile of PROFILES) {
     for (const { id: textScale } of TEXT_SCALE_OPTIONS) {
       for (const { style, mode } of STYLE_MODES) {
-        const name = `not-answering-${profile}-${style}-${mode}-${textScale}`;
-        test(`${profile}, ${style} ${mode}, ${textScale} text: the "isn't answering yet" sheet reads well @layout`, async ({
+        const name = `first-setup-${profile}-${style}-${mode}-${textScale}`;
+        test(`${profile}, ${style} ${mode}, ${textScale} text: the setup steps sheet reads well @layout`, async ({
           page,
         }) => {
           await applyAppearance(page, profile, { style, mode, textScale });
@@ -203,6 +215,7 @@ test.describe("Connection help sheet in every screen size, style and text size",
           const releaseSearch = await holdDeviceSearch(page);
           await page.goto("/", { waitUntil: "domcontentloaded" });
 
+          await expectAppearanceApplied(page, { style, mode, textScale });
           await page.getByTestId("connection-help-setup-hint").click();
           await checkSheet(page, name);
           releaseSearch();
@@ -220,6 +233,7 @@ test.describe("Connection help sheet in every screen size, style and text size",
         await expectConnected(page);
 
         await expect(page.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "finish-setup");
+        await expectAppearanceApplied(page, { style: "cool-grey", mode: "dark", textScale });
         await checkSheet(page, name);
       });
     }

@@ -763,7 +763,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
       fireEvent.click(action);
 
-      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "c64-not-answering" });
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "first-setup", fallback: null });
     });
 
     it("shows no setup hint to someone whose C64 has connected before", async () => {

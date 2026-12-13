@@ -7,15 +7,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { getConnectionHelpCopy, getRepairFailureCopy } from "@/lib/connection/connectionHelpCopy";
-import {
-  BADGE_EXPLANATION,
-  GUARD_COPY,
-  REPAIR_SUCCESS,
-  SETUP_FOUND,
-  SETUP_HINT,
-  SETUP_WATCH_WAITING,
-} from "@/lib/connection/connectionHelpMessages";
+import { getConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
+import * as connectionHelpMessages from "@/lib/connection/connectionHelpMessages";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
 
 const variants = ["c64commander", "c64u-remote"] as const;
@@ -36,29 +29,14 @@ const connectionHelpCases = SITUATION_IDS.flatMap((id) =>
   ),
 );
 
-const repairCases = variants.flatMap((variant) =>
-  families.flatMap((family) =>
-    (["ftp", "telnet"] as const).map((service) => ({
-      variant,
-      family,
-      service,
-      copy: getRepairFailureCopy(service, { variant, platform: "android", family, address: "192.168.1.1" }),
-    })),
-  ),
-);
+const stringsIn = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : value && typeof value === "object"
+      ? Object.values(value).flatMap(stringsIn)
+      : [];
 
-const staticTexts = [
-  SETUP_HINT.text,
-  SETUP_HINT.action,
-  SETUP_WATCH_WAITING,
-  SETUP_FOUND,
-  REPAIR_SUCCESS,
-  BADGE_EXPLANATION,
-  GUARD_COPY.warn.message,
-  GUARD_COPY.warn.confirm,
-  GUARD_COPY.strong.message,
-  GUARD_COPY.strong.confirm,
-];
+const staticTexts = stringsIn(connectionHelpMessages);
 
 const connectionHelpTexts = (copy: (typeof connectionHelpCases)[number]["copy"]): string[] => [
   copy.title,
@@ -69,17 +47,12 @@ const connectionHelpTexts = (copy: (typeof connectionHelpCases)[number]["copy"])
   ...(copy.secondary ? [copy.secondary.label] : []),
 ];
 
-const repairTexts = (copy: (typeof repairCases)[number]["copy"]): string[] => [copy.lead, ...copy.steps, ...copy.notes];
-
 const allTextCases = [
   ...connectionHelpCases.flatMap((entry) =>
     connectionHelpTexts(entry.copy).map((text) => ({
       text,
       label: `${entry.id}/${entry.variant}/${entry.platform}/${entry.family}`,
     })),
-  ),
-  ...repairCases.flatMap((entry) =>
-    repairTexts(entry.copy).map((text) => ({ text, label: `${entry.service}/${entry.variant}/${entry.family}` })),
   ),
   ...staticTexts.map((text, index) => ({ text, label: `static copy ${index}` })),
 ];
@@ -183,5 +156,28 @@ describe("the setup offer names what it switches on", () => {
     expect(copy.primary?.label).toBe("Turn on menu access");
     expect(copy.lead).toContain("menu access is switched off");
     expect(copy.lead).not.toContain("file");
+  });
+});
+
+describe("the card after a repair the C64 did not accept", () => {
+  it.each([
+    ["file-access-repair-failed", "FTP File Service", "turn-on-files"],
+    ["menu-access-repair-failed", "Telnet Remote Menu Service", "turn-on-menu"],
+  ] as const)("%s shows the menu steps for %s and retries the repair", (situation, item, retry) => {
+    const copy = getConnectionHelpCopy(situation, { variant: "c64commander", platform: "android", family: "c64u" });
+    expect(copy.steps.join(" ")).toContain(`set ${item} to Enabled`);
+    expect(copy.steps).toHaveLength(3);
+    expect(copy.primary).toEqual({ id: retry, label: "Try again" });
+  });
+});
+
+describe("the setup steps opened from the first-launch hint", () => {
+  it("does not claim the C64 is not answering while the first search still runs, and starts no second search", () => {
+    const copy = getConnectionHelpCopy("first-setup", { variant: "c64commander", platform: "android" });
+    expect(copy.title).toBe("Set up your C64 for the app");
+    expect(copy.title).not.toMatch(/answering/);
+    expect(copy.steps).toHaveLength(3);
+    expect(copy.primary?.id).toBe("ok");
+    expect(copy.secondary?.id).not.toBe("retry");
   });
 });

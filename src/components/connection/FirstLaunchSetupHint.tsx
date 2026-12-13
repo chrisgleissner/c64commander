@@ -34,15 +34,14 @@ export function FirstLaunchSetupHint() {
     <div
       className="fixed inset-x-2 z-[60] flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-base text-foreground shadow-[var(--interstitial-shadow)]"
       style={{ top: `calc(var(--safe-area-inset-top, 0px) + ${resolveAppBarHeightPx()}px)` }}
-      role="status"
       data-testid="connection-help-setup-hint-panel"
     >
-      <p>{SETUP_HINT.text}</p>
+      <p role="status">{SETUP_HINT.text}</p>
       <Button
         type="button"
         variant="outline"
         className="self-start"
-        onClick={() => openConnectionHelp("c64-not-answering")}
+        onClick={() => openConnectionHelp("first-setup")}
         data-testid="connection-help-setup-hint"
       >
         {SETUP_HINT.action}

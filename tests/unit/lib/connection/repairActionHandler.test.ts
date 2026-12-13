@@ -32,7 +32,14 @@ vi.mock("@/lib/diagnostics/healthCheckState", () => ({
   getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
 }));
 
-import { REPAIR_NOT_SAVED, REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpMessages";
+import {
+  REPAIR_DEVICE_CHANGED,
+  REPAIR_FAILED,
+  REPAIR_NOT_SAVED,
+  REPAIR_SAVE_FAILED,
+  REPAIR_SUCCESS,
+  REPAIR_SUCCESS_FILES,
+} from "@/lib/connection/connectionHelpMessages";
 import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
 
@@ -144,10 +151,37 @@ describe("handleRepairAction", () => {
     });
     await handleRepairAction("set-up", "finish-setup", target());
 
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
-    expect(mocks.toast.mock.calls[0][0].title).toMatch(/^That didn't work/);
-    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-off");
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_FAILED, variant: "destructive" });
+    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-repair-failed");
     expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
     expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
+  });
+  it("says the service is on but not kept when only the save failed, and opens no steps", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: null, step: "save" },
+      error: new Error("flash busy"),
+    });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+
+    expect(mocks.toast).toHaveBeenCalledWith({
+      title: "Done. File access is on.",
+      description: REPAIR_SAVE_FAILED,
+      alwaysVisible: true,
+    });
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.closeConnectionHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the C64 changed and opens no steps when the user switched devices during the repair", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: null, step: "device-changed" },
+      error: new Error("device changed"),
+    });
+    await handleRepairAction("set-up", "finish-setup", target());
+
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 });

@@ -1319,14 +1319,15 @@ test.describe("Keypad-only navigation of connection help", () => {
 
     const primary = sheet.getByTestId("connection-help-primary");
     const secondary = sheet.getByTestId("connection-help-secondary");
+    await expectReachedAndVisible(page, secondary, "the sheet secondary button");
     await expectReachedAndVisible(page, primary, "the sheet primary button");
     await page.keyboard.press("Enter");
     await expect
       .poll(() => loggedConnectionHelpActions(page), {
         message: "OK on the sheet primary button did not run its action",
       })
-      .toContain("retry@c64-not-answering");
-    await expectReachedAndVisible(page, secondary, "the sheet secondary button");
+      .toContain("ok@first-setup");
+    await expect(sheet).toBeHidden();
     releaseSearch();
   });
   test("the sheet takes the ring when it opens, keeps it inside while it is open, and Back closes it and returns the ring to the setup hint @layout", async ({

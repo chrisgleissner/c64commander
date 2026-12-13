@@ -176,6 +176,15 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         ...setup,
         primary: action("retry"),
       };
+    case "first-setup":
+      return {
+        title: "Set up your C64 for the app",
+        lead: "A new C64 keeps its remote control switched off. Switch it on once, and the app finds it by itself:",
+        steps: setup.steps,
+        notes: [...setup.notes, `Your C64 and your ${phone} need to use the same Wi-Fi, not a guest network.`],
+        primary: action("ok"),
+        secondary: action("enter-address"),
+      };
     case "c64-not-answering":
       return {
         title: "Your C64 isn't answering yet",
@@ -215,6 +224,17 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         notes: [],
         secondary: action("not-now"),
       };
+    case "file-access-repair-failed":
+    case "menu-access-repair-failed": {
+      const service = id === "file-access-repair-failed" ? "ftp" : "telnet";
+      return {
+        title: service === "ftp" ? "Switch file access on at your C64" : "Switch menu access on at your C64",
+        lead: "Your C64 did not accept the change from the app. You can switch it on in your C64's menu:",
+        ...setupSteps(context, REPAIR_ITEMS[service]),
+        primary: action(service === "ftp" ? "turn-on-files" : "turn-on-menu", ACTION_LABELS.retry),
+        secondary: action("not-now"),
+      };
+    }
     case "file-access-off":
       return {
         title: "File access is switched off",
@@ -274,11 +294,6 @@ const REPAIR_ITEMS: Record<RepairService, NetworkServiceItem> = {
 };
 
 /** Device item names are allowed here: the user has to find them in the C64's own menu. */
-export const getRepairFailureCopy = (service: RepairService, context: ConnectionHelpCopyContext) => ({
-  lead: "That didn't work. Your C64 did not accept the change. Try again, or switch it on in your C64's menu.",
-  ...setupSteps(context, REPAIR_ITEMS[service]),
-});
-
 /** The services a config read found off, as the setup offer needs them. */
 export const servicesOffFrom = (services: { ftp?: boolean; telnet?: boolean } | undefined) =>
   services ? { ftp: services.ftp === false, telnet: services.telnet === false } : undefined;

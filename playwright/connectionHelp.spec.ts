@@ -187,7 +187,7 @@ test.describe(`Connection help by touch (${variant.appId})`, () => {
     await server.close();
   });
 
-  test("a tap opens the sheet from the setup hint, a tap on its button acts, and a tap on close closes it @layout", async ({
+  test("a tap opens the sheet from the setup hint, a tap on close closes it, and a tap on its button acts and closes it @layout", async ({
     page,
   }) => {
     await openProfile(page, "compact");
@@ -196,25 +196,26 @@ test.describe(`Connection help by touch (${variant.appId})`, () => {
     const releaseSearch = await holdDeviceSearch(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    await page.getByTestId("connection-help-setup-hint").tap();
+    const hint = page.getByTestId("connection-help-setup-hint");
     const sheet = page.getByTestId("connection-help-sheet");
+    await hint.tap();
     await expect(sheet).toBeVisible();
-    await expect(page.getByTestId("connection-help-sheet-title")).toHaveText(
-      connectionHelpCopy("c64-not-answering").title,
-    );
+    await expect(page.getByTestId("connection-help-sheet-title")).toHaveText(connectionHelpCopy("first-setup").title);
+    await sheet.getByRole("button", { name: /close/i }).tap();
+    await expect(sheet).toBeHidden();
 
+    await hint.tap();
+    await expect(sheet).toBeVisible();
     await sheet.getByTestId("connection-help-primary").tap();
     await expect
       .poll(() =>
         page.evaluate(() =>
           (JSON.parse(localStorage.getItem("c64u_app_logs") ?? "[]") as Array<{ details?: { action?: string } }>).some(
-            (entry) => entry.details?.action === "retry",
+            (entry) => entry.details?.action === "ok",
           ),
         ),
       )
       .toBe(true);
-
-    await sheet.getByRole("button", { name: /close/i }).tap();
     await expect(sheet).toBeHidden();
     releaseSearch();
   });

@@ -6,20 +6,20 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { variant } from "@/generated/variant";
 import { toast } from "@/hooks/use-toast";
 import type { C64API } from "@/lib/c64api";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import type { RepairActionId } from "@/lib/connection/connectionHelpActions";
-import { getRepairFailureCopy } from "@/lib/connection/connectionHelpCopy";
 import {
+  REPAIR_DEVICE_CHANGED,
+  REPAIR_FAILED,
   REPAIR_NOT_SAVED,
+  REPAIR_SAVE_FAILED,
   REPAIR_SUCCESS,
   REPAIR_SUCCESS_FILES,
   REPAIR_SUCCESS_MENU,
 } from "@/lib/connection/connectionHelpMessages";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
-import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
 import { getNetworkServices } from "@/lib/connection/connectionHelpState";
@@ -27,7 +27,6 @@ import { setRepairConsent } from "@/lib/connection/repairConsent";
 import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
 import { getHealthCheckStateSnapshot } from "@/lib/diagnostics/healthCheckState";
 import { addLog } from "@/lib/logging";
-import { getPlatform } from "@/lib/native/platform";
 
 export type RepairTarget = Readonly<{
   api: RepairApi & Pick<C64API, "getCategory">;
@@ -86,13 +85,17 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
   }
+  if (result.failedStep.step === "device-changed") {
+    toast({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
+    return;
+  }
+  if (result.failedStep.step === "save") {
+    closeConnectionHelp();
+    toast({ ...successToast(enable, false), description: REPAIR_SAVE_FAILED });
+    await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
+    return;
+  }
   const service = result.failedStep.service ?? enable[0] ?? "ftp";
-  const platform = getPlatform();
-  const failure = getRepairFailureCopy(service, {
-    variant: variant.appId,
-    platform: platform === "android" || platform === "ios" ? platform : "web",
-    family: target.product ? deviceFamilyFromProduct(target.product) : undefined,
-  });
-  toast({ title: failure.lead, variant: "destructive" });
-  openConnectionHelp(service === "telnet" ? "menu-access-off" : "file-access-off");
+  toast({ title: REPAIR_FAILED, variant: "destructive" });
+  openConnectionHelp(service === "telnet" ? "menu-access-repair-failed" : "file-access-repair-failed");
 };

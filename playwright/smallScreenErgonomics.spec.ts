@@ -894,7 +894,7 @@ test.describe("Connection help ergonomics at the smallest supported size", () =>
     const problems = await measureConnectionHelpSurface(page, "Setup hint", hint);
     await page.getByTestId("connection-help-setup-hint").click();
     const sheet = page.getByTestId("connection-help-sheet");
-    problems.push(...(await measureConnectionHelpSurface(page, "Connection help sheet (c64-not-answering)", sheet)));
+    problems.push(...(await measureConnectionHelpSurface(page, "Connection help sheet (first-setup)", sheet)));
     releaseSearch();
 
     expect(
