@@ -41,7 +41,7 @@ vi.mock("@/components/config/ConnectionCriticalGuardDialog", () => ({
 
 import { ConnectionHelpAutomation } from "@/components/connection/ConnectionHelpAutomation";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
-import { getConnectionHelpState, recordRouteResult } from "@/lib/connection/connectionHelpState";
+import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
 
 const C64U = { unique_id: "5D0464", product: "C64 Ultimate", firmware_version: "1.1.0" };
 
@@ -72,12 +72,6 @@ describe("ConnectionHelpAutomation", () => {
     mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U, unique_id: "AAAAAA" } };
     rerender(<ConnectionHelpAutomation />);
     expect(mocks.takeDeviceSnapshot).toHaveBeenCalledTimes(2);
-  });
-
-  it("forgets a missing route once a C64 connects", () => {
-    recordRouteResult(Object.assign(new Error("HTTP 404"), { c64uHttpStatus: 404 }));
-    render(<ConnectionHelpAutomation />);
-    expect(getConnectionHelpState().routeError).toBeUndefined();
   });
 
   it("reads nothing while no real C64 is connected", () => {

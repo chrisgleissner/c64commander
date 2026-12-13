@@ -18,7 +18,7 @@ import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActi
 import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
-import { recordRouteResult, recordSetupWatching } from "@/lib/connection/connectionHelpState";
+import { recordSetupWatching } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction } from "@/lib/connection/repairActionHandler";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 
@@ -61,7 +61,6 @@ export function ConnectionHelpAutomation() {
   const firmware = deviceInfo?.firmware_version ?? null;
   useEffect(() => {
     if (!connected) return;
-    recordRouteResult(null);
     const api = getC64API();
     void takeDeviceSnapshot(api, { host: api.getDeviceHost(), product, firmware });
   }, [connected, uniqueId, product, firmware]);

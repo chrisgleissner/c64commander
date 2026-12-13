@@ -28,7 +28,6 @@ export type ConnectionHelpState = Readonly<{
   /** The first failed start of the two mirror streams, which are recorded separately. */
   streamStartError: unknown;
   streamStartErrors: Readonly<Partial<Record<MirrorStream, unknown>>>;
-  routeError: unknown;
   /** Keyed like probes. */
   services: Readonly<Record<string, NetworkServices>>;
   /** The background setup watch is looking for the C64. */
@@ -43,7 +42,6 @@ const INITIAL_STATE: ConnectionHelpState = {
   discovery: { ran: false, count: 0 },
   streamStartError: undefined,
   streamStartErrors: {},
-  routeError: undefined,
   services: {},
   setupWatching: false,
   repairing: false,
@@ -92,8 +90,6 @@ export const recordStreamStartResult = (stream: MirrorStream, error: unknown) =>
   const streamStartErrors = { ...state.streamStartErrors, [stream]: error ?? undefined };
   update({ streamStartErrors, streamStartError: streamStartErrors.video ?? streamStartErrors.audio });
 };
-
-export const recordRouteResult = (error: unknown) => update({ routeError: error ?? undefined });
 
 export const getNetworkServices = (host: string | null | undefined): NetworkServices | null =>
   host ? (state.services[probeKey(host)] ?? null) : null;

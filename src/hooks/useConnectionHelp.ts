@@ -90,7 +90,6 @@ export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: st
     ftp: inputs.options.ftp,
     telnet: inputs.options.telnet,
     streamStartError: inputs.options.includeStreamStart ? inputs.connectionHelp.streamStartError : undefined,
-    routeError: inputs.connectionHelp.routeError,
   });
   const diagnosis = diagnoseConnection(facts);
   const copy = getConnectionHelpCopy(diagnosis.id, {

@@ -29,7 +29,6 @@ export type ConnectionFacts = {
   consent?: RepairConsent;
   featureNeeds?: "ftp" | "telnet";
   streamStart?: StreamStartOutcome;
-  missingRoute?: boolean;
 };
 
 export const SITUATION_IDS = [
@@ -48,7 +47,6 @@ export const SITUATION_IDS = [
   "menu-access-repair-failed",
   "live-view-needs-cable",
   "live-view-phone-unreachable",
-  "needs-newer-firmware",
   "all-good",
 ] as const;
 
@@ -126,7 +124,4 @@ const diagnoseLiveView = (facts: ConnectionFacts): ConnectionDiagnosis | null =>
 
 /** Turns what the app knows about the connection into one situation; the first matching rule wins. */
 export const diagnoseConnection = (facts: ConnectionFacts): ConnectionDiagnosis =>
-  diagnoseUnreachable(facts) ??
-  diagnoseServices(facts) ??
-  diagnoseLiveView(facts) ??
-  (facts.missingRoute ? diagnosis("needs-newer-firmware") : diagnosis("all-good"));
+  diagnoseUnreachable(facts) ?? diagnoseServices(facts) ?? diagnoseLiveView(facts) ?? diagnosis("all-good");

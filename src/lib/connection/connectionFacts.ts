@@ -80,7 +80,6 @@ export type ConnectionFactInputs = {
   consent?: RepairConsent;
   featureNeeds?: ConnectionFacts["featureNeeds"];
   streamStartError?: unknown;
-  routeError?: unknown;
 };
 
 const withDefined = (facts: ConnectionFacts): ConnectionFacts =>
@@ -107,7 +106,6 @@ export const buildConnectionFacts = (inputs: ConnectionFactInputs): ConnectionFa
     featureNeeds: inputs.featureNeeds,
     streamStart:
       inputs.streamStartError === undefined ? undefined : streamStartOutcomeFromError(inputs.streamStartError),
-    missingRoute: inputs.routeError === undefined ? undefined : isMissingRouteError(inputs.routeError) || undefined,
   });
 };
 

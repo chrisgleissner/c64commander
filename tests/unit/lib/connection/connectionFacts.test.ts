@@ -146,13 +146,11 @@ describe("buildConnectionFacts", () => {
         restOutcome: "ok",
       },
       streamStartError: httpError(500, { json: true, errors: ["No Operational Network Interface"] }),
-      routeError: httpError(404, { json: false }),
     });
     expect(facts).toMatchObject({
       restOutcome: "ok",
       deviceFamily: "c64u",
       streamStart: "no-cable",
-      missingRoute: true,
     });
   });
 

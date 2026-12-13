@@ -16,6 +16,7 @@ const hoisted = vi.hoisted(() => ({
   pingBehavior: { failTimes: 0 },
   telnetBehavior: { failTimes: 0 },
   telnetDisconnect: vi.fn(),
+  onTelnetConnect: null as (() => void) | null,
   addLog: vi.fn(),
 }));
 
@@ -39,6 +40,7 @@ vi.mock("@/lib/telnet/telnetClient", () => ({
   createTelnetClient: vi.fn(() => ({
     connect: vi.fn(async () => {
       hoisted.calls.push("telnet connect");
+      hoisted.onTelnetConnect?.();
       if (hoisted.telnetBehavior.failTimes > 0) {
         hoisted.telnetBehavior.failTimes -= 1;
         throw new Error("connection refused");
@@ -133,6 +135,7 @@ beforeEach(() => {
   hoisted.pingBehavior.failTimes = 0;
   hoisted.telnetBehavior.failTimes = 0;
   hoisted.telnetDisconnect.mockReset();
+  hoisted.onTelnetConnect = null;
   hoisted.addLog.mockClear();
   __resetConfigFlashPersistence();
   savePersistConfigToFlash(false);
@@ -308,13 +311,10 @@ describe("repairServices", () => {
   });
 
   it("reports device-changed when the host switches during a port check and the next call throws a plain error", async () => {
-    const holder: { state?: { host: string } } = {};
-    const { api, state } = createFakeApi({
-      onCall: (call) => {
-        if (call === "telnet connect") holder.state!.host = "10.9.9.9";
-      },
-    });
-    holder.state = state;
+    const { api, state } = createFakeApi();
+    hoisted.onTelnetConnect = () => {
+      state.host = "10.9.9.9";
+    };
     const result = await repairServices(api, { enable: ["telnet", "ftp"], persist: true, uniqueId: null, ...retryNow });
 
     expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "device-changed" } });
@@ -431,15 +431,11 @@ describe("repairServices", () => {
   });
 
   it("redacts both the starting and the new host name when the device changes during the repair", async () => {
-    const holder: { state?: { host: string } } = {};
-    const { api, state } = createFakeApi({
-      host: "c64u",
-      onCall: (call) => {
-        if (call === `read ${FTP_ITEM}`) holder.state!.host = "u64";
-      },
-    });
-    holder.state = state;
-    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+    const { api, state } = createFakeApi({ host: "c64u" });
+    hoisted.onTelnetConnect = () => {
+      state.host = "u64";
+    };
+    const result = await repairServices(api, { enable: ["telnet", "ftp"], persist: true, uniqueId: null, ...retryNow });
 
     expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "device-changed" } });
     const serialized = JSON.stringify(hoisted.addLog.mock.calls);

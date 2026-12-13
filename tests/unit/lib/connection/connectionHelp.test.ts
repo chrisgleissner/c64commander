@@ -89,7 +89,6 @@ const ROWS: Row[] = [
     [],
   ],
   ["19 stream no cable on u2", { restOutcome: "ok", streamStart: "no-cable", deviceFamily: "u2" }, "all-good", []],
-  ["20 missing route", { restOutcome: "ok", missingRoute: true }, "needs-newer-firmware", []],
   ["21 everything fine", { restOutcome: "ok" }, "all-good", []],
 ];
 
@@ -151,12 +150,6 @@ const ADDED_ROWS: Row[] = [
     "A13 stream phone unreachable on u2",
     { restOutcome: "ok", streamStart: "phone-unreachable", deviceFamily: "u2" },
     "all-good",
-    [],
-  ],
-  [
-    "A14 u2 stream fact does not hide a missing route",
-    { restOutcome: "ok", streamStart: "no-cable", deviceFamily: "u2", missingRoute: true },
-    "needs-newer-firmware",
     [],
   ],
   [

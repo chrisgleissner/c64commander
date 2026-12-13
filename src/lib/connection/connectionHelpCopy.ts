@@ -7,11 +7,7 @@
  */
 
 import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
-import {
-  NEEDS_NEWER_FIRMWARE_LEAD,
-  PASSWORD_NEEDED_LEAD,
-  type RepairService,
-} from "@/lib/connection/connectionHelpMessages";
+import { PASSWORD_NEEDED_LEAD, type RepairService } from "@/lib/connection/connectionHelpMessages";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
 
 export type ConnectionHelpActionId =
@@ -268,14 +264,6 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         steps: [],
         notes: [],
         primary: action("retry"),
-      };
-    case "needs-newer-firmware":
-      return {
-        title: "This needs a newer C64 firmware",
-        lead: NEEDS_NEWER_FIRMWARE_LEAD,
-        steps: [],
-        notes: [],
-        primary: action("ok"),
       };
     case "all-good":
       return {

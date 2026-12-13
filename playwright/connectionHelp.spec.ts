@@ -318,26 +318,6 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       });
     }
 
-    test(`${profile}: a bare 404 on machine:reset shows needs-newer-firmware at the top of Diagnostics @layout`, async ({
-      page,
-    }) => {
-      await seedConnectedApp(page, server);
-      await openProfile(page, profile);
-      server.setRouteOverrides([{ method: "PUT", pathPattern: /^\/v1\/machine:reset$/, status: 404 }]);
-      await page.goto("/", { waitUntil: "domcontentloaded" });
-      await expectConnected(page);
-      await activeSlot(page)
-        .getByTestId("home-machine-controls")
-        .getByRole("button", { name: "Reset", exact: true })
-        .click();
-      await page.getByTestId("machine-action-confirmation").getByRole("button").last().click();
-      await openDiagnostics(page);
-
-      const card = connectionHelpCard(page, "diagnostics");
-      await expectSituation(card, "needs-newer-firmware");
-      await expectNoForbiddenWords(card, "Diagnostics card for a bare 404");
-    });
-
     test(`${profile}: a bare 404 on machine:input leaves Diagnostics at all-good, because Remote Input never reports it to connection help @layout`, async ({
       page,
     }) => {

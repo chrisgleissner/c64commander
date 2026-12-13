@@ -19,8 +19,6 @@ import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { getDeviceStateSnapshot } from "@/lib/deviceInteraction/deviceStateStore";
 import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { describeForUser } from "@/lib/userFacingErrors";
-import { isMissingRouteError } from "@/lib/connection/connectionFacts";
-import { recordRouteResult } from "@/lib/connection/connectionHelpState";
 
 export type UiErrorReport = {
   operation: string;
@@ -254,7 +252,6 @@ export const reportUserError = ({
   if (background) {
     return;
   }
-  if (isMissingRouteError(error)) recordRouteResult(error);
 
   // §5 dedup — same operation+host+errorClass within 30 s → count it, skip new toast.
   // The window is anchored to the first occurrence's timestamp, not slid
