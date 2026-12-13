@@ -412,6 +412,47 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       }
     });
 
+    test(`${profile}: browsing the C64 with file access off opens the card, and turning it on lists the folder @layout`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const ftp = await startFtpTestServers();
+      const { host, port } = ftp.ftpServer;
+      await ftp.ftpServer.close();
+      let lateFtp: Awaited<ReturnType<typeof createMockFtpServer>> | null = null;
+      try {
+        await setDeviceConfigItem(server, "Network Settings", "FTP File Service", "Disabled");
+        await setDeviceConfigItem(server, "Network Settings", "Telnet Remote Menu Service", "Enabled");
+        await seedConnectedApp(page, server);
+        await seedFtpConfig(page, { host, port, bridgeUrl: ftp.bridgeServer.baseUrl });
+        await openProfile(page, profile);
+        await page.goto("/play", { waitUntil: "domcontentloaded" });
+        await expectConnected(page);
+
+        await page.getByRole("button", { name: /Add items|Add more items/i }).click();
+        await page.getByTestId("import-option-c64u").click();
+        await expect(page.getByTestId("item-selection-browse-error")).toBeVisible();
+        const card = connectionHelpCard(page, "");
+        await expectSituation(card, "file-access-off", { title: page.getByTestId("connection-help-sheet-title") });
+        await expectNoForbiddenWords(page.getByTestId("connection-help-sheet"), "file access card");
+
+        const savesBefore = flashSaves(server);
+        await card.getByTestId("connection-help-primary").click();
+        await expect
+          .poll(() => server.requests.some((r) => r.method === "PUT" && /FTP%20File%20Service.*Enabled/.test(r.url)))
+          .toBe(true);
+        lateFtp = await createMockFtpServer({ rootDir: "playwright/fixtures/ftp-root", host, port });
+
+        await expect(page.getByTestId("connection-help-sheet")).toBeHidden({ timeout: 30_000 });
+        await expect(page.getByTestId("item-selection-browse-error")).toBeHidden({ timeout: 30_000 });
+        await expect(page.getByRole("button", { name: /^Open / }).first()).toBeVisible();
+        expect(flashSaves(server) - savesBefore).toBe(1);
+      } finally {
+        await lateFtp?.close();
+        await ftp.bridgeServer.close();
+      }
+    });
+
     const serviceCases = [
       {
         name: "FTP refused",
