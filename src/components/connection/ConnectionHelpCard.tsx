@@ -58,7 +58,13 @@ export function ConnectionHelpCard({
   if (situation === "all-good" && !showAllGood) return null;
   const testId = (name: string) => (testIdPrefix ? `${testIdPrefix}-${name}` : name);
   const renderButton = (action: ConnectionHelpAction, variant: "default" | "outline", name: string) => (
-    <Button type="button" variant={variant} onClick={() => onAction(action.id)} data-testid={testId(name)}>
+    <Button
+      type="button"
+      variant={variant}
+      onClick={() => onAction(action.id)}
+      data-testid={testId(name)}
+      className="h-auto max-w-full whitespace-normal py-2 text-center"
+    >
       {action.label}
     </Button>
   );
