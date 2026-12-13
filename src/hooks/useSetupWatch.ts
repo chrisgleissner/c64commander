@@ -1,0 +1,70 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useEffect, useState } from "react";
+import { toast } from "@/hooks/use-toast";
+import { getLifecycleState } from "@/lib/appLifecycle";
+import { SETUP_FOUND } from "@/lib/connection/connectionDoctorCopy";
+import type { SituationId } from "@/lib/connection/connectionDoctor";
+import { discoverConnection, getConnectionSnapshot, probeDeviceReachability } from "@/lib/connection/connectionManager";
+import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
+import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { addLog } from "@/lib/logging";
+import { getPlatform } from "@/lib/native/platform";
+
+const WATCHED_SITUATIONS: ReadonlySet<SituationId> = new Set([
+  "c64-not-answering",
+  "c64-remote-control-off",
+  "c64-forgot-settings",
+]);
+
+export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
+
+const createSetupWatchDeps = (): SetupWatchDeps => ({
+  probe: (deviceHost) => probeDeviceReachability({ deviceHost }),
+  discover: async () =>
+    (await startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8_000, silent: true })).candidates
+      .length,
+  isBusy: () => getConnectionSnapshot().state === "DISCOVERING",
+  isForeground: () => getLifecycleState() !== "background",
+  canDiscover: getPlatform() === "android",
+});
+
+const connectFoundDevice = async () => {
+  addLog("info", "Setup journey", { step: "setup-watch-found" });
+  toast({ title: SETUP_FOUND });
+  await discoverConnection("manual");
+};
+
+/** Runs the background setup watch while a setup card for one of the watched situations is visible. */
+export function useSetupWatch(situation: SituationId | null, host: string | null): boolean {
+  const [watching, setWatching] = useState(false);
+  const active = situation !== null && isSetupWatchSituation(situation);
+  useEffect(() => {
+    if (!active) return undefined;
+    setWatching(true);
+    const watch = startSetupWatch({
+      host,
+      deps: createSetupWatchDeps(),
+      onFound: () => {
+        setWatching(false);
+        connectFoundDevice().catch((error) => {
+          addLog("warn", "Setup watch found the C64 but could not connect", {
+            error: (error as Error)?.message ?? String(error),
+            stack: (error as Error)?.stack,
+          });
+        });
+      },
+    });
+    return () => {
+      watch.stop();
+      setWatching(false);
+    };
+  }, [active, host]);
+  return watching;
+}
