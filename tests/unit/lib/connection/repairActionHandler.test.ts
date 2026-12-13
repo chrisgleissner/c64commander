@@ -13,12 +13,16 @@ const mocks = vi.hoisted(() => ({
   takeDeviceSnapshot: vi.fn(async () => undefined),
   toast: vi.fn(),
   openConnectionDoctor: vi.fn(),
+  closeConnectionDoctor: vi.fn(),
   setRepairConsent: vi.fn(),
 }));
 vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.repairServices }));
 vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
 vi.mock("@/hooks/use-toast", () => ({ toast: mocks.toast }));
-vi.mock("@/lib/connection/connectionDoctorSheet", () => ({ openConnectionDoctor: mocks.openConnectionDoctor }));
+vi.mock("@/lib/connection/connectionDoctorSheet", () => ({
+  openConnectionDoctor: mocks.openConnectionDoctor,
+  closeConnectionDoctor: mocks.closeConnectionDoctor,
+}));
 vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 
@@ -88,6 +92,13 @@ describe("handleRepairAction", () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES });
   });
 
+  it("closes the doctor sheet after a repair works, so the sheet no longer says the service is off", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.closeConnectionDoctor).toHaveBeenCalledTimes(1);
+    expect(mocks.openConnectionDoctor).not.toHaveBeenCalled();
+  });
+
   it("opens the steps for the service that failed, and does not read the services again", async () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,
@@ -99,6 +110,7 @@ describe("handleRepairAction", () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
     expect(mocks.toast.mock.calls[0][0].title).toMatch(/^That didn't work/);
     expect(mocks.openConnectionDoctor).toHaveBeenCalledWith("menu-access-off");
+    expect(mocks.closeConnectionDoctor).not.toHaveBeenCalled();
     expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
   });
 });

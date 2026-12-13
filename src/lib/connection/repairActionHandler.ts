@@ -17,7 +17,7 @@ import {
   REPAIR_SUCCESS_FILES,
   REPAIR_SUCCESS_MENU,
 } from "@/lib/connection/connectionDoctorCopy";
-import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { closeConnectionDoctor, openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
@@ -53,6 +53,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   if (target.uniqueId) setRepairConsent(target.uniqueId, "accepted");
   const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
   if (result.ok) {
+    closeConnectionDoctor();
     toast({ title: successMessage(enable) });
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;

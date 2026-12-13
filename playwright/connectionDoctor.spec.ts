@@ -258,6 +258,32 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
       await expectSituation(doctorCard(page, "diagnostics"), "all-good");
     });
 
+    const flashSaves = (mock: MockC64Server) =>
+      mock.requests.filter((request) => request.method === "PUT" && request.url.includes("save_to_flash")).length;
+
+    test(`${profile}: Keep settings saves once, then closes the sheet and says it is done @layout`, async ({
+      page,
+    }) => {
+      for (const item of ["FTP File Service", "Telnet Remote Menu Service", "Web Remote Control Service"]) {
+        await setDeviceConfigItem(server, "Network Settings", item, "Enabled");
+      }
+      await seedConnectedApp(page, server, { setupDeclined: false });
+      await openProfile(page, profile);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expectConnected(page);
+
+      const card = doctorCard(page, "");
+      const title = page.getByTestId("connection-doctor-sheet-title");
+      await expectSituation(card, "finish-setup-keep", { title });
+      const savesBefore = flashSaves(server);
+      await card.getByTestId("connection-doctor-primary").click();
+
+      await expect(page.getByTestId("connection-doctor-sheet")).toBeHidden();
+      await expect(page.getByText("your C64 keeps them").first()).toBeVisible();
+      const saves = flashSaves(server);
+      expect(saves - savesBefore).toBe(1);
+    });
+
     const serviceCases = [
       {
         name: "FTP refused",
