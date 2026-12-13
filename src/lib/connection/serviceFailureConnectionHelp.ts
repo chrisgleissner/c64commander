@@ -13,9 +13,9 @@ import { getConnectionHelpState } from "@/lib/connection/connectionHelpState";
 
 export type DeviceService = "ftp" | "telnet";
 
-const CONNECT_FAILURE =
-  /refused|failed to connect|unable to connect|could not connect|econnrefused|connection (?:reset|closed)/i;
-const TELNET_CONNECT_CODES = new Set(["CONNECTION_FAILED", "CONNECTION_CLOSED"]);
+/** Only a connection that could not be opened; one that dropped later says nothing about the setting. */
+const CONNECT_FAILURE = /refused|failed to connect|unable to connect|could not connect|econnrefused/i;
+const TELNET_CONNECT_CODES = new Set(["CONNECTION_FAILED"]);
 
 const isConnectFailure = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code;

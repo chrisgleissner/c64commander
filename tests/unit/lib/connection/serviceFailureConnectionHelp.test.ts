@@ -66,4 +66,10 @@ describe("noteServiceFailure", () => {
     noteServiceFailure("ftp", "user", refused);
     expect(openConnectionHelp).not.toHaveBeenCalled();
   });
+  it("does not take a connection that dropped after it was open for a service that is switched off", () => {
+    noteServiceFailure("ftp", "user", new Error("Connection reset by peer"));
+    noteServiceFailure("ftp", "user", new Error("Connection closed"));
+    noteServiceFailure("telnet", "user", new TelnetError("Read failed: connection closed", "CONNECTION_CLOSED"));
+    expect(openConnectionHelp).not.toHaveBeenCalled();
+  });
 });
