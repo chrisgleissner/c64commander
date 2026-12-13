@@ -25,7 +25,9 @@ export type ConnectionHelpState = Readonly<{
   /** A host the user typed, which wins over the selected device until it connects. */
   manualHost: string | null;
   discovery: { ran: boolean; count: number };
+  /** The first failed start of the two mirror streams, which are recorded separately. */
   streamStartError: unknown;
+  streamStartErrors: Readonly<Partial<Record<MirrorStream, unknown>>>;
   routeError: unknown;
   /** Keyed like probes. */
   services: Readonly<Record<string, NetworkServices>>;
@@ -40,6 +42,7 @@ const INITIAL_STATE: ConnectionHelpState = {
   manualHost: null,
   discovery: { ran: false, count: 0 },
   streamStartError: undefined,
+  streamStartErrors: {},
   routeError: undefined,
   services: {},
   setupWatching: false,
@@ -83,7 +86,12 @@ export const recordDiscoveryResult = (count: number) => {
 };
 
 /** Pass null once a stream started, so a fixed cable clears the card. */
-export const recordStreamStartResult = (error: unknown) => update({ streamStartError: error ?? undefined });
+export type MirrorStream = "video" | "audio";
+
+export const recordStreamStartResult = (stream: MirrorStream, error: unknown) => {
+  const streamStartErrors = { ...state.streamStartErrors, [stream]: error ?? undefined };
+  update({ streamStartErrors, streamStartError: streamStartErrors.video ?? streamStartErrors.audio });
+};
 
 export const recordRouteResult = (error: unknown) => update({ routeError: error ?? undefined });
 

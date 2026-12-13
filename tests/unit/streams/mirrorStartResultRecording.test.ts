@@ -55,7 +55,7 @@ const controllers = [
   ["video", videoController],
 ] as const;
 
-describe.each(controllers)("the %s mirror reports its stream start to connection help", (_name, create) => {
+describe.each(controllers)("the %s mirror reports its stream start to connection help", (name, create) => {
   beforeEach(() => resetConnectionHelpStateForTests());
 
   it("records the error when the device refuses to start the stream", async () => {
@@ -66,11 +66,33 @@ describe.each(controllers)("the %s mirror reports its stream start to connection
     expect(getConnectionHelpState().streamStartError).toBe(noCable);
   });
 
-  it("clears an earlier failure once a stream starts", async () => {
-    recordStreamStartResult(noCable);
+  it("clears its own earlier failure once its stream starts", async () => {
+    recordStreamStartResult(name, noCable);
 
     await create(async () => ({})).start();
 
     expect(getConnectionHelpState().streamStartError).toBeUndefined();
+  });
+});
+
+describe("the two mirrors keep separate stream start results", () => {
+  beforeEach(() => resetConnectionHelpStateForTests());
+
+  it("keeps the video failure when the audio stream then starts", async () => {
+    await videoController(async () => {
+      throw noCable;
+    }).start();
+    await audioController(async () => ({})).start();
+
+    expect(getConnectionHelpState().streamStartError).toBe(noCable);
+  });
+
+  it("keeps the audio failure when the video stream then starts", async () => {
+    await audioController(async () => {
+      throw noCable;
+    }).start();
+    await videoController(async () => ({})).start();
+
+    expect(getConnectionHelpState().streamStartError).toBe(noCable);
   });
 });

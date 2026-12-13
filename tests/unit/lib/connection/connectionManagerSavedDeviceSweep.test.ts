@@ -480,6 +480,28 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
   });
 
+  it("does not connect when the scan relocates the saved device but the device still does not answer", async () => {
+    const found = [{ uniqueId: "5D0464", hostname: "c64u", address: "192.0.2.77" }];
+    startDeviceDiscoveryMock.mockResolvedValue({
+      candidates: found,
+      scannedHosts: 254,
+      elapsedMs: 10,
+      unsupported: false,
+    });
+    relocateSelectedDeviceMock.mockImplementationOnce(async (find) => (await find()).length === 1);
+    getInfoMock.mockResolvedValue(UNHEALTHY);
+    getSavedDevicesSnapshotMock.mockReturnValue(
+      snapshotWith([{ id: "selected", host: "u64", httpPort: 80, hasPassword: false }]),
+    );
+
+    await discoverConnection("startup");
+    await flushAsync();
+
+    expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+    expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    expect(getConnectionSnapshot().state).not.toBe("REAL_CONNECTED");
+  });
+
   it("stays connected when the moved C64 is promoted by its own answer before the scan run finishes", async () => {
     const found = [{ uniqueId: "5D0464", hostname: "c64u", address: "192.0.2.77" }];
     startDeviceDiscoveryMock.mockResolvedValue({

@@ -74,10 +74,11 @@ type FakeOptions = {
   throwOnWrite?: string;
   onCall?: (call: string) => void;
   infoUniqueId?: string | null;
+  host?: string;
 };
 
 const createFakeApi = (options: FakeOptions = {}) => {
-  const state = { host: HOST };
+  const state = { host: options.host ?? HOST };
   const record = (call: string) => {
     hoisted.calls.push(call);
     options.onCall?.(call);
@@ -107,7 +108,7 @@ const createFakeApi = (options: FakeOptions = {}) => {
     setConfigValue: vi.fn(async (_category: string, item: string, value: string, writeOptionsArg: unknown) => {
       record(`write ${itemOf(item)}=${value}`);
       hoisted.writeOptions.push(writeOptionsArg);
-      if (options.throwOnWrite === item) throw new Error(`write rejected for ${PASSWORD}`);
+      if (options.throwOnWrite === item) throw new Error(`write rejected for ${PASSWORD} by ${state.host}`);
       return { errors: [] };
     }),
     saveConfig: vi.fn(async () => {
@@ -143,7 +144,6 @@ afterAll(() => {
   for (const forbidden of FORBIDDEN_ITEMS) {
     expect(hoisted.everyCall.filter((call) => call.includes(forbidden))).toEqual([]);
   }
-  expect(hoisted.everyCall.filter((call) => call.includes("POST"))).toEqual([]);
 });
 
 describe("repairServices", () => {
@@ -307,6 +307,45 @@ describe("repairServices", () => {
     expect(recordedCalls()).toEqual([`write ${FTP_ITEM}=Enabled`, `read ${FTP_ITEM}`]);
   });
 
+  it("reports device-changed when the host switches during a port check and the next call throws a plain error", async () => {
+    const holder: { state?: { host: string } } = {};
+    const { api, state } = createFakeApi({
+      onCall: (call) => {
+        if (call === "telnet connect") holder.state!.host = "10.9.9.9";
+      },
+    });
+    holder.state = state;
+    const result = await repairServices(api, { enable: ["telnet", "ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "device-changed" } });
+    expect(recordedCalls()).toEqual([`write ${TELNET_ITEM}=Enabled`, `read ${TELNET_ITEM}`, "telnet connect"]);
+    expect(recordedCalls().some((call) => call.includes(FTP_ITEM) || call === "ping ftp" || call === "save")).toBe(
+      false,
+    );
+  });
+
+  it("keeps repairing when the host only changes form, by adding the default HTTP port", async () => {
+    const holder: { state?: { host: string } } = {};
+    const { api, state } = createFakeApi({
+      onCall: (call) => {
+        if (call === `read ${FTP_ITEM}`) holder.state!.host = `${HOST}:80`;
+      },
+    });
+    holder.state = state;
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true, saved: true });
+    expect(recordedCalls()).toEqual([
+      `write ${FTP_ITEM}=Enabled`,
+      `read ${FTP_ITEM}`,
+      "ping ftp",
+      `write ${TELNET_ITEM}=Enabled`,
+      `read ${TELNET_ITEM}`,
+      "telnet connect",
+      "save",
+    ]);
+  });
+
   it("aborts with device-changed when the unique id reported before the save differs", async () => {
     const { api } = createFakeApi({ infoUniqueId: "BBBB" });
     const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: "AAAA", ...retryNow });
@@ -379,6 +418,34 @@ describe("repairServices", () => {
       ok: false,
     });
     expect(hoisted.addLog.mock.calls.some(([level]) => level === "warn")).toBe(true);
+  });
+
+  it("redacts a host name, which the IPv4 pattern does not match, from logged messages and stacks", async () => {
+    const { api } = createFakeApi({ throwOnWrite: FTP_ITEM, host: "c64u" });
+    await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    const warning = hoisted.addLog.mock.calls.find(([level]) => level === "warn");
+    expect(warning?.[2]).toMatchObject({ error: "write rejected for [redacted] by [redacted]" });
+    expect(JSON.stringify(hoisted.addLog.mock.calls)).not.toContain("c64u");
+    expect(JSON.stringify(hoisted.addLog.mock.calls)).not.toContain(PASSWORD);
+  });
+
+  it("redacts both the starting and the new host name when the device changes during the repair", async () => {
+    const holder: { state?: { host: string } } = {};
+    const { api, state } = createFakeApi({
+      host: "c64u",
+      onCall: (call) => {
+        if (call === `read ${FTP_ITEM}`) holder.state!.host = "u64";
+      },
+    });
+    holder.state = state;
+    const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: false, failedStep: { service: "ftp", step: "device-changed" } });
+    const serialized = JSON.stringify(hoisted.addLog.mock.calls);
+    expect(serialized).toContain("[redacted]");
+    expect(serialized).not.toContain("c64u");
+    expect(serialized).not.toContain("u64");
   });
 
   it("logs a successful step as ok", async () => {

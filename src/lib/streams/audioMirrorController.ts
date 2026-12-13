@@ -326,9 +326,9 @@ export class AudioMirrorController {
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
       await this.deps.startStream("audio", receiver.destination);
-      recordStreamStartResult(null);
+      recordStreamStartResult("audio", null);
     } catch (error) {
-      recordStreamStartResult(error);
+      recordStreamStartResult("audio", error);
       addLog("warn", socketOpen ? "Audio Mirror: device stream start failed" : "Audio Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });

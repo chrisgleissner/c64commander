@@ -184,4 +184,17 @@ describe("handleRepairAction", () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
+
+  it("lets an unexpected repair rejection reach the caller and shows no success, failure or device-changed message", async () => {
+    mocks.repairServices.mockRejectedValue(new Error("repair crashed"));
+
+    await expect(handleRepairAction("set-up", "finish-setup", target())).rejects.toThrow("repair crashed");
+
+    expect(mocks.setRepairConsent).toHaveBeenCalledWith("5D0464", "accepted");
+    expect(mocks.toast).not.toHaveBeenCalled();
+    expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
+    expect(mocks.runHealthCheck).not.toHaveBeenCalled();
+  });
 });

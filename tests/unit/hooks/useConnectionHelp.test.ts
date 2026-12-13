@@ -79,7 +79,7 @@ describe("deriveConnectionHelp", () => {
   });
 
   it("reads a stream start failure only when asked to", () => {
-    recordStreamStartResult(noCable);
+    recordStreamStartResult("video", noCable);
     const connection = { state: "REAL_CONNECTED" as const, deviceInfo: { product: "C64 Ultimate" } as never };
     expect(derive({ connectionHelp: getConnectionHelpState(), connection }).diagnosis.id).toBe("all-good");
     expect(

@@ -63,6 +63,7 @@ describe("LiveViewCard", () => {
   it("explains a stream start the device refused for want of a network cable", () => {
     mirror.state = { video: { state: "error" }, audio: { state: "off" } };
     recordStreamStartResult(
+      "video",
       Object.assign(new Error("HTTP 500"), {
         c64uHttpStatus: 500,
         c64uResponseBodyIsJson: true,

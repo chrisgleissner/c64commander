@@ -481,9 +481,9 @@ export class VideoMirrorController {
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
       await this.deps.startStream("video", receiver.destination);
-      recordStreamStartResult(null);
+      recordStreamStartResult("video", null);
     } catch (error) {
-      recordStreamStartResult(error);
+      recordStreamStartResult("video", error);
       addLog("warn", socketOpen ? "Video Mirror: device stream start failed" : "Video Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });

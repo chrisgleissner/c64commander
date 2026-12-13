@@ -173,7 +173,7 @@ describe("LiveViewConnectionHelpCard", () => {
     connectionState = "REAL_CONNECTED";
     probeState.state = "REAL_CONNECTED";
     videoState = "error";
-    recordStreamStartResult(noCable);
+    recordStreamStartResult("video", noCable);
     render(<LiveViewConnectionHelpCard />);
 
     expect(screen.getByTestId("live-view-connection-help-card")).toHaveAttribute(
@@ -183,25 +183,25 @@ describe("LiveViewConnectionHelpCard", () => {
   });
 
   it("is absent while neither feed is in error", () => {
-    recordStreamStartResult(noCable);
+    recordStreamStartResult("video", noCable);
     render(<LiveViewConnectionHelpCard />);
     expect(screen.queryByTestId("live-view-connection-help-card")).toBeNull();
   });
 
   it("is absent for a failure that is not about the cable or the phone", () => {
     audioState = "error";
-    recordStreamStartResult(new Error("something else"));
+    recordStreamStartResult("video", new Error("something else"));
     render(<LiveViewConnectionHelpCard />);
     expect(screen.queryByTestId("live-view-connection-help-card")).toBeNull();
   });
 
   it("clears once a stream started", () => {
     videoState = "error";
-    recordStreamStartResult(noCable);
+    recordStreamStartResult("video", noCable);
     const { rerender } = render(<LiveViewConnectionHelpCard />);
     expect(screen.getByTestId("live-view-connection-help-card")).toBeInTheDocument();
 
-    act(() => recordStreamStartResult(null));
+    act(() => recordStreamStartResult("video", null));
     rerender(<LiveViewConnectionHelpCard />);
 
     expect(screen.queryByTestId("live-view-connection-help-card")).toBeNull();
