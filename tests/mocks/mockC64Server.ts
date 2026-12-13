@@ -400,6 +400,7 @@ export async function createMockC64Server(
         () =>
           new Promise<void>((resolve) => {
             const run = () => {
+              res.off("close", abandon);
               requestRecord.startedProcessingAtMs = Date.now();
               if (!res.writableEnded) {
                 handler();
@@ -407,8 +408,19 @@ export async function createMockC64Server(
               requestRecord.completedAtMs = Date.now();
               resolve();
             };
-            if (delayMs > 0) {
-              setTimeout(run, delayMs);
+            // A client that gave up stops holding the queue: the device it stands for never got
+            // the request, so later requests are not delayed behind it.
+            const abandon = () => {
+              clearTimeout(timer);
+              requestRecord.completedAtMs = Date.now();
+              resolve();
+            };
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            if (res.destroyed) {
+              abandon();
+            } else if (delayMs > 0) {
+              res.once("close", abandon);
+              timer = setTimeout(run, delayMs);
             } else {
               run();
             }

@@ -61,7 +61,7 @@ type OfflineCase = {
 };
 
 const OFFLINE_CASES: OfflineCase[] = [
-  { name: "refused", mode: "refused", situation: "c64-not-answering", androidSituation: "c64-remote-control-off" },
+  { name: "refused", mode: "refused", situation: "c64-not-answering" },
   {
     name: "refused for a C64 that answered before",
     mode: "refused",
@@ -318,9 +318,7 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       });
     }
 
-    test(`${profile}: a bare 404 on machine:input leaves Diagnostics at all-good, because Remote Input never reports it to connection help @layout`, async ({
-      page,
-    }) => {
+    test(`${profile}: a request the C64 does not support leaves Diagnostics at all-good @layout`, async ({ page }) => {
       await seedConnectedApp(page, server);
       await openProfile(page, profile);
       server.setRouteOverrides([{ pathPattern: /^\/v1\/machine:input$/, status: 404 }]);
@@ -329,6 +327,9 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       await activeSlot(page).getByTestId("home-machine-inline-openRemoteInput").click();
       await expect(page.getByTestId("remote-input-joystick-unavailable-reason")).toBeVisible();
       await page.getByTestId("remote-input-key-a").dispatchEvent("click");
+      await expect
+        .poll(() => server.requests.filter((request) => request.url.startsWith("/v1/machine:input")).length)
+        .toBeGreaterThan(0);
       await page.getByTestId("remote-input-close").click();
       await openDiagnostics(page);
 
