@@ -135,6 +135,11 @@ vi.mock("@/lib/savedDevices/store", () => ({
   selectSavedDevice: (...args: unknown[]) => selectSavedDeviceMock(...args),
 }));
 
+const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>) => false);
+vi.mock("@/lib/connection/relocateSavedDevice", () => ({
+  relocateSelectedDevice: (find: () => Promise<unknown[]>) => relocateSelectedDeviceMock(find),
+}));
+
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
 }));
@@ -450,6 +455,28 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(completeSavedDeviceVerificationMock).toHaveBeenCalledWith("other", infoB);
     expect(setStoredFtpPortMock).toHaveBeenCalledWith(2121);
     expect(setStoredTelnetPortMock).toHaveBeenCalledWith(2323);
+  });
+
+  it("connects at once when the LAN scan finds the selected C64 at a new address", async () => {
+    const found = [{ uniqueId: "5D0464", hostname: "c64u", address: "192.0.2.77" }];
+    startDeviceDiscoveryMock.mockResolvedValue({
+      candidates: found,
+      scannedHosts: 254,
+      elapsedMs: 10,
+      unsupported: false,
+    });
+    let relocated = false;
+    relocateSelectedDeviceMock.mockImplementationOnce(async (find) => (relocated = (await find()).length === 1));
+    getInfoMock.mockImplementation(async () => (relocated ? HEALTHY : UNHEALTHY));
+    getSavedDevicesSnapshotMock.mockReturnValue(
+      snapshotWith([{ id: "selected", host: "u64", httpPort: 80, hasPassword: false }]),
+    );
+
+    await discoverConnection("startup");
+    await flushAsync();
+
+    expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+    expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
   });
 
   it("skips the sweep and proceeds to LAN discovery when there are no other saved devices", async () => {

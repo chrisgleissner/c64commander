@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
 import {
   type DeviceInfo,
   applyC64APIConfigFromStorage,
@@ -848,6 +849,10 @@ const tryAutomaticDeviceDiscoveryFallback = async (
     return false;
   }
 
+  if ((await relocateSelectedDevice(async () => result.candidates)) && (await probeOnce()) && isCurrentRun()) {
+    await transitionToRealConnected(trigger);
+    return true;
+  }
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),
     lastProbeError: null,
