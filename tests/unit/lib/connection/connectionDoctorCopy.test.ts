@@ -1,0 +1,164 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  BADGE_EXPLANATION,
+  getDoctorCopy,
+  getRepairFailureCopy,
+  GUARD_COPY,
+  REPAIR_SUCCESS,
+  SETUP_FOUND,
+  SETUP_HINT,
+  SETUP_WATCH_WAITING,
+} from "@/lib/connection/connectionDoctorCopy";
+import { SITUATION_IDS } from "@/lib/connection/connectionDoctor";
+
+const variants = ["c64commander", "c64u-remote"] as const;
+const platforms = ["android", "ios", "web"] as const;
+const families = ["c64u", "u64", "u2", "unknown", undefined] as const;
+
+const doctorCases = SITUATION_IDS.flatMap((id) =>
+  variants.flatMap((variant) =>
+    platforms.flatMap((platform) =>
+      families.map((family) => ({
+        id,
+        variant,
+        platform,
+        family,
+        copy: getDoctorCopy(id, { variant, platform, family, address: "192.168.1.1" }),
+      })),
+    ),
+  ),
+);
+
+const repairCases = variants.flatMap((variant) =>
+  families.flatMap((family) =>
+    (["ftp", "telnet"] as const).map((service) => ({
+      variant,
+      family,
+      service,
+      copy: getRepairFailureCopy(service, { variant, platform: "android", family, address: "192.168.1.1" }),
+    })),
+  ),
+);
+
+const staticTexts = [
+  SETUP_HINT.text,
+  SETUP_HINT.action,
+  SETUP_WATCH_WAITING,
+  SETUP_FOUND,
+  REPAIR_SUCCESS,
+  BADGE_EXPLANATION,
+  GUARD_COPY.warn.message,
+  GUARD_COPY.warn.confirm,
+  GUARD_COPY.strong.message,
+  GUARD_COPY.strong.confirm,
+];
+
+const doctorTexts = (copy: (typeof doctorCases)[number]["copy"]): string[] => [
+  copy.title,
+  copy.lead,
+  ...copy.steps,
+  ...copy.notes,
+  ...(copy.primary ? [copy.primary.label] : []),
+  ...(copy.secondary ? [copy.secondary.label] : []),
+];
+
+const repairTexts = (copy: (typeof repairCases)[number]["copy"]): string[] => [copy.lead, ...copy.steps, ...copy.notes];
+
+const allTextCases = [
+  ...doctorCases.flatMap((entry) =>
+    doctorTexts(entry.copy).map((text) => ({
+      text,
+      label: `${entry.id}/${entry.variant}/${entry.platform}/${entry.family}`,
+    })),
+  ),
+  ...repairCases.flatMap((entry) =>
+    repairTexts(entry.copy).map((text) => ({ text, label: `${entry.service}/${entry.variant}/${entry.family}` })),
+  ),
+  ...staticTexts.map((text, index) => ({ text, label: `static copy ${index}` })),
+];
+
+// Fits two lines of the card title at the compact profile.
+const MAX_TITLE_LENGTH = 48;
+const forbiddenWords = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/;
+const forbiddenWordExceptions = ["FTP File Service", "Telnet Remote Menu Service", "Web Remote Control Service"];
+const removeAllowedServiceNames = (text: string) =>
+  forbiddenWordExceptions.reduce((result, phrase) => result.replaceAll(phrase, ""), text);
+
+describe("connection doctor copy", () => {
+  it.each(SITUATION_IDS.flatMap((id) => variants.map((variant) => ({ id, variant }))))(
+    "has copy for every situation in both variants: $id/$variant",
+    ({ id, variant }) => {
+      const copies = doctorCases.filter((entry) => entry.id === id && entry.variant === variant);
+      expect(copies.length, `${id}/${variant} cases`).toBeGreaterThan(0);
+      for (const { copy } of copies) {
+        expect(copy.title.trim(), `${id}/${variant} title`).not.toBe("");
+        expect(copy.lead.trim(), `${id}/${variant} lead`).not.toBe("");
+      }
+    },
+  );
+
+  it("never uses a forbidden word", () => {
+    for (const { text, label } of allTextCases) {
+      const checkedText = removeAllowedServiceNames(text);
+      expect(checkedText.match(forbiddenWords), `${label}: ${text}`).toBeNull();
+      expect(text, `${label}: ${text}`).not.toContain("firmware booting");
+    }
+  });
+
+  it("the forbidden-word check matches whole words only", () => {
+    for (const text of ["iPhone", "Hostess", "terrorize"]) {
+      expect(forbiddenWords.test(text), text).toBe(false);
+    }
+    for (const text of ["an IP address", "HTTP 404"]) {
+      expect(forbiddenWords.test(text), text).toBe(true);
+    }
+  });
+
+  it("keeps cards short", () => {
+    for (const { id, variant, platform, family, copy } of doctorCases) {
+      const label = `${id}/${variant}/${platform}/${family}`;
+      expect(copy.steps.length, `${label} step count`).toBeLessThanOrEqual(3);
+      expect(copy.title.length, `${label} title length`).toBeLessThanOrEqual(MAX_TITLE_LENGTH);
+      for (const step of copy.steps) {
+        expect(step.replaceAll("**", "").length, `${label} step: ${step}`).toBeLessThanOrEqual(120);
+      }
+    }
+  });
+
+  it("the keypad edition names only the Commodore 64 Ultimate", () => {
+    for (const { text, label } of allTextCases.filter((entry) => entry.label.includes("c64u-remote"))) {
+      expect(text, `${label}: ${text}`).not.toContain("Ultimate 64");
+      expect(text, `${label}: ${text}`).not.toContain("Ultimate-II");
+      expect(text, `${label}: ${text}`).not.toContain("U64");
+    }
+  });
+
+  it("uses American spelling", () => {
+    const britishSpelling =
+      /\b(colour|behaviour|organise|recognise|centre|licence|analogue|catalogue|grey|whilst|towards|cancelled|travelled)\b/i;
+    for (const { text, label } of allTextCases) {
+      expect(text.match(britishSpelling), `${label}: ${text}`).toBeNull();
+    }
+  });
+
+  it("offers at most one primary action", () => {
+    for (const { id, variant, platform, family, copy } of doctorCases) {
+      const label = `${id}/${variant}/${platform}/${family}`;
+      if (copy.primary !== null) {
+        expect(typeof copy.primary.label, `${label} primary label`).toBe("string");
+        expect(copy.primary.label.trim(), `${label} primary label`).not.toBe("");
+      }
+      if (copy.secondary) {
+        expect(copy.secondary.id, `${label} secondary action`).not.toBe(copy.primary?.id);
+      }
+    }
+  });
+});

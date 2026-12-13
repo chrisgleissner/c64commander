@@ -1,0 +1,270 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import type { DeviceFamily, SituationId } from "@/lib/connection/connectionDoctor";
+import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
+
+export type DoctorActionId =
+  | "retry"
+  | "enter-address"
+  | "open-wifi-settings"
+  | "enter-password"
+  | "set-up"
+  | "turn-on-files"
+  | "turn-on-menu"
+  | "not-now"
+  | "ok";
+
+export type DoctorAction = { id: DoctorActionId; label: string };
+
+export type DoctorCopy = {
+  title: string;
+  lead: string;
+  steps: string[];
+  /** Lines shown under the steps. */
+  notes: string[];
+  primary: DoctorAction | null;
+  secondary?: DoctorAction;
+};
+
+export type DoctorCopyContext = {
+  variant: string;
+  family?: DeviceFamily;
+  platform: "android" | "ios" | "web";
+  address?: string;
+};
+
+const ACTION_LABELS: Record<DoctorActionId, string> = {
+  retry: "Try again",
+  "enter-address": "Enter address",
+  "open-wifi-settings": "Open Wi-Fi settings",
+  "enter-password": "Enter password",
+  "set-up": "Set up for me",
+  "turn-on-files": "Turn on file access",
+  "turn-on-menu": "Turn on menu access",
+  "not-now": "Not now",
+  ok: "OK",
+};
+
+const action = (id: DoctorActionId, label = ACTION_LABELS[id]): DoctorAction => ({ id, label });
+
+export type NetworkServiceItem = "Web Remote Control Service" | "FTP File Service" | "Telnet Remote Menu Service";
+
+type MenuFamily = "c64u" | "u64" | "u2" | "unknown";
+
+/** The keypad edition only ever controls a Commodore 64 Ultimate. */
+const menuFamily = (context: DoctorCopyContext): MenuFamily =>
+  isKeypadEdition(context.variant) ? "c64u" : (context.family ?? "unknown");
+
+const menuSteps = (family: MenuFamily, item: NetworkServiceItem): string[] => {
+  switch (family) {
+    case "u64":
+      return [
+        "Press the button on your Ultimate 64 briefly, then press F2.",
+        `Choose Network Settings and set ${item} to Enabled.`,
+      ];
+    case "u2":
+      return [
+        "Press the right-most button on the back of the cartridge, then press F2.",
+        `Choose Network Settings and set ${item} to Enabled.`,
+      ];
+    default:
+      return [
+        "On your C64, hold C= and press RESTORE.",
+        `Choose NETWORK SERVICES & TIMEZONE and set ${item} to Enabled.`,
+      ];
+  }
+};
+
+const SAVE_STEP = 'Leave the menu and choose Yes when asked "Save changes to Flash?".';
+const SAVE_STEP_EMPHASIZED = 'Leave the menu and choose **Yes** when asked "Save changes to Flash?".';
+const OTHER_FAMILY_NOTE = "Using an Ultimate 64 or Ultimate-II+? Open its menu, press F2 and choose Network Settings.";
+
+const familyNotes = (family: MenuFamily) => (family === "unknown" ? [OTHER_FAMILY_NOTE] : []);
+
+export const setupSteps = (context: DoctorCopyContext, item: NetworkServiceItem = "Web Remote Control Service") => ({
+  steps: [...menuSteps(menuFamily(context), item), SAVE_STEP],
+  notes: familyNotes(menuFamily(context)),
+});
+
+const appName = (variant: string) => (isKeypadEdition(variant) ? "C64U Remote" : "C64 Commander");
+
+const addressStep = (family: MenuFamily) =>
+  family === "u64" || family === "u2"
+    ? "On your C64, open Network Settings to see its address."
+    : "On your C64, open WI-FI NETWORK SETUP or WIRED NETWORK SETUP to see its address.";
+
+export const getDoctorCopy = (id: SituationId, context: DoctorCopyContext): DoctorCopy => {
+  const phone = appDeviceName(context.variant);
+  const family = menuFamily(context);
+  const setup = setupSteps(context);
+  switch (id) {
+    case "phone-off-network":
+      return {
+        title: `Your ${phone} is not on Wi-Fi`,
+        lead: "Your C64 can only be reached over your home Wi-Fi.",
+        steps: [
+          `Connect your ${phone} to the same Wi-Fi as your C64.`,
+          "If a VPN is on, switch it off while you use the app.",
+        ],
+        notes: [],
+        ...(context.platform === "android"
+          ? { primary: action("open-wifi-settings"), secondary: action("retry") }
+          : { primary: action("retry") }),
+      };
+    case "c64-forgot-settings":
+      return {
+        title: "Your C64 forgot its settings",
+        lead: "It probably lost them when it was switched off. Switch remote control on again, and this time keep it:",
+        steps: [...menuSteps(family, "Web Remote Control Service"), SAVE_STEP_EMPHASIZED],
+        notes: familyNotes(family),
+        primary: action("retry"),
+      };
+    case "c64-remote-control-off":
+      return {
+        title: "Your C64 is there, but remote control is off",
+        lead: "Switch it on once, and the app does the rest.",
+        ...setup,
+        primary: action("retry"),
+      };
+    case "c64-not-answering":
+      return {
+        title: "Your C64 isn't answering yet",
+        lead: "A new C64 keeps its remote control switched off. Switch it on once:",
+        steps: setup.steps,
+        notes: [
+          ...setup.notes,
+          `Also check that your C64 and your ${phone} use the same Wi-Fi, not a guest network.`,
+          ...(context.platform === "ios"
+            ? [`On iPhone: Settings → Privacy & Security → Local Network → turn on ${appName(context.variant)}.`]
+            : []),
+        ],
+        primary: action("retry"),
+        secondary: action("enter-address"),
+      };
+    case "address-not-a-c64":
+      return {
+        title: "That address is a different device",
+        lead: `Something answered at ${context.address ?? "that address"}, but it is not a C64.`,
+        steps: [addressStep(family), "Enter that address here."],
+        notes: [],
+        primary: action("enter-address"),
+      };
+    case "password-needed":
+      return {
+        title: "Your C64 has a password",
+        lead: "Enter the network password set on your C64.",
+        steps: [],
+        notes: [],
+        primary: action("enter-password"),
+      };
+    case "finish-setup":
+      return {
+        title: "Finish setting up your C64",
+        lead: "Your C64 is connected. The app can switch on file and menu access for you, and keep these settings when you switch your C64 off.",
+        steps: [],
+        notes: [],
+        primary: action("set-up"),
+        secondary: action("not-now"),
+      };
+    case "finish-setup-keep":
+      return {
+        title: "Keep your C64 set up",
+        lead: "The app can keep these settings when you switch your C64 off.",
+        steps: [],
+        notes: [],
+        primary: action("set-up", "Keep settings"),
+        secondary: action("not-now"),
+      };
+    case "file-access-off":
+      return {
+        title: "File access is switched off",
+        lead: "Your C64 is connected, but browsing its files is turned off.",
+        steps: [],
+        notes: [],
+        primary: action("turn-on-files"),
+        secondary: action("not-now"),
+      };
+    case "menu-access-off":
+      return {
+        title: "Menu access is switched off",
+        lead: "This action needs menu access on your C64, which is turned off.",
+        steps: [],
+        notes: [],
+        primary: action("turn-on-menu"),
+        secondary: action("not-now"),
+      };
+    case "live-view-needs-cable":
+      return {
+        title: "Live View needs a network cable",
+        lead: "Your C64 sends picture and sound only through its network cable, not over Wi-Fi.",
+        steps: ["Plug a network cable from your C64 into your router.", `Your ${phone} can stay on Wi-Fi.`],
+        notes: [],
+        primary: action("retry"),
+      };
+    case "live-view-phone-unreachable":
+      return {
+        title: `Live View could not reach your ${phone}`,
+        lead: "Keep the app open and the screen on, then try again.",
+        steps: [],
+        notes: [],
+        primary: action("retry"),
+      };
+    case "needs-newer-firmware":
+      return {
+        title: "This needs a newer C64 firmware",
+        lead: "Your C64 does not offer this yet. Updating its firmware adds it.",
+        steps: [],
+        notes: [],
+        primary: action("ok"),
+      };
+    case "all-good":
+      return {
+        title: "Everything is working",
+        lead: "Your C64 is connected and answering.",
+        steps: [],
+        notes: [],
+        primary: null,
+      };
+  }
+};
+
+export const SETUP_HINT = { text: "New C64? It needs one setting switched on first.", action: "Show me how" } as const;
+export const SETUP_WATCH_WAITING = "Leave this open. The app connects by itself as soon as your C64 is ready.";
+export const SETUP_FOUND = "Found your C64. You're all set.";
+
+export type RepairService = "ftp" | "telnet";
+
+const REPAIR_ITEMS: Record<RepairService, NetworkServiceItem> = {
+  ftp: "FTP File Service",
+  telnet: "Telnet Remote Menu Service",
+};
+
+export const REPAIR_SUCCESS = "Done. File and menu access are on, and your C64 keeps them.";
+
+/** Device item names are allowed here: the user has to find them in the C64's own menu. */
+export const getRepairFailureCopy = (service: RepairService, context: DoctorCopyContext) => ({
+  lead: "That didn't work. Your C64 did not accept the change. Try again, or switch it on in your C64's menu.",
+  ...setupSteps(context, REPAIR_ITEMS[service]),
+});
+
+export const GUARD_COPY = {
+  warn: {
+    message: "The app talks to your C64 through this setting. If you change it, the app may lose its connection.",
+    confirm: "Change anyway",
+    cancel: "Cancel",
+  },
+  strong: {
+    message: "The app will lose its connection until you switch this back on at your C64.",
+    confirm: "Switch off anyway",
+    cancel: "Cancel",
+  },
+} as const;
+
+export const BADGE_EXPLANATION =
+  "Green: everything works. Yellow: something needs a look. Red or gray: your C64 isn't answering. Open for help.";
