@@ -318,7 +318,9 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       });
     }
 
-    test(`${profile}: a request the C64 does not support leaves Diagnostics at all-good @layout`, async ({ page }) => {
+    test(`${profile}: a request the C64 does not support leaves Diagnostics without a connection help card @layout`, async ({
+      page,
+    }) => {
       await seedConnectedApp(page, server);
       await openProfile(page, profile);
       server.setRouteOverrides([{ pathPattern: /^\/v1\/machine:input$/, status: 404 }]);
@@ -333,7 +335,8 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
       await page.getByTestId("remote-input-close").click();
       await openDiagnostics(page);
 
-      await expectSituation(connectionHelpCard(page, "diagnostics"), "all-good");
+      await expect(page.getByTestId("diagnostics-connection-help")).toBeHidden();
+      await expect(connectionHelpCard(page, "diagnostics")).toHaveCount(0);
     });
 
     const flashSaves = (mock: MockC64Server) =>
@@ -414,13 +417,13 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
         name: "FTP refused",
         off: "FTP File Service",
         on: "Telnet Remote Menu Service",
-        situation: "file-access-off" as const,
+        situation: "file-access-repair-failed" as const,
       },
       {
         name: "Telnet refused",
         off: "Telnet Remote Menu Service",
         on: "FTP File Service",
-        situation: "menu-access-off" as const,
+        situation: "menu-access-repair-failed" as const,
       },
     ];
     for (const serviceCase of serviceCases) {
