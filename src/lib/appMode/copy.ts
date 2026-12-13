@@ -35,12 +35,10 @@ export const MODE_COPY = {
   },
   firstRun: {
     title: "No C64 Ultimate found",
-    body:
-      "Use SID Player to play C64 music on this phone. Is your C64 Ultimate switched on? Retry once it is. You can " +
-      "change this later in Settings.",
+    body: "Use SID Player to play C64 music on this phone, or connect your C64 as shown below. You can change this later in Settings.",
     compactBody: "Play C64 music on this phone, or retry.",
     noNetworkBody:
-      "This phone has no network. Use SID Player to play C64 music on this phone, or turn on Wi-Fi and retry. You can change this later in Settings.",
+      "Use SID Player to play C64 music on this phone, or connect as shown below. You can change this later in Settings.",
     noNetworkCompactBody: "No network. Play C64 music on this phone.",
     useSidPlayer: "Use SID Player",
     tryDemoMode: "Try Demo Mode",
