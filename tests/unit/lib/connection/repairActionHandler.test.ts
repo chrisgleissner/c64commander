@@ -93,7 +93,7 @@ describe("handleRepairAction", () => {
       persist: true,
       uniqueId: "5D0464",
     });
-    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS });
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS, alwaysVisible: true });
     expect(mocks.takeDeviceSnapshot).toHaveBeenCalledWith(expect.anything(), {
       host: "c64u",
       product: "C64 Ultimate",
@@ -104,7 +104,7 @@ describe("handleRepairAction", () => {
   it("words a single service on its own", async () => {
     mocks.repairServices.mockResolvedValue({ ok: true });
     await handleRepairAction("turn-on-files", "file-access-off", target());
-    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES });
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES, alwaysVisible: true });
   });
 
   it("closes the doctor sheet after a repair works, so the sheet no longer says the service is off", async () => {

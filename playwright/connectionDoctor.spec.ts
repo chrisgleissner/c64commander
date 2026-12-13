@@ -261,13 +261,14 @@ test.describe(`Connection doctor, connected (${variant.appId})`, () => {
     const flashSaves = (mock: MockC64Server) =>
       mock.requests.filter((request) => request.method === "PUT" && request.url.includes("save_to_flash")).length;
 
-    test(`${profile}: Keep settings saves once, then closes the sheet and says it is done @layout`, async ({
+    test(`${profile}: Keep settings saves once, then closes the sheet and says it is done even with the default errors-only notifications @layout`, async ({
       page,
     }) => {
       for (const item of ["FTP File Service", "Telnet Remote Menu Service", "Web Remote Control Service"]) {
         await setDeviceConfigItem(server, "Network Settings", item, "Enabled");
       }
       await seedConnectedApp(page, server, { setupDeclined: false });
+      await page.addInitScript(() => localStorage.removeItem("c64u_notification_visibility"));
       await openProfile(page, profile);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expectConnected(page);

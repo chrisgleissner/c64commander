@@ -71,7 +71,7 @@ describe("useSetupWatch", () => {
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
 
     expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
-    expect(toastMock).toHaveBeenCalledWith({ title: SETUP_FOUND });
+    expect(toastMock).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     expect(result.current).toBe(false);
   });

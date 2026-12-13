@@ -70,7 +70,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
   if (result.ok) {
     closeConnectionDoctor();
-    toast({ title: successMessage(enable) });
+    toast({ title: successMessage(enable), alwaysVisible: true });
     recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
