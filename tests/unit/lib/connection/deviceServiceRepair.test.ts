@@ -54,6 +54,13 @@ vi.mock("@/lib/deviceInteraction/deviceInteractionManager", async (importOrigina
 }));
 
 import { readServiceState, repairServices, type RepairApi } from "@/lib/connection/deviceServiceRepair";
+import { savePersistConfigToFlash } from "@/lib/config/appSettings";
+import {
+  __resetConfigFlashPersistence,
+  hasUnsavedConfigChanges,
+  noteConfigWritten,
+  noteTransientConfigWritten,
+} from "@/lib/config/configFlashPersistence";
 
 const FTP_ITEM = "FTP File Service";
 const TELNET_ITEM = "Telnet Remote Menu Service";
@@ -126,6 +133,8 @@ beforeEach(() => {
   hoisted.telnetBehavior.failTimes = 0;
   hoisted.telnetDisconnect.mockReset();
   hoisted.addLog.mockClear();
+  __resetConfigFlashPersistence();
+  savePersistConfigToFlash(false);
 });
 
 afterAll(() => {
@@ -142,7 +151,7 @@ describe("repairServices", () => {
     const { api } = createFakeApi();
     const result = await repairServices(api, { enable: ["ftp", "telnet"], persist: true, uniqueId: null, ...retryNow });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, saved: true });
     expect(recordedCalls()).toEqual([
       `write ${FTP_ITEM}=Enabled`,
       `read ${FTP_ITEM}`,
@@ -164,7 +173,7 @@ describe("repairServices", () => {
       ...retryNow,
     });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, saved: false });
     expect(recordedCalls()).toEqual([
       `write ${FTP_ITEM}=Enabled`,
       `read ${FTP_ITEM}`,
@@ -207,7 +216,7 @@ describe("repairServices", () => {
       await vi.advanceTimersByTimeAsync(2499);
       expect(hoisted.calls).not.toContain("telnet connect");
       await vi.advanceTimersByTimeAsync(1);
-      await expect(repair).resolves.toEqual({ ok: true });
+      await expect(repair).resolves.toEqual({ ok: true, saved: false });
       expect(hoisted.calls.filter((call) => call === "telnet connect")).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -260,7 +269,7 @@ describe("repairServices", () => {
     const { api } = createFakeApi();
     const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, saved: true });
     expect(recordedCalls().filter((call) => call === "telnet connect")).toHaveLength(3);
     expect(recordedCalls().at(-1)).toBe("save");
   });
@@ -310,7 +319,7 @@ describe("repairServices", () => {
     const { api } = createFakeApi({ infoUniqueId: "AAAA" });
     const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: "AAAA", ...retryNow });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, saved: true });
     expect(recordedCalls().slice(-2)).toEqual(["info", "save"]);
   });
 
@@ -329,7 +338,7 @@ describe("repairServices", () => {
       repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow }),
     ]);
 
-    expect(first).toEqual({ ok: true });
+    expect(first).toEqual({ ok: true, saved: true });
     expect(second).toBe(first);
     expect(recordedCalls().filter((call) => call === "save")).toHaveLength(1);
   });
@@ -399,5 +408,42 @@ describe("readServiceState", () => {
       "Network Settings",
       expect.objectContaining({ __c64uBypassCache: true }),
     );
+  });
+});
+
+describe("repairServices and settings the user did not ask to keep", () => {
+  const saveCalls = () => recordedCalls().filter((call) => call === "save");
+
+  it("turns the service on without saving while a playback volume or mute override is held", async () => {
+    noteTransientConfigWritten();
+    const { api } = createFakeApi();
+
+    const result = await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true, saved: false });
+    expect(recordedCalls()).toContain("write FTP File Service=Enabled");
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("turns the service on without saving when other changes are waiting and the user keeps changes temporary", async () => {
+    noteConfigWritten(async () => undefined);
+    const { api } = createFakeApi();
+
+    const result = await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true, saved: false });
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("saves when the user keeps every change anyway, and the pending automatic save is then done", async () => {
+    savePersistConfigToFlash(true);
+    noteConfigWritten(async () => undefined);
+    const { api } = createFakeApi();
+
+    const result = await repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toEqual({ ok: true, saved: true });
+    expect(saveCalls()).toEqual(["save"]);
+    expect(hasUnsavedConfigChanges()).toBe(false);
   });
 });

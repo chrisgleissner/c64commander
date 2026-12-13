@@ -26,6 +26,9 @@ export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps
 
 export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
 
+export const REPAIR_NOT_SAVED =
+  "It stays on until your C64 is switched off. The app did not save it, so other changes you have not saved stay unsaved.";
+
 export const GUARD_COPY = {
   warn: {
     message: "The app talks to your C64 through this setting. If you change it, the app may lose its connection.",

@@ -12,7 +12,12 @@ import type { C64API } from "@/lib/c64api";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import type { RepairActionId } from "@/lib/connection/connectionHelpActions";
 import { getRepairFailureCopy } from "@/lib/connection/connectionHelpCopy";
-import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES, REPAIR_SUCCESS_MENU } from "@/lib/connection/connectionHelpMessages";
+import {
+  REPAIR_NOT_SAVED,
+  REPAIR_SUCCESS,
+  REPAIR_SUCCESS_FILES,
+  REPAIR_SUCCESS_MENU,
+} from "@/lib/connection/connectionHelpMessages";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
@@ -44,6 +49,17 @@ const successMessage = (enabled: readonly RepairService[]) => {
   return REPAIR_SUCCESS;
 };
 
+const ON_BUT_NOT_SAVED: Record<string, string> = {
+  ftp: "Done. File access is on.",
+  telnet: "Done. Menu access is on.",
+  "ftp,telnet": "Done. File and menu access are on.",
+};
+
+const successToast = (enabled: readonly RepairService[], saved: boolean) =>
+  saved
+    ? { title: successMessage(enabled), alwaysVisible: true }
+    : { title: ON_BUT_NOT_SAVED[enabled.join(",")], description: REPAIR_NOT_SAVED, alwaysVisible: true };
+
 const PROBE_OF: Record<RepairService, "FTP" | "TELNET"> = { ftp: "FTP", telnet: "TELNET" };
 
 const recheckIfLastCheckFailed = (enabled: readonly RepairService[]) => {
@@ -65,7 +81,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
   const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
   if (result.ok) {
     closeConnectionHelp();
-    toast({ title: successMessage(enable), alwaysVisible: true });
+    toast(successToast(enable, result.saved));
     recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;

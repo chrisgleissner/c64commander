@@ -54,6 +54,10 @@ let saver: ConfigFlashSaver | null = null;
 
 let quietTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave = false;
+/** A user setting reached the device since flash last held everything, whether or not the app saves it. */
+let editedSinceFlash = false;
+/** A playback volume or mute override is on the device and has not been undone yet. */
+let transientHeld = false;
 let saveInFlight: Promise<boolean> | null = null;
 
 const clearQuietTimer = () => {
@@ -76,6 +80,7 @@ export const saveConfigToFlashNow = async (): Promise<boolean> => {
     try {
       await save();
       pendingSave = false;
+      editedSinceFlash = false;
       updateHasChanges(getActiveBaseUrl(), false);
       return true;
     } catch (error) {
@@ -115,6 +120,7 @@ const onQuiet = async () => {
  */
 export const noteConfigWritten = (save: ConfigFlashSaver): void => {
   saver = save;
+  editedSinceFlash = true;
   if (!loadPersistConfigToFlash()) return;
   pendingSave = true;
   clearQuietTimer();
@@ -135,6 +141,7 @@ export const noteConfigWritten = (save: ConfigFlashSaver): void => {
  * the undo never happens.
  */
 export const noteTransientConfigWritten = (): void => {
+  transientHeld = true;
   if (!pendingSave) return;
   clearQuietTimer();
 };
@@ -146,6 +153,7 @@ export const noteTransientConfigWritten = (): void => {
  * now go out. No-op when nothing was pending.
  */
 export const noteTransientConfigWriteSettled = (): void => {
+  transientHeld = false;
   if (!pendingSave) return;
   if (!loadPersistConfigToFlash()) {
     pendingSave = false;
@@ -166,16 +174,30 @@ export const noteTransientConfigWriteSettled = (): void => {
  */
 export const notePersistedToFlash = (): void => {
   pendingSave = false;
+  editedSinceFlash = false;
   clearQuietTimer();
 };
 
 /** True when a write has happened that flash does not have yet. */
 export const hasUnsavedConfigChanges = (): boolean => pendingSave;
 
+/**
+ * What a save to flash now would keep besides what the caller just wrote, since the device saves
+ * every changed setting at once: a held playback override, or edits the user chose to keep
+ * temporary. Null when a save would keep nothing the user did not ask for.
+ */
+export const flashSaveWouldAlsoKeep = (): "playback-override" | "temporary-changes" | null => {
+  if (transientHeld) return "playback-override";
+  if (editedSinceFlash && !loadPersistConfigToFlash()) return "temporary-changes";
+  return null;
+};
+
 /** Test seam: forget any pending save and timer. */
 export const __resetConfigFlashPersistence = (saveForTests: ConfigFlashSaver | null = null): void => {
   clearQuietTimer();
   pendingSave = false;
+  editedSinceFlash = false;
+  transientHeld = false;
   saveInFlight = null;
   saver = saveForTests;
 };

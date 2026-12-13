@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { flashSaveWouldAlsoKeep, notePersistedToFlash } from "@/lib/config/configFlashPersistence";
 import type { C64API } from "@/lib/c64api";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { stripPortFromDeviceHost } from "@/lib/c64api/hostConfig";
@@ -24,7 +25,8 @@ import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 export type RepairService = "ftp" | "telnet";
 export type RepairStepName = "write" | "read-back" | "port-check" | "save" | "device-changed";
 export type RepairResult =
-  { ok: true } | { ok: false; failedStep: { service: RepairService | null; step: RepairStepName }; error: unknown };
+  | { ok: true; saved: boolean }
+  | { ok: false; failedStep: { service: RepairService | null; step: RepairStepName }; error: unknown };
 
 export type ServiceState = { ftp: boolean | null; telnet: boolean | null };
 
@@ -139,6 +141,7 @@ export const repairServices = (api: RepairApi, options: RepairOptions): Promise<
 
 const runRepair = async (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
   const startHost = api.getDeviceHost();
+  const keptBeforeRepair = flashSaveWouldAlsoKeep();
   const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
   const password = api.getPassword();
   const retryDelayMs = options.portCheckRetryDelayMs ?? DEFAULT_PORT_CHECK_RETRY_DELAY_MS;
@@ -217,6 +220,11 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
       });
       await runStep(service, "port-check", () => checkPort(service));
     }
+    const keepsOtherChanges = keptBeforeRepair ?? flashSaveWouldAlsoKeep();
+    if (options.persist && keepsOtherChanges) {
+      logSetupJourney("info", "Connection setup", { step: "repair-save-skipped", reason: keepsOtherChanges });
+      return { ok: true, saved: false };
+    }
     if (options.persist) {
       await runStep(null, "save", async () => {
         assertSameDevice();
@@ -225,9 +233,10 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
           if (info?.unique_id && info.unique_id !== startUniqueId) throw new DeviceChangedError();
         }
         await boundApi.saveConfig(USER_REQUEST);
+        notePersistedToFlash();
       });
     }
-    return { ok: true };
+    return { ok: true, saved: options.persist };
   } catch (error) {
     if (error instanceof StepFailure) {
       return { ok: false, failedStep: { service: error.service, step: error.step }, error: error.cause };

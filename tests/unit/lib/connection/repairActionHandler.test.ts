@@ -32,7 +32,7 @@ vi.mock("@/lib/diagnostics/healthCheckState", () => ({
   getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
 }));
 
-import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpMessages";
+import { REPAIR_NOT_SAVED, REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpMessages";
 import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
 
@@ -80,7 +80,7 @@ describe("handleRepairAction", () => {
   });
 
   it("records consent, repairs with one save, says it is done and reads the services again", async () => {
-    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
     await handleRepairAction("set-up", "finish-setup", target());
 
     expect(mocks.setRepairConsent).toHaveBeenCalledWith("5D0464", "accepted");
@@ -98,27 +98,37 @@ describe("handleRepairAction", () => {
   });
 
   it("words a single service on its own", async () => {
-    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
     await handleRepairAction("turn-on-files", "file-access-off", target());
     expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES, alwaysVisible: true });
   });
 
+  it("says the service is on only until the C64 is switched off when the app could not save it", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: false });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.toast).toHaveBeenCalledWith({
+      title: "Done. File access is on.",
+      description: REPAIR_NOT_SAVED,
+      alwaysVisible: true,
+    });
+  });
+
   it("closes the connection help sheet after a repair works, so the sheet no longer says the service is off", async () => {
-    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
     await handleRepairAction("turn-on-files", "file-access-off", target());
     expect(mocks.closeConnectionHelp).toHaveBeenCalledTimes(1);
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 
   it("checks the C64 again after a repair when the last check failed the service it turned on", async () => {
-    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
     mocks.latestResult = { probes: { TELNET: { outcome: "Fail" }, FTP: { outcome: "Success" } } };
     await handleRepairAction("turn-on-menu", "menu-access-off", target());
     expect(mocks.runHealthCheck).toHaveBeenCalledTimes(1);
   });
 
   it("does not check again when the last check had no failure for the repaired service", async () => {
-    mocks.repairServices.mockResolvedValue({ ok: true });
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
     mocks.latestResult = { probes: { TELNET: { outcome: "Success" }, FTP: { outcome: "Fail" } } };
     await handleRepairAction("turn-on-menu", "menu-access-off", target());
     mocks.latestResult = null;
