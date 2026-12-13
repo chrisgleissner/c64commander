@@ -35,6 +35,7 @@ import { videoStandardForHeight, type VideoStandard } from "./vicDecode";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
 import { StreamArrivalWatchdog } from "./streamArrivalWatchdog";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
+import { recordStreamStartResult } from "@/lib/connection/doctorState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 
 export type VideoMirrorState = "off" | "connecting" | "live" | "error";
@@ -480,7 +481,9 @@ export class VideoMirrorController {
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
       await this.deps.startStream("video", receiver.destination);
+      recordStreamStartResult(null);
     } catch (error) {
+      recordStreamStartResult(error);
       addLog("warn", socketOpen ? "Video Mirror: device stream start failed" : "Video Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });

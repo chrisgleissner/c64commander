@@ -1,0 +1,83 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useEffect, useRef } from "react";
+import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCriticalGuardDialog";
+import { useConnectionDoctor } from "@/hooks/useConnectionDoctor";
+import { useConnectionState } from "@/hooks/useConnectionState";
+import { useSetupWatch } from "@/hooks/useSetupWatch";
+import { getC64API } from "@/lib/c64api";
+import { useAppMode } from "@/lib/appMode/appModeStore";
+import { registerRepairActionHandler } from "@/lib/connection/connectionDoctorActions";
+import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
+import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
+import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
+import { recordRouteResult, recordSetupWatching } from "@/lib/connection/doctorState";
+import { handleRepairAction } from "@/lib/connection/repairActionHandler";
+import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
+import { addLog } from "@/lib/logging";
+
+const SETUP_OFFERS = new Set(["finish-setup", "finish-setup-keep"]);
+
+/**
+ * The connection doctor's app-wide side: it reads the service state of each newly connected C64,
+ * offers setup once per C64 and session, watches for a C64 that is being set up, runs repairs, and
+ * hosts the dialog that guards settings which would cut the app off.
+ */
+export function ConnectionDoctorAutomation() {
+  const connection = useConnectionState();
+  const sidPlayer = useAppMode() === "sid-player";
+  const doctor = useConnectionDoctor();
+  const deviceInfo = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
+  const offeredTo = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (hasNeverConnectedDevice()) addLog("info", "Setup journey", { step: "first-launch" });
+  }, []);
+
+  useEffect(
+    () =>
+      registerRepairActionHandler((actionId, situation) => {
+        const snapshot = getConnectionSnapshot();
+        const info = snapshot.state === "REAL_CONNECTED" ? snapshot.deviceInfo : null;
+        return handleRepairAction(actionId, situation, {
+          api: getC64API(),
+          uniqueId: info?.unique_id ?? null,
+          product: info?.product ?? null,
+          firmware: info?.firmware_version ?? null,
+        });
+      }),
+    [],
+  );
+
+  const connected = deviceInfo !== null;
+  const uniqueId = deviceInfo?.unique_id ?? null;
+  const product = deviceInfo?.product ?? null;
+  const firmware = deviceInfo?.firmware_version ?? null;
+  useEffect(() => {
+    if (!connected) return;
+    recordRouteResult(null);
+    const api = getC64API();
+    void takeDeviceSnapshot(api, { host: api.getDeviceHost(), product, firmware });
+  }, [connected, uniqueId, product, firmware]);
+
+  const situation = doctor.diagnosis.id;
+  useEffect(() => {
+    if (sidPlayer || !uniqueId || !SETUP_OFFERS.has(situation) || offeredTo.current.has(uniqueId)) return;
+    offeredTo.current.add(uniqueId);
+    openConnectionDoctor();
+  }, [sidPlayer, situation, uniqueId]);
+
+  const watching = useSetupWatch(
+    connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE" ? null : situation,
+    doctor.facts.attemptedHost ?? null,
+  );
+  useEffect(() => recordSetupWatching(watching), [watching]);
+
+  return <ConnectionCriticalGuardDialog />;
+}

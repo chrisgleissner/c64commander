@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { ConnectedDoctorCard } from "@/components/connection/ConnectedDoctorCard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,6 +55,8 @@ const NO_NETWORK_MESSAGE =
  */
 const NO_NETWORK_MESSAGE_COMPACT = "No network. Demo Mode can simulate a C64.";
 const NOT_FOUND_SUFFIX_COMPACT = ". Demo Mode runs the app against a simulated device on this phone.";
+
+const focusDemoHostField = () => document.getElementById("demo-device-host")?.focus();
 
 export function DemoModeInterstitial() {
   const { demoInterstitialVisible, demoInterstitialReason } = useConnectionState();
@@ -130,6 +133,17 @@ export function DemoModeInterstitial() {
             </>
           )}
         </p>
+        {firstRun ? (
+          <div className="px-4 sm:px-6">
+            <ConnectedDoctorCard
+              testIdPrefix="demo-interstitial"
+              fallback={noNetwork ? "phone-off-network" : "c64-not-answering"}
+              retry={() => declineDemoMode({ retry: "manual" })}
+              enterAddress={noNetwork || compact ? undefined : focusDemoHostField}
+              close={() => void declineDemoMode()}
+            />
+          </div>
+        ) : null}
         {noNetwork || (firstRun && compact) ? null : (
           <div className="space-y-2 px-4 py-2 sm:px-6">
             <Label htmlFor="demo-device-host">C64U hostname / IP</Label>

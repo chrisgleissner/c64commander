@@ -10,6 +10,7 @@ import { useCallback } from "react";
 import { useC64SetConfig } from "@/hooks/useC64Connection";
 import { canonicalConfigKey, type AuthoritativeConfigValueState } from "@/hooks/useAuthoritativeConfigValueState";
 import { toast } from "@/hooks/use-toast";
+import { confirmConnectionCriticalWrite } from "@/lib/config/connectionCriticalGuard";
 import { reportUserError } from "@/lib/uiErrors";
 
 /**
@@ -29,6 +30,7 @@ export const useConfigLeafWrite = (authoritativeValues: AuthoritativeConfigValue
 
   const writeLeaf = useCallback(
     async (category: string, item: string, value: string | number): Promise<boolean> => {
+      if (!(await confirmConnectionCriticalWrite(category, item, value))) return false;
       const key = canonicalConfigKey(category, item);
       const previousEntry = authoritativeValues.entriesRef.current[key];
       authoritativeValues.replaceEntry(key, value);

@@ -23,8 +23,11 @@ const getC64APIConfigSnapshot = vi.fn(() => ({
   deviceHost: "mydevice.local",
 }));
 
+const probeState = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+
 vi.mock("@/hooks/useConnectionState", () => ({
   useConnectionState: () => ({ demoInterstitialVisible, demoInterstitialReason }),
+  useConnectionProbeState: () => probeState,
 }));
 
 vi.mock("@/lib/connection/connectionManager", () => ({
@@ -57,6 +60,7 @@ vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profil
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
 import { MODE_COPY } from "@/lib/appMode/copy";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { resetDoctorStateForTests } from "@/lib/connection/doctorState";
 
 describe("DemoModeInterstitial", () => {
   beforeEach(() => {
@@ -71,6 +75,7 @@ describe("DemoModeInterstitial", () => {
       password: "saved-pass",
       deviceHost: "mydevice.local",
     });
+    resetDoctorStateForTests();
     declineDemoMode.mockReset();
     pinDemoModeByUserChoice.mockReset();
     updateC64APIConfig.mockReset();
@@ -201,10 +206,11 @@ describe("DemoModeInterstitial", () => {
     it("SPM-FRST-01 first run offers SID Player first, then Demo Mode, then a retry", () => {
       render(<DemoModeInterstitial />);
 
-      expect(screen.getByRole("heading")).toHaveTextContent(MODE_COPY.firstRun.title);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(MODE_COPY.firstRun.title);
       expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(MODE_COPY.firstRun.body);
       const labels = screen
         .getAllByRole("button")
+        .filter((button) => !button.closest('[data-testid="demo-interstitial-connection-doctor-card"]'))
         .map((button) => button.textContent)
         .filter((text) => text && !/close/i.test(text));
       expect(labels.slice(0, 2)).toEqual([MODE_COPY.firstRun.useSidPlayer, MODE_COPY.firstRun.tryDemoMode]);
@@ -248,6 +254,40 @@ describe("DemoModeInterstitial", () => {
       expect(screen.getByTestId("demo-interstitial-save-retry")).toBeInTheDocument();
     });
 
+    it("shows the connection doctor card in the body of the no C64 found dialog", () => {
+      render(<DemoModeInterstitial />);
+
+      const card = screen.getByTestId("demo-interstitial-connection-doctor-card");
+      expect(card).toHaveAttribute("data-situation", "c64-not-answering");
+      expect(screen.getByTestId("demo-interstitial-use-sid-player")).toBeInTheDocument();
+    });
+
+    it("says the phone has no network when that is why nothing was found", () => {
+      demoInterstitialReason = "no-network";
+      render(<DemoModeInterstitial />);
+
+      expect(screen.getByTestId("demo-interstitial-connection-doctor-card")).toHaveAttribute(
+        "data-situation",
+        "phone-off-network",
+      );
+    });
+
+    it("retries through the dialog's own retry when the card asks to try again", () => {
+      render(<DemoModeInterstitial />);
+
+      fireEvent.click(screen.getByTestId("demo-interstitial-connection-doctor-primary"));
+
+      expect(declineDemoMode).toHaveBeenCalledWith({ retry: "manual" });
+    });
+
+    it("moves focus to the host field when the card asks for an address on a larger profile", () => {
+      render(<DemoModeInterstitial />);
+
+      fireEvent.click(screen.getByTestId("demo-interstitial-connection-doctor-secondary"));
+
+      expect(screen.getByTestId("demo-interstitial-host-input")).toHaveFocus();
+    });
+
     it("SPM-FRST-01 closing the offer keeps today's decline semantics", () => {
       render(<DemoModeInterstitial />);
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
@@ -264,6 +304,11 @@ describe("DemoModeInterstitial", () => {
         saveStartupModeByUser("default");
       }
     });
+  });
+
+  it("shows no doctor card in the Demo Mode offer made to someone whose device connected before", () => {
+    render(<DemoModeInterstitial />);
+    expect(screen.queryByTestId("demo-interstitial-connection-doctor-card")).toBeNull();
   });
 
   it("SPM-FRST-01 a user whose device connected before is not offered SID Player first", () => {

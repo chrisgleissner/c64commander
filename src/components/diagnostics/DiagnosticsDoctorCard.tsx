@@ -1,0 +1,38 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { ConnectedDoctorCard, useDoctorView } from "@/components/connection/ConnectedDoctorCard";
+import { Button } from "@/components/ui/button";
+import { useConnectionState } from "@/hooks/useConnectionState";
+import { useAppMode } from "@/lib/appMode/appModeStore";
+import { runDoctorAction } from "@/lib/connection/connectionDoctorActions";
+
+const SET_UP_LABEL = "Set up for me";
+
+/** The top of Diagnostics: what is wrong, or that nothing is, and the way into setup while a real C64 is connected. */
+export function DiagnosticsDoctorCard() {
+  const connection = useConnectionState();
+  const sidPlayer = useAppMode() === "sid-player";
+  const { situation } = useDoctorView();
+  if (sidPlayer) return null;
+  return (
+    <div className="mb-3 shrink-0 space-y-2" data-testid="diagnostics-doctor">
+      <ConnectedDoctorCard testIdPrefix="diagnostics" showAllGood />
+      {connection.state === "REAL_CONNECTED" && situation !== "finish-setup" && situation !== "finish-setup-keep" ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void runDoctorAction("set-up", { situation })}
+          data-testid="diagnostics-doctor-setup"
+        >
+          {SET_UP_LABEL}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

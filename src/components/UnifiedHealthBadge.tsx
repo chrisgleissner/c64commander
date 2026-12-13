@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/app-surface";
 import { Button } from "@/components/ui/button";
 import { resolveAppBarHeightPx } from "@/components/ui/interstitialStyles";
+import { BadgeExplanation } from "@/components/connection/BadgeExplanation";
 import { useHealthState } from "@/hooks/useHealthState";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { requestModeDialog } from "@/lib/appMode/modeDialogRequests";
@@ -865,6 +866,7 @@ export function UnifiedHealthBadge({ className }: Props) {
             </AppSheetDescription>
           </AppSheetHeader>
           <AppSheetBody className="space-y-3 px-4 py-4 sm:px-5">
+            <BadgeExplanation />
             {savedDevices.devices.map((device) => {
               const verified = savedDevices.verifiedByDeviceId[device.id] ?? null;
               const isSelected = device.id === pickerSelectedDeviceId;

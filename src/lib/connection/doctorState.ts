@@ -7,6 +7,7 @@
  */
 
 import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
+import { addLog } from "@/lib/logging";
 
 /**
  * What the connection doctor knows beyond the connection snapshot: how the last probe ended, what
@@ -28,6 +29,8 @@ export type DoctorState = Readonly<{
   routeError: unknown;
   /** Keyed like probes. */
   services: Readonly<Record<string, NetworkServices>>;
+  /** The background setup watch is looking for the C64. */
+  setupWatching: boolean;
 }>;
 
 const INITIAL_STATE: DoctorState = {
@@ -37,6 +40,7 @@ const INITIAL_STATE: DoctorState = {
   streamStartError: undefined,
   routeError: undefined,
   services: {},
+  setupWatching: false,
 };
 
 let state: DoctorState = INITIAL_STATE;
@@ -69,7 +73,11 @@ export const recordProbeOutcome = (host: string, outcome: RestProbeOutcome, prod
 
 export const recordManualHost = (host: string | null) => update({ manualHost: host });
 
-export const recordDiscoveryResult = (count: number) => update({ discovery: { ran: true, count } });
+export const recordDiscoveryResult = (count: number) => {
+  if (state.discovery.ran && state.discovery.count === count) return;
+  addLog("info", "Setup journey", { step: "discovery", count });
+  update({ discovery: { ran: true, count } });
+};
 
 /** Pass null once a stream started, so a fixed cable clears the card. */
 export const recordStreamStartResult = (error: unknown) => update({ streamStartError: error ?? undefined });
@@ -81,6 +89,10 @@ export const getNetworkServices = (host: string | null | undefined): NetworkServ
 
 export const recordNetworkServices = (host: string, services: NetworkServices) =>
   update({ services: { ...state.services, [probeKey(host)]: services } });
+
+export const recordSetupWatching = (setupWatching: boolean) => {
+  if (state.setupWatching !== setupWatching) update({ setupWatching });
+};
 
 export const resetDoctorStateForTests = () => {
   state = INITIAL_STATE;

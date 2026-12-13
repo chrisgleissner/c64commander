@@ -17,6 +17,7 @@
 import { addLog } from "@/lib/logging";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
 import { describeForeignSenders, foreignSenders } from "./foreignSenderGuard";
+import { recordStreamStartResult } from "@/lib/connection/doctorState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, parseAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";
@@ -325,7 +326,9 @@ export class AudioMirrorController {
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
       await this.deps.startStream("audio", receiver.destination);
+      recordStreamStartResult(null);
     } catch (error) {
+      recordStreamStartResult(error);
       addLog("warn", socketOpen ? "Audio Mirror: device stream start failed" : "Audio Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });

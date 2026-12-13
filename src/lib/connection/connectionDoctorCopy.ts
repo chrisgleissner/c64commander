@@ -246,6 +246,8 @@ const REPAIR_ITEMS: Record<RepairService, NetworkServiceItem> = {
 };
 
 export const REPAIR_SUCCESS = "Done. File and menu access are on, and your C64 keeps them.";
+export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps it.";
+export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
 
 /** Device item names are allowed here: the user has to find them in the C64's own menu. */
 export const getRepairFailureCopy = (service: RepairService, context: DoctorCopyContext) => ({

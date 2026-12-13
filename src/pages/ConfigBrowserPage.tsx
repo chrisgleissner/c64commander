@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/use-toast";
+import { confirmConnectionCriticalWrite } from "@/lib/config/connectionCriticalGuard";
 import { reportUserError } from "@/lib/uiErrors";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { resolveAudioMixerResetValue } from "@/lib/config/audioMixer";
@@ -550,6 +551,7 @@ const CategorySection = memo(function CategorySection({
   );
 
   const handleValueChange = async (itemName: string, value: string | number) => {
+    if (!(await confirmConnectionCriticalWrite(categoryName, itemName, value))) return false;
     const key = canonicalConfigKey(categoryName, itemName);
     const previousEntry = authoritativeValues.entriesRef.current[key];
     authoritativeValues.replaceEntry(key, value);

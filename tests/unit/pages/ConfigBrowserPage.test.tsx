@@ -11,6 +11,7 @@ import { closeAllCards, ensureCardOpen } from "../helpers/cards";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { answerGuard, getPendingGuard, resetGuardForTests, subscribeGuard } from "@/lib/config/connectionCriticalGuard";
 import { afterRingRescan } from "../helpers/ringRescan";
 import ConfigBrowserPage from "@/pages/ConfigBrowserPage";
 import { ScreenActivityProvider } from "@/hooks/useScreenActivity";
@@ -268,6 +269,7 @@ const setupDefaultMocks = () => {
 };
 
 afterEach(() => {
+  resetGuardForTests();
   leaveKeyNavigationModality();
   vi.useRealTimers();
   vi.clearAllMocks();
@@ -493,6 +495,26 @@ describe("ConfigBrowserPage", () => {
     ensureCardOpen(screen.getByRole("button", { name: /c64 and cartridge settings/i }));
 
     expect(await screen.findByTestId("row-fast-reset")).toHaveAttribute("data-show-default-state", "true");
+  });
+
+  it("asks before writing a connection setting and writes nothing when the user declines", async () => {
+    setupDefaultMocks();
+    mockUseC64Categories.mockReturnValue({ data: { categories: ["Ethernet Settings"] }, isLoading: false });
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mockUseC64SetConfig.mockReturnValue({ mutateAsync, isPending: false });
+    const data = {
+      "Ethernet Settings": { items: { "Use DHCP": { selected: "Enabled", options: ["Disabled", "Enabled"] } } },
+    };
+    mockUseC64Category.mockImplementation(() => ({ data, isLoading: false, refetch: vi.fn() }));
+
+    subscribeGuard(() => undefined);
+    renderConfigBrowserPage();
+    ensureCardOpen(screen.getByRole("button", { name: /ethernet settings/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update Use DHCP" }));
+
+    await waitFor(() => expect(getPendingGuard()).toEqual({ item: "Use DHCP", level: "warn" }));
+    await act(async () => answerGuard(false));
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   it("rolls back only the failed audio mixer item, keeping a newer change to another SID", async () => {

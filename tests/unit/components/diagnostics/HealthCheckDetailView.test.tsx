@@ -10,6 +10,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HealthCheckDetailView } from "@/components/diagnostics/HealthCheckDetailView";
+import { getConnectionDoctorSheet, resetConnectionDoctorSheetForTests } from "@/lib/connection/connectionDoctorSheet";
 import {
   resetHealthCheckProbeStates,
   resetHealthCheckStateSnapshot,
@@ -86,6 +87,21 @@ describe("HealthCheckDetailView", () => {
       expect(screen.getByTestId("health-check-probe-rest")).toHaveTextContent("Success");
       expect(screen.getByTestId("health-check-probe-ftp")).toHaveTextContent("Success");
       expect(screen.getByTestId("health-check-probe-telnet")).toHaveTextContent("Success");
+    });
+
+    it("words a failed probe's device failure for the user", () => {
+      const result = makeResult({
+        probes: {
+          ...makeResult().probes,
+          REST: makeProbe("REST", "Fail", 42, "HTTP 503"),
+          FTP: makeProbe("FTP", "Fail", 42, "Host unreachable"),
+        },
+      });
+      render(<HealthCheckDetailView result={result} onBack={vi.fn()} />);
+
+      expect(screen.getByTestId("health-check-probe-rest")).not.toHaveTextContent(/HTTP|503/);
+      expect(screen.getByTestId("health-check-probe-ftp")).not.toHaveTextContent("Host unreachable");
+      expect(screen.getByTestId("health-check-probe-ftp")).toHaveTextContent("Couldn't reach your C64");
     });
 
     it("does not show a fallback OK reason for successful probes", () => {
@@ -481,6 +497,40 @@ describe("HealthCheckDetailView", () => {
       render(<HealthCheckDetailView result={makeResult()} />);
       expect(screen.getByText("Health check detail")).toBeVisible();
       expect(screen.queryByTestId("health-check-detail-back")).toBeNull();
+    });
+  });
+  describe("how to fix", () => {
+    beforeEach(() => resetConnectionDoctorSheetForTests());
+
+    it("offers it on a failed probe and opens the doctor sheet", () => {
+      const result = makeResult();
+      result.probes.FTP = makeProbe("FTP", "Fail", 42, "Connection refused");
+      render(<HealthCheckDetailView result={result} />);
+
+      fireEvent.click(screen.getByTestId("health-check-how-to-fix-ftp"));
+
+      expect(screen.getByTestId("health-check-how-to-fix-ftp")).toHaveTextContent("How to fix");
+      expect(getConnectionDoctorSheet().open).toBe(true);
+    });
+
+    it("offers it only on the failed rows", () => {
+      const result = makeResult();
+      result.probes.FTP = makeProbe("FTP", "Fail", 42);
+      render(<HealthCheckDetailView result={result} />);
+
+      expect(screen.getByTestId("health-check-how-to-fix-ftp")).toBeInTheDocument();
+      expect(screen.queryByTestId("health-check-how-to-fix-rest")).toBeNull();
+      expect(screen.queryByTestId("health-check-how-to-fix-telnet")).toBeNull();
+    });
+
+    it("does not offer it on a skipped probe or while a run is still going", () => {
+      const result = makeResult();
+      result.probes.TELNET = makeProbe("TELNET", "Skipped", null, "Disabled");
+      const { rerender } = render(<HealthCheckDetailView result={result} />);
+      expect(screen.queryByTestId("health-check-how-to-fix-telnet")).toBeNull();
+
+      rerender(<HealthCheckDetailView result={null} liveProbes={{}} isRunning />);
+      expect(screen.queryByTestId("health-check-how-to-fix-rest")).toBeNull();
     });
   });
 });

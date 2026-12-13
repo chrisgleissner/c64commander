@@ -1,0 +1,104 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  repairServices: vi.fn(),
+  takeDeviceSnapshot: vi.fn(async () => undefined),
+  toast: vi.fn(),
+  openConnectionDoctor: vi.fn(),
+  setRepairConsent: vi.fn(),
+}));
+vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.repairServices }));
+vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
+vi.mock("@/hooks/use-toast", () => ({ toast: mocks.toast }));
+vi.mock("@/lib/connection/connectionDoctorSheet", () => ({ openConnectionDoctor: mocks.openConnectionDoctor }));
+vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
+vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
+
+import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionDoctorCopy";
+import { recordNetworkServices, resetDoctorStateForTests } from "@/lib/connection/doctorState";
+import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
+
+const SERVICES_OFF = { wrc: true, ftp: false, telnet: false, dma: false, ident: false };
+
+const target = () => ({
+  api: { getDeviceHost: () => "c64u" } as unknown as Parameters<typeof handleRepairAction>[2]["api"],
+  uniqueId: "5D0464",
+  product: "C64 Ultimate",
+  firmware: "1.1.0",
+});
+
+describe("servicesToEnable", () => {
+  beforeEach(() => resetDoctorStateForTests());
+
+  it("turns on both services when nothing is known", () => {
+    expect(servicesToEnable("set-up", "finish-setup", "c64u")).toEqual(["ftp", "telnet"]);
+  });
+
+  it("leaves out a service the snapshot already shows on", () => {
+    recordNetworkServices("c64u", { ...SERVICES_OFF, telnet: true });
+    expect(servicesToEnable("set-up", "finish-setup", "c64u")).toEqual(["ftp"]);
+  });
+
+  it("only saves for Keep settings", () => {
+    expect(servicesToEnable("set-up", "finish-setup-keep", "c64u")).toEqual([]);
+  });
+
+  it("turns on only the service a feature card names", () => {
+    recordNetworkServices("c64u", SERVICES_OFF);
+    expect(servicesToEnable("turn-on-files", "file-access-off", "c64u")).toEqual(["ftp"]);
+    expect(servicesToEnable("turn-on-menu", "menu-access-off", "c64u")).toEqual(["telnet"]);
+  });
+});
+
+describe("handleRepairAction", () => {
+  beforeEach(() => {
+    resetDoctorStateForTests();
+    Object.values(mocks).forEach((mock) => mock.mockClear());
+  });
+
+  it("records consent, repairs with one save, says it is done and reads the services again", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true });
+    await handleRepairAction("set-up", "finish-setup", target());
+
+    expect(mocks.setRepairConsent).toHaveBeenCalledWith("5D0464", "accepted");
+    expect(mocks.repairServices).toHaveBeenCalledWith(expect.anything(), {
+      enable: ["ftp", "telnet"],
+      persist: true,
+      uniqueId: "5D0464",
+    });
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS });
+    expect(mocks.takeDeviceSnapshot).toHaveBeenCalledWith(expect.anything(), {
+      host: "c64u",
+      product: "C64 Ultimate",
+      firmware: "1.1.0",
+    });
+  });
+
+  it("words a single service on its own", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_FILES });
+  });
+
+  it("opens the steps for the service that failed, and does not read the services again", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: "telnet", step: "read-back" },
+      error: new Error("reads Disabled"),
+    });
+    await handleRepairAction("set-up", "finish-setup", target());
+
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+    expect(mocks.toast.mock.calls[0][0].title).toMatch(/^That didn't work/);
+    expect(mocks.openConnectionDoctor).toHaveBeenCalledWith("menu-access-off");
+    expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
+  });
+});

@@ -19,6 +19,7 @@ import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSw
 import { guidanceLabelFor } from "@/lib/input/guidance";
 import { subscribeModeDialog, type ModeDialogKind } from "@/lib/appMode/modeDialogRequests";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { BADGE_EXPLANATION } from "@/lib/connection/connectionDoctorCopy";
 
 const mockUseSavedDeviceHealthChecks = vi.fn();
 const mockToast = vi.hoisted(() => vi.fn());
@@ -943,6 +944,16 @@ describe("UnifiedHealthBadge", () => {
     act(() => requestDeviceSwitcherOpen());
 
     expect(screen.getByTestId("switch-device-sheet")).toBeInTheDocument();
+  });
+
+  it("explains the badge colors at the top of the device picker", () => {
+    render(<UnifiedHealthBadge />);
+
+    act(() => requestDeviceSwitcherOpen());
+
+    expect(within(screen.getByTestId("switch-device-sheet")).getByTestId("badge-explanation")).toHaveTextContent(
+      BADGE_EXPLANATION,
+    );
   });
 
   it("opens the switch picker when # is pressed with several saved devices", () => {

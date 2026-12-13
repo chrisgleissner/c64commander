@@ -7,9 +7,11 @@
  */
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
+import { ConnectedDoctorCard } from "@/components/connection/ConnectedDoctorCard";
+import { FirstLaunchSetupHint } from "@/components/connection/FirstLaunchSetupHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +32,9 @@ import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwi
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
+import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/doctorState";
+import { describeForUser } from "@/lib/userFacingErrors";
+import { addLog } from "@/lib/logging";
 import {
   acknowledgeDeviceDiscoveryResults,
   persistDiscoveredDevice,
@@ -68,6 +73,8 @@ const MANUAL_FORM_ID = "startup-manual-device-form";
 
 const normalizeHostKey = (host: string) => host.trim().toLowerCase();
 
+const focusManualHostField = () => document.getElementById("startup-manual-device-host")?.focus();
+
 const buildManualDeviceId = (host: string, httpPort: number) =>
   `manual-${
     host
@@ -99,6 +106,9 @@ export function DeviceDiscoveryInterstitial() {
   );
   const sidPlayer = useAppMode() === "sid-player";
   const candidates = deviceDiscovery.candidates;
+  useEffect(() => {
+    if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
+  }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
   const hasCandidates = candidates.length > 0;
   // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
   const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
@@ -116,6 +126,7 @@ export function DeviceDiscoveryInterstitial() {
   const open = shouldOffer && dismissedKey !== discoveryKey;
 
   const dismissCurrentDiscovery = () => {
+    recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
     // automatic-reconnection gate stops treating these results as an unmade choice.
@@ -252,7 +263,7 @@ export function DeviceDiscoveryInterstitial() {
   const resolveManualTarget = (): ManualPasswordTarget | null => {
     const trimmed = manualHostInput.trim();
     if (!trimmed) {
-      setManualError("Enter a host or IP address.");
+      setManualError("Enter your C64's name or address.");
       return null;
     }
     const { host, httpPort } = splitSavedDeviceHostAndHttpPort(trimmed);
@@ -322,10 +333,12 @@ export function DeviceDiscoveryInterstitial() {
   const handleManualConnect = async () => {
     const target = resolveManualTarget();
     if (!target) return;
+    recordManualHost(target.deviceHost);
     setManualBusy(true);
     setManualError(null);
     try {
       const probe = await probeDeviceReachability({ deviceHost: target.deviceHost });
+      addLog("info", "Setup journey", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
       if (probe.ok) {
         const deviceId = await persistManualDevice(target, probe);
         await switchToManualDevice(deviceId, target.host);
@@ -337,7 +350,6 @@ export function DeviceDiscoveryInterstitial() {
         setPasswordError(null);
         return;
       }
-      setManualError(probe.error ?? `Couldn't reach ${target.host}.`);
     } catch (error) {
       reportUserError({
         operation: "STARTUP_MANUAL_DEVICE_CONNECT",
@@ -346,7 +358,7 @@ export function DeviceDiscoveryInterstitial() {
         error,
         deviceHost: target.host,
       });
-      setManualError((error as Error).message);
+      setManualError(describeForUser(error));
     } finally {
       setManualBusy(false);
     }
@@ -387,7 +399,7 @@ export function DeviceDiscoveryInterstitial() {
     }
   };
 
-  if (!shouldOffer) return null;
+  if (!shouldOffer) return <FirstLaunchSetupHint />;
 
   // The two titles stay symmetric on the noun and drop "system", which said
   // nothing the reader needed and wrapped to two lines on the compact profile.
@@ -522,6 +534,11 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               )}
             </div>
+            <ConnectedDoctorCard
+              testIdPrefix="startup"
+              fallback="c64-not-answering"
+              enterAddress={focusManualHostField}
+            />
           </form>
         )}
 

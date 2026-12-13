@@ -116,6 +116,7 @@ import { ActionExpandedContent } from "./ActionExpandedContent";
 import { ConfigDriftView } from "./ConfigDriftView";
 import { DecisionStateView } from "./DecisionStateView";
 import { HealthCheckDetailView } from "./HealthCheckDetailView";
+import { DiagnosticsDoctorCard } from "./DiagnosticsDoctorCard";
 
 // Opened from the overflow menu only, so loaded then rather than with the startup bundle, which was over budget.
 const LatencyAnalysisPopup = lazy(() =>
@@ -1755,6 +1756,7 @@ export function DiagnosticsDialog({
           </AppSheetHeader>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
+            <DiagnosticsDoctorCard />
             {/* Phase 1: Compact header */}
             <section
               className="shrink-0 rounded-panel border border-border/70 bg-card"

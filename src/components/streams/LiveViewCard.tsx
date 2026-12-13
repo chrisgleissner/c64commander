@@ -11,6 +11,7 @@ import { MonitorPlay, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useAvMirror } from "@/hooks/useAvMirror";
+import { LiveViewDoctorCard } from "@/components/connection/LiveViewDoctorCard";
 import { AvMirrorControls } from "./AvMirrorControls";
 import { AvMirrorPreview } from "./AvMirrorPreview";
 import { AvSyncPanel } from "./AvSyncPanel";
@@ -94,6 +95,8 @@ export function LiveViewCard({
           </Button>
         )}
       </div>
+
+      <LiveViewDoctorCard />
 
       {showPreview && (
         <div className="flex justify-center">

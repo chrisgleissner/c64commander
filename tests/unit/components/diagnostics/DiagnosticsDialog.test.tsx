@@ -383,6 +383,15 @@ describe("DiagnosticsDialog", () => {
     expect(mockGetTraceTitle).not.toHaveBeenCalled();
   });
 
+  it("shows the connection doctor card above the health header", () => {
+    renderDialog();
+
+    const doctor = screen.getByTestId("diagnostics-doctor");
+    const header = screen.getByTestId("diagnostics-header");
+    expect(doctor.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(doctor).getByTestId("diagnostics-connection-doctor-card")).toBeInTheDocument();
+  });
+
   it("does not build raw trace rows while the Traces filter remains disabled", () => {
     renderDialog();
 
