@@ -156,6 +156,7 @@ vi.mock("@/lib/logging", () => ({
 // Import after mocks are registered.
 import {
   discoverConnection,
+  noteReachable,
   getConnectionSnapshot,
   isDemoModePinnedByUser,
   pinDemoModeByUserChoice,
@@ -476,6 +477,32 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     await flushAsync();
 
     expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+    expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+  });
+
+  it("stays connected when the moved C64 is promoted by its own answer before the scan run finishes", async () => {
+    const found = [{ uniqueId: "5D0464", hostname: "c64u", address: "192.0.2.77" }];
+    startDeviceDiscoveryMock.mockResolvedValue({
+      candidates: found,
+      scannedHosts: 254,
+      elapsedMs: 10,
+      unsupported: false,
+    });
+    let relocated = false;
+    relocateSelectedDeviceMock.mockImplementationOnce(async () => {
+      relocated = true;
+      noteReachable("u64", "rest", HEALTHY as never);
+      await flushAsync();
+      return true;
+    });
+    getInfoMock.mockImplementation(async () => (relocated ? HEALTHY : UNHEALTHY));
+    getSavedDevicesSnapshotMock.mockReturnValue(
+      snapshotWith([{ id: "selected", host: "u64", httpPort: 80, hasPassword: false }]),
+    );
+
+    await discoverConnection("startup");
+    await flushAsync();
+
     expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
   });
 

@@ -849,9 +849,13 @@ const tryAutomaticDeviceDiscoveryFallback = async (
     return false;
   }
 
-  if ((await relocateSelectedDevice(async () => result.candidates)) && (await probeOnce()) && isCurrentRun()) {
-    await transitionToRealConnected(trigger);
-    return true;
+  if (await relocateSelectedDevice(async () => result.candidates)) {
+    const reachable = isCurrentRun() && (await probeOnce());
+    if (!isCurrentRun()) return true;
+    if (reachable) {
+      await transitionToRealConnected(trigger);
+      return true;
+    }
   }
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),
