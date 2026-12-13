@@ -1671,7 +1671,8 @@ controls) and notes, then:
 
 - Primary action — button — `<prefix>-connection-help-primary` — Try again, Open
   Wi-Fi settings, Enter address, Enter password, Turn on file and menu access, Save
-  settings, Turn on file access, Turn on menu access, Show me how or OK, depending on the situation
+  settings, Turn on file access, Turn on menu access, or OK, depending on the situation;
+  Try again also retries turning a service on after the C64 refused the change
 - Secondary action — button — `<prefix>-connection-help-secondary` — usually Not now
   or Enter address; absent on some situations
 - A status line under the buttons (`<prefix>-connection-help-waiting`, not a control)
@@ -1680,9 +1681,13 @@ controls) and notes, then:
 Placements, with `<prefix>`:
 
 - `startup` — inside **No C64 found** (`DeviceDiscoveryInterstitial`), below the
-  address field; Enter address focuses that field
-- `demo-interstitial` — inside the first-run dialog (`DemoModeInterstitial`)
-- `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player
+  address field; Enter address focuses that field, and Try again tries the typed
+  address when there is one
+- `demo-interstitial` — inside the first-run dialog (`DemoModeInterstitial`); the card
+  leaves out Try again, because the dialog's own Retry connection does the same
+- `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
+  the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
+  in place of that card's general advice
 - `live-view` — inside the Live View card when a stream could not start
   (`live-view-connection-help-primary` only)
 - `diagnostics` — at the top of Diagnostics (§5.2), only while the connection has a
@@ -1699,9 +1704,9 @@ connection.
 - Turn on file access, Turn on menu access, or Turn on file and menu access — button —
   `diagnostics-connection-help-setup` — at the top of Diagnostics, only while a real C64 is
   connected with that service switched off; the label names what it turns on
-- How to fix — button — `health-check-how-to-fix-<probe>` — in each failed row of the
-  health check detail, in Diagnostics and in the device switcher (§5.2.1); opens the
-  sheet
+- Show how to fix — button — `health-check-how-to-fix-<probe>` — in a failed REST, FTP
+  or TELNET row of the health check detail, in Diagnostics and in the device switcher
+  (§5.2.1); opens the sheet at the matching situation
 - Show me how — button — `connection-help-setup-hint` — in a panel
   (`connection-help-setup-hint-panel`, portaled to the page body) shown during the
   first automatic search while no device has ever connected; opens the sheet
@@ -1715,7 +1720,7 @@ Host Name, or any item of Ethernet Settings or WiFi settings), from either Confi
 write path.
 
 - Cancel — button — `connection-guard-cancel` — focused when the dialog opens; writes
-  nothing
+  nothing. Closing the dialog in any other way also writes nothing
 - Change anyway / Switch off anyway — button — `connection-guard-confirm` — writes the
   value
 
