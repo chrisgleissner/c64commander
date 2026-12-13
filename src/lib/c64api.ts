@@ -230,17 +230,30 @@ const annotateRestFailure = <T extends Error>(
     callerCancelled?: boolean;
     expected?: boolean;
     transportClass?: TransportErrorClass;
+    responseBody?: unknown;
   } = {},
 ): T => {
   Object.assign(error, {
     c64uRestFailureKind: kind,
     ...(details.httpStatus !== undefined ? { c64uHttpStatus: details.httpStatus } : {}),
     ...(details.transportClass !== undefined ? { c64uTransportClass: details.transportClass } : {}),
+    ...("responseBody" in details ? describeErrorBody(details.responseBody) : {}),
     ...(details.callerCancelled ? { c64uCallerCancelled: true } : {}),
     // Carried to the action trace, which classifies the thrown error without seeing the request options.
     ...(details.expected ? { c64uExpectedFailure: true } : {}),
   });
   return error;
+};
+
+// A JSON error body tells a route that answered apart from one the firmware does not have. Payloads the
+// trace only describes (binary, oversized) carry sizeBytes instead of their content.
+const describeErrorBody = (body: unknown) => {
+  const isJson = body !== null && typeof body === "object" && !("sizeBytes" in body);
+  const errors = isJson ? (body as { errors?: unknown }).errors : undefined;
+  return {
+    c64uResponseBodyIsJson: isJson,
+    c64uFirmwareErrors: Array.isArray(errors) ? errors.filter((entry) => typeof entry === "string") : [],
+  };
 };
 
 // The user-visible message is flattened to "Host unreachable", so the class is taken from the raw one.
@@ -1734,7 +1747,7 @@ export class C64API {
                     const err = annotateRestFailure(
                       new Error(buildHttpErrorMessage(response.status, response.statusText)),
                       "http-status",
-                      { httpStatus: response.status, expected: expectedFailure },
+                      { httpStatus: response.status, expected: expectedFailure, responseBody: responseTrace.body },
                     );
                     const failure = classifyError(err, "integration");
                     recordRestResponse(action, {

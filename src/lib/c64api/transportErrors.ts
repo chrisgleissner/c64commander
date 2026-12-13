@@ -178,6 +178,12 @@ export const getHttpStatusFromError = (error: unknown): number | null => {
   return null;
 };
 
+/** The `errors` strings of the JSON body c64api attached to an HTTP failure, or none. */
+export const getFirmwareErrorsFromError = (error: unknown): string[] => {
+  const candidate = (error as { c64uFirmwareErrors?: unknown } | null)?.c64uFirmwareErrors;
+  return Array.isArray(candidate) ? candidate.filter((entry): entry is string => typeof entry === "string") : [];
+};
+
 /** The transport class c64api attached to a REST failure it threw, or null when none is attached. */
 export const getTransportClassFromError = (error: unknown): TransportErrorClass | null => {
   if (!error || typeof error !== "object") return null;

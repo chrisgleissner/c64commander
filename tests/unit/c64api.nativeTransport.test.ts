@@ -236,4 +236,36 @@ describe("C64API native device transport (BUG-066: reboot stale-connection recov
 
     expect(error).toMatchObject({ c64uTransportClass: "timeout" });
   });
+
+  it("keeps the firmware errors of a JSON error response on the thrown error", async () => {
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+      data: { errors: ["Network Host Resolve Error"] },
+      url: `${DEVICE_BASE}/v1/streams/audio:start`,
+    } as never);
+    const api = new C64API(DEVICE_BASE, undefined, "192.0.2.50");
+
+    const error = await api.startStream("audio", "192.0.2.9:11001").catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      c64uHttpStatus: 404,
+      c64uResponseBodyIsJson: true,
+      c64uFirmwareErrors: ["Network Host Resolve Error"],
+    });
+  });
+
+  it("marks a bare 404 as having no JSON body", async () => {
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({
+      status: 404,
+      headers: { "Content-Type": "text/plain" },
+      data: "Not Found",
+      url: `${DEVICE_BASE}/v1/machine:input`,
+    } as never);
+    const api = new C64API(DEVICE_BASE, undefined, "192.0.2.50");
+
+    const error = await api.startStream("audio", "192.0.2.9:11001").catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ c64uHttpStatus: 404, c64uResponseBodyIsJson: false, c64uFirmwareErrors: [] });
+  });
 });

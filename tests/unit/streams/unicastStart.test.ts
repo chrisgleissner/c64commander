@@ -129,4 +129,14 @@ describe("asking the Ultimate for a unicast stream", () => {
       error: "radio off",
     });
   });
+
+  it("recognizes the resolve error the firmware sends as a JSON 404 body", () => {
+    const error = Object.assign(new Error("HTTP 404"), {
+      c64uHttpStatus: 404,
+      c64uResponseBodyIsJson: true,
+      c64uFirmwareErrors: ["Network Host Resolve Error"],
+    });
+
+    expect(isHostResolveError(error)).toBe(true);
+  });
 });
