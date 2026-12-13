@@ -116,7 +116,7 @@ const createFakeApi = (options: FakeOptions = {}) => {
 };
 
 const recordedCalls = () => [...hoisted.calls];
-const retryNow = { portCheckRetryDelayMs: 0 };
+const retryNow = { portCheckRetryDelayMs: 0, portCheckStartDelayMs: 0 };
 
 beforeEach(() => {
   hoisted.everyCall.push(...hoisted.calls);
@@ -194,7 +194,7 @@ describe("repairServices", () => {
     expect(getDoctorState().repairing).toBe(false);
   });
 
-  it("gives the service a retry delay to start listening before the first port check", async () => {
+  it("waits 2.5 s for the service to start listening before the first port check", async () => {
     vi.useFakeTimers();
     try {
       const { api } = createFakeApi();
@@ -202,9 +202,9 @@ describe("repairServices", () => {
         enable: ["telnet"],
         persist: false,
         uniqueId: null,
-        portCheckRetryDelayMs: 1000,
+        portCheckRetryDelayMs: 0,
       });
-      await vi.advanceTimersByTimeAsync(999);
+      await vi.advanceTimersByTimeAsync(2499);
       expect(hoisted.calls).not.toContain("telnet connect");
       await vi.advanceTimersByTimeAsync(1);
       await expect(repair).resolves.toEqual({ ok: true });

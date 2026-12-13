@@ -39,6 +39,7 @@ export type RepairOptions = {
   /** The unique id the repair started on; defaults to the connected device's. Compared again before the save. */
   uniqueId?: string | null;
   portCheckRetryDelayMs?: number;
+  portCheckStartDelayMs?: number;
 };
 
 const NETWORK_SETTINGS = "Network Settings";
@@ -49,6 +50,9 @@ const SERVICE_ITEMS: Record<RepairService, string> = {
 const ENABLED = "Enabled";
 const PORT_CHECK_ATTEMPTS = 3;
 const DEFAULT_PORT_CHECK_RETRY_DELAY_MS = 1000;
+// An Ultimate 64 Elite (3.15a) opened its FTP and Telnet listeners 1.90-1.95 s after the PUT that
+// enabled them, in six timed trials, although the item already read back Enabled.
+const DEFAULT_PORT_CHECK_START_DELAY_MS = 2500;
 const PORT_CHECK_CONNECT_TIMEOUT_MS = 3000;
 const REPAIR_INTENT: InteractionIntent = "user";
 const USER_REQUEST = { __c64uIntent: REPAIR_INTENT } as const;
@@ -139,6 +143,7 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
   const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
   const password = api.getPassword();
   const retryDelayMs = options.portCheckRetryDelayMs ?? DEFAULT_PORT_CHECK_RETRY_DELAY_MS;
+  const startDelayMs = options.portCheckStartDelayMs ?? DEFAULT_PORT_CHECK_START_DELAY_MS;
   const boundApi = bindCallsToDevice(api, startHost, () => api.getDeviceHost(), "repairing network services");
   const portHost = stripPortFromDeviceHost(startHost);
 
@@ -176,9 +181,7 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
 
   const checkPort = async (service: RepairService) => {
     let lastError: unknown;
-    // The Ultimate reports the item Enabled before its listener accepts connections (measured on an
-    // Ultimate 64 Elite, 3.15a: the first Telnet connect right after the read-back was refused).
-    await sleep(retryDelayMs);
+    await sleep(startDelayMs);
     for (let attempt = 1; attempt <= PORT_CHECK_ATTEMPTS; attempt += 1) {
       assertSameDevice();
       try {
