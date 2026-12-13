@@ -14,12 +14,8 @@ import {
   transportUserMessage,
 } from "@/lib/c64api/transportErrors";
 import { isMissingRouteError } from "@/lib/connection/connectionFacts";
-import { getConnectionHelpCopy } from "@/lib/connection/connectionHelpCopy";
-import { variant } from "@/generated/variant";
+import { NEEDS_NEWER_FIRMWARE_LEAD, PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
 import { DEVICE_NO_ANSWER_PHRASE } from "@/lib/c64api/requestFailureMessage";
-
-const connectionHelpLead = (id: "password-needed" | "needs-newer-firmware") =>
-  getConnectionHelpCopy(id, { variant: variant.appId, platform: "web" }).lead;
 
 const NOT_FOUND = "Your C64 could not find that. It may have been moved or deleted.";
 const SERVER_FAILED = "Your C64 could not do that right now. Try again.";
@@ -34,8 +30,8 @@ const messageOf = (error: unknown) =>
   typeof error === "string" ? error : (((error as { message?: unknown } | null)?.message as string | undefined) ?? "");
 
 const describeHttpStatus = (error: unknown, status: number) => {
-  if (isAuthRequiredHttpStatus(status)) return connectionHelpLead("password-needed");
-  if (status === 404) return isMissingRouteError(error) ? connectionHelpLead("needs-newer-firmware") : NOT_FOUND;
+  if (isAuthRequiredHttpStatus(status)) return PASSWORD_NEEDED_LEAD;
+  if (status === 404) return isMissingRouteError(error) ? NEEDS_NEWER_FIRMWARE_LEAD : NOT_FOUND;
   return status >= 500 ? SERVER_FAILED : REQUEST_REFUSED;
 };
 

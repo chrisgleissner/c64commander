@@ -7,16 +7,15 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { getConnectionHelpCopy, getRepairFailureCopy } from "@/lib/connection/connectionHelpCopy";
 import {
   BADGE_EXPLANATION,
-  getConnectionHelpCopy,
-  getRepairFailureCopy,
   GUARD_COPY,
   REPAIR_SUCCESS,
   SETUP_FOUND,
   SETUP_HINT,
   SETUP_WATCH_WAITING,
-} from "@/lib/connection/connectionHelpCopy";
+} from "@/lib/connection/connectionHelpMessages";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
 
 const variants = ["c64commander", "c64u-remote"] as const;

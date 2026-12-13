@@ -28,7 +28,7 @@ vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }))
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { useSetupWatch } from "@/hooks/useSetupWatch";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpCopy";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 import { SETUP_WATCH_DISCOVERY_INTERVAL_MS, SETUP_WATCH_PROBE_INTERVAL_MS } from "@/lib/connection/setupWatch";
 
 describe("useSetupWatch", () => {

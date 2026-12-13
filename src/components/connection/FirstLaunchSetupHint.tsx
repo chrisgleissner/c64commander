@@ -12,7 +12,7 @@ import { resolveAppBarHeightPx } from "@/components/ui/interstitialStyles";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { useAppMode } from "@/lib/appMode/appModeStore";
-import { SETUP_HINT } from "@/lib/connection/connectionHelpCopy";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpMessages";
 import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isAutomaticDiscoveryTrigger } from "@/lib/deviceDiscovery/types";

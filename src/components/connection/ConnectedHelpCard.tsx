@@ -13,11 +13,8 @@ import { variant } from "@/generated/variant";
 import { useConnectionHelp, type ConnectionHelpOptions } from "@/hooks/useConnectionHelp";
 import type { ConnectionFacts, SituationId } from "@/lib/connection/connectionHelp";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
-import {
-  getConnectionHelpCopy,
-  SETUP_WATCH_WAITING,
-  type ConnectionHelpActionId,
-} from "@/lib/connection/connectionHelpCopy";
+import { getConnectionHelpCopy, type ConnectionHelpActionId } from "@/lib/connection/connectionHelpCopy";
+import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpMessages";
 import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
 import { isSetupWatchSituation } from "@/hooks/useSetupWatch";
 

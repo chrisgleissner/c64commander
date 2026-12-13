@@ -32,7 +32,7 @@ vi.mock("@/lib/diagnostics/healthCheckState", () => ({
   getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
 }));
 
-import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpCopy";
+import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES } from "@/lib/connection/connectionHelpMessages";
 import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
 

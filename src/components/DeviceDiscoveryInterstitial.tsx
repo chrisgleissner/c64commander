@@ -11,8 +11,7 @@ import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
-import { ConnectedHelpCard } from "@/components/connection/ConnectedHelpCard";
-import { FirstLaunchSetupHint } from "@/components/connection/FirstLaunchSetupHint";
+import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -399,7 +398,7 @@ export function DeviceDiscoveryInterstitial() {
     }
   };
 
-  if (!shouldOffer) return <FirstLaunchSetupHint />;
+  if (!shouldOffer) return <LazyFirstLaunchSetupHint />;
 
   // The two titles stay symmetric on the noun and drop "system", which said
   // nothing the reader needed and wrapped to two lines on the compact profile.
@@ -534,7 +533,7 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               )}
             </div>
-            <ConnectedHelpCard
+            <LazyConnectedHelpCard
               testIdPrefix="startup"
               fallback="c64-not-answering"
               enterAddress={focusManualHostField}

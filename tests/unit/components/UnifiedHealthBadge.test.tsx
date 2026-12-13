@@ -19,7 +19,7 @@ import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSw
 import { guidanceLabelFor } from "@/lib/input/guidance";
 import { subscribeModeDialog, type ModeDialogKind } from "@/lib/appMode/modeDialogRequests";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpCopy";
+import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 
 const mockUseSavedDeviceHealthChecks = vi.fn();
 const mockToast = vi.hoisted(() => vi.fn());

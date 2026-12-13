@@ -1,0 +1,43 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+/** Short connection help messages, kept apart from the situation copy so the startup bundle stays small. */
+
+export const PASSWORD_NEEDED_LEAD = "Enter the network password set on your C64.";
+
+export const NEEDS_NEWER_FIRMWARE_LEAD = "Your C64 does not offer this yet. Updating its firmware adds it.";
+
+export const SETUP_HINT = { text: "New C64? It needs one setting switched on first.", action: "Show me how" } as const;
+
+export const SETUP_WATCH_WAITING = "Leave this open. The app connects by itself as soon as your C64 is ready.";
+
+export const SETUP_FOUND = "Found your C64. You're all set.";
+
+export type RepairService = "ftp" | "telnet";
+
+export const REPAIR_SUCCESS = "Done. File and menu access are on, and your C64 keeps them.";
+
+export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps it.";
+
+export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
+
+export const GUARD_COPY = {
+  warn: {
+    message: "The app talks to your C64 through this setting. If you change it, the app may lose its connection.",
+    confirm: "Change anyway",
+    cancel: "Cancel",
+  },
+  strong: {
+    message: "The app will lose its connection until you switch this back on at your C64.",
+    confirm: "Switch off anyway",
+    cancel: "Cancel",
+  },
+} as const;
+
+export const BADGE_EXPLANATION =
+  "Green: everything works. Yellow: something needs a look. Red or gray: your C64 isn't answering. Open for help.";

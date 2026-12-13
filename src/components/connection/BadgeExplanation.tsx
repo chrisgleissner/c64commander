@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpCopy";
+import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 
 /** One sentence under the badge's device list that says what its colors mean. */
 export function BadgeExplanation() {

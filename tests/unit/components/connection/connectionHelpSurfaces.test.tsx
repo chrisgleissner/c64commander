@@ -35,7 +35,7 @@ import { LiveViewConnectionHelpCard } from "@/components/connection/LiveViewConn
 import { DiagnosticsConnectionHelpCard } from "@/components/diagnostics/DiagnosticsConnectionHelpCard";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
-import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpCopy";
+import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 import {
   closeConnectionHelp,
   getConnectionHelpSheet,

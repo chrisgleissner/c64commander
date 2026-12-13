@@ -11,12 +11,8 @@ import { toast } from "@/hooks/use-toast";
 import type { C64API } from "@/lib/c64api";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import type { RepairActionId } from "@/lib/connection/connectionHelpActions";
-import {
-  getRepairFailureCopy,
-  REPAIR_SUCCESS,
-  REPAIR_SUCCESS_FILES,
-  REPAIR_SUCCESS_MENU,
-} from "@/lib/connection/connectionHelpCopy";
+import { getRepairFailureCopy } from "@/lib/connection/connectionHelpCopy";
+import { REPAIR_SUCCESS, REPAIR_SUCCESS_FILES, REPAIR_SUCCESS_MENU } from "@/lib/connection/connectionHelpMessages";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";

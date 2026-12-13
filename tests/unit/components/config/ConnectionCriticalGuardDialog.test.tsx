@@ -21,7 +21,7 @@ import {
   getPendingGuard,
   resetGuardForTests,
 } from "@/lib/config/connectionCriticalGuard";
-import { GUARD_COPY } from "@/lib/connection/connectionHelpCopy";
+import { GUARD_COPY } from "@/lib/connection/connectionHelpMessages";
 import type { AuthoritativeConfigValueState } from "@/hooks/useAuthoritativeConfigValueState";
 import { useConfigLeafWrite } from "@/pages/config/useConfigLeafWrite";
 

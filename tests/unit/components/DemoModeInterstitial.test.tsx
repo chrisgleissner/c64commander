@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 let demoInterstitialVisible = true;
@@ -254,36 +255,36 @@ describe("DemoModeInterstitial", () => {
       expect(screen.getByTestId("demo-interstitial-save-retry")).toBeInTheDocument();
     });
 
-    it("shows the connection help card in the body of the no C64 found dialog", () => {
+    it("shows the connection help card in the body of the no C64 found dialog", async () => {
       render(<DemoModeInterstitial />);
 
-      const card = screen.getByTestId("demo-interstitial-connection-help-card");
+      const card = await screen.findByTestId("demo-interstitial-connection-help-card");
       expect(card).toHaveAttribute("data-situation", "c64-not-answering");
       expect(screen.getByTestId("demo-interstitial-use-sid-player")).toBeInTheDocument();
     });
 
-    it("says the phone has no network when that is why nothing was found", () => {
+    it("says the phone has no network when that is why nothing was found", async () => {
       demoInterstitialReason = "no-network";
       render(<DemoModeInterstitial />);
 
-      expect(screen.getByTestId("demo-interstitial-connection-help-card")).toHaveAttribute(
+      expect(await screen.findByTestId("demo-interstitial-connection-help-card")).toHaveAttribute(
         "data-situation",
         "phone-off-network",
       );
     });
 
-    it("retries through the dialog's own retry when the card asks to try again", () => {
+    it("retries through the dialog's own retry when the card asks to try again", async () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(screen.getByTestId("demo-interstitial-connection-help-primary"));
+      fireEvent.click(await screen.findByTestId("demo-interstitial-connection-help-primary"));
 
       expect(declineDemoMode).toHaveBeenCalledWith({ retry: "manual" });
     });
 
-    it("moves focus to the host field when the card asks for an address on a larger profile", () => {
+    it("moves focus to the host field when the card asks for an address on a larger profile", async () => {
       render(<DemoModeInterstitial />);
 
-      fireEvent.click(screen.getByTestId("demo-interstitial-connection-help-secondary"));
+      fireEvent.click(await screen.findByTestId("demo-interstitial-connection-help-secondary"));
 
       expect(screen.getByTestId("demo-interstitial-host-input")).toHaveFocus();
     });
@@ -306,8 +307,9 @@ describe("DemoModeInterstitial", () => {
     });
   });
 
-  it("shows no connection help card in the Demo Mode offer made to someone whose device connected before", () => {
+  it("shows no connection help card in the Demo Mode offer made to someone whose device connected before", async () => {
     render(<DemoModeInterstitial />);
+    await flushLazyConnectionHelp();
     expect(screen.queryByTestId("demo-interstitial-connection-help-card")).toBeNull();
   });
 

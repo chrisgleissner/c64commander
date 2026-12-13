@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { toast } from "@/hooks/use-toast";
 import { getLifecycleState } from "@/lib/appLifecycle";
-import { SETUP_FOUND } from "@/lib/connection/connectionHelpCopy";
+import { SETUP_FOUND } from "@/lib/connection/connectionHelpMessages";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import { discoverConnection, getConnectionSnapshot, probeDeviceReachability } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
