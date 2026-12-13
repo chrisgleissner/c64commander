@@ -7,7 +7,7 @@
  */
 
 import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
-import { addLog } from "@/lib/logging";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 
 /**
  * What the connection doctor knows beyond the connection snapshot: how the last probe ended, what
@@ -78,7 +78,7 @@ export const recordManualHost = (host: string | null) => update({ manualHost: ho
 
 export const recordDiscoveryResult = (count: number) => {
   if (state.discovery.ran && state.discovery.count === count) return;
-  addLog("info", "Setup journey", { step: "discovery", count });
+  logSetupJourney("info", "Setup journey", { step: "discovery", count });
   update({ discovery: { ran: true, count } });
 };
 

@@ -7,13 +7,14 @@
  */
 
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { notifyAuthRequired } from "@/lib/auth/authChallenge";
 import type { SituationId } from "@/lib/connection/connectionDoctor";
 import type { DoctorActionId } from "@/lib/connection/connectionDoctorCopy";
 import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { discoverConnection } from "@/lib/connection/connectionManager";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
-import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { buildErrorLogDetails } from "@/lib/logging";
 import { openWifiSettings } from "@/lib/native/deviceDiscovery";
 import { requestSectionOpen } from "@/lib/ui/collapsibleSectionStore";
 
@@ -47,7 +48,7 @@ const isRepairAction = (actionId: DoctorActionId): actionId is RepairActionId =>
   actionId === "set-up" || actionId === "turn-on-files" || actionId === "turn-on-menu";
 
 const logStep = (step: string, details: Record<string, unknown>) =>
-  addLog("warn", "Setup journey", { step, ...details });
+  logSetupJourney("warn", "Setup journey", { step, ...details });
 
 /** "Not now" on the setup offer is the user's answer for this C64; the offer does not come back. */
 const declineSetupOffer = (situation: SituationId) => {
@@ -103,12 +104,12 @@ const dispatchAction = async (actionId: DoctorActionId, context: DoctorActionCon
 
 /** Runs what a card button asks for. A failure is logged with its context and never thrown into the click handler. */
 export const runDoctorAction = async (actionId: DoctorActionId, context: DoctorActionContext): Promise<void> => {
-  addLog("info", "Setup journey", { step: "card-action", action: actionId, situation: context.situation });
+  logSetupJourney("info", "Setup journey", { step: "card-action", action: actionId, situation: context.situation });
   try {
     await dispatchAction(actionId, context);
   } catch (error) {
     const cause = error instanceof Error ? error : new Error(String(error));
-    addLog(
+    logSetupJourney(
       "error",
       "Setup journey: the card action failed",
       buildErrorLogDetails(cause, { action: actionId, situation: context.situation }),

@@ -64,6 +64,15 @@ export const withDiagnosticsTraceOverride = async <T>(fn: () => Promise<T> | T):
   }
 };
 
+export const withDiagnosticsTraceOverrideSync = <T>(fn: () => T): T => {
+  traceOverrideDepth += 1;
+  try {
+    return fn();
+  } finally {
+    traceOverrideDepth = Math.max(0, traceOverrideDepth - 1);
+  }
+};
+
 export const isDiagnosticsTraceOverrideActive = () => traceOverrideDepth > 0;
 
 export const shouldSuppressDiagnosticsSideEffects = () => isSuppressionArmed() && traceOverrideDepth === 0;

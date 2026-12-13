@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef } from "react";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCriticalGuardDialog";
 import { useConnectionDoctor } from "@/hooks/useConnectionDoctor";
 import { useConnectionState } from "@/hooks/useConnectionState";
@@ -20,7 +21,6 @@ import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { recordRouteResult, recordSetupWatching } from "@/lib/connection/doctorState";
 import { handleRepairAction } from "@/lib/connection/repairActionHandler";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
-import { addLog } from "@/lib/logging";
 
 const SETUP_OFFERS = new Set(["finish-setup", "finish-setup-keep"]);
 
@@ -37,7 +37,7 @@ export function ConnectionDoctorAutomation() {
   const offeredTo = useRef(new Set<string>());
 
   useEffect(() => {
-    if (hasNeverConnectedDevice()) addLog("info", "Setup journey", { step: "first-launch" });
+    if (hasNeverConnectedDevice()) logSetupJourney("info", "Setup journey", { step: "first-launch" });
   }, []);
 
   useEffect(

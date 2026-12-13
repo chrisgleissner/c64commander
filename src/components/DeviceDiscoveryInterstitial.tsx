@@ -7,6 +7,7 @@
  */
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
@@ -34,7 +35,6 @@ import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
 import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/doctorState";
 import { describeForUser } from "@/lib/userFacingErrors";
-import { addLog } from "@/lib/logging";
 import {
   acknowledgeDeviceDiscoveryResults,
   persistDiscoveredDevice,
@@ -338,7 +338,7 @@ export function DeviceDiscoveryInterstitial() {
     setManualError(null);
     try {
       const probe = await probeDeviceReachability({ deviceHost: target.deviceHost });
-      addLog("info", "Setup journey", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
+      logSetupJourney("info", "Setup journey", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
       if (probe.ok) {
         const deviceId = await persistManualDevice(target, probe);
         await switchToManualDevice(deviceId, target.host);

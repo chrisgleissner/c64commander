@@ -7,6 +7,7 @@
  */
 
 import { isConnectionCriticalConfigWrite } from "@/lib/config/connectionCriticalConfig";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { addLog } from "@/lib/logging";
 
 export type GuardRequest = Readonly<{ item: string; level: "warn" | "strong" }>;
@@ -35,7 +36,7 @@ export const answerGuard = (confirmed: boolean) => {
   const current = pending;
   if (!current) return;
   publish(null);
-  addLog("info", "Setup journey", { step: "guard", level: current.request.level, confirmed });
+  logSetupJourney("info", "Setup journey", { step: "guard", level: current.request.level, confirmed });
   current.resolve(confirmed);
 };
 

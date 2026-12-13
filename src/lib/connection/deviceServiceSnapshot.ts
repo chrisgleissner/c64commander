@@ -7,11 +7,11 @@
  */
 
 import type { C64API } from "@/lib/c64api";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { extractConfigValue } from "@/lib/config/configValueExtractor";
 import { getConfigCategoryItems } from "@/lib/config/validateConfigWrite";
 import { deviceFamilyFromProduct } from "@/lib/connection/connectionFacts";
 import { getNetworkServices, recordNetworkServices, type NetworkServices } from "@/lib/connection/doctorState";
-import { addLog } from "@/lib/logging";
 
 const NETWORK_SETTINGS = "Network Settings";
 const SERVICE_ITEMS: Record<keyof NetworkServices, string> = {
@@ -48,7 +48,7 @@ export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, conte
     ) as NetworkServices;
     if (sameServices(getNetworkServices(context.host), services)) return;
     recordNetworkServices(context.host, services);
-    addLog("info", "Setup journey", {
+    logSetupJourney("info", "Setup journey", {
       step: "device-snapshot",
       family: deviceFamilyFromProduct(context.product),
       firmware: context.firmware,
@@ -56,6 +56,6 @@ export const takeDeviceSnapshot = async (api: Pick<C64API, "getCategory">, conte
     });
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error));
-    addLog("warn", "Setup journey: device snapshot failed", { error: failure.message, stack: failure.stack });
+    logSetupJourney("warn", "Setup journey: device snapshot failed", { error: failure.message, stack: failure.stack });
   }
 };

@@ -7,6 +7,7 @@
  */
 
 import { addLog } from "@/lib/logging";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import type { ContributorKey } from "@/lib/diagnostics/healthModel";
 
 export type RepairConsent = "accepted" | "declined" | "not-asked";
@@ -57,7 +58,7 @@ export const setRepairConsent = (uniqueId: string | null | undefined, answer: Re
     answers[key] = answer;
   }
   localStorage.setItem(REPAIR_CONSENT_KEY, JSON.stringify(answers));
-  addLog("info", "Setup journey", { step: "consent", answer });
+  logSetupJourney("info", "Setup journey", { step: "consent", answer });
   listeners.forEach((listener) => listener());
 };
 

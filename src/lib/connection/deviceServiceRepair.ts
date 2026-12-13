@@ -7,6 +7,7 @@
  */
 
 import type { C64API } from "@/lib/c64api";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { stripPortFromDeviceHost } from "@/lib/c64api/hostConfig";
 import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { extractConfigValue } from "@/lib/config/configValueExtractor";
@@ -17,7 +18,6 @@ import { bindCallsToDevice } from "@/lib/disks/deviceBoundCalls";
 import { getStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { pingFtp } from "@/lib/ftp/ftpClient";
 import { recordRepairing } from "@/lib/connection/doctorState";
-import { addLog } from "@/lib/logging";
 import { createTelnetClient } from "@/lib/telnet/telnetClient";
 import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 
@@ -115,7 +115,7 @@ const checkTelnetPort = async (host: string, port: number): Promise<void> => {
     try {
       await transport.disconnect();
     } catch (error) {
-      addLog("warn", "Setup journey: telnet port check could not disconnect", {
+      logSetupJourney("warn", "Setup journey: telnet port check could not disconnect", {
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -151,10 +151,10 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
   };
 
   const logStep = (service: RepairService | null, phase: RepairStepName | "save", ok: boolean, error?: unknown) => {
-    addLog("info", "Setup journey", { step: "repair", service, phase, ok });
+    logSetupJourney("info", "Setup journey", { step: "repair", service, phase, ok });
     if (ok) return;
     const failure = error instanceof Error ? error : new Error(String(error));
-    addLog("warn", "Setup journey: repair step failed", {
+    logSetupJourney("warn", "Setup journey: repair step failed", {
       service,
       phase,
       error: redact(failure.message, [startHost, api.getDeviceHost(), password]),

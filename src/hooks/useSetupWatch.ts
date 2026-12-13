@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { toast } from "@/hooks/use-toast";
 import { getLifecycleState } from "@/lib/appLifecycle";
 import { SETUP_FOUND } from "@/lib/connection/connectionDoctorCopy";
@@ -36,7 +37,7 @@ const createSetupWatchDeps = (): SetupWatchDeps => ({
 });
 
 const connectFoundDevice = async () => {
-  addLog("info", "Setup journey", { step: "setup-watch-found" });
+  logSetupJourney("info", "Setup journey", { step: "setup-watch-found" });
   toast({ title: SETUP_FOUND });
   await discoverConnection("manual");
 };

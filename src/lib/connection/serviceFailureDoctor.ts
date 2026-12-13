@@ -7,9 +7,9 @@
  */
 
 import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { openConnectionDoctor } from "@/lib/connection/connectionDoctorSheet";
 import { getDoctorState } from "@/lib/connection/doctorState";
-import { addLog } from "@/lib/logging";
 
 export type DeviceService = "ftp" | "telnet";
 
@@ -38,7 +38,7 @@ export const noteServiceFailure = (service: DeviceService, intent: string | unde
   const key = `${uniqueId}:${service}`;
   if (shownFor.has(key)) return;
   shownFor.add(key);
-  addLog("info", "Setup journey", { step: "service-unavailable", service });
+  logSetupJourney("info", "Setup journey", { step: "service-unavailable", service });
   openConnectionDoctor(service === "ftp" ? "file-access-off" : "menu-access-off");
 };
 

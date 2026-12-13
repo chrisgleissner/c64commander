@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { withDiagnosticsTraceOverrideSync } from "@/lib/diagnostics/diagnosticsOverlayState";
 import { addLog } from "@/lib/logging";
 import type { NativeNetworkStatus, NativeNetworkTransport } from "@/lib/native/deviceDiscovery";
 
@@ -45,7 +46,8 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   const previousTransport = getPhoneNetworkTransport();
   const transport = status.transport ?? "unknown";
   lastStatus = { online: status.online !== false, supported: status.supported === true, transport };
-  if (!known || transport !== previousTransport) addLog("info", "Setup journey", { step: "phone-network", transport });
+  if (!known || transport !== previousTransport)
+    withDiagnosticsTraceOverrideSync(() => addLog("info", "Setup journey", { step: "phone-network", transport }));
   const nowOffline = isOffline(lastStatus);
   if (!known || wasOffline === nowOffline) return;
   const edge: NetworkEdge = nowOffline ? "offline" : "online";
