@@ -50,8 +50,8 @@ const SERVICE_ITEMS: Record<RepairService, string> = {
 const ENABLED = "Enabled";
 const PORT_CHECK_ATTEMPTS = 3;
 const DEFAULT_PORT_CHECK_RETRY_DELAY_MS = 1000;
-// An Ultimate 64 Elite (3.15a) opened its FTP and Telnet listeners 1.90-1.95 s after the PUT that
-// enabled them, in six timed trials, although the item already read back Enabled.
+// The listeners open after the item already reads back Enabled: 1.90-1.95 s after the PUT on an
+// Ultimate 64 Elite (3.15a), 1.44-1.45 s on a C64 Ultimate (1.2.1), FTP and Telnet alike.
 const DEFAULT_PORT_CHECK_START_DELAY_MS = 2500;
 const PORT_CHECK_CONNECT_TIMEOUT_MS = 3000;
 const REPAIR_INTENT: InteractionIntent = "user";
