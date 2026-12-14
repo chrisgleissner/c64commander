@@ -79,6 +79,17 @@ export class RomDependentSongRefused extends Error {
  * ones (for example JiffyDOS), or a character ROM that is not, match no measured configuration, so the
  * lowest grade of the four lanes is used instead.
  */
+/** The stored images stay the same arrays while unchanged, so each is hashed once rather than per tune. */
+const romDigests = new WeakMap<Uint8Array, string>();
+const romSha256 = (bytes: Uint8Array): string => {
+  let digest = romDigests.get(bytes);
+  if (digest === undefined) {
+    digest = sha256Hex(bytes);
+    romDigests.set(bytes, digest);
+  }
+  return digest;
+};
+
 export const resolveActiveRomLane = (
   engine: SidEmulationEngine,
   roms: RomDependencyRoms,
@@ -89,10 +100,10 @@ export const resolveActiveRomLane = (
   if (roms.kernal === undefined || roms.basic === undefined) {
     return { kind: "lane", lane: `${family}None`, approximate };
   }
-  const authentic = sha256Hex(roms.kernal) === reference.kernal && sha256Hex(roms.basic) === reference.basic;
+  const authentic = romSha256(roms.kernal) === reference.kernal && romSha256(roms.basic) === reference.basic;
   if (!authentic) return { kind: "lowest" };
   if (!roms.chargen) return { kind: "lane", lane: `${family}KernalBasic`, approximate };
-  return sha256Hex(roms.chargen) === reference.chargen ? { kind: "reference" } : { kind: "lowest" };
+  return romSha256(roms.chargen) === reference.chargen ? { kind: "reference" } : { kind: "lowest" };
 };
 
 /** The grade that applies in `active`, and the lane it was read from. */

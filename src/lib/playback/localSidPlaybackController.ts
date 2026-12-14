@@ -7,7 +7,13 @@
  */
 
 import { tuneChangeGapTracker } from "./tuneChangeGap";
-import type { LocalSidEngine, LocalSidPlayCallbacks, LocalSidPlayResult, LocalSidStats } from "./localSidEngine";
+import type {
+  LocalSidEngine,
+  LocalSidPlayCallbacks,
+  LocalSidPlayResult,
+  LocalSidStats,
+  TuneTransition,
+} from "./localSidEngine";
 import { localSidPlaybackSupported } from "./localSidSupport";
 import { traceLocalSid } from "./localSidTrace";
 import { addLog } from "@/lib/logging";
@@ -131,7 +137,12 @@ export class LocalSidPlaybackController {
     file: SidByteSource,
     songIndex: number,
     callbacks: LocalSidPlayCallbacks = {},
-    options?: { prerenderKey?: string; durationSeconds?: number; outgoingEndsAtSeconds?: number },
+    options?: {
+      prerenderKey?: string;
+      durationSeconds?: number;
+      outgoingEndsAtSeconds?: number;
+      transition?: TuneTransition;
+    },
   ): Promise<LocalSidPlayResult> {
     const engine = await this.ensureEngine();
     // Timed separately from the engine open: opening measures 23-48 ms on a
@@ -154,6 +165,7 @@ export class LocalSidPlaybackController {
       callbacks,
       options?.prerenderKey,
       options?.outgoingEndsAtSeconds,
+      options?.transition,
     );
     traceLocalSid("engine-play-returned", {
       ms: Math.round(performance.now() - readStartedAt),
@@ -212,6 +224,11 @@ export class LocalSidPlaybackController {
    */
   warmLeadIn(key: string, sidBytes: ArrayBuffer, songIndex: number, seconds: number): void {
     this.withEngine("lead-in", (engine) => engine.warmLeadIn(key, sidBytes, songIndex, seconds));
+  }
+
+  /** Drop lead-ins, queued or rendering, for every tune but `neighbours`, so theirs start at once. */
+  supersedeWarms(neighbours: readonly string[]): void {
+    this.withEngine("lead-in", (engine) => engine.supersedeWarms(neighbours));
   }
 
   /** Position playback is waiting for the renderer to reach, or null. Drives the "catching up" state. */

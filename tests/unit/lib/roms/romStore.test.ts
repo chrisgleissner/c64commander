@@ -58,6 +58,22 @@ describe("romStore", () => {
     localStorage.clear();
   });
 
+  it("decodes the stored images once while they are unchanged, and again once they change", () => {
+    store("kernal", kernal());
+    store("basic", basic());
+    const first = loadStoredRoms();
+
+    expect(loadStoredRoms()).toBe(first);
+    expect(hasCompleteRomSet()).toBe(true);
+
+    store("chargen", chargen());
+    const changed = loadStoredRoms();
+    expect(changed).not.toBe(first);
+    expect(changed.chargen).toEqual(chargen());
+    clearStoredRoms();
+    expect(loadStoredRoms()).toEqual({});
+  });
+
   it("round-trips both images", () => {
     store("kernal", kernal());
     store("basic", basic());

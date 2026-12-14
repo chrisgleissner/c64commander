@@ -202,7 +202,7 @@ const keypadSoftKeysBlock = (variantId: string): GuideBlock => {
     items: [
       {
         key: keys.leftSoft,
-        action: `The bar says ${joinWords([keys.backWord, "Exit", "Done", keys.closeWord])}. Leaves the current dialog, field, group or page. In Remote Input it gives the keypad back to your C64.`,
+        action: `The bar says ${joinWords([keys.backWord, "Done", keys.closeWord, "Leave app"])}. Leaves the current dialog, field, group or page. On the first page you opened it says Leave app, because there it puts the app in the background. In Remote Input it gives the keypad back to your C64.`,
       },
       {
         key: keys.center,
@@ -216,7 +216,49 @@ const keypadSoftKeysBlock = (variantId: string): GuideBlock => {
   };
 };
 
-export const keypadChapter = ({ variantId, appMode }: GuideContext): GuideChapter => {
+const phoneKeysBlock = (sidPlayer: boolean): GuideBlock => ({
+  kind: "keys",
+  heading: "Your phone's keys",
+  phonePicture: true,
+  items: [
+    {
+      key: "Top-left soft key",
+      phoneKeys: ["softLeft"],
+      action: "Back: leaves the dialog, field, group or page you are in",
+    },
+    {
+      key: "Top-right soft key",
+      phoneKeys: ["softRight"],
+      action: "Menu: the selected item's menu, or the Quick menu; in a text field it deletes the last character",
+    },
+    {
+      key: "Arrow keys",
+      phoneKeys: ["up", "down", "left", "right"],
+      action: "Up and Down move through the page; Left and Right adjust sliders and tabs",
+    },
+    { key: "Middle key", phoneKeys: ["ok"], action: "OK: opens or presses the selected control" },
+    {
+      key: "Green and red keys",
+      phoneKeys: ["call", "end"],
+      action: "The phone's own call and power keys; this app does not use them",
+    },
+    {
+      key: "F1 and F3",
+      phoneKeys: ["f1", "f3"],
+      action: sidPlayer
+        ? "Play/Pause and Next tune"
+        : "Play/Pause and Next tune, unless Settings gives them another job",
+    },
+    { key: "C=", phoneKeys: ["commodore"], action: "The phone's Home screen; the app keeps running" },
+    {
+      key: "Number keys, `*` and `#`",
+      phoneKeys: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "star", "0", "hash"],
+      action: "The shortcuts below, and letters in a text field",
+    },
+  ],
+});
+
+export const keypadChapter = ({ variantId, appMode, keypadPhone }: GuideContext): GuideChapter => {
   const keypad = isKeypadEdition(variantId);
   const sidPlayer = appMode === "sid-player";
   return {
@@ -231,6 +273,7 @@ export const keypadChapter = ({ variantId, appMode }: GuideContext): GuideChapte
           ? "Every control can be reached with the keys alone. A bar along the bottom names what Back, OK and Menu do right now."
           : "With a keypad or keyboard, every control can be reached with keys alone. A bar along the bottom names what Back, OK and Menu do right now.",
       },
+      ...(keypadPhone ? [phoneKeysBlock(sidPlayer)] : []),
       {
         kind: "steps",
         heading: "Move around",
@@ -246,7 +289,7 @@ export const keypadChapter = ({ variantId, appMode }: GuideContext): GuideChapte
             keypadSoftKeysBlock(variantId),
             {
               kind: "text" as const,
-              text: "Android's system file picker uses its own key map: right soft key = Back, left soft key = menu. Press the right soft key again if Back first closes a menu or leaves a folder; repeat until the app returns. C= opens Home and does not cancel the picker.",
+              text: "Android's system file picker uses the soft keys as this app does: left soft key = Back, right soft key = menu. Press the left soft key again if Back first closes a menu or leaves a folder; repeat until the app returns. C= opens Home and does not cancel the picker.",
             },
           ]
         : []),

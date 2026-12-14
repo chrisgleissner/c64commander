@@ -150,7 +150,8 @@
       "method": "beginTransition",
       "serial": 1,
       "seq": 17,
-      "seconds": 4.01
+      "seconds": 4.01,
+      "cut": true
     },
     {
       "t": 4800,

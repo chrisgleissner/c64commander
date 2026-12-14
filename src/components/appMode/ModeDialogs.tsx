@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -72,7 +73,7 @@ export function ModeDialogs() {
   return (
     <>
       <Dialog open={open === "enter"} onOpenChange={(next) => !next && !entering && close()}>
-        <DialogContent data-testid="mode-dialog-enter">
+        <DialogContent data-testid="mode-dialog-enter" {...(entering ? { [BACK_ACTION_ATTR]: "none" } : {})}>
           <DialogHeader>
             <DialogTitle>{MODE_COPY.enter.title}</DialogTitle>
             <DialogDescription className="not-sr-only" data-testid="mode-dialog-enter-body">

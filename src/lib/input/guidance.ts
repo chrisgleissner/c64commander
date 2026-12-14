@@ -63,12 +63,24 @@ export interface GuidanceState {
   readonly breadcrumb: readonly string[];
   /** True when the ring is at the top level (no parent scope to ascend to). */
   readonly atRoot: boolean;
+  /** True when Back at the top level would send the app to the background rather than return to a page. */
+  readonly backLeavesApp: boolean;
   /** True when a text field is engaged for editing (Back disengages it first). */
   readonly fieldEngaged: boolean;
   /** True when a dismissible overlay (Select/dialog/menu) is open and owns keys. */
   readonly layerOpen: boolean;
+  /** True when any overlay is on screen, including one the ring has no layer for; Back closes it first. */
+  readonly overlayOpen?: boolean;
+  /** What Back does on the surface the keys are on, as that surface declares it; wins over the rules below it. */
+  readonly backAction?: BackAction | null;
+  /** True when Back closes an open notification: one with a close button, and no overlay above it. */
+  readonly toastOpen?: boolean;
+  /** False on the first route of the session, where Back at the top of a page has no page to return to. */
+  readonly previousRoute?: boolean;
   /** True when the current item or scope exposes a context/overflow menu. */
   readonly hasMenu: boolean;
+  /** True when the right soft key opens the Quick menu wherever the item has no menu of its own. */
+  readonly quickMenu?: boolean;
   /** True when a T9 text field with text has focus, where the right soft key deletes. */
   readonly fieldDeletes: boolean;
   /**
@@ -85,8 +97,8 @@ export interface GuidanceLabels {
   readonly visible: boolean;
   /** Breadcrumb segments, capped to {@link MAX_BREADCRUMB_SEGMENTS} (tail kept). */
   readonly breadcrumb: readonly string[];
-  /** Left soft key — Back / Exit / Close / Done depending on the back chain. */
-  readonly left: string;
+  /** Left soft key — Back / Close / Done / Cancel depending on the back chain, or null where Back does nothing. */
+  readonly left: string | null;
   /** Center / OK key — Open / Edit / Select / Toggle / Adjust / Press, or null. */
   readonly center: string | null;
   /** Right soft key — "Delete" in a T9 field with text, "Menu" when a context menu exists, else hidden (null). */
@@ -127,6 +139,20 @@ export const OK_KEY_WORDS: readonly string[] = [
 
 /** What OK reads on a control of no kind the table above names, so the key never shows without a word. */
 const GENERIC_CENTER_LABEL = "Press";
+const FIELD_DONE_WORD = "Done";
+const CANCEL_WORD = "Cancel";
+const LEAVE_APP_WORD = "Leave app";
+const LAYER_SELECT_WORD = "Select";
+
+/** Set on a surface to say what Back does there, so the left word of the key bar is never a guess. */
+export const BACK_ACTION_ATTR = "data-back-action";
+
+export type BackAction = "back" | "cancel" | "done" | "none";
+
+const BACK_ACTIONS: readonly string[] = ["back", "cancel", "done", "none"];
+
+export const parseBackAction = (value: string | null | undefined): BackAction | null =>
+  value !== null && value !== undefined && BACK_ACTIONS.includes(value) ? (value as BackAction) : null;
 
 /** Set on a control whose OK-key label is a verb of its own, such as a seek bar that Left/Right moves. */
 export const CENTER_VERB_ATTR = "data-key-nav-verb";
@@ -200,33 +226,63 @@ export const resolveSoftKeyMenuPanelLabels = (
 /** A context menu the ring can open for the current item / scope on `openMenu`. */
 export const CONTEXT_MENU_SELECTOR = '[data-key-nav-menu],[aria-haspopup="menu"],[aria-haspopup="true"]';
 
+const longest = (words: readonly string[]) =>
+  words.reduce((widest, word) => (word.length > widest.length ? word : widest));
+
+/** The longest word each soft key and OK can show, to size the key bar for. */
+export const widestGuidanceWords = (): { left: string; center: string; right: string } => {
+  const words = getKeyLabels();
+  return {
+    left: longest([words.backWord, words.closeWord, FIELD_DONE_WORD, CANCEL_WORD, LEAVE_APP_WORD]),
+    center: longest([...OK_KEY_WORDS, LAYER_SELECT_WORD, FIELD_DONE_WORD, GENERIC_CENTER_LABEL]),
+    right: longest([words.menuWord, words.deleteWord]),
+  };
+};
+
+const wordForBackAction = (action: BackAction, words: ReturnType<typeof getKeyLabels>): string | null => {
+  if (action === "back") return words.backWord;
+  if (action === "cancel") return CANCEL_WORD;
+  if (action === "done") return FIELD_DONE_WORD;
+  return null;
+};
+
+const resolveLeftWord = (state: GuidanceState, words: ReturnType<typeof getKeyLabels>): string | null => {
+  if (state.layerOpen || state.toastOpen) return words.closeWord;
+  if (state.backAction) return wordForBackAction(state.backAction, words);
+  if (state.fieldEngaged) return FIELD_DONE_WORD;
+  if (state.overlayOpen) return words.closeWord;
+  if (state.atRoot && state.backLeavesApp) return LEAVE_APP_WORD;
+  if (state.atRoot && state.previousRoute === false) return null;
+  return words.backWord;
+};
+
 /**
  * PURE: derive the soft-key labels + breadcrumb from a {@link GuidanceState}.
  *
  * The back-chain order (CONFIRMED DECISION 2) drives the left/center labels:
- * an open overlay → Close/Select; an engaged field → Done; a nested scope →
- * Exit (ascend); otherwise Back at the page root.
+ * an open ring layer or a closable notification → Close; what a surface declares with
+ * {@link BACK_ACTION_ATTR}; an engaged field → Done; an open overlay → Close; at the top of the
+ * session's first page, where Back sends the app to the background → Leave app, or no word where
+ * there is no previous route either; otherwise Back, inside a card as at the top of a page.
+ * "Exit" read as leaving the app when the key only left a card.
  */
 export const resolveGuidanceLabels = (state: GuidanceState): GuidanceLabels => {
   const visible = state.enabled && state.modality === "key-navigation";
   const breadcrumb = state.breadcrumb.slice(-MAX_BREADCRUMB_SEGMENTS);
 
   const words = getKeyLabels();
-  let left: string;
-  if (state.layerOpen) left = words.closeWord;
-  else if (state.fieldEngaged) left = "Done";
-  else if (!state.atRoot) left = "Exit";
-  else left = words.backWord;
+  const left = resolveLeftWord(state, words);
 
   let center: string | null;
-  if (state.layerOpen) center = "Select";
-  else if (state.fieldEngaged) center = "Done";
+  if (state.layerOpen) center = LAYER_SELECT_WORD;
+  else if (state.fieldEngaged) center = FIELD_DONE_WORD;
   else if (!state.hasCurrent || state.currentKind === "status") center = null;
   else center = state.centerVerb || CENTER_LABEL_BY_KIND[state.currentKind] || GENERIC_CENTER_LABEL;
 
   let right: string | null = null;
   if (state.fieldDeletes) right = words.deleteWord;
   else if (state.hasMenu) right = words.menuWord;
+  else if (state.quickMenu && !state.layerOpen && !state.fieldEngaged) right = words.menuWord;
   const shortcut = state.gameModeShortcut ? "Game Mode" : null;
 
   return { visible, breadcrumb, left, center, right, shortcut };

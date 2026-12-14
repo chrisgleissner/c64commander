@@ -132,6 +132,10 @@ it("keeps every user message free of technical words", () => {
 // Captured from CapacitorHttp on a Pixel 4 (Android API 37) on 2026-12-13, as c64api wraps them.
 const ANDROID_REFUSED = "Failed to fetch (Failed to connect to /192.168.1.13:81)";
 const ANDROID_ABSENT_HOST = "Failed to fetch (Failed to connect to /192.168.1.251:80)";
+// The same failure for a C64 saved by name, captured on the same Pixel 4 on 2026-12-14.
+const ANDROID_REFUSED_BY_NAME = "Failed to fetch (Failed to connect to c64u/192.168.1.146:81)";
+const ANDROID_CONNECT_TIMEOUT_BY_NAME =
+  "Failed to fetch (failed to connect to c64u/10.255.255.1 (port 80) from /192.168.1.166 (port 40422) after 3000ms)";
 const ANDROID_CONNECT_TIMEOUT =
   "Failed to fetch (failed to connect to /10.255.255.1 (port 80) from /192.168.1.166 (port 40422) after 3000ms)";
 
@@ -160,6 +164,12 @@ describe("normalizeTransportError on Android connect failures", () => {
 
   it("does not claim refused for a connect failure whose duration is unknown", () => {
     expect(normalizeTransportError(ANDROID_REFUSED).class).toBe("no-route");
+  });
+
+  it("classifies a connect failure to a C64 saved by name the same way as one saved by address", () => {
+    expect(normalizeTransportError(ANDROID_REFUSED_BY_NAME, { durationMs: 139 }).class).toBe("refused");
+    expect(normalizeTransportError(ANDROID_REFUSED_BY_NAME, { durationMs: 2311 }).class).toBe("no-route");
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT_BY_NAME, { durationMs: 10 }).class).toBe("timeout");
   });
 
   it("classifies a native connect timeout as timeout whatever its duration", () => {

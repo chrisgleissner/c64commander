@@ -59,6 +59,7 @@ import {
   OPEN_OVERLAY_ANCESTOR_SELECTOR,
 } from "@/lib/input/eventTargets";
 import { hasSectionScopeIn, SECTION_SCOPE_SELECTOR } from "@/lib/input/discovery";
+import { closeNewestToast, handBackToDeclaringElement } from "@/lib/input/backDeclaration";
 import { isDeviceBackKey } from "@/lib/input/keyEvent";
 import { holdsRingOnLoadingPage } from "@/lib/input/pageLoadingStop";
 import { DefaultStopFollower } from "@/lib/input/defaultStopFollower";
@@ -505,16 +506,12 @@ export const FocusNavigationProvider = ({
       // Error toasts persist until closed (ERROR_POLICY §4) and render outside the keypad ring, so
       // Back closes the newest one through its own close button; an open dialog wins. The Pixel 4
       // hardware Back key arrives as {key:"Escape",code:"",keyCode:0}, matching no "back" binding.
-      if ((action === "back" || isDeviceBackButton) && !isAnyOverlayOpen()) {
-        const closeButton = document.querySelector<HTMLElement>(
-          '[data-testid="app-toast"][data-state="open"] [data-testid="app-toast-close"]',
-        );
-        if (closeButton) {
-          closeButton.click();
-          event.preventDefault();
-          return;
-        }
+      const isBackKey = action === "back" || action === "softLeft" || isDeviceBackButton;
+      if (isBackKey && !isAnyOverlayOpen() && closeNewestToast()) {
+        event.preventDefault();
+        return;
       }
+      if ((isBackKey || action === "escape") && handBackToDeclaringElement(event)) return;
       // A field row in a dialog: OK edits its input, and OK in the input returns to the row.
       if (isActivation(action) && toggleFieldFrameEditing(event.target)) {
         followDialogFocus();
@@ -824,7 +821,7 @@ export const FocusNavigationProvider = ({
   return (
     <FocusNavigationContext.Provider value={value}>
       {children}
-      <KeypadGuidanceBar />
+      <KeypadGuidanceBar quickMenu={Boolean(shortcuts?.openQuickMenu)} />
     </FocusNavigationContext.Provider>
   );
 };

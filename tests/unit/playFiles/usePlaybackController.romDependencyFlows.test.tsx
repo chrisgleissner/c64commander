@@ -579,7 +579,7 @@ describe("songs that need the C64 ROMs: starts, questions, repeats and moves", (
         await result.current.playItem(playlist[0], { playlistIndex: 0 });
       });
 
-      await waitFor(() => expect(controller.warmLeadIn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(controller.warmLeadIn).toHaveBeenCalledTimes(2));
       expect(controller.warmLeadIn).toHaveBeenCalledWith(
         expect.stringContaining("c"),
         expect.any(ArrayBuffer),
@@ -606,7 +606,7 @@ describe("songs that need the C64 ROMs: starts, questions, repeats and moves", (
         await result.current.playItem(playlist[0], { playlistIndex: 0 });
       });
 
-      await waitFor(() => expect(controller.warmLeadIn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(controller.warmLeadIn).toHaveBeenCalledTimes(2));
       expect(controller.warmLeadIn).toHaveBeenCalledWith(
         expect.stringContaining("b"),
         expect.any(ArrayBuffer),

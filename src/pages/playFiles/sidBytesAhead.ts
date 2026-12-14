@@ -11,6 +11,7 @@ import { addErrorLog, addLog } from "@/lib/logging";
 import type { LocalSidPlaybackController } from "@/lib/playback/localSidPlaybackController";
 import { tryFetchUltimateSidBlob, type PlayRequest } from "@/lib/playback/playbackRouter";
 import { buildRenderedTuneKey } from "@/lib/playback/renderedTuneCache";
+import { traceLocalSid } from "@/lib/playback/localSidTrace";
 import { toEngineTuneIndex } from "@/lib/playback/sidTuneIndex";
 import type { PlaylistItem } from "@/pages/playFiles/types";
 
@@ -31,6 +32,13 @@ import type { PlaylistItem } from "@/pages/playFiles/types";
  * megabytes.
  */
 export const LEAD_IN_SECONDS = 15;
+
+/**
+ * The opening warmed first, for both neighbours, before either is warmed to {@link LEAD_IN_SECONDS}. On the
+ * keypad phone fifteen seconds took 3.6 s to render, so a Next pressed in a tune's first five seconds
+ * started cold; three are ready in under a second each and still start the tune from memory.
+ */
+export const QUICK_LEAD_IN_SECONDS = 3;
 
 /**
  * The md5-fallback duration lookup is per-subsong (HVSC durations are indexed
@@ -93,10 +101,19 @@ export const warmNeighbouringLeadIns = async (
   prefetchedBytes?: (item: PlaylistItem) => Blob | null,
   passedOver?: (sidBytes: Uint8Array, songNr: number | undefined) => Promise<boolean>,
 ) => {
+  const warmed: {
+    key: string;
+    tuneIndex: number;
+    file: { arrayBuffer: () => Promise<ArrayBuffer> };
+    bytes: ArrayBuffer;
+  }[] = [];
   for (const step of [1, -1]) {
     for (let hops = 1; hops <= MAX_PASSED_OVER + 1; hops += 1) {
       const neighbour = playlist[index + step * hops];
-      if (!neighbour) break;
+      if (!neighbour) {
+        traceLocalSid("warm-no-neighbour", { index, step, hops, length: playlist.length });
+        break;
+      }
       // HVSC entries carry no bytes until they are played — resolving one reads from the on-device
       // library, which is local and cheap. Anything still without a file after that is coming over
       // the network, and is left alone rather than fetched on a guess.
@@ -115,12 +132,18 @@ export const warmNeighbouringLeadIns = async (
           )?.request ?? neighbour.request);
       const file: { arrayBuffer: () => Promise<ArrayBuffer> } | undefined =
         resolved.file ?? prefetchedBytes?.(neighbour) ?? undefined;
-      if (!file) break;
+      if (!file) {
+        traceLocalSid("warm-no-bytes", { item: neighbour.id });
+        break;
+      }
       try {
         const bytes = await file.arrayBuffer();
-        if (await passedOver?.(new Uint8Array(bytes), resolved.songNr)) continue;
+        if (await passedOver?.(new Uint8Array(bytes), resolved.songNr)) {
+          traceLocalSid("warm-passed-over", { item: neighbour.id });
+          continue;
+        }
         const tuneIndex = toEngineTuneIndex(resolved.songNr);
-        controller.warmLeadIn(buildRenderedTuneKey(neighbour.id, tuneIndex), bytes, tuneIndex, LEAD_IN_SECONDS);
+        warmed.push({ key: buildRenderedTuneKey(neighbour.id, tuneIndex), tuneIndex, file, bytes });
       } catch (error) {
         // A track that cannot be read now is simply not warmed; it will be read when it is played.
         addLog("debug", "Lead-in warm skipped", {
@@ -130,6 +153,19 @@ export const warmNeighbouringLeadIns = async (
         });
       }
       break;
+    }
+  }
+  controller.supersedeWarms(warmed.map(({ key }) => key));
+  for (const { key, tuneIndex, bytes } of warmed) controller.warmLeadIn(key, bytes, tuneIndex, QUICK_LEAD_IN_SECONDS);
+  for (const { key, tuneIndex, file } of warmed) {
+    try {
+      controller.warmLeadIn(key, await file.arrayBuffer(), tuneIndex, LEAD_IN_SECONDS);
+    } catch (error) {
+      addLog("debug", "Lead-in warm skipped", {
+        service: "local-sid",
+        key,
+        error: (error as Error)?.message ?? String(error),
+      });
     }
   }
 };

@@ -58,6 +58,7 @@ vi.mock("@/lib/deviceInteraction/deviceInteractionManager", async (importOrigina
 import { readServiceState, repairServices, type RepairApi } from "@/lib/connection/deviceServiceRepair";
 import { savePersistConfigToFlash } from "@/lib/config/appSettings";
 import {
+  CONFIG_FLASH_SAVE_QUIET_MS,
   __resetConfigFlashPersistence,
   hasUnsavedConfigChanges,
   noteConfigWriteForFlash,
@@ -408,12 +409,40 @@ describe("repairServices", () => {
     expect(calls.indexOf(`write ${TELNET_ITEM}=Enabled`)).toBeGreaterThan(calls.indexOf("save"));
   });
 
+  it("runs the same repair for another C64 on that C64, instead of answering it with the running one", async () => {
+    const { api, state } = createFakeApi();
+    const first = repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+    state.host = "192.168.7.99";
+    const second = repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(second).not.toBe(first);
+    await first;
+    await expect(second).resolves.toEqual({ ok: true, saved: true });
+  });
+
   it("allows a new repair once the previous one finished", async () => {
     const { api } = createFakeApi();
     await repairServices(api, { enable: ["telnet"], persist: false, uniqueId: null, ...retryNow });
     await repairServices(api, { enable: ["telnet"], persist: false, uniqueId: null, ...retryNow });
 
     expect(recordedCalls().filter((call) => call.startsWith("write"))).toHaveLength(2);
+  });
+
+  it("logs a telnet port check that cannot disconnect with its stack, and still finishes the repair", async () => {
+    hoisted.telnetDisconnect.mockRejectedValueOnce(new Error("socket already closed"));
+    const { api } = createFakeApi();
+
+    const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: null, ...retryNow });
+
+    expect(result).toMatchObject({ ok: true });
+    expect(hoisted.addLog).toHaveBeenCalledWith(
+      "warn",
+      "Connection setup: telnet port check could not disconnect",
+      expect.objectContaining({
+        error: "socket already closed",
+        stack: expect.stringContaining("socket already closed"),
+      }),
+    );
   });
 
   it("logs each step without the password or the host, and logs failures at warn", async () => {
@@ -534,5 +563,51 @@ describe("repairServices and settings the user did not ask to keep", () => {
     expect(result).toEqual({ ok: true, saved: true });
     expect(saveCalls()).toEqual(["save"]);
     expect(hasUnsavedConfigChanges()).toBe(false);
+  });
+
+  it("holds an automatic save armed before the repair, so the repair's own save is the only one", async () => {
+    vi.useFakeTimers();
+    try {
+      savePersistConfigToFlash(true);
+      const automaticSave = vi.fn(async () => undefined);
+      noteConfigWritten(automaticSave);
+      const { api } = createFakeApi();
+      const slowRead = api.getConfigItem.bind(api);
+      api.getConfigItem = async (...args: Parameters<RepairApi["getConfigItem"]>) => {
+        await new Promise((resolve) => setTimeout(resolve, CONFIG_FLASH_SAVE_QUIET_MS * 2));
+        return slowRead(...args);
+      };
+
+      const repair = repairServices(api, { enable: ["ftp"], persist: true, uniqueId: null, ...retryNow });
+      await vi.advanceTimersByTimeAsync(CONFIG_FLASH_SAVE_QUIET_MS * 4);
+      const result = await repair;
+      await vi.advanceTimersByTimeAsync(CONFIG_FLASH_SAVE_QUIET_MS * 4);
+
+      expect(result).toEqual({ ok: true, saved: true });
+      expect(saveCalls()).toEqual(["save"]);
+      expect(automaticSave).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets a held automatic save go out after a repair that did not save", async () => {
+    vi.useFakeTimers();
+    try {
+      savePersistConfigToFlash(true);
+      const automaticSave = vi.fn(async () => undefined);
+      noteConfigWritten(automaticSave);
+      const { api } = createFakeApi();
+
+      await Promise.all([
+        repairServices(api, { enable: ["ftp"], persist: false, uniqueId: null, ...retryNow }),
+        vi.advanceTimersByTimeAsync(CONFIG_FLASH_SAVE_QUIET_MS * 4),
+      ]);
+      await vi.advanceTimersByTimeAsync(CONFIG_FLASH_SAVE_QUIET_MS * 2);
+
+      expect(automaticSave).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

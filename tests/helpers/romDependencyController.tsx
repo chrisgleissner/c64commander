@@ -80,6 +80,7 @@ export const fakeController = () => {
     getStats: vi.fn(() => null),
     dispose: vi.fn(),
     warmLeadIn: vi.fn(),
+    supersedeWarms: vi.fn(),
     prerender: vi.fn(),
     isActive: vi.fn(() => active),
   };

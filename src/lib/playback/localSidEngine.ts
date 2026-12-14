@@ -61,6 +61,7 @@ import { clearLocalAudioHealth, reportLocalAudioHealth } from "@/lib/streams/loc
 import { notifyPlaybackActivityChanged } from "./playbackActivitySignal";
 import type { PendingSeekState } from "./pendingSeekStatus";
 import { SEEK_COST_FLOOR_MS_PER_SECOND, seekAckTimeoutMs } from "./workerSeekCost";
+import { PendingLeadIns } from "./pendingLeadIns";
 import { traceLocalSid } from "./localSidTrace";
 import { localSidPlaybackSupported } from "./localSidSupport";
 
@@ -74,6 +75,12 @@ import { localSidPlaybackSupported } from "./localSidSupport";
 const CROSSFADE_TAIL_BUDGET_SECONDS = 4;
 /** How long a track change with the crossfade off takes to silence the outgoing tune: a declick, not a fade. */
 export const CUT_DECLICK_MS = 10;
+
+/**
+ * Why a tune is starting. Only the playlist moving on by itself crossfades. A listener who skips wants
+ * the next tune now: a 1.5 s crossfade made Next feel like it took two seconds to work.
+ */
+export type TuneTransition = "playlist-advance" | "listener-change";
 /** A Web Audio sink is closed this long after its declick has finished, so the fade is heard whole. */
 const CUT_CLOSE_MARGIN_MS = 30;
 import { playbackSidEmulation, prerenderSecondsFor, RenderedTuneCache, type RenderedTune } from "./renderedTuneCache";
@@ -424,7 +431,7 @@ export class LocalSidEngine {
   /** The cache key of the tune being opened, re-applied after the teardown that clears it. */
   private pendingCacheKey: string | null = null;
   /** Lead-ins waiting for the renderer to be free, so they never displace the current tune's. */
-  private readonly pendingWarms = new Map<string, { sidBytes: ArrayBuffer; songIndex: number; seconds: number }>();
+  private readonly pendingWarms = new PendingLeadIns();
   /**
    * The pre-render's own worker — a separate thread from playback, because
    * sharing one starved playback into silence (see `ensurePrerenderWorker`).
@@ -760,6 +767,7 @@ export class LocalSidEngine {
     cacheKey?: string,
     /** Where the tune playing now ends, when this play is the playlist moving on: it plays on to there. */
     outgoingEndsAtSeconds?: number,
+    transition: TuneTransition = "listener-change",
   ): Promise<LocalSidPlayResult> {
     // A new track instance, so anything still in flight for the previous one can be told apart from
     // this one's work. A stall recovery re-opens the same tune and counts as a new instance too:
@@ -792,7 +800,7 @@ export class LocalSidEngine {
     // so a retry has something left to open with.
     const retryBytes = sidBytes.slice(0);
     try {
-      return await this.openTuneOnce(sidBytes, songIndex, callbacks, outgoingEndsAtSeconds);
+      return await this.openTuneOnce(sidBytes, songIndex, callbacks, outgoingEndsAtSeconds, transition);
     } catch (error) {
       // An open that times out is nearly always transient: the device was busy — often finishing
       // the seek this tune replaced, or emulating for a worker that has been told to stop but has
@@ -810,7 +818,7 @@ export class LocalSidEngine {
       });
       this.openRetryInFlight = true;
       try {
-        return await this.openTuneOnce(retryBytes, songIndex, callbacks);
+        return await this.openTuneOnce(retryBytes, songIndex, callbacks, undefined, transition);
       } finally {
         this.openRetryInFlight = false;
       }
@@ -823,6 +831,7 @@ export class LocalSidEngine {
     songIndex: number,
     callbacks: LocalSidPlayCallbacks = {},
     outgoingEndsAtSeconds?: number,
+    transition: TuneTransition = "listener-change",
   ): Promise<LocalSidPlayResult> {
     // A seek still running cannot be called off, and this `open` would queue behind all of it (8.8 s
     // after a pause on a Pixel 4; past the 15 s open timeout after scrub-then-skip), so start on a fresh
@@ -837,7 +846,7 @@ export class LocalSidEngine {
     await this.load();
     // A switchover ALWAYS starts from silence unless the listener has asked for a crossfade. Zero (the default) is a
     // hard cut, and so is leaving a paused tune: faded out, it came back and held the next tune in a paused track.
-    const crossfadeMs = this.paused ? 0 : loadPlaybackCrossfadeMs();
+    const crossfadeMs = this.paused || transition !== "playlist-advance" ? 0 : loadPlaybackCrossfadeMs();
     this.pendingCrossfadeMs = crossfadeMs;
     this.stopPlayback({ crossfadeMs, declick: !this.paused, playOutToSeconds: outgoingEndsAtSeconds });
     this.callbacks = callbacks;
@@ -1991,14 +2000,15 @@ export class LocalSidEngine {
    * the problem is worth.
    */
   warmLeadIn(key: string, sidBytes: ArrayBuffer, songIndex: number, seconds: number): void {
-    if (this.renderCache.has(key) || seconds <= 0) return;
+    if (seconds <= 0 || this.renderCache.coveredSeconds(key) >= seconds) return;
     // No ROM guard, for the reason given on `prerender`.
     const roms = toRendererRoms(loadStoredRoms());
     // One at a time on this thread, but never behind the playing tune's render — that is the point of
     // having a second thread. A warm still in flight is left alone rather than cancelled: the listener
     // is more likely to skip forwards, which is warmed first.
+    traceLocalSid("warm-requested", { key, queued: this.warmKey !== null });
     if (this.warmKey !== null) {
-      this.pendingWarms.set(key, { sidBytes, songIndex, seconds });
+      this.pendingWarms.add({ key, sidBytes, songIndex, seconds });
       return;
     }
     this.warmId += 1;
@@ -2024,11 +2034,23 @@ export class LocalSidEngine {
 
   /** Start the next queued lead-in, now that the warm thread is free. */
   private drainPendingWarms(): void {
-    const next = this.pendingWarms.entries().next();
-    if (next.done) return;
-    const [key, request] = next.value;
-    this.pendingWarms.delete(key);
-    this.warmLeadIn(key, request.sidBytes, request.songIndex, request.seconds);
+    const request = this.pendingWarms.take();
+    if (request) this.warmLeadIn(request.key, request.sidBytes, request.songIndex, request.seconds);
+  }
+
+  /**
+   * Drop lead-ins, queued or rendering, for every tune but `neighbours`. Queued in order, the warms a skip
+   * asked for waited behind those of the tunes before it: 3.7 s on the keypad phone for one neighbour's
+   * opening that could no longer be reached, while the next tune's was not started. The next request on
+   * the lead-in renderer stops a render it supersedes.
+   */
+  supersedeWarms(neighbours: readonly string[]): void {
+    this.pendingWarms.retainOnly(neighbours);
+    if (this.warmKey === null || neighbours.includes(this.warmKey)) return;
+    traceLocalSid("warm-superseded", { key: this.warmKey });
+    this.warmKey = null;
+    this.releaseIfUnused(this.warmPcm.reset());
+    this.drainPendingWarms();
   }
 
   /** The lead-in renderer, created on first use. Its failures never affect playback. */
@@ -2139,8 +2161,10 @@ export class LocalSidEngine {
       const key = this.warmKey;
       const pcm = this.warmPcm.finish();
       this.warmKey = null;
-      if (pcm.length === 0) this.releaseIfUnused(pcm);
-      if (pcm.length > 0) {
+      // A longer render of the same tune, a whole one or a longer lead-in, may have landed meanwhile.
+      const kept = pcm.length > 0 && this.renderCache.coveredSeconds(key) < message.seconds;
+      if (!kept) this.releaseIfUnused(pcm);
+      if (kept) {
         // Always a partial: it is only the opening, so running off its end has to hand over to live
         // rendering rather than end the tune.
         this.renderCache.set(key, {
@@ -2151,6 +2175,7 @@ export class LocalSidEngine {
           channels: message.channels,
           durationSeconds: message.seconds,
         });
+        traceLocalSid("warm-done", { key, seconds: message.seconds });
         addLog("debug", "Local SID lead-in warmed", {
           service: "local-sid",
           key,
@@ -2368,7 +2393,7 @@ export class LocalSidEngine {
       this.crossfadeOut = outgoing;
       this.crossfadeSeconds = keepMs / 1000;
       if (playsOut) outgoing.beginCrossfadeTailPlayout(playOut, declickMs / 1000);
-      else outgoing.beginCrossfadeTailPlayout(CROSSFADE_TAIL_BUDGET_SECONDS + this.crossfadeSeconds);
+      else outgoing.beginCrossfadeTailPlayout(CROSSFADE_TAIL_BUDGET_SECONDS + this.crossfadeSeconds, 0, declickMs > 0);
       if (playsOut) beginLocalPlayOut(playOut);
       this.playOutHandedOver = playsOut;
       traceLocalSid("crossfade-tail-playout", { fadeMs: keepMs, playOutSeconds: playsOut ? playOut : 0 });

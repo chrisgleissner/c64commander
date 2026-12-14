@@ -12,6 +12,7 @@ import {
   CROSSFADE_START_MARGIN_MS,
   crossfadeLeadMs,
   deferralToTuneEndMs,
+  tuneTransitionFor,
 } from "@/pages/playFiles/crossfadeLead";
 
 describe("the crossfade lead", () => {
@@ -50,5 +51,16 @@ describe("the crossfade lead", () => {
     expect(deferralToTuneEndMs(false, 116_000, 120_000)).toBe(120_000);
     expect(deferralToTuneEndMs(true, 116_000, 120_000)).toBeNull();
     expect(deferralToTuneEndMs(false, 120_000, 120_000)).toBeNull();
+  });
+});
+
+describe("tuneTransitionFor", () => {
+  it("crossfades only when the playlist moves on by itself", () => {
+    expect(tuneTransitionFor("auto")).toBe("playlist-advance");
+  });
+
+  it("cuts over at once when the listener skips or picks a tune", () => {
+    expect(tuneTransitionFor(undefined)).toBe("listener-change");
+    expect(tuneTransitionFor("user")).toBe("listener-change");
   });
 });

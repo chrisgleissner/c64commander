@@ -126,7 +126,7 @@ export const playlistChapter = ({ variantId }: GuideContext): GuideChapter => ({
     {
       kind: "text",
       text: isKeypadEdition(variantId)
-        ? "In Android's picker, right soft key = Back and left = menu, opposite to this app. Press right to cancel files, folders or .cfg imports. Back may first close a menu or leave a folder; repeat until the app returns."
+        ? "In Android's picker the soft keys work as they do here: left soft key = Back, right = menu. Press left to cancel files, folders or .cfg imports. Back may first close a menu or leave a folder; repeat until the app returns."
         : "In Android's system file or folder picker, use Android Back to cancel without choosing anything. Back may first close a menu or leave a folder; press it again to return to the app.",
     },
     {

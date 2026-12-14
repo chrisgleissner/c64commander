@@ -2457,6 +2457,7 @@ export class C64API {
       this.request<{ errors: string[] }>("/v1/configs:load_from_flash", { method: "PUT", ...options }),
     );
     this.assertConfigWriteAccepted(response, { category: "flash-load" });
+    notePersistedToFlash();
     markConfigStoreReplaced(ledgerBaseUrl);
     return response;
   }

@@ -1,3 +1,4 @@
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import { useHvscArchiveSize } from "@/lib/hvsc/hvscArchiveSize";
 import {
   AppSheet,
@@ -99,7 +100,7 @@ export const HvscPreparationSheet = ({
         onOpenChange(nextOpen);
       }}
     >
-      <AppSheetContent data-testid="hvsc-preparation-sheet">
+      <AppSheetContent data-testid="hvsc-preparation-sheet" {...(isInProgress ? { [BACK_ACTION_ATTR]: "none" } : {})}>
         <AppSheetHeader hideClose={isInProgress}>
           <AppSheetTitle>{awaitingConsent ? COLLECTION_CONSENT_COPY.title : "Preparing HVSC library"}</AppSheetTitle>
           <AppSheetDescription>

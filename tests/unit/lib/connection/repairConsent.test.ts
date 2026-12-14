@@ -83,14 +83,14 @@ describe("repairConsent", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it("treats unreadable storage as not-asked and logs a warning", () => {
+  it("treats unreadable storage as not-asked and logs a warning with the stack", () => {
     localStorage.setItem("c64u_repair_consent", "{not json");
 
     expect(getRepairConsent("U-1")).toBe("not-asked");
     expect(addLog).toHaveBeenCalledWith(
       "warn",
       expect.any(String),
-      expect.objectContaining({ error: expect.any(String) }),
+      expect.objectContaining({ error: expect.any(String), stack: expect.stringContaining("SyntaxError") }),
     );
   });
 

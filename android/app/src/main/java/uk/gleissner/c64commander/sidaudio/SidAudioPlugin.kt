@@ -79,6 +79,8 @@ class SidAudioPlugin : Plugin() {
 
     override fun ringMs(): Double = pipeline.stats().jitterBufferMs
 
+    override fun cutTrack() = pipeline.cutTrack()
+
     override fun underruns(): Int = pipeline.stats().underruns
   }
 
@@ -273,7 +275,13 @@ class SidAudioPlugin : Plugin() {
   fun beginTransition(call: PluginCall) {
     val serial = call.serial() ?: return
     val seq = call.seq() ?: return
-    feed.beginTransition(serial, seq, call.getDouble("seconds") ?: 0.0, call.getDouble("playOutDeclickSeconds") ?: 0.0)
+    feed.beginTransition(
+        serial,
+        seq,
+        call.getDouble("seconds") ?: 0.0,
+        call.getDouble("playOutDeclickSeconds") ?: 0.0,
+        call.getBoolean("cut", false) ?: false,
+    )
     call.resolve(JSObject())
   }
 

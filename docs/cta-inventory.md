@@ -51,13 +51,13 @@ listener delivers it as an Escape keydown with no key code at the focused
 element. Android key codes are never bound as DOM key codes, where 17, 18, 20
 and 82 mean Ctrl, Alt, Caps Lock and R.
 
-A keypad handset may report its keys differently. Measured on one: the left and
-right soft keys arrive as Android `MENU` and `BACK` (Linux scan codes 139 and
-158), OK as `ENTER`, and the F1 / F3 row as Linux `KEY_F21` / `KEY_F23`, which
-Android has no key code for, so the WebView delivers `{ key: "Unidentified",
-code: "F21" }`. The native shell swaps such soft keys back when they come from a
-physical device with a D-pad: the left one is dispatched as Back and the right
-one forwarded as `SoftRight`. The keypad profile binds `F21` and `F23` by code.
+A keypad handset may report its keys differently. Measured on one: the top-left
+soft key arrives as Android `BACK` (Linux scan code 158) and the top-right one as
+`MENU` (scan code 139), OK as `ENTER`, and the F1 / F3 row as Linux `KEY_F21` /
+`KEY_F23`, which Android has no key code for, so the WebView delivers
+`{ key: "Unidentified", code: "F21" }`. `BACK` stays Android Back. A `MENU` with
+scan code 139 from a physical device with a D-pad is forwarded as `SoftRight`, so
+it also deletes in a text field. The keypad profile binds `F21` and `F23` by code.
 
 | Physical key          | Android keycode                     | Semantic action    | Behaviour in app                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------- | ----------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,7 +69,7 @@ one forwarded as `SoftRight`. The keypad profile binds `F21` and `F23` by code.
 | **Back / Clear**      | `BACK` 4                            | `back`             | **"Back goes out":** dismiss overlay → leave field → ascend group → finally the previous route, or, on the first route of the session, send the app to the background as Android's own Back does. Works with `keypad_input_enabled` off too.                                                                                                                                                                                             |
 | **Call / Send**       | `CALL` 5                            | `activate`         | Primary activate of the focused leaf.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Menu**              | `MENU` 82                           | `openMenu`         | Right soft-key "Menu": the focused control's own context menu, else the **Quick Menu** (jump-to-page / Game Mode / Diagnostics / Switch device). A card or other group has no menu of its own, even when a row inside it does.                                                                                                                                                                                                           |
-| **Left soft key**     | `SOFTLEFT` 1                        | `softLeft`         | Follows the Back chain (Back/Exit/Close/Done). Inside an open dialog, sheet or the tour it closes it, as Back does. Forwarded by the native shell.                                                                                                                                                                                                                                                                                       |
+| **Left soft key**     | `SOFTLEFT` 1                        | `softLeft`         | Follows the Back chain (Back/Close/Done/Cancel, or Leave app on the session's first page on Android, where Back puts the app in the background; no word on the first page elsewhere, where Back does nothing). While a closable notification is open and no overlay is, it closes the newest notification. Inside an open dialog, sheet or the tour it closes it, as Back does, unless the surface declares otherwise with `data-back-action` (`back`, `cancel`, `done` or `none`). Forwarded by the native shell.                                                                                                                                                                                                                                                                                       |
 | **Right soft key**    | `SOFTRIGHT` 2                       | `softRight`        | Same as Menu. In a text field that holds text, **deletes the last character** (T9 editions; the guidance bar labels it Delete). Forwarded by the native shell.                                                                                                                                                                                                                                                                           |
 | **1–9**               | `KEYCODE_1..9` 8–16                 | `digit1`–`digit9`  | In a text field: T9 entry. In a "View all" list with a letter rail: **jump to a letter** (see that overlay below). Outside a field: **jump to tab 1–6** (Home/Play/Disks/Config/Settings/Docs); **7 opens Search**, on its own listener so it survives `keypad_input_enabled = off`; **8 pauses or resumes** the machine and **9 resets** it (after a confirmation). 8, 9, 0, ✱, # and Call ignore key repeat.                           |
 | **0**                 | `KEYCODE_0` 7                       | `digit0`           | In a text field: T9 entry. Outside a field: **enter Game Mode** (starts the remembered Watch/Listen and opens the sheet ready to play). Inside the Remote Input sheet it is a joystick direction, which the open-overlay exclusion keeps this shortcut away from.                                                                                                                                                                        |
@@ -93,7 +93,7 @@ F1 is the neutral `function1` action (see the F1 row).
   clears it the same frame.
 - **Guidance bar:** a fixed bar above the TabBar (at the screen edge while a
   dialog or sheet hides the TabBar) showing the breadcrumb plus the contextual
-  soft-key labels — left = Back/Exit, center = Open/Select/Adjust/Activate, or
+  soft-key labels — left = Back/Close/Done/Cancel/Leave app, or empty where Back does nothing, center = Open/Select/Adjust/Activate, or
   Expand/Collapse on a control with `aria-expanded` (by control kind; on a card
   whose only control is its header, by that control), right = Menu only where the focused control has a menu of its
   own. The breadcrumb names the selected control by its accessible name, or by a

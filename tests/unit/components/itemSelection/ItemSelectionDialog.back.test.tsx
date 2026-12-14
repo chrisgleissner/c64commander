@@ -105,4 +105,16 @@ describe("ItemSelectionDialog Back key", () => {
     expect(navigator.navigateUp).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
+
+  it("declares that Back goes up a folder while the browser is in a sub-folder, so the key bar says Back", async () => {
+    await openBrowserAt("/music/Games");
+
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-back-action", "back");
+  });
+
+  it("declares nothing at the source root, where Back closes the browser and the key bar says Close", async () => {
+    await openBrowserAt("/music");
+
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("data-back-action");
+  });
 });

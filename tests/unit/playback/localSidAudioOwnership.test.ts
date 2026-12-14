@@ -194,8 +194,8 @@ describe("crossfade is opt-in", () => {
         audioSinkFactory: makeAudioSink as never,
       });
 
-      await engine.play(new ArrayBuffer(8), 0);
-      await engine.play(new ArrayBuffer(8), 1);
+      await engine.play(new ArrayBuffer(8), 0, {}, undefined, undefined, "playlist-advance");
+      await engine.play(new ArrayBuffer(8), 1, {}, undefined, undefined, "playlist-advance");
 
       // The outgoing tune keeps playing from JS, with a budget larger than the fade: it has to cover
       // opening the next tune as well, or the listener hears silence in the middle of the change.
@@ -283,8 +283,7 @@ describe("crossfade is opt-in", () => {
     await engine.play(new ArrayBuffer(8), 0);
     await engine.play(new ArrayBuffer(8), 1);
 
-    expect(playouts).toHaveLength(1);
-    expect(playouts[0]).toHaveLength(1);
+    expect(playouts).toEqual([[4.01, 0, true]]);
   });
 
   it("measures what is left of the outgoing tune from its position, within the tail budget", () => {

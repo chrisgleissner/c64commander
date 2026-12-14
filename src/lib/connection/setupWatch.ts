@@ -27,6 +27,9 @@ export type SetupWatchDeps = {
 
 export type SetupWatch = { stop: () => void; active: boolean };
 
+/** A password challenge means the C64 is back; the watch has no password, the connect that follows does. */
+const c64Answered = (probe: ProbeInfoResult): boolean => probe.ok || probe.restOutcome === "auth";
+
 /**
  * Watches for the C64 to come online while a setup card is open, so the user can switch the setting
  * on at the C64 and simply look back at the phone. One request at a time: the next is scheduled only
@@ -60,7 +63,7 @@ export const startSetupWatch = (options: {
     if (!host) return (await deps.discover()) > 0;
     ticks += 1;
     if (deps.relocate && deps.canDiscover && ticks % ticksPerSearch === 0) return deps.relocate();
-    return (await deps.probe(host)).ok;
+    return c64Answered(await deps.probe(host));
   };
 
   const tick = async () => {

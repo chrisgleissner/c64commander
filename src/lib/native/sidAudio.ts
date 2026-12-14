@@ -111,12 +111,16 @@ export interface SidAudioPlugin {
   fade(options: { serial: number; seq: number; target: number; ms: number }): Promise<void>;
   fadeIn(options: { serial: number; seq: number; ms: number }): Promise<void>;
   resetSilence(options: { serial: number }): Promise<void>;
-  /** `playOutDeclickSeconds` above zero: the tune ends by itself, `seconds` from the playhead; see `LocalAudioFeed`. */
+  /**
+   * `playOutDeclickSeconds` above zero: the tune ends by itself, `seconds` from the playhead. `cut`: a listener's
+   * skip, so the next tune cuts the track's own buffer instead of queuing behind it. See `LocalAudioFeed`.
+   */
   beginTransition(options: {
     serial: number;
     seq: number;
     seconds: number;
     playOutDeclickSeconds?: number;
+    cut?: boolean;
   }): Promise<void>;
   takeTail(options: { serial: number; seq: number; tailId: number; maxSeconds: number }): Promise<void>;
   adoptTail(options: { serial: number; seq: number; tailId: number; seconds: number }): Promise<void>;

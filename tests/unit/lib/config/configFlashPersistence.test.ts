@@ -29,6 +29,8 @@ import { savePersistConfigToFlash } from "@/lib/config/appSettings";
 import {
   CONFIG_FLASH_SAVE_QUIET_MS,
   __resetConfigFlashPersistence,
+  flashSaveWouldAlsoKeep,
+  holdArmedConfigSave,
   hasUnsavedConfigChanges,
   noteConfigWritten,
   notePersistedToFlash,
@@ -220,5 +222,52 @@ describe("configFlashPersistence", () => {
 
     expect(mocks.saveConfig).not.toHaveBeenCalled();
     expect(hasUnsavedConfigChanges()).toBe(false);
+  });
+
+  describe("flashSaveWouldAlsoKeep", () => {
+    it("names temporary changes on the C64 they were made on", () => {
+      noteConfigWritten(() => mocks.saveConfig());
+      expect(flashSaveWouldAlsoKeep()).toBe("temporary-changes");
+    });
+
+    it("does not name another C64's temporary changes once the app has switched devices", () => {
+      noteConfigWritten(() => mocks.saveConfig());
+      mocks.getActiveBaseUrl.mockReturnValue("http://u64");
+      expect(flashSaveWouldAlsoKeep()).toBeNull();
+    });
+
+    it("names nothing once flash holds everything again", () => {
+      noteConfigWritten(() => mocks.saveConfig());
+      notePersistedToFlash();
+      expect(flashSaveWouldAlsoKeep()).toBeNull();
+    });
+  });
+
+  describe("holdArmedConfigSave", () => {
+    it("keeps an armed save from going out while held, and lets it out once released", async () => {
+      savePersistConfigToFlash(true);
+      noteConfigWritten(() => mocks.saveConfig());
+      const release = holdArmedConfigSave();
+      noteConfigWritten(() => mocks.saveConfig());
+      await settle();
+      expect(mocks.saveConfig).not.toHaveBeenCalled();
+
+      release();
+      release();
+      await settle();
+      expect(mocks.saveConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not let a save out on release while a playback override is still on the device", async () => {
+      savePersistConfigToFlash(true);
+      noteConfigWritten(() => mocks.saveConfig());
+      const release = holdArmedConfigSave();
+      noteTransientConfigWritten();
+
+      release();
+      await settle();
+
+      expect(mocks.saveConfig).not.toHaveBeenCalled();
+    });
   });
 });

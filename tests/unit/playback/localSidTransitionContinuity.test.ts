@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CROSSFADE_MS_MAX } from "@/lib/config/appSettings";
-import { CUT_DECLICK_MS, LocalSidEngine } from "@/lib/playback/localSidEngine";
+import { CUT_DECLICK_MS, LocalSidEngine, type TuneTransition } from "@/lib/playback/localSidEngine";
 import { createNativeLocalSidSink, type NativeLocalAudioBackend } from "@/lib/playback/localSidNativeSink";
 
 /**
@@ -186,8 +186,14 @@ const settle = async (turns = 60, ms = 4000) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
-const playSettled = async (engine: LocalSidEngine, songIndex: number, cacheKey?: string, ms = 2000) => {
-  const started = engine.play(new ArrayBuffer(8), songIndex, {}, cacheKey);
+const playSettled = async (
+  engine: LocalSidEngine,
+  songIndex: number,
+  cacheKey?: string,
+  ms = 2000,
+  transition: TuneTransition = "playlist-advance",
+) => {
+  const started = engine.play(new ArrayBuffer(8), songIndex, {}, cacheKey, undefined, transition);
   await settle(60, ms);
   await started;
   await settle(60, ms);
@@ -280,6 +286,30 @@ describe("one continuous stream of samples across a track change", () => {
     expect(change.some((e) => e.method === "close" && e.serial === outgoing)).toBe(false);
   });
 
+  it("hands a listener's skip over with the 10 ms declick, not the crossfade the playlist uses", async () => {
+    localStorage.setItem("c64u_playback_crossfade_ms", "1500");
+    const { backend, transcript } = createRecordingFeed();
+    const engine = buildEngine(backend);
+    await playSettled(engine, 0);
+    const changeAt = transcript.length;
+
+    await playSettled(engine, 1, undefined, 2000, "listener-change");
+
+    const change = transcript.slice(changeAt);
+    const incoming = change.find((e) => e.method === "openSession")!.serial;
+    expect(change.find((e) => e.method === "adoptTail")).toMatchObject({
+      serial: incoming,
+      seconds: CUT_DECLICK_MS / 1000,
+    });
+    expect(change.some((e) => e.method === "fadeIn" && e.serial === incoming && e.ms === 1500)).toBe(false);
+    expect(change.find((e) => e.method === "beginTransition")).toMatchObject({ cut: true });
+  });
+
+  it("lets the playlist's own crossfade play the outgoing tune out instead of cutting it", async () => {
+    const { transcript, changeAt } = await crossfadeScenario(1500, true);
+    expect(transcript.slice(changeAt).find((e) => e.method === "beginTransition")!.cut).toBeUndefined();
+  });
+
   it("starts the next tune from its warmed opening before the slow open has finished", async () => {
     const { transcript, changeAt } = await crossfadeScenario(1500, true);
     const change = transcript.slice(changeAt);
@@ -353,6 +383,7 @@ describe("one continuous stream of samples across a track change", () => {
     expect(change.find((e) => e.method === "beginTransition")).toMatchObject({
       serial: outgoing,
       seconds: 4 + CUT_DECLICK_MS / 1000,
+      cut: true,
     });
     expect(change.some((e) => e.method === "close" && e.serial === outgoing)).toBe(false);
     expect(change.findIndex((e) => e.method === "release" && e.serial === outgoing)).toBeGreaterThan(-1);
@@ -377,6 +408,7 @@ describe("one continuous stream of samples across a track change", () => {
     const outgoing = transcript.find((e) => e.method === "openSession")!.serial;
     const transition = change.find((e) => e.method === "beginTransition")!;
     expect(transition).toMatchObject({ serial: outgoing, playOutDeclickSeconds: CUT_DECLICK_MS / 1000 });
+    expect(transition.cut).toBeUndefined();
     expect(transition.seconds as number).toBeCloseTo(2.4, 1);
     expect(methodsOf(change, ["takeTail", "release", "adoptTail"])).toHaveLength(3);
     checkGolden("cut-play-out", { sampleRate: RATE, fadeMs: CUT_DECLICK_MS, transcript });

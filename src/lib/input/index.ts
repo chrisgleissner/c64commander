@@ -79,12 +79,15 @@ export {
 export type { FocusDescriptor, ExplicitRegistration, FocusDiscoveryEngineOptions } from "./focusDiscovery";
 export { FocusDiscoveryEngine } from "./focusDiscovery";
 
-export type { FocusKind, GuidanceState, GuidanceLabels } from "./guidance";
+export type { BackAction, FocusKind, GuidanceState, GuidanceLabels } from "./guidance";
 export {
+  BACK_ACTION_ATTR,
+  parseBackAction,
   CENTER_VERB_ATTR,
   CONTEXT_MENU_SELECTOR,
   MAX_BREADCRUMB_SEGMENTS,
   resolveGuidanceLabels,
+  widestGuidanceWords,
   classifyFocusKind,
   accessibleLabelFor,
   guidanceLabelFor,

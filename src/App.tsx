@@ -24,7 +24,7 @@ import { TabBar } from "@/components/TabBar";
 import { ConnectionController } from "@/components/ConnectionController";
 import { AvMirrorGovernorDriver } from "@/components/streams/AvMirrorGovernorDriver";
 import { LocalSidModelDriver } from "@/components/playback/LocalSidModelDriver";
-import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
+import { LazyDemoModeInterstitial } from "@/components/lazyDemoModeInterstitial";
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
 import { LazyConnectionHelpHost } from "@/components/connection/lazyConnectionHelp";
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
@@ -372,7 +372,7 @@ const AppRoutes = () => {
             <ModeDialogs />
             <NotificationPermissionMoment />
             <ConnectionController />
-            <DemoModeInterstitial />
+            <LazyDemoModeInterstitial />
             <DeviceDiscoveryInterstitial />
             <LazyConnectionHelpHost />
             <DeviceAuthChallengeDialog />

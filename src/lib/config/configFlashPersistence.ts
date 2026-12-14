@@ -54,15 +54,25 @@ let saver: ConfigFlashSaver | null = null;
 
 let quietTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave = false;
-/** A user setting reached the device since flash last held everything, whether or not the app saves it. */
-let editedSinceFlash = false;
+/** The C64 a user setting reached since its flash last held everything, whether or not the app saves it. */
+let editedSinceFlashOn: string | null = null;
 /** A playback volume or mute override is on the device and has not been undone yet. */
 let transientHeld = false;
 let saveInFlight: Promise<boolean> | null = null;
+/** Work that saves flash itself is running, so an armed save waits for it instead of saving twice. */
+let saveHolds = 0;
 
 const clearQuietTimer = () => {
   if (quietTimer) clearTimeout(quietTimer);
   quietTimer = null;
+};
+
+const armQuietTimer = () => {
+  clearQuietTimer();
+  if (saveHolds > 0) return;
+  quietTimer = setTimeout(() => {
+    void onQuiet();
+  }, CONFIG_FLASH_SAVE_QUIET_MS);
 };
 
 /**
@@ -80,7 +90,7 @@ export const saveConfigToFlashNow = async (): Promise<boolean> => {
     try {
       await save();
       pendingSave = false;
-      editedSinceFlash = false;
+      editedSinceFlashOn = null;
       updateHasChanges(getActiveBaseUrl(), false);
       return true;
     } catch (error) {
@@ -120,13 +130,10 @@ const onQuiet = async () => {
  */
 export const noteConfigWritten = (save: ConfigFlashSaver): void => {
   saver = save;
-  editedSinceFlash = true;
+  editedSinceFlashOn = getActiveBaseUrl();
   if (!loadPersistConfigToFlash()) return;
   pendingSave = true;
-  clearQuietTimer();
-  quietTimer = setTimeout(() => {
-    void onQuiet();
-  }, CONFIG_FLASH_SAVE_QUIET_MS);
+  armQuietTimer();
 };
 
 /**
@@ -160,10 +167,7 @@ export const noteTransientConfigWriteSettled = (): void => {
     clearQuietTimer();
     return;
   }
-  clearQuietTimer();
-  quietTimer = setTimeout(() => {
-    void onQuiet();
-  }, CONFIG_FLASH_SAVE_QUIET_MS);
+  armQuietTimer();
 };
 
 /**
@@ -174,8 +178,24 @@ export const noteTransientConfigWriteSettled = (): void => {
  */
 export const notePersistedToFlash = (): void => {
   pendingSave = false;
-  editedSinceFlash = false;
+  editedSinceFlashOn = null;
   clearQuietTimer();
+};
+
+/**
+ * Holds an armed save while the caller does work that saves flash by itself, such as a repair.
+ * The returned release re-arms the save when the work did not save after all.
+ */
+export const holdArmedConfigSave = (): (() => void) => {
+  saveHolds += 1;
+  clearQuietTimer();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    saveHolds -= 1;
+    if (saveHolds === 0 && pendingSave && !transientHeld) armQuietTimer();
+  };
 };
 
 export type ConfigWriteFlashOptions = {
@@ -213,7 +233,8 @@ export const hasUnsavedConfigChanges = (): boolean => pendingSave;
  */
 export const flashSaveWouldAlsoKeep = (): "playback-override" | "temporary-changes" | null => {
   if (transientHeld) return "playback-override";
-  if (editedSinceFlash && !loadPersistConfigToFlash()) return "temporary-changes";
+  const editedHere = editedSinceFlashOn !== null && editedSinceFlashOn === getActiveBaseUrl();
+  if (editedHere && !loadPersistConfigToFlash()) return "temporary-changes";
   return null;
 };
 
@@ -221,8 +242,9 @@ export const flashSaveWouldAlsoKeep = (): "playback-override" | "temporary-chang
 export const __resetConfigFlashPersistence = (saveForTests: ConfigFlashSaver | null = null): void => {
   clearQuietTimer();
   pendingSave = false;
-  editedSinceFlash = false;
+  editedSinceFlashOn = null;
   transientHeld = false;
   saveInFlight = null;
+  saveHolds = 0;
   saver = saveForTests;
 };

@@ -96,6 +96,43 @@ describe("ConnectionHelpAutomation", () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
   });
 
+  const watchThenStop = (watchedMs = 0) => {
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    mocks.situation = "c64-off-or-moved";
+    mocks.useSetupWatch.mockImplementation(() => true);
+    const view = render(<ConnectionHelpAutomation />);
+    vi.advanceTimersByTime(watchedMs);
+    mocks.useSetupWatch.mockImplementation(() => false);
+    view.rerender(<ConnectionHelpAutomation />);
+    return view;
+  };
+  const connectAfter = (view: ReturnType<typeof render>, ms: number) => {
+    vi.advanceTimersByTime(ms);
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U } };
+    mocks.situation = "all-good";
+    view.rerender(<ConnectionHelpAutomation />);
+  };
+
+  it("says it found the C64 when the connect that follows the watch's find lands a few seconds later", () => {
+    vi.useFakeTimers();
+    try {
+      connectAfter(watchThenStop(5 * 60_000), 8_000);
+      expect(mocks.toast).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing for a connection made long after the watch gave up", () => {
+    vi.useFakeTimers();
+    try {
+      connectAfter(watchThenStop(), 60 * 60_000);
+      expect(mocks.toast).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing when a C64 connects without the app having watched for it", () => {
     mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
     const { rerender } = render(<ConnectionHelpAutomation />);

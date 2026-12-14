@@ -769,6 +769,24 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(getConnectionHelpState().manualHost).toBeNull();
     });
 
+    it("forgets the typed host when a background reconnect closes the dialog", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500" });
+      const view = renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
+
+      connectionState = { state: "REAL_CONNECTED" };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBeNull());
+    });
+
     it("offers the setup hint from the start of the very first search", async () => {
       scanning();
       renderDialog();

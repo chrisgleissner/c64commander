@@ -25,6 +25,7 @@ import {
   AppSheetTitle,
 } from "@/components/ui/app-surface";
 import { FileOriginIcon } from "@/components/FileOriginIcon";
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import { cn } from "@/lib/utils";
 import { reportUserError } from "@/lib/uiErrors";
 import { canPickDocuments } from "@/lib/native/folderPicker";
@@ -34,7 +35,7 @@ import { SOURCE_LABELS } from "@/lib/sourceNavigation/sourceTerms";
 import type { AddItemsProgressState } from "./AddItemsProgressOverlay";
 import { useSourceNavigator } from "@/lib/sourceNavigation/useSourceNavigator";
 import { useRefreshAfterFileAccessRepair } from "@/components/itemSelection/useRefreshAfterFileAccessRepair";
-import { ItemSelectionView, type GoUpOnBack } from "./ItemSelectionView";
+import { isAtSourceRoot, ItemSelectionView, type GoUpOnBack } from "./ItemSelectionView";
 import { ItemSelectionSearch } from "./ItemSelectionSearch";
 import { ArchiveSelectionView, archiveResultKey } from "./ArchiveSelectionView";
 import type { ArchiveSearchResult, ArchiveClientConfigInput } from "@/lib/archive/types";
@@ -692,12 +693,14 @@ export const ItemSelectionDialog = ({
    * already chosen to add items and chosen where from, so the source is the useful half.
    */
   const compactHeader = profile === "compact";
+  const backGoesUpAFolder = !isArchiveSource && !isAtSourceRoot(browser.path, source.rootPath);
   return (
     <AppSheet open={open} onOpenChange={onOpenChange}>
       {/* A browser is its list: on the smallest screen it takes the header's height too. */}
       <AppSheetContent
         className="overflow-hidden p-0"
         fullScreen={profile === "compact"}
+        {...(backGoesUpAFolder ? { [BACK_ACTION_ATTR]: "back" } : {})}
         onEscapeKeyDown={(event) => {
           if (goUpOnBackRef.current?.()) event.preventDefault();
         }}

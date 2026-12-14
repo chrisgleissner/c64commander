@@ -64,3 +64,10 @@ export const getKeyLabels = (variantId: string = variant.appId): KeyLabels => {
         : GENERIC_KEY_LABELS;
   return override ? { ...base, ...override } : base;
 };
+
+/**
+ * The keypad edition draws the bar as a phone's soft-key row: each action sits on the side of the
+ * screen its key is on, and a picture of the key row marks the key. The keypad phone's keys carry no
+ * names, so the words Back, OK and Menu on a key cap matched nothing the user could see.
+ */
+export const usesSoftKeyLayout = (variantId: string = variant.appId): boolean => isKeypadEdition(variantId);

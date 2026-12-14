@@ -523,7 +523,7 @@ describe("seeking inside a pre-rendered tune", () => {
     engine.setVolume(0.3);
 
     savePlaybackCrossfadeMs(600);
-    const play = engine.play(new ArrayBuffer(8), 0, {});
+    const play = engine.play(new ArrayBuffer(8), 0, {}, undefined, undefined, "playlist-advance");
     worker.emit({ type: "ready", moduleLoadMs: 1 });
     await Promise.resolve();
     worker.emit({ type: "opened", id: 1, sampleRate: SAMPLE_RATE, channels: CHANNELS, tuneInfo: {} } as never);

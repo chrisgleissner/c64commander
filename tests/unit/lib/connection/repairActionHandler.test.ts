@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   closeConnectionHelp: vi.fn(),
   setRepairConsent: vi.fn(),
   runHealthCheck: vi.fn(async () => null),
+  addLog: vi.fn(),
   latestResult: null as unknown,
 }));
 vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.repairServices }));
@@ -29,6 +30,10 @@ vi.mock("@/lib/connection/connectionHelpSheet", () => ({
 vi.mock("@/lib/connection/repairConsent", () => ({ setRepairConsent: mocks.setRepairConsent }));
 vi.mock("@/lib/connection/serviceRepairEvents", () => ({ announceServicesRepaired: mocks.announceServicesRepaired }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
+vi.mock("@/lib/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/logging")>()),
+  addLog: mocks.addLog,
+}));
 vi.mock("@/lib/diagnostics/healthCheckEngine", () => ({ runHealthCheck: mocks.runHealthCheck }));
 vi.mock("@/lib/diagnostics/healthCheckState", () => ({
   getHealthCheckStateSnapshot: () => ({ latestResult: mocks.latestResult }),
@@ -41,6 +46,7 @@ import {
   REPAIR_SAVE_FAILED,
   REPAIR_SUCCESS,
   REPAIR_SUCCESS_FILES,
+  REPAIR_SUCCESS_MENU,
 } from "@/lib/connection/connectionHelpActionMessages";
 import { recordNetworkServices, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { handleRepairAction, servicesToEnable } from "@/lib/connection/repairActionHandler";
@@ -85,6 +91,7 @@ describe("handleRepairAction", () => {
       mocks.setRepairConsent,
       mocks.runHealthCheck,
       mocks.announceServicesRepaired,
+      mocks.addLog,
     ].forEach((mock) => mock.mockClear());
     mocks.latestResult = null;
   });
@@ -161,6 +168,23 @@ describe("handleRepairAction", () => {
     mocks.latestResult = { probes: { TELNET: { outcome: "Fail" }, FTP: { outcome: "Success" } } };
     await handleRepairAction("turn-on-menu", "menu-access-off", target());
     expect(mocks.runHealthCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a check after the repair that fails with its stack, and still reports the repair as done", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
+    mocks.latestResult = { probes: { TELNET: { outcome: "Fail" } } };
+    mocks.runHealthCheck.mockRejectedValueOnce(new Error("check crashed"));
+
+    await handleRepairAction("turn-on-menu", "menu-access-off", target());
+
+    await vi.waitFor(() =>
+      expect(mocks.addLog).toHaveBeenCalledWith(
+        "warn",
+        "Health check after repair failed",
+        expect.objectContaining({ error: "check crashed", stack: expect.stringContaining("check crashed") }),
+      ),
+    );
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_SUCCESS_MENU, alwaysVisible: true });
   });
 
   it("does not check again when the last check had no failure for the repaired service", async () => {

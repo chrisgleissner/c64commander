@@ -220,4 +220,65 @@ describe("AddItemsProgressOverlay", () => {
     fireEvent.keyDown(document, { key: "Escape", code: "", keyCode: 0 });
     expect(onCancel).not.toHaveBeenCalled();
   });
+
+  describe("the keys' Back while the overlay is up", () => {
+    const renderOverFocusedPage = (onCancel: () => void, onNavigateBack: () => void) => {
+      render(
+        <FocusNavigationProvider profileId="keypad" onNavigateBack={onNavigateBack}>
+          <section data-section-label="Disks">
+            <button type="button">Page action</button>
+          </section>
+          <AddItemsProgressOverlay progress={buildProgress()} onCancel={onCancel} testId="progress" />
+        </FocusNavigationProvider>,
+      );
+      const pageAction = screen.getByRole("button", { name: "Page action" });
+      pageAction.focus();
+      return pageAction;
+    };
+
+    it("cancels on the device Back key although focus is on the page behind the overlay", () => {
+      const onCancel = vi.fn();
+      const onNavigateBack = vi.fn();
+      const pageAction = renderOverFocusedPage(onCancel, onNavigateBack);
+
+      fireEvent.keyDown(pageAction, { key: "Escape", code: "", keyCode: 0 });
+
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onNavigateBack).not.toHaveBeenCalled();
+    });
+
+    it("cancels on the left soft key although focus is on the page behind the overlay", () => {
+      const onCancel = vi.fn();
+      const onNavigateBack = vi.fn();
+      const pageAction = renderOverFocusedPage(onCancel, onNavigateBack);
+
+      fireEvent.keyDown(pageAction, { key: "SoftLeft", code: "SoftLeft" });
+
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onNavigateBack).not.toHaveBeenCalled();
+    });
+
+    it("cancels on the left soft key while Cancel has focus", () => {
+      const onCancel = vi.fn();
+      renderOverFocusedPage(onCancel, vi.fn());
+      const cancel = screen.getByRole("button", { name: /cancel/i });
+      cancel.focus();
+
+      fireEvent.keyDown(cancel, { key: "SoftLeft", code: "SoftLeft" });
+
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("declares that Back cancels while it has a cancel handler, so the key bar says Cancel", () => {
+    render(<AddItemsProgressOverlay progress={buildProgress()} onCancel={vi.fn()} testId="progress" />);
+
+    expect(screen.getByTestId("progress")).toHaveAttribute("data-back-action", "cancel");
+  });
+
+  it("declares that Back does nothing while it has no cancel handler, so the key bar shows no Back word", () => {
+    render(<AddItemsProgressOverlay progress={buildProgress()} testId="progress" />);
+
+    expect(screen.getByTestId("progress")).toHaveAttribute("data-back-action", "none");
+  });
 });

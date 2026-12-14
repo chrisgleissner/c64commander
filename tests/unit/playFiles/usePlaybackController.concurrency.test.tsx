@@ -9,7 +9,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { USER_TRANSPORT_COALESCE_MS, usePlaybackController } from "@/pages/playFiles/hooks/usePlaybackController";
+import {
+  SKIP_VIEW_DEFER_MAX_MS,
+  USER_TRANSPORT_COALESCE_MS,
+  usePlaybackController,
+} from "@/pages/playFiles/hooks/usePlaybackController";
 import type { PlaylistItem } from "@/pages/playFiles/types";
 import { executePlayPlan } from "@/lib/playback/playbackRouter";
 import { getC64API } from "@/lib/c64api";
@@ -252,6 +256,181 @@ describe("usePlaybackController play transition supersession", () => {
       expect.objectContaining({ path: "/PROGRAMS/track-e.prg" }),
       expect.anything(),
     );
+  });
+
+  it("starts a single Next at once, without waiting for further presses", async () => {
+    vi.useFakeTimers();
+    const firstItem = createPlaylistItem("track-a", "/PROGRAMS/track-a.prg");
+    const secondItem = createPlaylistItem("track-b", "/PROGRAMS/track-b.prg");
+    const thirdItem = createPlaylistItem("track-c", "/PROGRAMS/track-c.prg");
+    const fourthItem = createPlaylistItem("track-d", "/PROGRAMS/track-d.prg");
+    const fifthItem = createPlaylistItem("track-e", "/PROGRAMS/track-e.prg");
+    const playlist = [firstItem, secondItem, thirdItem, fourthItem, fifthItem];
+
+    const { result } = renderHook(() =>
+      usePlaybackController({
+        playlist,
+        setPlaylist: vi.fn(),
+        currentIndex: 0,
+        setCurrentIndex: vi.fn(),
+        isPlaying: true,
+        setIsPlaying: vi.fn(),
+        isPaused: false,
+        setIsPaused: vi.fn(),
+        setIsPlaylistLoading: vi.fn(),
+        playbackTime: useState(() => spiedPlaybackTime({ setElapsedMs: vi.fn(), setPlayedMs: vi.fn() }))[0],
+        durationMs: undefined,
+        setDurationMs: vi.fn(),
+        setCurrentSubsongCount: vi.fn(),
+        setTrackInstanceId: vi.fn(),
+        repeatEnabled: false,
+        localEntriesBySourceId: new Map(),
+        localSourceTreeUris: new Map(),
+        deviceProduct: "C64 Ultimate",
+        ensurePlaybackConnection: vi.fn().mockResolvedValue(undefined),
+        resolveSonglengthDurationMsForPath: vi.fn().mockResolvedValue(null),
+        applySonglengthsToItems: vi.fn().mockImplementation(async (items) => items),
+        restoreVolumeOverrides: vi.fn().mockResolvedValue(undefined),
+        applyAudioMixerUpdates: vi.fn().mockResolvedValue(undefined),
+        buildEnabledSidMuteUpdates: vi.fn().mockReturnValue({}),
+        captureSidMuteSnapshot: vi.fn().mockReturnValue({ volumes: {}, enablement: {} }),
+        snapshotToUpdates: vi.fn().mockReturnValue({}),
+        resolveEnabledSidVolumeItems: vi.fn().mockResolvedValue([]),
+        dispatchVolume: vi.fn(),
+        sidEnablement: {} as never,
+        pauseMuteSnapshotRef: { current: null },
+        pausingFromPauseRef: { current: false },
+        resumingFromPauseRef: { current: false },
+        ensureUnmuted: vi.fn().mockResolvedValue(undefined),
+        playedClockRef: {
+          current: {
+            start: vi.fn(),
+            stop: vi.fn(),
+            pause: vi.fn(),
+            resume: vi.fn(),
+            reset: vi.fn(),
+            current: vi.fn().mockReturnValue(0),
+          },
+        },
+        trackStartedAtRef: { current: null },
+        ...useSoundingTune(),
+        trackInstanceIdRef: { current: 0 },
+        autoAdvanceGuardRef: { current: null },
+        playStartInFlightRef: { current: false },
+        cancelAutoAdvance: vi.fn(),
+        enqueuePlayTransition: vi.fn().mockImplementation(async (task) => task()),
+        durationSeconds: 45,
+        setAutoAdvanceDueAtMs: vi.fn(),
+        trace: (fn: (...args: unknown[]) => unknown) => fn,
+      }),
+    );
+
+    const skip = result.current.handleNext("user");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(vi.mocked(executePlayPlan)).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(USER_TRANSPORT_COALESCE_MS);
+    });
+    await skip;
+    expect(vi.mocked(executePlayPlan)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ path: "/PROGRAMS/track-b.prg" }),
+      expect.anything(),
+    );
+  });
+
+  describe("showing the tune a skip chose", () => {
+    const sidWithoutLength = (id: string): PlaylistItem => ({
+      ...createPlaylistItem(id, `/MUSIC/${id}.sid`),
+      category: "sid",
+      durationMs: undefined,
+    });
+
+    it("waits for a single Next's launch to get under way, but never longer than its bound", async () => {
+      vi.useFakeTimers();
+      const length = createDeferred<number | null>();
+      const setCurrentIndex = vi.fn();
+      const { result } = renderSkipController(
+        [sidWithoutLength("tune-a"), sidWithoutLength("tune-b")],
+        setCurrentIndex,
+        () => ({ resolveSonglengthDurationMsForPath: vi.fn(() => length.promise) }),
+      );
+
+      const skip = result.current.handleNext("user");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(setCurrentIndex).not.toHaveBeenCalledWith(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SKIP_VIEW_DEFER_MAX_MS);
+      });
+      expect(setCurrentIndex).toHaveBeenCalledWith(1);
+
+      length.resolve(null);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(USER_TRANSPORT_COALESCE_MS);
+      });
+      await skip;
+    });
+
+    it("shows a single Next's tune as soon as its launch is under way, before the launch finishes", async () => {
+      vi.useFakeTimers();
+      const launch = createDeferred<undefined>();
+      vi.mocked(executePlayPlan).mockImplementation(() => launch.promise);
+      const setCurrentIndex = vi.fn();
+      const { result } = renderSkipController(
+        [
+          createPlaylistItem("track-a", "/PROGRAMS/track-a.prg"),
+          createPlaylistItem("track-b", "/PROGRAMS/track-b.prg"),
+        ],
+        setCurrentIndex,
+      );
+
+      const skip = result.current.handleNext("user");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+
+      expect(vi.mocked(executePlayPlan)).toHaveBeenCalledTimes(1);
+      expect(setCurrentIndex).toHaveBeenCalledWith(1);
+      launch.resolve(undefined);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(USER_TRANSPORT_COALESCE_MS);
+      });
+      await skip;
+    });
+
+    it("shows at once a press that has to wait for the skip still launching", async () => {
+      vi.useFakeTimers();
+      const length = createDeferred<number | null>();
+      const setCurrentIndex = vi.fn();
+      const { result } = renderSkipController(
+        [sidWithoutLength("tune-a"), sidWithoutLength("tune-b"), sidWithoutLength("tune-c")],
+        setCurrentIndex,
+        () => ({ resolveSonglengthDurationMsForPath: vi.fn(() => length.promise) }),
+      );
+
+      const first = result.current.handleNext("user");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      const second = result.current.handleNext("user");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+
+      expect(setCurrentIndex).toHaveBeenLastCalledWith(2);
+      length.resolve(null);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SKIP_VIEW_DEFER_MAX_MS + USER_TRANSPORT_COALESCE_MS);
+      });
+      await Promise.all([first, second]);
+    });
   });
 
   it("coalesces rapid previous taps into one play of the final target", async () => {

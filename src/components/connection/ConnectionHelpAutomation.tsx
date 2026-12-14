@@ -31,6 +31,9 @@ const SETUP_OFFERS = new Set(["finish-setup"]);
  * offers setup once per C64 and session, watches for a C64 that is being set up, runs repairs, and
  * hosts the dialog that guards settings which would cut the app off.
  */
+/** The connect that follows a find takes a few seconds; a connection long after the watch ended is not its doing. */
+const SETUP_FOUND_TOAST_WINDOW_MS = 30_000;
+
 export function ConnectionHelpAutomation() {
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
@@ -80,15 +83,18 @@ export function ConnectionHelpAutomation() {
   );
   useEffect(() => recordSetupWatching(watching), [watching]);
 
-  const watchedBeforeConnecting = useRef(false);
+  const watch = useRef<{ running: boolean; endedAt: number | null }>({ running: false, endedAt: null });
   useEffect(() => {
+    const seen = watch.current;
     if (!connected) {
-      if (watching) watchedBeforeConnecting.current = true;
+      if (watching) seen.running = true;
+      else if (seen.running) watch.current = { running: false, endedAt: Date.now() };
       return;
     }
-    if (!watchedBeforeConnecting.current) return;
-    watchedBeforeConnecting.current = false;
-    toast({ title: SETUP_FOUND, alwaysVisible: true });
+    const watchedRecently =
+      seen.running || (seen.endedAt !== null && Date.now() - seen.endedAt <= SETUP_FOUND_TOAST_WINDOW_MS);
+    watch.current = { running: false, endedAt: null };
+    if (watchedRecently) toast({ title: SETUP_FOUND, alwaysVisible: true });
   }, [connected, watching]);
 
   return <ConnectionCriticalGuardDialog />;

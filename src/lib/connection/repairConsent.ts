@@ -36,6 +36,7 @@ const readAnswers = (): Record<string, RepairConsent> => {
   } catch (error) {
     addLog("warn", "Repair consent store is unreadable; treating every device as not asked", {
       error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     return {};
   }

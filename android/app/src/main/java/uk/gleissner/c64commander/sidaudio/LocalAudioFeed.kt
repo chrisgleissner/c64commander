@@ -49,6 +49,9 @@ internal interface FeedOutput {
   /** The ring alone: what a [flush] discards. The track's own buffer always plays out. */
   fun ringMs(): Double
 
+  /** Discard the ring and the track's own buffer too, so what is offered next is heard at once. */
+  fun cutTrack()
+
   /** [flush] and say how many frames at [rate] it discarded; the pipeline does both in one step. */
   fun flushRing(rate: Int): Long {
     val frames = (ringMs() * rate / 1000).toLong()
@@ -131,8 +134,11 @@ internal class LocalAudioFeed(
 
   private class Fade(val to: Double, val perFrame: Double)
 
-  /** [playsOut]: the rest of a tune that ends on its own, played whole before the successor's audio, not mixed. */
-  private class Tail(val segments: ArrayDeque<Segment>, var frames: Long, val playsOut: Boolean = false) {
+  /**
+   * [playsOut]: the rest of a tune that ends on its own, played whole before the successor's audio, not mixed.
+   * [cuts]: a listener's skip; the successor drops this tail and cuts the track before its own first audio.
+   */
+  private class Tail(val segments: ArrayDeque<Segment>, var frames: Long, val playsOut: Boolean = false, val cuts: Boolean = false) {
     var frame = 0L
   }
 
@@ -162,6 +168,10 @@ internal class LocalAudioFeed(
     var transitioning = false
     /** The transition was a play-out: what is queued is the rest of the tune, ending on a declick. */
     var playingOut = false
+    /** The transition was a listener's skip: the successor cuts the track instead of fading this tune out. */
+    var cutting = false
+    /** Cut the track before this session's first audio, so nothing of its predecessor is heard after it. */
+    var cutBeforeFirstAudio = false
     var closed = false
     var writtenFrames = 0L
     val history = ArrayDeque<ByteArray>()
@@ -342,16 +352,17 @@ internal class LocalAudioFeed(
    * it from the playhead. The queue is cut there and ramps to silence over that declick, and the
    * successor plays it whole before its own audio instead of mixing it under that audio.
    */
-  fun beginTransition(serial: Int, seq: Long, seconds: Double, playOutDeclickSeconds: Double = 0.0) =
+  fun beginTransition(serial: Int, seq: Long, seconds: Double, playOutDeclickSeconds: Double = 0.0, cut: Boolean = false) =
       ordered(serial, seq, "transition") { session ->
-        startTransition(session, seconds, playOutDeclickSeconds)
+        startTransition(session, seconds, playOutDeclickSeconds, cut)
         true
       }
 
-  private fun startTransition(session: Session, seconds: Double, playOutDeclickSeconds: Double) {
+  private fun startTransition(session: Session, seconds: Double, playOutDeclickSeconds: Double, cut: Boolean) {
     if (session.closed || session.transitioning) return
     session.transitioning = true
     session.playingOut = playOutDeclickSeconds > 0
+    session.cutting = cut && !session.playingOut
     val rate = session.settings.sampleRate
     // The ring, not the track: what the track holds still plays, and recovering it too would play it twice.
     // Flushed now and counted in the same step: read first and flushed later, a block the player wrote
@@ -439,7 +450,7 @@ internal class LocalAudioFeed(
       frames += take
     }
     session.queue.clear()
-    tails[tailId] = Tail(segments, frames, playsOut = session.playingOut)
+    tails[tailId] = Tail(segments, frames, playsOut = session.playingOut, cuts = session.cutting)
     publish(session)
   }
 
@@ -452,6 +463,10 @@ internal class LocalAudioFeed(
   fun adoptTail(serial: Int, seq: Long, tailId: Int, seconds: Double) =
       ordered(serial, seq, "adopt tail") { session ->
         val tail = tails.remove(tailId) ?: return@ordered false
+        if (tail.cuts) {
+          session.cutBeforeFirstAudio = true
+          return@ordered true
+        }
         val available = tail.segments.sumOf { it.frames }
         if (tail.playsOut) {
           if (available > 0L) session.tail = tail
@@ -533,6 +548,10 @@ internal class LocalAudioFeed(
     }
     val frames = buildSlice(session)
     if (frames <= 0) return 0
+    if (session.cutBeforeFirstAudio) {
+      session.cutBeforeFirstAudio = false
+      current.cutTrack()
+    }
     current.offer(scratch, 0, frames * BYTES_PER_FRAME)
     afterWrite(session, frames)
     return 0

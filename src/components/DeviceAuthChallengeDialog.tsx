@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import { useEffect, useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -64,7 +65,7 @@ export function DeviceAuthChallengeDialog() {
         if (!nextOpen && !submitting) cancelAuthChallenge();
       }}
     >
-      <DialogContent surface="confirmation">
+      <DialogContent surface="confirmation" {...(submitting ? { [BACK_ACTION_ATTR]: "none" } : {})}>
         <DialogHeader hideClose>
           <DialogTitle>Network password required</DialogTitle>
           <DialogDescription>

@@ -193,7 +193,7 @@ describe("scrub feedback contract", () => {
     // for positions the listener had already dragged past. Only where the finger is LIFTED matters, so
     // the gesture moves the bar and the release seeks once.
     const { readFileSync } = await import("node:fs");
-    const hook = readFileSync("src/pages/playFiles/hooks/usePlaybackController.ts", "utf8");
+    const hook = readFileSync("src/pages/playFiles/hooks/useLocalSidScrub.ts", "utf8");
     expect(hook).not.toContain("SCRUB_SEEK_INTERVAL_MS");
     expect(hook).not.toContain("runScrubSeek");
     // The release is what seeks, and it still lands exactly where the finger left off.
@@ -213,7 +213,9 @@ describe("scrub feedback contract", () => {
 describe("auto-advance follows a seek", () => {
   it("reschedules from every seek path", async () => {
     const { readFileSync } = await import("node:fs");
-    const hook = readFileSync("src/pages/playFiles/hooks/usePlaybackController.ts", "utf8");
+    const hook = ["usePlaybackController.ts", "useLocalSidScrub.ts"]
+      .map((file) => readFileSync(`src/pages/playFiles/hooks/${file}`, "utf8"))
+      .join("\n");
     expect(hook).toContain("const rescheduleAutoAdvance = useCallback(");
     // Amended: every seek path rebases through one helper, and that helper reschedules. Relative
     // seek (hold) and scrub release both go through it here; the C64 route's landing calls it from

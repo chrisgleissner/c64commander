@@ -9,6 +9,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { SidRadioChip } from "@/pages/playFiles/components/SidRadioChip";
 import type { ActiveStation } from "@/pages/playFiles/hooks/useSidRadio";
 
@@ -159,5 +160,37 @@ describe("SidRadioChip", () => {
     expect(stop).toHaveTextContent("Stop");
     expect(stop).toHaveClass("h-11");
     expect(stop.className).not.toMatch(/\bh-7\b|\bw-7\b/);
+  });
+
+  it("declares that Back finishes with the explanation while it is shown, and not before", () => {
+    render(<SidRadioChip station={songStation} whyThisTune="similar to Commando" onStop={vi.fn()} />);
+    const root = screen.getByTestId("now-playing-source");
+    expect(root).not.toHaveAttribute("data-back-action");
+
+    fireEvent.click(screen.getByTestId("sid-radio-chip-toggle"));
+    expect(root).toHaveAttribute("data-back-action", "done");
+
+    fireEvent.keyDown(screen.getByTestId("sid-radio-chip-toggle"), { key: "Escape" });
+    expect(root).not.toHaveAttribute("data-back-action");
+  });
+
+  it.each([
+    ["the device Back key", { key: "Escape", code: "", keyCode: 0 }],
+    ["the left soft key", { key: "SoftLeft", code: "SoftLeft" }],
+  ])("lets %s close the explanation without the ring leaving the page first", (_name, key) => {
+    const onNavigateBack = vi.fn();
+    render(
+      <FocusNavigationProvider profileId="keypad" onNavigateBack={onNavigateBack}>
+        <SidRadioChip station={songStation} whyThisTune="similar to Commando" onStop={vi.fn()} />
+      </FocusNavigationProvider>,
+    );
+    const toggle = screen.getByTestId("sid-radio-chip-toggle");
+    fireEvent.click(toggle);
+    toggle.focus();
+
+    fireEvent.keyDown(toggle, key);
+
+    expect(screen.queryByTestId("sid-radio-why")).toBeNull();
+    expect(onNavigateBack).not.toHaveBeenCalled();
   });
 });

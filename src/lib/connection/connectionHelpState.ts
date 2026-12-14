@@ -75,7 +75,9 @@ export const recordProbeOutcome = (host: string, outcome: RestProbeOutcome, prod
   update({ probes: { ...state.probes, [probeKey(host)]: { outcome, product } } });
 };
 
-export const recordManualHost = (host: string | null) => update({ manualHost: host });
+export const recordManualHost = (host: string | null) => {
+  if (state.manualHost !== host) update({ manualHost: host });
+};
 
 export const recordDiscoveryResult = (count: number) => {
   if (state.discovery.ran && state.discovery.count === count) return;

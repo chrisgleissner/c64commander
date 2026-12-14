@@ -15,7 +15,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { beginKeyCapture } from "@/lib/input/keyCaptureState";
 import { resolveInputProfile } from "@/lib/input/profiles";
-import { resolveSemanticAction } from "@/lib/input/keyEvent";
+import { isDeviceBackKey, resolveSemanticAction } from "@/lib/input/keyEvent";
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import type { SemanticAction } from "@/lib/input";
 import {
   bindSlot,
@@ -100,12 +101,13 @@ export const GameModeSettingsSection = () => {
       const slot = capturingSlotRef.current;
       if (slot === null) return;
       const action = resolveSemanticAction(resolveInputProfile("keypad"), event);
-      if (!action) return;
-      event.preventDefault();
-      if (action === "back" || action === "escape") {
+      if (isDeviceBackKey(event) || action === "back" || action === "escape" || action === "softLeft") {
+        event.preventDefault();
         setCapturingSlot(null);
         return;
       }
+      if (!action) return;
+      event.preventDefault();
       if (isReservedJoystickAction(action)) {
         setRejection(
           `That key already ${RESERVED_ACTION_ROLE[action] ?? "has a role in Game Mode"}, so it cannot steer.`,
@@ -178,6 +180,7 @@ export const GameModeSettingsSection = () => {
                   variant={capturingSlot === slot ? "default" : "secondary"}
                   data-testid={`settings-joystick-bind-${slot}`}
                   aria-pressed={capturingSlot === slot}
+                  {...(capturingSlot === slot ? { [BACK_ACTION_ATTR]: "cancel" } : {})}
                   onClick={() => {
                     setRejection(null);
                     setCapturingSlot((current) => (current === slot ? null : slot));

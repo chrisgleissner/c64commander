@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { flashSaveWouldAlsoKeep, notePersistedToFlash } from "@/lib/config/configFlashPersistence";
+import { flashSaveWouldAlsoKeep, holdArmedConfigSave, notePersistedToFlash } from "@/lib/config/configFlashPersistence";
 import type { C64API } from "@/lib/c64api";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { stripPortFromDeviceHost } from "@/lib/c64api/hostConfig";
@@ -122,6 +122,7 @@ const checkTelnetPort = async (host: string, port: number): Promise<void> => {
     } catch (error) {
       logSetupJourney("warn", "Connection setup: telnet port check could not disconnect", {
         error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
     }
   }
@@ -131,14 +132,22 @@ type RunningRepair = { key: string; result: Promise<RepairResult> };
 
 let running: RunningRepair | null = null;
 
-const repairKey = (options: RepairOptions) => `${[...options.enable].sort().join(",")}|${options.persist}`;
+const repairKey = (api: RepairApi, options: RepairOptions) =>
+  `${api.getDeviceHost()}|${[...options.enable].sort().join(",")}|${options.persist}`;
 
 /** A second request for the same repair shares the running one; a different repair waits for it to finish. */
 export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
-  const key = repairKey(options);
+  const key = repairKey(api, options);
   if (running?.key === key) return running.result;
   const previous = running?.result;
-  const run = () => runRepair(api, options);
+  const run = async () => {
+    const releaseArmedSave = holdArmedConfigSave();
+    try {
+      return await runRepair(api, options);
+    } finally {
+      releaseArmedSave();
+    }
+  };
   recordRepairing(true);
   const result = (previous ? previous.then(run, run) : run()).finally(() => {
     if (running?.result !== result) return;

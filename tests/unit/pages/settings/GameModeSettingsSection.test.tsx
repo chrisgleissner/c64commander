@@ -7,8 +7,9 @@
  */
 
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { GameModeSettingsSection } from "@/pages/settings/GameModeSettingsSection";
 import { ScreenActivityProvider } from "@/hooks/useScreenActivity";
 import { isCapturingKeyBinding } from "@/lib/input/keyCaptureState";
@@ -98,6 +99,62 @@ describe("GameModeSettingsSection", () => {
 
     expect(screen.getByTestId("settings-joystick-bind-up")).toHaveTextContent("Not set");
     expect(loadCustomBinding()).toEqual({});
+  });
+
+  it("abandons capture on Android's Back key, an Escape that reports no key code", () => {
+    saveJoystickLayout("custom");
+    render(<GameModeSettingsSection />);
+
+    fireEvent.click(screen.getByTestId("settings-joystick-bind-up"));
+    fireEvent.keyDown(window, { key: "Escape", code: "", keyCode: 0 });
+
+    expect(screen.getByTestId("settings-joystick-bind-up")).toHaveTextContent("Not set");
+    expect(screen.queryByTestId("settings-joystick-bind-rejection")).not.toBeInTheDocument();
+    expect(isCapturingKeyBinding()).toBe(false);
+  });
+
+  it("abandons capture on the left soft key instead of rejecting it as a reserved key", () => {
+    saveJoystickLayout("custom");
+    render(<GameModeSettingsSection />);
+
+    fireEvent.click(screen.getByTestId("settings-joystick-bind-up"));
+    fireEvent.keyDown(window, { key: "SoftLeft", code: "SoftLeft" });
+
+    expect(screen.getByTestId("settings-joystick-bind-up")).toHaveTextContent("Not set");
+    expect(screen.queryByTestId("settings-joystick-bind-rejection")).not.toBeInTheDocument();
+  });
+
+  it("declares that Back cancels while a slot is being captured, and only then", () => {
+    saveJoystickLayout("custom");
+    render(<GameModeSettingsSection />);
+    const slot = screen.getByTestId("settings-joystick-bind-up");
+    expect(slot).not.toHaveAttribute("data-back-action");
+
+    fireEvent.click(slot);
+
+    expect(slot).toHaveAttribute("data-back-action", "cancel");
+    expect(screen.getByTestId("settings-joystick-bind-down")).not.toHaveAttribute("data-back-action");
+  });
+
+  it.each([
+    ["the device Back key", { key: "Escape", code: "", keyCode: 0 }],
+    ["the left soft key", { key: "SoftLeft", code: "SoftLeft" }],
+  ])("lets %s cancel the capture without the ring navigating away first", (_name, key) => {
+    saveJoystickLayout("custom");
+    const onNavigateBack = vi.fn();
+    render(
+      <FocusNavigationProvider profileId="keypad" onNavigateBack={onNavigateBack}>
+        <GameModeSettingsSection />
+      </FocusNavigationProvider>,
+    );
+    const slot = screen.getByTestId("settings-joystick-bind-up");
+    fireEvent.click(slot);
+    slot.focus();
+
+    fireEvent.keyDown(slot, key);
+
+    expect(slot).toHaveTextContent("Not set");
+    expect(onNavigateBack).not.toHaveBeenCalled();
   });
 
   it("ends a capture and lets keys through again when the user leaves the Settings tab", () => {

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { resolveSemanticAction } from "@/lib/input/keyEvent";
 import { resolveInputProfile } from "@/lib/input/profiles";
 import { OWNS_KEYS_ATTR, SKIP_ATTR } from "@/lib/input/discovery";
-import { SOFT_KEY_MENU_ATTR, type SoftKeyMenuKey } from "@/lib/input/guidance";
+import { BACK_ACTION_ATTR, SOFT_KEY_MENU_ATTR, type SoftKeyMenuKey } from "@/lib/input/guidance";
 import { stepFocusWithinOverlay } from "@/lib/input/ringDom";
 import { BASIC_COMMANDS, type BasicCommand } from "@/lib/remoteInput/basicCommands";
 import type { RemoteInputOutputMode } from "@/hooks/useRemoteInputSession";
@@ -183,6 +183,7 @@ export const useRemoteInputKeypadControls = (options: RemoteInputKeypadControlsO
   const sheetProps = {
     ...(keysGoToTheC64 ? { [SKIP_ATTR]: "", [OWNS_KEYS_ATTR]: "" } : {}),
     [SOFT_KEY_MENU_ATTR]: menuKey,
+    ...(driving ? {} : { [BACK_ACTION_ATTR]: "back" }),
     onEscapeKeyDown,
   };
 

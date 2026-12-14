@@ -202,7 +202,7 @@ Choose **Add items** (it reads **Add more items** once the list has something in
 
 The picker stays inside the source you chose, so **Up** never wanders off somewhere else. Tick files or folders and confirm. **Include subfolders** decides whether a ticked folder means just that folder or everything beneath it. That can be the difference between adding twelve files and twelve thousand.
 
-**Leaving Android's system picker.** Local files, folders and `.cfg` imports can open Android's own picker. Its soft keys are the opposite of this app's: **right soft key = Back**, **left soft key = menu**. Press the right soft key to cancel without selecting anything. Back may first close a menu, search or folder; repeat it until C64U Remote returns. **C=** opens the phone's Home screen; it does not cancel the selection.
+**Leaving Android's system picker.** Local files, folders and `.cfg` imports can open Android's own picker. Its soft keys work as they do in this app: **left soft key = Back**, **right soft key = menu**. Press the left soft key to cancel without selecting anything. Back may first close a menu, search or folder; repeat it until C64U Remote returns. **C=** opens the phone's Home screen; it does not cancel the selection.
 
 > **Tip.** Tick a single program, cartridge or disk, and the confirm button reads **Play** instead of **Add to playlist**: the item joins the playlist and the machine starts it right away. A tune, several files, a whole folder, or an online archive result are only added to the queue. On a small screen the button sits at the top of the sheet and reads **Add** with the count.
 
@@ -1331,7 +1331,7 @@ The best place to look is listed first, in bold.
 
 On by default. Turn it off under **Keyboard and keypad navigation** in Settings → Stable Features. Directional navigation answers to D-pad keys, arrow keys, and hardware keyboards.
 
-While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Exit, Done or Close on the left; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.
+While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Done, Close, Cancel or Leave app on the left, and nothing where the key would do nothing; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.
 
 #### Directional Pad
 
@@ -1347,17 +1347,17 @@ Two keys carry most of it: **D-pad Center / OK goes in, Left Soft Key comes out*
 
 #### The two keys under the screen
 
-The keys under the screen have no printed labels, and the bar along the bottom of the app names what each does right now. The bar draws a word at the same side as its key, so read it like the labels on an older phone.
+The keys under the screen have no printed labels, and the bar along the bottom of the app names what each does right now. Each word sits at the same side of the screen as its key, with the word for OK in the middle, and beside it a small picture of the three keys with that key filled in. Read it like the labels on an older phone.
 
 | Key on your phone | Word in the bar | What it does |
 | --- | --- | --- |
-| Left Soft Key | Back, Exit, Done or Close | Leaves the current dialog, field, group or page. In Remote Input it gives the keypad back to your C64. |
+| Left Soft Key | Back, Done, Close, Cancel or Leave app | Leaves the current dialog, field, group or page. On the first page you opened it says Leave app, because there it puts the app in the background. While a dialog cannot be closed, for example during a download, it shows no word. In Remote Input it gives the keypad back to your C64. |
 | D-pad Center / OK | Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu | Goes in or presses the selected control. |
 | Right Soft Key | Menu, or Delete in a text field | Opens the menu of the selected item, or the Quick menu when it has none. In a text field that holds text it deletes the last character. |
 
 The word is always about the key on the same side, not about a key called Back or Menu: your phone has no keys with those names.
 
-**Android system picker exception:** right soft key is **Back**, left soft key opens the menu. Press the right soft key again if it first closes a menu or leaves a folder; repeat until the app returns. **C=** opens Home and does not cancel the picker.
+**Android's system picker:** the soft keys work there as they do here. The left soft key is **Back**; press it again if it first closes a menu or leaves a folder, and repeat until the app returns. **C=** opens Home and does not cancel the picker.
 
 #### Number Keys
 

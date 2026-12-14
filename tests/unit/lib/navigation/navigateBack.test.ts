@@ -8,7 +8,12 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearHistoryBaseline, markHistoryBaseline, navigateBackOrLeave } from "@/lib/navigation/navigateBack";
+import {
+  backLeavesApp,
+  clearHistoryBaseline,
+  markHistoryBaseline,
+  navigateBackOrLeave,
+} from "@/lib/navigation/navigateBack";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -128,5 +133,36 @@ describe("navigateBackOrLeave after entering SID Player", () => {
     navigateBackOrLeave(navigate);
 
     expect(navigate).toHaveBeenCalledWith(-1);
+  });
+});
+
+describe("backLeavesApp", () => {
+  beforeEach(() => {
+    vi.mocked(getPlatform).mockReturnValue("android");
+    window.history.replaceState({ idx: 0 }, "");
+    clearHistoryBaseline();
+  });
+
+  it("is true on the first route on Android, where Back sends the app to the background", () => {
+    expect(backLeavesApp()).toBe(true);
+  });
+
+  it("is false when the session has a previous route to return to", () => {
+    window.history.replaceState({ idx: 1 }, "");
+
+    expect(backLeavesApp()).toBe(false);
+  });
+
+  it("is false in a browser, where Back on the first route does nothing", () => {
+    vi.mocked(getPlatform).mockReturnValue("web");
+
+    expect(backLeavesApp()).toBe(false);
+  });
+
+  it("is true on the page SID Player was entered on, even with earlier history", () => {
+    window.history.replaceState({ idx: 3 }, "");
+    markHistoryBaseline();
+
+    expect(backLeavesApp()).toBe(true);
   });
 });

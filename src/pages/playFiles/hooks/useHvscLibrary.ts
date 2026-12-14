@@ -60,6 +60,7 @@ import { logHvscPreparationTransition } from "@/lib/hvsc/hvscPreparationTransiti
 import { usePageActivity } from "@/hooks/usePageActivity";
 import { subscribeHvscDemoLibraryRemoved } from "@/lib/hvsc/hvscDemoLibraryCleanup";
 import type { LocalPlayFile } from "@/lib/playback/playbackRouter";
+import { createHvscLocalPlayFile } from "@/pages/playFiles/hvscLocalPlayFile";
 
 export type HvscSong = {
   id: number;
@@ -260,16 +261,10 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
   };
 
   const buildHvscLocalPlayFile = useCallback(
-    (path: string, name: string): LocalPlayFile => ({
-      name,
-      webkitRelativePath: path,
-      lastModified: Date.now(),
-      arrayBuffer: async () => {
-        const detail = await getHvscSong({ virtualPath: path });
-        const data = base64ToUint8(detail.dataBase64);
-        return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-      },
-    }),
+    (path: string, name: string): LocalPlayFile =>
+      createHvscLocalPlayFile(path, name, async (virtualPath) =>
+        base64ToUint8((await getHvscSong({ virtualPath })).dataBase64),
+      ),
     [],
   );
 

@@ -57,3 +57,22 @@ export const isAnyOverlayOpen = (doc: Document | undefined = globalThis.document
 /** Calls `listener` after {@link isAnyOverlayOpen} changes. */
 export const subscribeOverlayPresence = (listener: () => void): (() => void) =>
   overlayPresence(document).subscribe(listener);
+
+/** The close button of the newest open notification that has one; Back presses it while no overlay is open. */
+export const CLOSABLE_TOAST_CLOSE_SELECTOR =
+  '[data-testid="app-toast"][data-state="open"] [data-testid="app-toast-close"]';
+
+const TOAST_ATTRIBUTES = ["data-testid", "data-state"];
+
+const toastPresence = (doc: Document) => selectorPresence(doc, CLOSABLE_TOAST_CLOSE_SELECTOR, TOAST_ATTRIBUTES);
+
+export const findClosableToastButton = (doc: Document = document): HTMLElement | null =>
+  doc.querySelector<HTMLElement>(CLOSABLE_TOAST_CLOSE_SELECTOR);
+
+/** True while a notification Back would close is on screen. */
+export const isClosableToastOpen = (doc: Document | undefined = globalThis.document): boolean =>
+  doc !== undefined && toastPresence(doc).isPresent();
+
+/** Calls `listener` after {@link isClosableToastOpen} changes. */
+export const subscribeToastPresence = (listener: () => void): (() => void) =>
+  toastPresence(document).subscribe(listener);

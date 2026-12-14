@@ -38,7 +38,10 @@ const createSetupWatchDeps = (): SetupWatchDeps => ({
   canDiscover: getPlatform() === "android",
 });
 
+/** A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. */
 const connectFoundDevice = async () => {
+  const { state } = getConnectionSnapshot();
+  if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED") return;
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   await discoverConnection("manual");
 };

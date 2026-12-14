@@ -463,6 +463,18 @@ const isSuccessfulTelnetOperation = (event: TraceEvent): boolean => {
   return result === "success" && !hasError;
 };
 
+const isSuccessfulDeviceOperation = (event: TraceEvent): boolean => {
+  if (event.type === "rest-response") return isSuccessfulRestResponse(event);
+  if (event.type === "ftp-operation") return isSuccessfulFtpOperation(event);
+  if (event.type === "telnet-operation") return isSuccessfulTelnetOperation(event);
+  return false;
+};
+
+const isDeviceCommunicationError = (event: TraceEvent): boolean =>
+  event.data.failureClass === "network-transient" ||
+  event.data.errorCategory === "timeout" ||
+  event.data.errorCategory === "network";
+
 const sortEventsByTimestampAscending = (events: TraceEvent[]): TraceEvent[] =>
   [...events].sort((left, right) => eventTimestampMs(left) - eventTimestampMs(right));
 
@@ -565,13 +577,17 @@ export const deriveTelnetContributorHealth = (events: TraceEvent[], scope?: Devi
 // keep the badge in Degraded.
 export const deriveAppContributorHealth = (events: TraceEvent[], scope?: DeviceScope | null): ContributorHealth => {
   const scopedEvents = scopeEvents(events, scope);
+  const latestSuccessMs = scopedEvents
+    .filter(isSuccessfulDeviceOperation)
+    .reduce((latest, event) => Math.max(latest, eventTimestampMs(event)), -Infinity);
   const windowEvents = scopedEvents.filter(
     (e) =>
       e.type === "error" &&
       isInCurrentWindow(e) &&
       e.data.isExpected !== true &&
       !isExpectedCancellationFailure(e) &&
-      !isPreConnectionGatingError(e),
+      !isPreConnectionGatingError(e) &&
+      !(isDeviceCommunicationError(e) && eventTimestampMs(e) < latestSuccessMs),
   );
   const total = windowEvents.length;
   const recent = windowEvents.filter(isInRecentAppErrorWindow).length;

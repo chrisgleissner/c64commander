@@ -45,6 +45,17 @@ describe("startSetupWatch", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("reports a C64 that comes back asking for its password as found, so the normal connect can sign in", async () => {
+    const authProbe = { ok: false, deviceInfo: null, error: "Password required", restOutcome: "auth" as const };
+    const onFound = vi.fn();
+    const deps = makeDeps({ probe: vi.fn(async () => authProbe) });
+    startSetupWatch({ host: "c64u", onFound, deps });
+
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+
+    expect(onFound).toHaveBeenCalledWith({ host: "c64u" });
+  });
+
   it("probes the host exactly every 5 s", async () => {
     const deps = makeDeps();
     const watch = startSetupWatch({ host: "c64u", onFound: vi.fn(), deps });

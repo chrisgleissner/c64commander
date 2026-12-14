@@ -33,7 +33,12 @@ vi.mock("@/lib/auth/authChallengeController", () => ({
 }));
 
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
-import { notifyAuthRequired, resetAuthChallengeForTests, setAuthChallengeError } from "@/lib/auth/authChallenge";
+import {
+  notifyAuthRequired,
+  resetAuthChallengeForTests,
+  setAuthChallengeError,
+  setAuthChallengeStatus,
+} from "@/lib/auth/authChallenge";
 
 describe("DeviceAuthChallengeDialog", () => {
   beforeEach(() => {
@@ -102,5 +107,15 @@ describe("DeviceAuthChallengeDialog", () => {
     act(() => notifyAuthRequired({ host: "192.0.2.167" }));
     fireEvent.click(screen.getByTestId("device-auth-challenge-cancel"));
     expect(cancelAuthChallenge).toHaveBeenCalledTimes(1);
+  });
+
+  it("declares that Back does nothing while the password is being submitted, and not before", () => {
+    render(<DeviceAuthChallengeDialog />);
+    act(() => notifyAuthRequired({ host: "192.0.2.167" }));
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("data-back-action");
+
+    act(() => setAuthChallengeStatus("submitting"));
+
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-back-action", "none");
   });
 });

@@ -104,6 +104,8 @@ internal class AudioPipeline(
     private val clock: PipelineClock = PipelineClock.SYSTEM,
     /** The listener's processing settings and the spectrum tap; tests pass their own. */
     private val fxHub: AudioFxHub = AudioFxHub.shared,
+    /** The platform's API level; tests pass the one whose track behavior they model. */
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) {
   data class Stats(
       /** PCM queued ahead of the speaker (ring + track), i.e. the current output latency. */
@@ -202,6 +204,7 @@ internal class AudioPipeline(
   /** How deep the depth the stream started with reaches — see [CushionDrift.authority]. */
   private var startupCeilingFrames = CushionDrift.CEILING_UNKNOWN
   @Volatile private var paused = false
+  @Volatile private var cutRequested = false
 
   private var totalFramesWritten: Long = 0
   private var player: Thread? = null
@@ -297,6 +300,17 @@ internal class AudioPipeline(
         if (discontinuous) resetFxAtFlushSeq = flushSeq
         discarded
       }
+
+  /**
+   * Drop everything queued ahead of the speaker, the track's own buffer included, for a listener's skip.
+   *
+   * [flushRing] leaves the track's buffer, seconds deep for on-device playback, to play out first. The
+   * player thread does the track's part, so it never races its own blocking write; see [cutSpeakerBuffer].
+   */
+  fun cutTrack() {
+    flushRing(discontinuous = true)
+    if (started) cutRequested = true
+  }
 
   /**
    * Stop the speaker without discarding anything, which is what a listener's pause has to be.
@@ -546,6 +560,13 @@ internal class AudioPipeline(
   // Player thread
   // ---------------------------------------------------------------------------------------------
 
+  /** Drop what the track holds and restart it once two chunks of the next audio are in; see [cutAudioTrack]. */
+  private fun cutSpeakerBuffer() {
+    cutAudioTrack(track, clock, 2 * writeFramesPerChunk, sdkInt)
+    totalFramesWritten = 0
+    trackReadings.restart()
+  }
+
   /** Ring depth to reach before playback starts: the cushion plus what the speaker's buffer will take. */
   private val primeFrames: Int
     get() =
@@ -596,6 +617,10 @@ internal class AudioPipeline(
         windowStartNanos = clock.nanoTime()
         windowMinDepth = Long.MAX_VALUE
         windowMaxDepth = 0L
+      }
+      if (cutRequested) {
+        cutRequested = false
+        cutSpeakerBuffer()
       }
       val depth = (writeFrames - readFrames).coerceAtLeast(0)
       if (depth > hardMaxFrames) {

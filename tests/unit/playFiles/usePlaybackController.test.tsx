@@ -3400,6 +3400,7 @@ describe("usePlaybackController", () => {
         getStats: vi.fn(() => null),
         dispose: vi.fn(),
         warmLeadIn: vi.fn(),
+        supersedeWarms: vi.fn(),
         prerender: vi.fn(),
         isActive: vi.fn(() => active),
       };
@@ -4079,7 +4080,10 @@ describe("usePlaybackController", () => {
       await act(async () => {
         await result.current.playItem(playlist[0], { playlistIndex: 0 });
       });
-      expect((controller.play.mock.calls[0] as unknown[])[3]).toMatchObject({ outgoingEndsAtSeconds: undefined });
+      expect((controller.play.mock.calls[0] as unknown[])[3]).toMatchObject({
+        outgoingEndsAtSeconds: undefined,
+        transition: "listener-change",
+      });
       autoAdvanceGuardRef.current = {
         trackInstanceId: trackInstanceIdRef.current,
         dueAtMs: 0,
@@ -4092,7 +4096,10 @@ describe("usePlaybackController", () => {
       });
 
       expect(controller.play).toHaveBeenCalledTimes(2);
-      expect((controller.play.mock.calls[1] as unknown[])[3]).toMatchObject({ outgoingEndsAtSeconds: 120 });
+      expect((controller.play.mock.calls[1] as unknown[])[3]).toMatchObject({
+        outgoingEndsAtSeconds: 120,
+        transition: "playlist-advance",
+      });
     });
 
     it("ends the last tune when it comes due again after being deferred once, as when its playhead has stalled", async () => {
@@ -5637,6 +5644,7 @@ describe("usePlaybackController hand-over to the phone (#555)", () => {
       getStats: vi.fn(() => null),
       dispose: vi.fn(),
       warmLeadIn: vi.fn(),
+      supersedeWarms: vi.fn(),
       prerender: vi.fn(),
       preload: vi.fn(),
       holdSilence: vi.fn(() => () => undefined),

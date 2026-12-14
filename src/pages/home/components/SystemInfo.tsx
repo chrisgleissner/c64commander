@@ -50,13 +50,19 @@ export function SystemInfo({ appVersionOnly = false }: { appVersionOnly?: boolea
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
             <span className="flex min-w-0 max-w-full shrink-0 items-baseline gap-1.5">
               <span className="shrink-0 text-muted-foreground">Device</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-device">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-device"
+              >
                 {deviceValue}
               </span>
             </span>
             <span className="flex min-w-0 max-w-full shrink-0 items-baseline gap-1.5">
               <span className="shrink-0 text-muted-foreground">Firmware</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-firmware">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-firmware"
+              >
                 {firmwareValue}
               </span>
             </span>
@@ -67,34 +73,49 @@ export function SystemInfo({ appVersionOnly = false }: { appVersionOnly?: boolea
               profile === "compact" ? "grid-cols-1" : "grid-cols-2",
             )}
           >
-            <div className="flex items-center gap-1">
+            <div className="flex items-baseline gap-1">
               <span className="shrink-0 whitespace-nowrap">Git</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-git">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-git"
+              >
                 {buildInfo.gitShaShort || "Not available"}
               </span>
             </div>
-            <div className="flex items-center gap-1">
-              <span className="shrink-0 whitespace-nowrap">Build</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-build-time">
-                {buildInfo.buildTimeUtc}
-              </span>
-            </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-baseline gap-1">
               <span className="shrink-0 whitespace-nowrap">FPGA</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-fpga">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-fpga"
+              >
                 {disconnected ? "Not available" : status.deviceInfo?.fpga_version || "Not available"}
               </span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-baseline gap-1">
               <span className="shrink-0 whitespace-nowrap">Core</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-core">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-core"
+              >
                 {disconnected ? "Not available" : status.deviceInfo?.core_version || "Not available"}
               </span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-baseline gap-1">
               <span className="shrink-0 whitespace-nowrap">Core ID</span>
-              <span className="min-w-0 truncate font-semibold text-foreground" data-testid="home-system-core-id">
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-core-id"
+              >
                 {disconnected ? "Not available" : status.deviceInfo?.unique_id || "Not available"}
+              </span>
+            </div>
+            <div className="col-span-full flex items-baseline gap-1">
+              <span className="shrink-0 whitespace-nowrap">Build</span>
+              <span
+                className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]"
+                data-testid="home-system-build-time"
+              >
+                {buildInfo.buildTimeUtc}
               </span>
             </div>
           </div>

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/interstitialStyles";
 import { useRegisterInterstitial } from "@/components/ui/interstitial-state";
 import { usePageActivity } from "@/hooks/usePageActivity";
-import { isDeviceBackKey, resolveInputProfile, resolveSemanticAction } from "@/lib/input";
+import { BACK_ACTION_ATTR, isDeviceBackKey, resolveInputProfile, resolveSemanticAction } from "@/lib/input";
 import { cn } from "@/lib/utils";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -97,6 +97,7 @@ export const AddItemsProgressOverlay = ({
       aria-modal="true"
       aria-label={resolvedTitle}
       data-interstitial-depth={layer?.depth ?? 1}
+      {...{ [BACK_ACTION_ATTR]: onCancel ? "cancel" : "none" }}
       style={{
         backgroundColor: `hsl(var(--interstitial-scrim) / ${layer?.backdropOpacity ?? resolveInterstitialBackdropOpacity(1)})`,
         paddingTop: `${top}px`,

@@ -120,6 +120,9 @@ const NO_LONGER_MATCHED = [
   "Cannot resolve /Usb0/Games/loader.prg",
 ];
 
+/** The app's own wording for a refused connection, which the failure taxonomy now counts as a network failure. */
+const NOW_A_NETWORK_FAILURE = ["Host unreachable"];
+
 const changedMessages = () => {
   const changed = new Set<string>();
   for (const [name, oldClassifier] of Object.entries(OLD)) {
@@ -133,13 +136,15 @@ const changedMessages = () => {
 
 describe("name resolution classification against the behaviour before the shared module", () => {
   it("changes only the messages that are listed as newly recognised or no longer matched", () => {
-    const allowed = new Set([...NEWLY_RECOGNISED, ...NO_LONGER_MATCHED]);
+    const allowed = new Set([...NEWLY_RECOGNISED, ...NO_LONGER_MATCHED, ...NOW_A_NETWORK_FAILURE]);
     expect([...changedMessages()].filter((message) => !allowed.has(message))).toEqual([]);
   });
 
   it("lists no message that every classifier still treats the same", () => {
     const changed = changedMessages();
-    expect([...NEWLY_RECOGNISED, ...NO_LONGER_MATCHED].filter((message) => !changed.has(message))).toEqual([]);
+    expect(
+      [...NEWLY_RECOGNISED, ...NO_LONGER_MATCHED, ...NOW_A_NETWORK_FAILURE].filter((message) => !changed.has(message)),
+    ).toEqual([]);
   });
 
   it("keeps every resolver wording a connectivity failure for the transient check", () => {

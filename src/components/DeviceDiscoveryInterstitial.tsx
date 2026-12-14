@@ -124,6 +124,10 @@ export function DeviceDiscoveryInterstitial() {
     // cannot yank away a choice the user is in the middle of making.
     (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
   const open = shouldOffer && dismissedKey !== discoveryKey;
+  // A typed address is only the subject of connection help while the dialog it was typed into is open.
+  useEffect(() => {
+    if (!open) recordManualHost(null);
+  }, [open]);
 
   const dismissCurrentDiscovery = () => {
     recordManualHost(null);
