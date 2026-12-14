@@ -339,7 +339,9 @@ const CollapsibleSectionBody = ({
       // Clear the fixed guidance bar when this section is scrolled into view. The variable is 0px
       // whenever the bar is not showing, so nothing is reserved for it then.
       style={{ scrollMarginBottom: "var(--keypad-guidance-reserved-height, 0px)", minHeight: reservedHeight }}
-      className={cn("overflow-hidden rounded-panel border border-border bg-card", className)}
+      // No overflow clip here: the header sits 1px inside the border, so a clip cut the keypad ring's
+      // 4px outset off its top and left. The body clips its own height animation instead.
+      className={cn("rounded-panel border border-border bg-card", className)}
       data-testid={testId ?? `${scope}-section-${id}`}
       // Scope and id, always, whatever testid the caller chose. Search and the tour address a card
       // through these, so renaming a testid cannot break a registry entry that names the section.
@@ -509,6 +511,7 @@ const CollapsibleSectionBody = ({
         {bodyVisible && bodyMayMount ? (
           <motion.div
             id={resolvedBodyId}
+            className="overflow-hidden rounded-b-panel"
             initial={bodyEntryAnimation}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
