@@ -61,6 +61,8 @@ import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { SKIP_ATTR } from "@/lib/input";
 import { requestSearchOpen } from "@/lib/search/overlayState";
 import { SEARCH_RECENT_KEY } from "@/lib/search/history";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
 /*
  * Rendered through the HOST, not the overlay directly. The host is what App mounts, and it loads
@@ -271,6 +273,27 @@ describe("SearchOverlay", () => {
       const row = screen.getByTestId("search-result-home.section.live-view");
       expect(row).toHaveAttribute("aria-disabled", "true");
       expect(row.textContent).toContain("Needs a connected C64 Ultimate");
+    });
+
+    it("opens connection help, not a toast, when a row that needs the C64 is chosen while no C64 is reachable", async () => {
+      flagsRef.current = { live_view_enabled: true };
+      resetConnectionHelpSheetForTests();
+      recordNetworkStatus({ online: false, supported: true, transport: "none" });
+      try {
+        renderOverlay();
+        await open();
+        type("live view");
+        await waitFor(() => expect(screen.getByTestId("search-result-home.section.live-view")).toBeInTheDocument());
+
+        fireEvent.click(screen.getByTestId("search-result-home.section.live-view"));
+
+        await waitFor(() => expect(getConnectionHelpSheet().open).toBe(true));
+        expect(toastSpy).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByTestId("search-overlay")).toBeNull());
+      } finally {
+        resetNetworkStatusWatchForTests();
+        resetConnectionHelpSheetForTests();
+      }
     });
 
     it("names the switch when a row is gated on one that is off", async () => {

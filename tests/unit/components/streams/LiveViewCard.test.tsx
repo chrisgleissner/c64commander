@@ -10,14 +10,16 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { openAllCards, resetCardMemory } from "../../helpers/cards";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveViewCard } from "@/components/streams/LiveViewCard";
+import { recordStreamStartResult, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
-const mirror = vi.hoisted(() => ({ state: { video: { state: "off" } } }));
+const mirror = vi.hoisted(() => ({ state: { video: { state: "off" }, audio: { state: "off" } } }));
 
 const isLive = (s: string) => s === "live" || s === "connecting";
 
 vi.mock("@/hooks/useAvMirror", () => ({
   useAvMirror: () => ({
     video: mirror.state.video,
+    audio: mirror.state.audio,
     anyLive: isLive(mirror.state.video.state),
     anyStoppable: mirror.state.video.state !== "off",
   }),
@@ -43,8 +45,9 @@ vi.mock("@/components/streams/AvSyncPanel", () => ({
 
 describe("LiveViewCard", () => {
   beforeEach(() => {
+    resetConnectionHelpStateForTests();
     resetCardMemory();
-    mirror.state = { video: { state: "off" } };
+    mirror.state = { video: { state: "off" }, audio: { state: "off" } };
   });
 
   it("renders controls without an introductory sentence, with no preview or Stats while nothing is live", () => {
@@ -57,8 +60,33 @@ describe("LiveViewCard", () => {
     expect(screen.queryByTestId("stream-stats")).toBeNull();
   });
 
+  it("explains a stream start the device refused for want of a network cable", () => {
+    mirror.state = { video: { state: "error" }, audio: { state: "off" } };
+    recordStreamStartResult(
+      "video",
+      Object.assign(new Error("HTTP 500"), {
+        c64uHttpStatus: 500,
+        c64uResponseBodyIsJson: true,
+        c64uFirmwareErrors: ["No Operational Network Interface"],
+      }),
+    );
+    render(<LiveViewCard />);
+    openAllCards();
+
+    expect(screen.getByTestId("live-view-connection-help-card")).toHaveAttribute(
+      "data-situation",
+      "live-view-needs-cable",
+    );
+  });
+
+  it("shows no connection help card while the feeds are healthy", () => {
+    render(<LiveViewCard />);
+    openAllCards();
+    expect(screen.queryByTestId("live-view-connection-help-card")).toBeNull();
+  });
+
   it("mounts the Stats panel while a stream is live", () => {
-    mirror.state = { video: { state: "live" } };
+    mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard />);
     openAllCards();
     expect(screen.getByTestId("stream-stats")).toBeInTheDocument();
@@ -73,7 +101,7 @@ describe("LiveViewCard", () => {
   });
 
   it("shows a collapsible check preview once video is active and expands to immersive", () => {
-    mirror.state = { video: { state: "live" } };
+    mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard />);
     openAllCards();
     expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "check");
@@ -86,7 +114,7 @@ describe("LiveViewCard", () => {
   });
 
   it("does not offer the preview/expand when video is disabled even if a stream reports state", () => {
-    mirror.state = { video: { state: "live" } };
+    mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard videoEnabled={false} />);
     openAllCards();
     expect(screen.queryByTestId("preview")).toBeNull();
@@ -100,7 +128,7 @@ describe("LiveViewCard", () => {
   });
 
   it("labels the feed stop Stop, so it cannot be read as the machine Reset beside it", () => {
-    mirror.state = { video: { state: "live" } };
+    mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard />);
     expect(screen.getByTestId("live-view-stop")).toHaveTextContent(/^Stop$/);
   });

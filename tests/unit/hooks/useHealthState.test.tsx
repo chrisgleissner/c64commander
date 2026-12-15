@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useHealthState } from "@/hooks/useHealthState";
+import { setRepairConsent } from "@/lib/connection/repairConsent";
 
 const idleContributor = () => ({ state: "Idle", problemCount: 0, totalOperations: 0, failedOperations: 0 });
 
@@ -72,6 +73,7 @@ vi.mock("@/lib/diagnostics/targetDisplayMapper", () => ({
 
 describe("useHealthState", () => {
   beforeEach(() => {
+    localStorage.removeItem("c64u_repair_consent");
     connectionStateMock.state = "OFFLINE_NO_DEMO";
     healthCheckStateMock.latestResult = null;
     c64ConnectionMock.status.deviceInfo = null;
@@ -143,6 +145,25 @@ describe("useHealthState", () => {
     const { result } = renderHook(() => useHealthState());
 
     expect(result.current.state).toBe("Unhealthy");
+  });
+
+  it("rolls health up without the services the connected device declined to repair", () => {
+    traceEventsMock.events = [{ type: "rest-response", data: { status: 200 } }];
+    c64ConnectionMock.status.deviceInfo = { unique_id: "U-DECLINED" } as never;
+    setRepairConsent("U-DECLINED", "declined");
+
+    renderHook(() => useHealthState());
+
+    expect(healthModelMocks.rollUpHealth).toHaveBeenLastCalledWith(expect.anything(), "Offline", ["FTP", "TELNET"]);
+  });
+
+  it("rolls health up with no declined services before the user answered", () => {
+    traceEventsMock.events = [{ type: "rest-response", data: { status: 200 } }];
+    c64ConnectionMock.status.deviceInfo = { unique_id: "U-NEW" } as never;
+
+    renderHook(() => useHealthState());
+
+    expect(healthModelMocks.rollUpHealth).toHaveBeenLastCalledWith(expect.anything(), "Offline", []);
   });
 
   it("does not report Healthy while online identity lacks product or firmware", () => {

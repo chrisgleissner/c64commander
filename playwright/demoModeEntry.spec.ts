@@ -114,10 +114,7 @@ const connectionBadge = (page: Page) => page.locator('[data-panel-position="1"]'
 const expectConnectionState = async (page: Page, state: string, timeout = 15000) =>
   expect(connectionBadge(page)).toHaveAttribute("data-connection-state", state, { timeout });
 
-/**
- * A device that has connected before. Without one the offer is the first-run offer, which leads with SID Player and
- * says nothing about a host; these tests are about the offer a returning user sees.
- */
+/** A device that has connected before: these tests are about the offer a returning user sees. */
 const seedPriorConnection = async (page: Page, host: string) => {
   await page.addInitScript((deviceHost: string) => {
     localStorage.setItem(
@@ -135,7 +132,7 @@ const seedPriorConnection = async (page: Page, host: string) => {
   }, host);
 };
 
-const demoDialog = (page: Page) => page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+const demoDialog = (page: Page) => page.getByRole("dialog", { name: /Demo Mode/ });
 
 /**
  * Click a control that a concurrent re-render may detach mid-click.
@@ -384,43 +381,6 @@ test.describe("Entering Demo Mode", () => {
     await snap(page, testInfo, "no-network-retry-connected");
   });
 
-  test("with no device ever connected the offer leads with SID Player, and entering it stops all device traffic", async ({
-    page,
-  }: { page: Page }, testInfo: TestInfo) => {
-    await startStrictUiMonitoring(page, testInfo);
-    allowWarnings(testInfo, "The configured device is deliberately unreachable in this test.");
-
-    device.setReachable(false);
-    await seedHandset(page, {
-      deviceHost: new URL(device.baseUrl).host,
-      deviceBaseUrl: device.baseUrl,
-      demoBaseUrl: demo.baseUrl,
-      networkStatus: { online: true, supported: true },
-    });
-
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-
-    const dialog = demoDialog(page);
-    await expect(dialog).toBeVisible({ timeout: 20000 });
-    await expect(dialog).toContainText("No C64 Ultimate found");
-    await expect(page.getByTestId("demo-interstitial-use-sid-player")).toBeVisible();
-    await expect(page.getByTestId("demo-interstitial-continue")).toHaveText("Try Demo Mode");
-    await expect(page.getByTestId("demo-interstitial-retry")).toHaveText("Retry connection");
-
-    await snap(page, testInfo, "first-run-offer");
-
-    await clickCta(page, "demo-interstitial-use-sid-player");
-    await expect(page).toHaveURL(/\/play$/);
-    await expect(page.getByTestId("unified-health-badge").first()).toHaveAttribute(
-      "data-connectivity-state",
-      "SID Player",
-    );
-
-    device.requests.length = 0;
-    await page.waitForTimeout(3000);
-    expect(device.requests).toEqual([]);
-  });
-
   test("with a network but no device answering, the offer names the host it tried", async ({
     page,
   }: { page: Page }, testInfo: TestInfo) => {
@@ -580,7 +540,7 @@ test.describe("The Demo Mode offer on a small screen", () => {
   // ships on. The offer is a dialog carrying a paragraph of prose, so it is exactly the shape of
   // thing that overflows there while looking fine on a phone.
   for (const viewport of [
-    { name: "callback-480x640", width: 320, height: 427 },
+    { name: "keypad-phone-320x427", width: 320, height: 427 },
     { name: "narrow-320x480", width: 320, height: 480 },
   ]) {
     test(`fits ${viewport.name} with every action whole on screen`, async ({

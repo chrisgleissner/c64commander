@@ -49,6 +49,12 @@ internal class TrackReadings(private val track: AudioTrack, private val speaker:
     }
   }
 
+  /** After a flush: the track holds nothing and its head position is back at zero. */
+  fun restart() {
+    queuedFrames = 0
+    lastReadNanos = 0L
+  }
+
   private companion object {
     const val TAG = "AudioPipeline"
     const val INTERVAL_NANOS = 100_000_000L

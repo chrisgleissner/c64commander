@@ -8,7 +8,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  ANDROID_CONNECT_REFUSED_MAX_MS,
   getHttpStatusFromError,
+  getTransportClassFromError,
   isAuthRequiredError,
   isAuthRequiredHttpStatus,
   normalizeTransportError,
@@ -18,8 +20,9 @@ describe("normalizeTransportError", () => {
   it("classifies DNS / unknown-host errors", () => {
     const result = normalizeTransportError(new Error("getaddrinfo ENOTFOUND u64"), { host: "u64" });
     expect(result.class).toBe("dns");
-    expect(result.userMessage).toMatch(/Couldn't resolve 'u64'/);
-    expect(result.userMessage).toMatch(/IP address/);
+    expect(result.userMessage).toBe(
+      "Couldn't find your C64 by that name. Enter the address shown on your C64 instead.",
+    );
   });
 
   it.each([
@@ -44,7 +47,9 @@ describe("normalizeTransportError", () => {
       { host: "c64u" },
     );
     expect(result.class).toBe("dns");
-    expect(result.userMessage).toMatch(/Couldn't resolve 'c64u'/);
+    expect(result.userMessage).toBe(
+      "Couldn't find your C64 by that name. Enter the address shown on your C64 instead.",
+    );
   });
 
   it("classifies the DNS marker c64api leaves after it flattens the message", () => {
@@ -58,22 +63,28 @@ describe("normalizeTransportError", () => {
   it("classifies no-route errors", () => {
     const result = normalizeTransportError(new Error("Network is unreachable"), { host: "c64u" });
     expect(result.class).toBe("no-route");
-    expect(result.userMessage).toMatch(/No route to 'c64u'/);
+    expect(result.userMessage).toBe("Couldn't reach your C64. Check that your phone or tablet is on the same Wi-Fi.");
   });
 
   it("classifies connection-refused errors", () => {
     const result = normalizeTransportError(new Error("connect ECONNREFUSED 1.2.3.4:80"));
     expect(result.class).toBe("refused");
-    expect(result.userMessage).toMatch(/firmware booting/);
+    expect(result.userMessage).toBe("Your C64 is there, but remote control is off.");
   });
 
   it("classifies connection reset / EPIPE errors", () => {
     expect(normalizeTransportError(new Error("read ECONNRESET")).class).toBe("reset");
+    expect(normalizeTransportError(new Error("read ECONNRESET")).userMessage).toBe(
+      "The connection dropped. Trying again.",
+    );
     expect(normalizeTransportError(new Error("write EPIPE")).class).toBe("reset");
   });
 
   it("classifies timeout / abort errors", () => {
     expect(normalizeTransportError(new Error("Request timed out")).class).toBe("timeout");
+    expect(normalizeTransportError(new Error("Request timed out")).userMessage).toBe(
+      "Your C64 didn't answer. Check that it is switched on and on the same Wi-Fi.",
+    );
     const abortError = Object.assign(new Error("Aborted"), { name: "AbortError" });
     expect(normalizeTransportError(abortError).class).toBe("timeout");
   });
@@ -81,19 +92,103 @@ describe("normalizeTransportError", () => {
   it("classifies CORS / Failed to fetch errors", () => {
     const result = normalizeTransportError(new TypeError("Failed to fetch"), { host: "u64" });
     expect(result.class).toBe("cors");
-    expect(result.userMessage).toMatch(/'u64'/);
+    expect(result.userMessage).toBe("Couldn't reach your C64 from this browser.");
   });
 
   it("falls back to unknown for unrecognised messages", () => {
     const result = normalizeTransportError(new Error("Quantum entanglement collapsed"));
     expect(result.class).toBe("unknown");
-    expect(result.userMessage).toContain("Quantum");
+    expect(result.userMessage).toBe("Something went wrong talking to your C64. Try again.");
+    expect(result.rawMessage).toBe("Quantum entanglement collapsed");
   });
 
   it("handles non-Error inputs", () => {
     expect(normalizeTransportError("Failed to fetch").class).toBe("cors");
     expect(normalizeTransportError(null).class).toBe("unknown");
     expect(normalizeTransportError(undefined).class).toBe("unknown");
+  });
+});
+
+it("keeps every user message free of technical words", () => {
+  const technicalWords = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/;
+  const rawInputs = [
+    "getaddrinfo ENOTFOUND u64",
+    "connect ENETUNREACH",
+    "connect ECONNREFUSED",
+    "socket hang up ECONNRESET",
+    "Request timed out",
+    "Failed to fetch",
+    "weird",
+  ];
+
+  for (const raw of rawInputs) {
+    const { userMessage } = normalizeTransportError(new Error(raw), { host: "c64u" });
+    expect(userMessage).not.toMatch(technicalWords);
+    expect(userMessage).not.toContain("firmware booting");
+    expect(userMessage).not.toContain("c64u");
+  }
+});
+
+// Captured from CapacitorHttp on a Pixel 4 (Android API 37) on 2026-12-13, as c64api wraps them.
+const ANDROID_REFUSED = "Failed to fetch (Failed to connect to /192.168.1.13:81)";
+const ANDROID_ABSENT_HOST = "Failed to fetch (Failed to connect to /192.168.1.251:80)";
+// The same failure for a C64 saved by name, captured on the same Pixel 4 on 2026-12-14.
+const ANDROID_REFUSED_BY_NAME = "Failed to fetch (Failed to connect to c64u/192.168.1.146:81)";
+const ANDROID_CONNECT_TIMEOUT_BY_NAME =
+  "Failed to fetch (failed to connect to c64u/10.255.255.1 (port 80) from /192.168.1.166 (port 40422) after 3000ms)";
+const ANDROID_CONNECT_TIMEOUT =
+  "Failed to fetch (failed to connect to /10.255.255.1 (port 80) from /192.168.1.166 (port 40422) after 3000ms)";
+
+describe("normalizeTransportError on Android connect failures", () => {
+  it("classifies a connect failure that ended within the refusal window as refused", () => {
+    expect(normalizeTransportError(new Error(ANDROID_REFUSED), { durationMs: 39 }).class).toBe("refused");
+  });
+
+  it("classifies the same connect failure as no-route when it took as long as an absent host", () => {
+    expect(normalizeTransportError(new Error(ANDROID_ABSENT_HOST), { durationMs: 2311 }).class).toBe("no-route");
+  });
+
+  it("classifies an absent host as no-route when a recent failed address lookup makes it fail fast", () => {
+    expect(normalizeTransportError(new Error(ANDROID_ABSENT_HOST), { durationMs: 562 }).class).toBe("no-route");
+  });
+
+  it("still classifies a refusal over a slow Wi-Fi round trip as refused", () => {
+    expect(normalizeTransportError(new Error(ANDROID_REFUSED), { durationMs: 250 }).class).toBe("refused");
+  });
+
+  it("puts the refusal boundary at ANDROID_CONNECT_REFUSED_MAX_MS inclusive", () => {
+    const at = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS }).class;
+    const after = normalizeTransportError(ANDROID_REFUSED, { durationMs: ANDROID_CONNECT_REFUSED_MAX_MS + 1 }).class;
+    expect([at, after]).toEqual(["refused", "no-route"]);
+  });
+
+  it("does not claim refused for a connect failure whose duration is unknown", () => {
+    expect(normalizeTransportError(ANDROID_REFUSED).class).toBe("no-route");
+  });
+
+  it("classifies a connect failure to a C64 saved by name the same way as one saved by address", () => {
+    expect(normalizeTransportError(ANDROID_REFUSED_BY_NAME, { durationMs: 139 }).class).toBe("refused");
+    expect(normalizeTransportError(ANDROID_REFUSED_BY_NAME, { durationMs: 2311 }).class).toBe("no-route");
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT_BY_NAME, { durationMs: 10 }).class).toBe("timeout");
+  });
+
+  it("classifies a native connect timeout as timeout whatever its duration", () => {
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT, { durationMs: 3020 }).class).toBe("timeout");
+    expect(normalizeTransportError(ANDROID_CONNECT_TIMEOUT, { durationMs: 10 }).class).toBe("timeout");
+  });
+});
+
+describe("getTransportClassFromError", () => {
+  it("reads the class c64api attached to the thrown error", () => {
+    const error = Object.assign(new Error("Host unreachable"), { c64uTransportClass: "refused" });
+    expect(getTransportClassFromError(error)).toBe("refused");
+  });
+
+  it("returns null when no known class is attached", () => {
+    expect(getTransportClassFromError(new Error("Host unreachable"))).toBeNull();
+    expect(getTransportClassFromError(Object.assign(new Error("x"), { c64uTransportClass: "bogus" }))).toBeNull();
+    expect(getTransportClassFromError("refused")).toBeNull();
+    expect(getTransportClassFromError(null)).toBeNull();
   });
 });
 

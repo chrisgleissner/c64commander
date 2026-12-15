@@ -196,4 +196,21 @@ describe("ModeDialogs", () => {
     expect(diagnostics.requestDiagnosticsOpen).toHaveBeenCalledWith("header");
     expect(screen.queryByTestId("mode-sheet")).toBeNull();
   });
+
+  it("declares that Back does nothing while the Enter dialog switches modes, and not before", async () => {
+    let finish: () => void = () => undefined;
+    vi.mocked(transitions.enterSidPlayer).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    mount("/settings");
+    open("enter");
+    expect(screen.getByTestId("mode-dialog-enter")).not.toHaveAttribute("data-back-action");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mode-dialog-enter-confirm"));
+    });
+
+    expect(screen.getByTestId("mode-dialog-enter")).toHaveAttribute("data-back-action", "none");
+    await act(async () => finish());
+  });
 });

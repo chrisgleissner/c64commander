@@ -8,6 +8,8 @@
 
 import fs from "node:fs/promises";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { transportUserMessage } from "@/lib/c64api/transportErrors";
 import {
   reportUserError,
   clearToastForSuccessfulOperation,
@@ -21,6 +23,7 @@ import { addErrorLog, addLog } from "@/lib/logging";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import { updateDeviceConnectionState } from "@/lib/deviceInteraction/deviceStateStore";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 
 // Mock dependencies
 vi.mock("@/hooks/use-toast", () => ({
@@ -576,7 +579,33 @@ describe("uiErrors", () => {
       });
 
       expect(destructiveToasts()).toHaveLength(1);
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Host unreachable" }));
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: transportUserMessage("no-route") }));
+      expect(addErrorLog).toHaveBeenCalledWith(
+        "CONNECTION_SAVE: Unable to save connection",
+        expect.objectContaining({ description: "Host unreachable" }),
+      );
+    });
+
+    it("words a device failure for the user and keeps the raw text in the log", () => {
+      const failure = Object.assign(new Error("readMemory failed: HTTP 404"), { c64uHttpStatus: 404 });
+      reportUserError({
+        operation: "MEMORY_READ",
+        title: "Unable to read",
+        description: failure.message,
+        error: failure,
+      });
+
+      const shown = vi.mocked(toast).mock.calls.at(-1)?.[0]?.description as string;
+      expect(shown).not.toMatch(/HTTP|404/);
+      expect(addErrorLog).toHaveBeenCalledWith(
+        "MEMORY_READ: Unable to read",
+        expect.objectContaining({ description: "readMemory failed: HTTP 404" }),
+      );
+    });
+
+    it("leaves a description that is not a device failure as written", () => {
+      reportUserError({ operation: "PLAYLIST_SAVE", title: "Unable to save", description: "The playlist is empty." });
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "The playlist is empty." }));
     });
 
     it("treats a report titled Offline the same way when the connection is shown offline", () => {
@@ -609,6 +638,28 @@ describe("uiErrors", () => {
       reportUserError({ operation: "PLAYBACK_NEXT", title: "Playback next failed", description: "Host unreachable" });
 
       expect(toast).toHaveBeenCalledTimes(2);
+    });
+
+    it("gives the offline notice a Show me how action that opens connection help", () => {
+      resetConnectionHelpSheetForTests();
+      goOffline();
+
+      reportUserError({
+        operation: "PLAYBACK_CONNECT",
+        title: "Connection failed",
+        description: "Device not connected. Check connection settings.",
+      });
+
+      const action = vi.mocked(toast).mock.calls[0][0].action as unknown as {
+        props: { altText: string; onClick: () => void; children: string };
+      };
+      expect(action.props.altText).toBe("Show me how");
+      expect(action.props.children).toBe("Show me how");
+      expect(getConnectionHelpSheet().open).toBe(false);
+
+      action.props.onClick();
+
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: null, fallback: "c64-not-answering" });
     });
 
     it("keeps reporting a failure that is not about reaching the device as an error", () => {

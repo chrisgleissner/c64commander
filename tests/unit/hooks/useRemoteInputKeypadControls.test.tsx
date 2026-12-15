@@ -71,6 +71,26 @@ describe("useRemoteInputKeypadControls", () => {
     expect(escape.defaultPrevented).toBe(false);
   });
 
+  it("declares that Back returns to driving, not out of the sheet, while the sheet's controls are operated", () => {
+    const { result } = renderHook(() => useRemoteInputKeypadControls(baseOptions));
+    expect(result.current.sheetProps).not.toHaveProperty("data-back-action");
+
+    choose(result.current.menu.items, "controls");
+
+    expect(result.current.sheetProps).toMatchObject({ "data-back-action": "back" });
+  });
+
+  it("stops declaring it once Back has returned to driving", () => {
+    const { result } = renderHook(() => useRemoteInputKeypadControls(baseOptions));
+    choose(result.current.menu.items, "controls");
+
+    act(() =>
+      result.current.sheetProps.onEscapeKeyDown(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
+    );
+
+    expect(result.current.sheetProps).not.toHaveProperty("data-back-action");
+  });
+
   it("moves to the sheet's first control when it has no close button, as in Game Mode", () => {
     const sheet = document.createElement("div");
     sheet.setAttribute("data-testid", "remote-input-sheet");

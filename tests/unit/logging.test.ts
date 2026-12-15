@@ -25,6 +25,7 @@ import { resolveTransportFailureMessage } from "@/lib/c64api/requestFailureMessa
 
 vi.mock("@/lib/diagnostics/diagnosticsOverlayState", () => ({
   shouldSuppressDiagnosticsSideEffects: vi.fn().mockReturnValue(false),
+  withDiagnosticsTraceOverrideSync: <T>(fn: () => T) => fn(),
 }));
 
 const ensureWindow = () => {
@@ -471,6 +472,20 @@ describe("logging", () => {
     vi.useRealTimers();
   });
 
+  it("keeps logs seeded into storage while an earlier entry's write is still pending", () => {
+    vi.useFakeTimers();
+    addLog("info", "written by the app just before the seed");
+    const seeded = [{ id: "seed-1", level: "error", message: "Seeded entry", timestamp: new Date().toISOString() }];
+
+    localStorage.setItem("c64u_app_logs", JSON.stringify(seeded));
+    window.dispatchEvent(new CustomEvent("c64u-logs-updated"));
+    vi.advanceTimersByTime(600);
+
+    expect(JSON.parse(localStorage.getItem("c64u_app_logs") as string)).toEqual(seeded);
+    expect(getLogs().map((entry) => entry.id)).toEqual(["seed-1"]);
+    vi.useRealTimers();
+  });
+
   it("recovers from a quota-exceeded write by halving the log count and retrying (HARD9-020)", () => {
     // vi.spyOn(localStorage, ...) does not reliably intercept calls made
     // from another module against jsdom's Storage implementation in this
@@ -520,6 +535,9 @@ describe("logging", () => {
 // Leaving home fails in-flight device requests at dozens of call sites (mount, playback, config reads),
 // each of which logged its own error. With the phone known to have no network that is the expected
 // state: the entries stay, at info, so the log shows no errors for it.
+/** The phone-network setup journey entry that recordNetworkStatus writes is not one of the failures. */
+const failureLogs = () => getLogs().filter((entry) => entry.message !== "Connection setup");
+
 describe("device failures while the phone has no network", () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -540,7 +558,7 @@ describe("device failures while the phone has no network", () => {
       error: resolveTransportFailureMessage("timeout", { timedOut: true, timeoutMs: 15_000 }),
     });
 
-    expect(getLogs().map((entry) => entry.level)).toEqual(["info", "info", "info", "info"]);
+    expect(failureLogs().map((entry) => entry.level)).toEqual(["info", "info", "info", "info"]);
   });
 
   it("keeps the level of the same failure while the network is up", async () => {
@@ -563,7 +581,7 @@ describe("device failures while the phone has no network", () => {
     addErrorLog("FTP file read failed", { path: "/Flash/data/default.vpl", error: "Network is unreachable" });
     addErrorLog("FTP file read failed", { path: "/Flash/data/default.vpl", error: "Connection refused" });
 
-    expect(getLogs().map((entry) => [entry.level, entry.details])).toEqual([
+    expect(failureLogs().map((entry) => [entry.level, entry.details])).toEqual([
       ["error", expect.objectContaining({ error: "Connection refused" })],
       ["warn", expect.objectContaining({ error: "Network is unreachable" })],
       ["warn", expect.objectContaining({ error: expect.objectContaining({ name: "SocketException" }) })],

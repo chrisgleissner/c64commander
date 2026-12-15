@@ -11,7 +11,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { variant } from "../src/generated/variant";
 import { dismissStartupDiscoveryDialog, seedUiMocks } from "./uiMocks";
-import { TOUR_STATE_KEY, TOUR_TAKEN_STATE } from "./tourState";
+import { TOUR_STATE_KEY, TOUR_TAKEN_STATE, WELCOME_DONE_STATE, WELCOME_STATE_KEY } from "./tourState";
 import {
   allowWarnings,
   assertNoUiIssues,
@@ -56,9 +56,9 @@ const clickWithoutNavigationWait = async (page: Page, locator: Locator, attempts
 };
 
 const dismissDemoModeDialogIfVisible = async (page: Page) => {
-  const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+  const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
   if (!(await dialog.isVisible().catch(() => false))) return;
-  const continueButton = dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/i }).first();
+  const continueButton = dialog.getByRole("button", { name: /Continue in Demo Mode/i }).first();
   if (await continueButton.isVisible().catch(() => false)) {
     await clickWithoutNavigationWait(page, continueButton);
   } else {
@@ -345,7 +345,7 @@ test.describe("Automatic Demo Mode", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     const indicator = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
-    const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
 
     // Wait for DEMO_ACTIVE state first – Playwright's locator polling reliably
     // detects attribute changes on existing elements but is slow to observe new
@@ -358,7 +358,7 @@ test.describe("Automatic Demo Mode", () => {
     await snap(page, testInfo, "demo-interstitial-shown");
 
     // Dismiss it
-    await dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+    await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
     await expect(dialog).toBeHidden();
 
     await expect(indicator).toHaveAttribute("data-connection-state", "DEMO_ACTIVE");
@@ -426,11 +426,15 @@ test.describe("Automatic Demo Mode", () => {
         currentDeviceHostKey,
         tourStateKey,
         tourTakenState,
+        welcomeStateKey,
+        welcomeDoneState,
       }: {
         demoBaseUrl: string;
         currentDeviceHostKey: string;
         tourStateKey: string;
         tourTakenState: string;
+        welcomeStateKey: string;
+        welcomeDoneState: string;
       }) => {
         const unreachableBaseUrl = "http://127.0.0.1:65534";
         (window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl = demoBaseUrl;
@@ -444,6 +448,7 @@ test.describe("Automatic Demo Mode", () => {
         // Clearing storage also clears the tour state the context is seeded with, and the tour
         // then opens over the page. See playwright.config.ts.
         localStorage.setItem(tourStateKey, tourTakenState);
+        localStorage.setItem(welcomeStateKey, welcomeDoneState);
         localStorage.setItem("c64u_startup_discovery_window_ms", "600");
         localStorage.setItem("c64u_automatic_demo_mode_enabled", "1");
         localStorage.setItem("c64u_feature_flag:demo_mode_enabled", "1");
@@ -456,6 +461,8 @@ test.describe("Automatic Demo Mode", () => {
         currentDeviceHostKey: CURRENT_DEVICE_HOST_KEY,
         tourStateKey: TOUR_STATE_KEY,
         tourTakenState: TOUR_TAKEN_STATE,
+        welcomeStateKey: WELCOME_STATE_KEY,
+        welcomeDoneState: WELCOME_DONE_STATE,
       },
     );
 
@@ -482,13 +489,13 @@ test.describe("Automatic Demo Mode", () => {
     // dialog is portal-rendered, so a probe can return false while it is still being
     // mounted - which would skip the dismissal and leave it covering the card this
     // test then asserts on.
-    const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
     const dismissed = await dialog
       .waitFor({ state: "visible", timeout: 5000 })
       .then(() => true)
       .catch(() => false);
     if (dismissed) {
-      await dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+      await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
       await expect(dialog).toBeHidden();
     }
 
@@ -525,10 +532,10 @@ test.describe("Automatic Demo Mode", () => {
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const indicator = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
-    const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
     await expect(indicator).toHaveAttribute("data-connection-state", "DEMO_ACTIVE", { timeout: 10000 });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+    await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
     await expect(dialog).toBeHidden();
 
     await page.goto("/settings", { waitUntil: "domcontentloaded" });
@@ -563,10 +570,10 @@ test.describe("Automatic Demo Mode", () => {
     });
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
     const dialogVisible = await dialog.isVisible({ timeout: 5000 }).catch(() => false);
     if (dialogVisible) {
-      await dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+      await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
     }
     const indicator = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
     await expect(indicator).toHaveAttribute("data-connection-state", /DEMO_ACTIVE|DISCOVERING/);

@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,11 +24,6 @@ import { declineDemoMode, pinDemoModeByUserChoice } from "@/lib/connection/conne
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
-import { loadStartupMode } from "@/lib/appMode/appModeStore";
-import { enterSidPlayer } from "@/lib/appMode/appModeTransitions";
-import { MODE_COPY } from "@/lib/appMode/copy";
-import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
-import { addErrorLog } from "@/lib/logging";
 
 /**
  * The dialog's words, in one place.
@@ -76,17 +72,8 @@ export function DemoModeInterstitial() {
   // that cannot change the outcome until they turn a network back on.
   const noNetwork = demoInterstitialReason === "no-network";
   const compact = profile === "compact";
-  const firstRun = loadStartupMode() === "default" && hasNeverConnectedDevice();
   const notFoundSuffix = compact ? NOT_FOUND_SUFFIX_COMPACT : NOT_FOUND_SUFFIX;
   const noNetworkMessage = compact ? NO_NETWORK_MESSAGE_COMPACT : NO_NETWORK_MESSAGE;
-  const firstRunCopy = MODE_COPY.firstRun;
-  const firstRunBody = noNetwork
-    ? compact
-      ? firstRunCopy.noNetworkCompactBody
-      : firstRunCopy.noNetworkBody
-    : compact
-      ? firstRunCopy.compactBody
-      : firstRunCopy.body;
   const message = noNetwork ? noNetworkMessage : `${NOT_FOUND_PREFIX} ${attemptedHost}${notFoundSuffix}`;
 
   const handleSaveAndRetry = () => {
@@ -111,87 +98,60 @@ export function DemoModeInterstitial() {
       }}
     >
       {/* Compact: the default 24 px padding and 16 px gaps took 80 of the 283 px this offer gets. */}
-      <DialogContent className={compact ? "gap-2 p-4" : undefined}>
+      <DialogContent className={cn(compact && "gap-2 p-4")}>
         <DialogHeader>
-          <DialogTitle>{firstRun ? MODE_COPY.firstRun.title : "Demo Mode"}</DialogTitle>
-          <DialogDescription data-testid="demo-interstitial-description">
-            {firstRun ? firstRunBody : message}
-          </DialogDescription>
+          <DialogTitle>Demo Mode</DialogTitle>
+          <DialogDescription data-testid="demo-interstitial-description">{message}</DialogDescription>
         </DialogHeader>
-        <p className="px-4 pt-1 text-sm text-muted-foreground sm:px-6" data-testid="demo-interstitial-message">
-          {firstRun ? (
-            firstRunBody
-          ) : noNetwork ? (
-            noNetworkMessage
-          ) : (
-            <>
-              {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
-              {notFoundSuffix}
-            </>
+        <div className="contents" data-testid="demo-interstitial-scroll">
+          <p className="px-4 pt-1 text-sm text-muted-foreground sm:px-6" data-testid="demo-interstitial-message">
+            {noNetwork ? (
+              noNetworkMessage
+            ) : (
+              <>
+                {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
+                {notFoundSuffix}
+              </>
+            )}
+          </p>
+          {noNetwork ? null : (
+            <div className="space-y-2 px-4 py-2 sm:px-6">
+              <Label htmlFor="demo-device-host">Your C64's name or address</Label>
+              <Input
+                id="demo-device-host"
+                data-testid="demo-interstitial-host-input"
+                data-t9-mode="hostname"
+                value={deviceHostInput}
+                onChange={(e) => {
+                  setDeviceHostInput(e.target.value);
+                  setHostError(null);
+                }}
+                placeholder={attemptedHost}
+              />
+              {hostError ? (
+                <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
+                  {hostError}
+                </p>
+              ) : null}
+            </div>
           )}
-        </p>
-        {noNetwork || (firstRun && compact) ? null : (
-          <div className="space-y-2 px-4 py-2 sm:px-6">
-            <Label htmlFor="demo-device-host">C64U hostname / IP</Label>
-            <Input
-              id="demo-device-host"
-              data-testid="demo-interstitial-host-input"
-              data-t9-mode="hostname"
-              value={deviceHostInput}
-              onChange={(e) => {
-                setDeviceHostInput(e.target.value);
-                setHostError(null);
-              }}
-              placeholder={attemptedHost}
-            />
-            {hostError ? (
-              <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
-                {hostError}
-              </p>
-            ) : null}
-          </div>
-        )}
+        </div>
         {/* No field to type into, so the buttons can stay put while prose that wraps further scrolls under them. */}
         <DialogFooter
           className={noNetwork ? "sticky bottom-0 z-10 border-t border-border bg-background pt-3" : undefined}
         >
           {/* Primary first: stacked on a phone it is the one action sure to be on screen when the offer opens. */}
           <div className="flex flex-col gap-2 w-full sm:flex-row-reverse sm:justify-start">
-            {firstRun ? (
-              <Button
-                variant="default"
-                data-testid="demo-interstitial-use-sid-player"
-                onClick={() => {
-                  enterSidPlayer().catch((error: unknown) =>
-                    addErrorLog("Entering SID Player from the first-run offer failed", { error: String(error) }),
-                  );
-                }}
-              >
-                {MODE_COPY.firstRun.useSidPlayer}
-              </Button>
-            ) : null}
-            {firstRun ? (
-              <Button
-                variant="secondary"
-                data-testid="demo-interstitial-continue"
-                onClick={() => {
-                  void pinDemoModeByUserChoice();
-                }}
-              >
-                {MODE_COPY.firstRun.tryDemoMode}
-              </Button>
-            ) : (
-              <Button
-                variant="default"
-                data-testid="demo-interstitial-continue"
-                onClick={() => {
-                  void pinDemoModeByUserChoice();
-                }}
-              >
-                Continue in Demo Mode
-              </Button>
-            )}
-            {noNetwork || (firstRun && compact) ? null : (
+            <Button
+              variant="default"
+              data-testid="demo-interstitial-continue"
+              onClick={() => {
+                void pinDemoModeByUserChoice();
+              }}
+            >
+              Continue in Demo Mode
+            </Button>
+            {noNetwork ? null : (
               <Button variant="secondary" data-testid="demo-interstitial-save-retry" onClick={handleSaveAndRetry}>
                 Save & retry
               </Button>
@@ -203,7 +163,7 @@ export function DemoModeInterstitial() {
                 void declineDemoMode({ retry: "manual" });
               }}
             >
-              {firstRun ? MODE_COPY.firstRun.retry : noNetwork ? "Try again" : "Retry connection"}
+              {noNetwork ? "Try again" : "Retry connection"}
             </Button>
           </div>
         </DialogFooter>

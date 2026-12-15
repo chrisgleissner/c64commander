@@ -9,6 +9,7 @@
 package uk.gleissner.c64commander
 
 import android.media.AudioTrack
+import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +105,24 @@ class AudioPipelineTest {
     /** Frozen while the track is paused, exactly as a real AudioTrack's head position is. */
     @Volatile private var pausedAtFrames = -1L
 
+    @Volatile var flushes = 0
+      private set
+
+    /** Flushed and not yet refilled to its start threshold, as AudioFlinger holds such a track. */
+    @Volatile private var filling = false
+    @Volatile private var startThresholdFrames: Int? = null
+    /** When a flushed track began playing again. */
+    @Volatile var restartedAtNanos = 0L
+      private set
+
+    /** Frames handed to the track and not yet played: what the listener still has to sit through. */
+    val queuedFrames: Long
+      get() = framesWritten - framesPlayed()
+
+    /** How much was queued ahead of the first non-silent write: how long until that audio is heard. */
+    @Volatile var queuedAheadOfFirstSound = -1L
+      private set
+
     private fun framesPlayed(): Long {
       if (startedAtNanos == 0L) return 0
       if (pausedAtFrames >= 0) return minOf(pausedAtFrames, framesWritten)
@@ -123,6 +142,11 @@ class AudioPipelineTest {
       `when`(track.sampleRate).thenReturn(sampleRate)
       `when`(track.channelCount).thenReturn(2)
       `when`(track.play()).thenAnswer {
+        if (filling) {
+          pausedAtFrames = -1
+          startedAtNanos = 0L
+          return@thenAnswer null
+        }
         // A resume continues from the head position the pause froze; only a first start is from zero.
         startedAtNanos =
             if (pausedAtFrames >= 0) clock.nanoTime() - pausedAtFrames * 1_000_000_000L / sampleRate
@@ -133,6 +157,21 @@ class AudioPipelineTest {
       `when`(track.pause()).thenAnswer {
         pausedAtFrames = framesPlayed()
         null
+      }
+      `when`(track.flush()).thenAnswer {
+        // Only a stopped or paused track flushes; the queue goes and the head position returns to zero.
+        // AudioFlinger then holds it silent until it is filled to its start threshold again.
+        if (pausedAtFrames >= 0) {
+          flushes++
+          framesWritten = 0
+          pausedAtFrames = 0
+          filling = true
+        }
+        null
+      }
+      `when`(track.setStartThresholdInFrames(anyInt())).thenAnswer { call ->
+        startThresholdFrames = call.getArgument<Int>(0)
+        startThresholdFrames
       }
       `when`(track.playbackHeadPosition).thenAnswer { framesPlayed().toInt() }
       `when`(track.underrunCount).thenAnswer { underruns }
@@ -154,6 +193,14 @@ class AudioPipelineTest {
             starvedFrames += dryFrames
             startedAtNanos += dryFrames * 1_000_000_000L / sampleRate
           }
+        }
+        if (filling && framesWritten + frames >= (startThresholdFrames ?: capacityFrames)) {
+          filling = false
+          startedAtNanos = clock.nanoTime() - framesWritten * 1_000_000_000L / sampleRate
+          restartedAtNanos = clock.nanoTime()
+        }
+        if (queuedAheadOfFirstSound < 0 && (offset until offset + length).any { data[it] != 0.toByte() }) {
+          queuedAheadOfFirstSound = framesWritten - framesPlayed()
         }
         framesWritten += frames
         if (record) synchronized(played) { played.write(data, offset, length) }
@@ -417,6 +464,73 @@ class AudioPipelineTest {
     } finally {
       pipeline.close()
     }
+  }
+
+  @Test
+  fun aCutDropsWhatTheTrackHoldsSoTheNextTuneIsHeardAtOnce() {
+    // A listener's skip. Flushing only the ring left the track's own buffer, ~2 s on the phone, of the
+    // old tune to play out before the next one could be heard.
+    val rate = 48000
+    val speaker = FakeSpeaker(rate)
+    val pipeline =
+        AudioPipeline(rate, 15000, rate, 1920, speaker.factory, maxRingMs = 20000, trackBursts = 48, primeMs = 200, correctDrift = false)
+    pipeline.start()
+    try {
+      val oldTune = ByteArray(4 * rate * bytesPerFrame)
+      pipeline.offer(oldTune, 0, oldTune.size)
+      Thread.sleep(800)
+      assertTrue("the track never filled: ${speaker.queuedFrames}", speaker.queuedFrames > rate)
+      pipeline.cutTrack()
+      val nextTune = ByteArray(rate * bytesPerFrame) { 0x22 }
+      pipeline.offer(nextTune, 0, nextTune.size)
+      Thread.sleep(300)
+      assertEquals("the track was not flushed", 1, speaker.flushes)
+      val aheadMs = speaker.queuedAheadOfFirstSound * 1000 / rate
+      assertTrue("the next tune queued behind $aheadMs ms of the old one", aheadMs in 0..20)
+    } finally {
+      pipeline.close()
+    }
+  }
+
+  @Test
+  fun aCutTrackPlaysAgainAsSoonAsTheNextTuneArrivesRatherThanOnceItsBufferIsFull() {
+    // AudioFlinger holds a flushed track silent until it is full again. The next tune arrives a fraction
+    // of a second at a time, so the listener heard ~300 ms of silence between the tunes on the phone.
+    val rate = 48000
+    val speaker = FakeSpeaker(rate)
+    val pipeline =
+        AudioPipeline(
+            rate, 15000, rate, 1920, speaker.factory, maxRingMs = 20000, trackBursts = 48, primeMs = 200,
+            correctDrift = false, sdkInt = Build.VERSION_CODES.S,
+        )
+    pipeline.start()
+    try {
+      val oldTune = ByteArray(4 * rate * bytesPerFrame)
+      pipeline.offer(oldTune, 0, oldTune.size)
+      Thread.sleep(800)
+      pipeline.cutTrack()
+      val cutAt = System.nanoTime()
+      val nextTune = ByteArray(rate / 5 * bytesPerFrame) { 0x22 }
+      pipeline.offer(nextTune, 0, nextTune.size)
+      Thread.sleep(300)
+      assertTrue("the cut track never played again", speaker.restartedAtNanos != 0L)
+      val silentMs = (speaker.restartedAtNanos - cutAt) / 1_000_000
+      assertTrue("the next tune waited $silentMs ms for the track to refill", silentMs < 150)
+    } finally {
+      pipeline.close()
+    }
+  }
+
+  @Test
+  fun aCutBeforeTheTrackStartedOnlyEmptiesTheRing() {
+    val speaker = FakeSpeaker(sampleRate)
+    val pipeline = AudioPipeline(sampleRate, 200, trackFactory = speaker.factory)
+    val frames = 4800
+    pipeline.offer(ByteArray(frames * bytesPerFrame), 0, frames * bytesPerFrame)
+    pipeline.cutTrack()
+    assertEquals(0.0, pipeline.stats().jitterBufferMs, 0.0)
+    assertEquals(0, speaker.flushes)
+    pipeline.close()
   }
 
   @Test

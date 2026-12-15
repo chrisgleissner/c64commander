@@ -41,6 +41,8 @@ export interface MockC64Server {
   resetState: () => void;
   setReachable: (reachable: boolean) => void;
   setFaultMode: (mode: FaultMode) => void;
+  /** Replaces the route overrides; an override answers matching requests before any built-in route does. */
+  setRouteOverrides: (overrides: readonly MockRouteOverride[]) => void;
   setLatencyMs: (ms: number | null) => void;
   setTimingMode: (mode: MockTimingMode) => void;
   isReachable: () => boolean;
@@ -99,6 +101,19 @@ export type MockRequestRecord = {
 };
 
 export type FaultMode = "none" | "timeout" | "refused" | "auth" | "slow";
+
+/**
+ * A fixed answer for one route. `json` is sent as an application/json body and `html` as a
+ * text/html page, as a router would answer. With neither, the response has no body and no content
+ * type, which is how a firmware without the route answers.
+ */
+export type MockRouteOverride = {
+  method?: string;
+  pathPattern: RegExp;
+  status: number;
+  json?: unknown;
+  html?: string;
+};
 
 export type ConfigItemState = {
   value: string | number;
@@ -179,6 +194,7 @@ export async function createMockC64Server(
   }> = [];
   let reachable = true;
   let faultMode: FaultMode = "none";
+  let routeOverrides: readonly MockRouteOverride[] = [];
   const machineInputEvents: Array<{ inputs: string[]; transition: string }> = [];
   const sidPlayer = options.sidPlayer
     ? new SidPlayerSimulation({ startsInPlayer: false, ...(options.sidPlayer === true ? {} : options.sidPlayer) })
@@ -384,6 +400,7 @@ export async function createMockC64Server(
         () =>
           new Promise<void>((resolve) => {
             const run = () => {
+              res.off("close", abandon);
               requestRecord.startedProcessingAtMs = Date.now();
               if (!res.writableEnded) {
                 handler();
@@ -391,8 +408,19 @@ export async function createMockC64Server(
               requestRecord.completedAtMs = Date.now();
               resolve();
             };
-            if (delayMs > 0) {
-              setTimeout(run, delayMs);
+            // A client that gave up stops holding the queue: the device it stands for never got
+            // the request, so later requests are not delayed behind it.
+            const abandon = () => {
+              clearTimeout(timer);
+              requestRecord.completedAtMs = Date.now();
+              resolve();
+            };
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            if (res.destroyed) {
+              abandon();
+            } else if (delayMs > 0) {
+              res.once("close", abandon);
+              timer = setTimeout(run, delayMs);
             } else {
               run();
             }
@@ -413,6 +441,19 @@ export async function createMockC64Server(
       res.writeHead(204, corsHeaders);
       res.end();
       return;
+    }
+
+    const routeOverride = routeOverrides.find(
+      (override) => (override.method ?? method) === method && override.pathPattern.test(parsed.pathname),
+    );
+    if (routeOverride) {
+      if (routeOverride.json !== undefined) return sendJson(routeOverride.status, routeOverride.json);
+      return respond(() => {
+        res.statusCode = routeOverride.status;
+        Object.entries(corsHeaders).forEach(([key, value]) => res.setHeader(key, value));
+        if (routeOverride.html !== undefined) res.setHeader("Content-Type", "text/html");
+        res.end(routeOverride.html);
+      });
     }
 
     if (!reachable) {
@@ -844,6 +885,9 @@ export async function createMockC64Server(
         },
         setFaultMode: (mode) => {
           faultMode = mode;
+        },
+        setRouteOverrides: (overrides) => {
+          routeOverrides = overrides;
         },
         setLatencyMs: (ms) => {
           latencyMs = ms;

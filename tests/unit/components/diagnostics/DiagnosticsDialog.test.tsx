@@ -13,6 +13,11 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  recordManualHost,
+  recordProbeOutcome,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 import { DiagnosticsDialog } from "@/components/diagnostics/DiagnosticsDialog";
 import { DisplayProfileProvider } from "@/hooks/useDisplayProfile";
 import type { OverallHealthState } from "@/lib/diagnostics/healthModel";
@@ -381,6 +386,18 @@ describe("DiagnosticsDialog", () => {
     renderDialog({ open: false });
 
     expect(mockGetTraceTitle).not.toHaveBeenCalled();
+  });
+
+  it("shows the connection help card above the health header when the connection has a problem", () => {
+    recordManualHost("192.0.2.5");
+    recordProbeOutcome("192.0.2.5", "refused", null);
+    renderDialog();
+
+    const connectionHelp = screen.getByTestId("diagnostics-connection-help");
+    const header = screen.getByTestId("diagnostics-header");
+    expect(connectionHelp.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(connectionHelp).getByTestId("diagnostics-connection-help-card")).toBeInTheDocument();
+    resetConnectionHelpStateForTests();
   });
 
   it("does not build raw trace rows while the Traces filter remains disabled", () => {

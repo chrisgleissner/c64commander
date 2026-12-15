@@ -9,12 +9,14 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { seedUiMocks } from "./uiMocks";
+import { allowWarnings } from "./testArtifacts";
 import { disableTraceAssertions } from "./traceUtils";
 import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
 import { KEY_SELECTED_ATTRIBUTE as SELECTED, enableKeypad, ringFocus } from "./focusRing";
 import { TAB_ROUTES } from "../src/lib/navigation/tabRoutes";
 import { installAudioFxMock } from "./audioFxMock";
 import { PLAYBACK_SESSION_KEY, SHARED_PLAYLIST_STORAGE_KEY } from "../src/pages/playFiles/playFilesUtils";
+import { applyOfflineMode, holdDeviceSearch, seedOfflineApp } from "./connectionHelpHarness";
 
 /**
  * The app driven by keys alone, on the smallest screen it supports.
@@ -1048,12 +1050,20 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     }
     await expect(badge).toHaveAttribute(SELECTED, "true");
     await expect(crumb).toHaveText(/^C64U: /);
+    const spare = await page.locator(".keypad-guidance-breadcrumb").evaluate((box) => {
+      const text = box.querySelector(".keypad-guidance-breadcrumb-text") as HTMLElement;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return {
+        whole: text.scrollWidth <= text.clientWidth + 1,
+        px: box.getBoundingClientRect().width - range.getBoundingClientRect().width,
+      };
+    });
+    expect(spare.whole, "The badge's name is drawn whole in the guidance bar").toBe(true);
     expect(
-      await page
-        .locator(".keypad-guidance-breadcrumb-text")
-        .evaluate((text) => text.scrollWidth <= text.clientWidth + 1),
-      "The badge's name is drawn whole in the guidance bar",
-    ).toBe(true);
+      spare.px,
+      "The badge's name leaves room for a wider fallback font than the one measured here",
+    ).toBeGreaterThan(8);
 
     const expected: Array<[string, RegExp]> = [
       ["home-drives-reset", /^Drives: reset$/],
@@ -1205,12 +1215,174 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     await expect(crumb).toBeVisible();
 
     // Widen the key legend until the breadcrumb beside it has 2rem left, as Remote Input's Keys mode does.
-    await page.addStyleTag({
-      content: ".keypad-guidance-keys { min-width: calc(100vw - 1.5rem - 0.75rem - 2rem); }",
+    const legendWidth = await page.getByTestId("keypad-guidance-bar").evaluate((bar) => {
+      const style = getComputedStyle(bar);
+      const chrome = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap);
+      return bar.clientWidth - chrome - 2 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     });
+    await page.addStyleTag({ content: `.keypad-guidance-keys { min-width: ${legendWidth}px; }` });
     expect(
       await page.getByTestId("keypad-guidance-breadcrumb").evaluate((element) => element.clientWidth),
     ).toBeLessThanOrEqual(32);
     await expect(crumb).toBeHidden();
+  });
+});
+
+/** The connection help card actions the app has run, read from the log it persists to local storage. */
+const loggedConnectionHelpActions = (page: Page) =>
+  page.evaluate(() => {
+    const entries = JSON.parse(localStorage.getItem("c64u_app_logs") ?? "[]") as Array<{
+      message: string;
+      details?: { step?: string; action?: string; situation?: string };
+    }>;
+    return entries
+      .filter((entry) => entry.message === "Connection setup" && entry.details?.step === "card-action")
+      .map((entry) => `${entry.details?.action}@${entry.details?.situation}`);
+  });
+
+/** On screen, and clear of the guidance bar that covers the foot of the page. */
+const expectReachedAndVisible = async (page: Page, button: Locator, label: string) => {
+  expect(await ringFocus(page, button), `The keypad could not reach ${label}`).toBe(true);
+  await waitForAnimations(page);
+  await expect(button).toHaveAttribute(SELECTED, "true");
+  expect(await isOnScreen(button), `${label} is selected but not on screen`).toBe(true);
+  const box = await button.boundingBox();
+  expect(box!.y + box!.height, `${label} sits under the guidance bar`).toBeLessThanOrEqual(await guidanceBarTop(page));
+};
+
+test.describe("Keypad-only navigation of connection help", () => {
+  let server: Awaited<ReturnType<typeof createMockC64Server>>;
+
+  test.beforeEach(async ({ page }, testInfo) => {
+    disableTraceAssertions(testInfo, "Navigation-only coverage; trace assertions disabled.");
+    allowWarnings(testInfo, "The C64 is deliberately unreachable.");
+    server = await createMockC64Server({});
+    await applyOfflineMode(server, "timeout");
+    await enableKeypad(page);
+    await page.addInitScript(() => {
+      localStorage.setItem("c64u_display_profile_override", "compact");
+    });
+    await page.setViewportSize(DISPLAY_PROFILE_VIEWPORTS.compact.viewport);
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  test("the keypad reaches both connection help buttons on Home while offline, each on screen, and OK acts on the primary @layout", async ({
+    page,
+  }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await settle(page);
+    await expect(page.getByTestId("startup-device-discovery-dismiss")).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("startup-device-discovery-dismiss")).toBeHidden();
+
+    const card = page.getByTestId("home-connection-help-card");
+    await expect(card).toHaveAttribute("data-situation", "c64-not-answering", { timeout: 30_000 });
+    const primary = card.getByTestId("home-connection-help-primary");
+    const secondary = card.getByTestId("home-connection-help-secondary");
+
+    await expectReachedAndVisible(page, primary, "the Home connection help primary button");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => loggedConnectionHelpActions(page), { message: "OK on the primary button did not run its action" })
+      .toContain("retry@c64-not-answering");
+
+    await expectReachedAndVisible(page, secondary, "the Home connection help secondary button");
+  });
+
+  test("the keypad reaches both connection help buttons in the startup dialog and OK on the secondary opens the address field @layout", async ({
+    page,
+  }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await settle(page);
+    const card = page.getByTestId("startup-connection-help-card");
+    await expect(card).toHaveAttribute("data-situation", "c64-not-answering", { timeout: 30_000 });
+    const primary = card.getByTestId("startup-connection-help-primary");
+    const secondary = card.getByTestId("startup-connection-help-secondary");
+
+    await expectReachedAndVisible(page, primary, "the startup dialog connection help primary button");
+    await expectReachedAndVisible(page, secondary, "the startup dialog connection help secondary button");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => loggedConnectionHelpActions(page), { message: "OK on the secondary button did not run its action" })
+      .toContain("enter-address@c64-not-answering");
+  });
+
+  test("the keypad opens the connection help sheet from the setup hint and reaches both sheet buttons, each on screen @layout", async ({
+    page,
+  }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    const releaseSearch = await holdDeviceSearch(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await settle(page);
+
+    const hint = page.getByTestId("connection-help-setup-hint");
+    await expect(hint).toBeVisible({ timeout: 30_000 });
+    await expectReachedAndVisible(page, hint, "the setup hint button");
+    await page.keyboard.press("Enter");
+    const sheet = page.getByTestId("connection-help-sheet");
+    await expect(sheet).toBeVisible();
+    await waitForAnimations(page);
+
+    const primary = sheet.getByTestId("connection-help-primary");
+    const secondary = sheet.getByTestId("connection-help-secondary");
+    await expectReachedAndVisible(page, secondary, "the sheet secondary button");
+    await expectReachedAndVisible(page, primary, "the sheet primary button");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => loggedConnectionHelpActions(page), {
+        message: "OK on the sheet primary button did not run its action",
+      })
+      .toContain("ok@first-setup");
+    await expect(sheet).toBeHidden();
+    releaseSearch();
+  });
+  test("the sheet takes the ring when it opens, keeps it inside while it is open, and Back closes it and returns the ring to the setup hint @layout", async ({
+    page,
+  }) => {
+    await seedOfflineApp(page, server, { startupDiscoveryWindowMs: 500 });
+    const releaseSearch = await holdDeviceSearch(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await settle(page);
+
+    const hint = page.getByTestId("connection-help-setup-hint");
+    await expect(hint).toBeVisible({ timeout: 30_000 });
+    await expectReachedAndVisible(page, hint, "the setup hint button");
+    await page.keyboard.press("Enter");
+    const sheet = page.getByTestId("connection-help-sheet");
+    await expect(sheet).toBeVisible();
+    await waitForAnimations(page);
+
+    const selectionIsInSheet = () =>
+      page.evaluate(
+        (attribute) =>
+          Boolean(document.querySelector(`[${attribute}="true"]`)?.closest('[data-testid="connection-help-sheet"]')),
+        SELECTED,
+      );
+    expect(await selectionIsInSheet(), "the ring did not move into the sheet when it opened").toBe(true);
+    for (const key of [
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowDown",
+      "ArrowUp",
+      "ArrowUp",
+      "ArrowUp",
+      "ArrowUp",
+    ]) {
+      await page.keyboard.press(key);
+      expect(await selectionIsInSheet(), `${key} moved the ring behind the open sheet`).toBe(true);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await waitForAnimations(page);
+    await expect(hint).toHaveAttribute(SELECTED, "true");
+    expect(await isOnScreen(hint), "the setup hint is selected but not on screen").toBe(true);
+    releaseSearch();
   });
 });

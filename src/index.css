@@ -763,6 +763,16 @@ button:focus-visible,
   gap: 0.375rem;
 }
 
+/* The Menu key shows on every item, so the badge's name needs this room to be drawn whole in a wider fallback font. */
+:root[data-display-profile="compact"] .keypad-guidance-bar[data-layout="legend"] {
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+
+:root[data-display-profile="compact"] .keypad-guidance-bar[data-layout="legend"] .keypad-guidance-cap {
+  padding-inline: 0.25rem;
+}
+
 /*
  * A narrow screen fits the breadcrumb and three soft keys, and not the optional shortcut as well.
  * The shortcut is a convenience — the key still works — whereas a legend drawn past the right edge
@@ -861,6 +871,10 @@ button:focus-visible,
   display: none;
 }
 
+.keypad-guidance-key[data-unused] {
+  visibility: hidden;
+}
+
 .keypad-guidance-cap {
   display: inline-flex;
   align-items: center;
@@ -879,6 +893,141 @@ button:focus-visible,
 .keypad-guidance-action {
   font-weight: 600;
   color: hsl(var(--foreground));
+}
+
+/*
+ * The keypad edition's soft-key row. The keypad phone's soft keys sit to the left and right of the
+ * D-pad and carry no names, so a key cap reading "Back" or "Menu" pointed at nothing. Each action
+ * sits on the side of the screen its key is on instead, under a picture of the key row with that key
+ * filled in, and the picture faces the edge on the right key as it does on the left one.
+ */
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-breadcrumb,
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-key[data-soft="shortcut"] {
+  display: none;
+}
+
+/* Each key takes the width of its word and picture; the free space is split on both sides of OK. */
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-keys {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-key {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-key[data-soft="left"] {
+  order: 1;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-key[data-soft="center"] {
+  order: 2;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-key[data-soft="right"] {
+  order: 3;
+  flex-direction: row-reverse;
+}
+
+/* Without a right key, OK's word still sits in the middle rather than at the right edge. */
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-keys::after {
+  content: "";
+  order: 4;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"]:has(.keypad-guidance-key[data-soft="right"]:not([hidden]))
+  .keypad-guidance-keys::after {
+  display: none;
+}
+
+.keypad-guidance-bar[data-layout="soft-keys"] .keypad-guidance-action {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.keypad-guidance-cap-picture {
+  flex: none;
+  padding: 0.05rem 0.25rem;
+}
+
+.keypad-guidance-cap-picture svg {
+  height: 1.25em;
+}
+
+.keypad-guidance-cap-picture svg[data-part="top"] {
+  width: 2.95em;
+}
+
+.keypad-guidance-cap-picture svg[data-part="key"] {
+  width: auto;
+  aspect-ratio: auto;
+}
+
+.keypad-guidance-bar:not([data-picture="row"]) .keypad-guidance-cap-picture svg[data-part="top"],
+.keypad-guidance-bar[data-picture="row"] .keypad-guidance-cap-picture svg[data-part="key"],
+.keypad-guidance-bar[data-picture="none"] .keypad-guidance-cap-picture {
+  display: none;
+}
+
+.keypad-phone-picture,
+.keypad-phone-labeled {
+  --keypad-phone-blue: 212 82% 46%;
+}
+
+.keypad-phone-picture {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+
+.keypad-phone-picture path {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.keypad-phone-labeled [data-key="commodore"] {
+  fill: hsl(var(--keypad-phone-blue));
+  stroke: hsl(var(--keypad-phone-blue));
+  stroke-opacity: 1;
+}
+
+.keypad-phone-labeled {
+  aspect-ratio: 137 / 223;
+}
+
+.keypad-phone-icon {
+  color: hsl(var(--keypad-phone-blue));
+}
+
+.keypad-phone-dash {
+  display: block;
+  width: 60%;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.keypad-phone-picture [data-filled="true"] {
+  fill: hsl(var(--primary));
+  stroke: hsl(var(--primary));
+  stroke-opacity: 1;
+}
+
+.keypad-phone-picture [data-depth="edge"] {
+  fill: hsl(var(--primary));
+  stroke: none;
+  filter: brightness(0.7);
+}
+
+.keypad-phone-picture [data-mark="line"] {
+  fill: hsl(var(--primary-foreground));
+  fill-opacity: 0.9;
+  stroke: none;
 }
 
 @layer base {

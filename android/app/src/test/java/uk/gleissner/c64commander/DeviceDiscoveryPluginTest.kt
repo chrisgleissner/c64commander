@@ -809,6 +809,7 @@ class DeviceDiscoveryPluginTest {
     assertNotNull(resolved)
     assertTrue(resolved!!.getBoolean("supported"))
     assertTrue(resolved.has("online"))
+    assertTrue(resolved.has("transport"))
   }
 
   // Connectivity callbacks arrive several per change; the WebView is told only when the answer changes,
@@ -818,7 +819,8 @@ class DeviceDiscoveryPluginTest {
     var online = true
     val published = mutableListOf<Boolean>()
     plugin.onlineReader = { online }
-    plugin.networkStatusPublisher = { published.add(it) }
+    plugin.transportReader = { "wifi" }
+    plugin.networkStatusPublisher = { online, _ -> published.add(online) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()
@@ -830,5 +832,71 @@ class DeviceDiscoveryPluginTest {
 
     assertEquals(listOf(true, false, true), published)
     assertEquals(true, plugin.lastPublishedOnline)
+  }
+
+  @Test
+  fun `names the transport of the active network`() {
+    fun flags(vpn: Boolean = false, wifi: Boolean = false, ethernet: Boolean = false, cellular: Boolean = false) =
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular)
+
+    assertEquals("none", DeviceDiscoveryPlugin.networkTransportOf(null))
+    assertEquals("wifi", DeviceDiscoveryPlugin.networkTransportOf(flags(wifi = true)))
+    assertEquals("ethernet", DeviceDiscoveryPlugin.networkTransportOf(flags(ethernet = true)))
+    assertEquals("cellular", DeviceDiscoveryPlugin.networkTransportOf(flags(cellular = true)))
+    assertEquals("unknown", DeviceDiscoveryPlugin.networkTransportOf(flags()))
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true)))
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, wifi = true)))
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, cellular = true)))
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, ethernet = true)))
+  }
+
+  @Test
+  fun `a transport change alone publishes network status`() {
+    var transport = "wifi"
+    val published = mutableListOf<Pair<Boolean, String>>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { transport }
+    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+    transport = "vpn"
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(true to "wifi", true to "vpn"), published)
+    assertEquals("vpn", plugin.lastPublishedTransport)
+  }
+
+  @Test
+  fun `openWifiSettings starts the Wi-Fi settings screen in a new task and resolves`() {
+    val call = mock(PluginCall::class.java)
+
+    plugin.openWifiSettings(call)
+
+    val started = org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<Context>() as android.app.Application).nextStartedActivity
+    assertNotNull(started)
+    assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, started.action)
+    assertTrue(started.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+    verify(call).resolve()
+  }
+
+  @Test
+  fun `openWifiSettings rejects with context when the settings screen cannot start`() {
+    val failing =
+      object : android.content.ContextWrapper(ApplicationProvider.getApplicationContext()) {
+        override fun startActivity(intent: android.content.Intent) {
+          throw android.content.ActivityNotFoundException("no settings")
+        }
+      }
+    setPluginBridge(plugin, failing)
+    val call = mock(PluginCall::class.java)
+
+    plugin.openWifiSettings(call)
+
+    verify(call).reject(
+      org.mockito.Mockito.eq("Failed to open the Wi-Fi settings screen: no settings"),
+      any(Exception::class.java),
+    )
   }
 }

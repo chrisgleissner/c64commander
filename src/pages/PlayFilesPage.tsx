@@ -3050,6 +3050,7 @@ export default function PlayFilesPage() {
               <HvscManager
                 hvscControlsEnabled={true}
                 hvsc={hvsc}
+                preparationSheetOpen={hvscPreparationOpen}
                 onOpenPreparation={() => setHvscPreparationOpen(true)}
               />
             </div>

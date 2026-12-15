@@ -12,6 +12,7 @@ import { useInterstitialActive } from "@/components/ui/interstitial-state";
 import { useActivePlayback } from "@/hooks/useActivePlayback";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useTourActive } from "@/hooks/useTourActive";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { isNotificationPermissionMoment, requestNotificationPermissionOnce } from "@/lib/native/notificationPermission";
 import { getPlatform, isNativePlatform } from "@/lib/native/platform";
 import { loadTourState, shouldOfferTourOnLaunch } from "@/lib/tour/tourState";
@@ -27,13 +28,14 @@ export const NotificationPermissionMoment = () => {
   const interstitialActive = useInterstitialActive();
   const { state: connectionState } = useConnectionState();
   const tourActive = useTourActive();
+  const welcomeActive = useWelcomeActive();
   const { any: playbackActive } = useActivePlayback();
   const supported = isNativePlatform() && getPlatform() === "android";
   const ready =
     supported &&
     isNotificationPermissionMoment({
       connectionState,
-      interstitialActive,
+      interstitialActive: interstitialActive || welcomeActive,
       tourActive,
       tourOfferPending: shouldOfferTourOnLaunch(loadTourState()),
       playbackActive,

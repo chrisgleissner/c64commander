@@ -16,7 +16,11 @@ import {
 } from "@/lib/secureStorage";
 import { updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
 import { notifyAuthRequired, notifyAuthSatisfied } from "@/lib/auth/authChallenge";
-import { isAuthRequiredHttpStatus } from "@/lib/c64api/transportErrors";
+import {
+  isAuthRequiredHttpStatus,
+  normalizeTransportError,
+  type TransportErrorClass,
+} from "@/lib/c64api/transportErrors";
 import { handleWebProxyGate } from "@/lib/c64api/webProxyGate";
 import { CategoryPresence } from "@/lib/c64api/categoryPresence";
 import {
@@ -41,12 +45,7 @@ import {
   validateConfigBatchWrite,
   validateConfigWrite,
 } from "@/lib/config/validateConfigWrite";
-import {
-  noteConfigWritten,
-  noteTransientConfigWritten,
-  noteTransientConfigWriteSettled,
-  notePersistedToFlash,
-} from "@/lib/config/configFlashPersistence";
+import { noteConfigWriteForFlash, notePersistedToFlash } from "@/lib/config/configFlashPersistence";
 import { normalizeConfigItem } from "@/lib/config/normalizeConfigItem";
 import { runWithImplicitAction } from "@/lib/tracing/actionTrace";
 import { signalDriveWritten } from "@/lib/c64api/driveWriteSignal";
@@ -221,17 +220,43 @@ type RestFailureKind = "timeout" | "abort" | "network" | "http-status";
 const annotateRestFailure = <T extends Error>(
   error: T,
   kind: RestFailureKind,
-  details: { httpStatus?: number; callerCancelled?: boolean; expected?: boolean } = {},
+  details: {
+    httpStatus?: number;
+    callerCancelled?: boolean;
+    expected?: boolean;
+    transportClass?: TransportErrorClass;
+    responseBody?: unknown;
+  } = {},
 ): T => {
   Object.assign(error, {
     c64uRestFailureKind: kind,
     ...(details.httpStatus !== undefined ? { c64uHttpStatus: details.httpStatus } : {}),
+    ...(details.transportClass !== undefined ? { c64uTransportClass: details.transportClass } : {}),
+    ...("responseBody" in details ? describeErrorBody(details.responseBody) : {}),
     ...(details.callerCancelled ? { c64uCallerCancelled: true } : {}),
     // Carried to the action trace, which classifies the thrown error without seeing the request options.
     ...(details.expected ? { c64uExpectedFailure: true } : {}),
   });
   return error;
 };
+
+// A JSON error body tells a route that answered apart from one the firmware does not have. Payloads the
+// trace only describes (binary, oversized) carry sizeBytes instead of their content.
+const describeErrorBody = (body: unknown) => {
+  const isJson = body !== null && typeof body === "object" && !("sizeBytes" in body);
+  const errors = isJson ? (body as { errors?: unknown }).errors : undefined;
+  return {
+    c64uResponseBodyIsJson: isJson,
+    c64uFirmwareErrors: Array.isArray(errors) ? errors.filter((entry) => typeof entry === "string") : [],
+  };
+};
+
+// The user-visible message is flattened to "Host unreachable", so the class is taken from the raw one.
+const classifyRestTransportFailure = (
+  rawMessage: string,
+  timedOut: boolean,
+  durationMs: number,
+): TransportErrorClass => (timedOut ? "timeout" : normalizeTransportError(rawMessage, { durationMs }).class);
 
 // Build a concise HTTP error message. When statusText is empty (common in HTTP/2)
 // omit the trailing colon so the message reads "HTTP 404" instead of "HTTP 404: ".
@@ -888,6 +913,8 @@ type C64ReadRequestOptions = RequestInit & {
    * that was armed before the transient write and held by it may now go out. See HARD27-011.
    */
   __c64uTransientConfigRestore?: boolean;
+  /** A write whose caller saves to flash by itself, so it neither arms nor holds the automatic save. */
+  __c64uUntrackedConfigWrite?: boolean;
   /** A remote seek's CPU Speed write: spaced by `seekCpuSpeedWriteIntervalMs`, not the config cooldown. */
   __c64uSeekCpuSpeedWrite?: boolean;
   /**
@@ -1717,7 +1744,7 @@ export class C64API {
                     const err = annotateRestFailure(
                       new Error(buildHttpErrorMessage(response.status, response.statusText)),
                       "http-status",
-                      { httpStatus: response.status, expected: expectedFailure },
+                      { httpStatus: response.status, expected: expectedFailure, responseBody: responseTrace.body },
                     );
                     const failure = classifyError(err, "integration");
                     recordRestResponse(action, {
@@ -1789,6 +1816,10 @@ export class C64API {
 
                   return parsedBody;
                 } catch (error) {
+                  const failedAfterMs = Math.max(
+                    0,
+                    Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt),
+                  );
                   lastError = error;
                   const fuzzBlocked = (error as { __fuzzBlocked?: boolean }).__fuzzBlocked;
                   const rawMessage = (error as Error).message || "Request failed";
@@ -1934,6 +1965,7 @@ export class C64API {
                   if (isAbort || isNetworkFailure) {
                     throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network", {
                       expected: expectedFailureOption,
+                      transportClass: classifyRestTransportFailure(rawMessage, timedOut, failedAfterMs),
                     });
                   }
                   throw error;
@@ -2190,7 +2222,9 @@ export class C64API {
               throw annotateRestFailure(createAbortError(), "abort", { callerCancelled: true });
             }
             if (isAbort || isNetworkFailure) {
-              throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network");
+              throw annotateRestFailure(new Error(normalizedError), timedOut ? "timeout" : "network", {
+                transportClass: classifyRestTransportFailure(rawMessage, timedOut, durationMs),
+              });
             }
             throw error;
           } finally {
@@ -2397,23 +2431,9 @@ export class C64API {
     return response;
   }
 
-  /**
-   * Tells the flash-persist policy what kind of write just landed.
-   *
-   * HARD27-011: this is the one place that decides it, so every config write funnel classifies
-   * alike. A restore releases a save the transient write was holding; a transient write holds it;
-   * anything else is a user setting and arms the save.
-   */
+  /** Tells the flash-persist policy what kind of write just landed (HARD27-011). */
   private noteConfigWriteForFlash(options: C64ReadRequestOptions): void {
-    if (options.__c64uTransientConfigRestore) {
-      noteTransientConfigWriteSettled();
-      return;
-    }
-    if (options.__c64uTransientConfigWrite) {
-      noteTransientConfigWritten();
-      return;
-    }
-    noteConfigWritten(() => this.saveConfig({ __c64uIntent: "user" }));
+    noteConfigWriteForFlash(options, () => this.saveConfig({ __c64uIntent: "user" }));
   }
 
   // HARD19-025: the firmware reports flash-save/load and reset-to-default failures
@@ -2437,6 +2457,7 @@ export class C64API {
       this.request<{ errors: string[] }>("/v1/configs:load_from_flash", { method: "PUT", ...options }),
     );
     this.assertConfigWriteAccepted(response, { category: "flash-load" });
+    notePersistedToFlash();
     markConfigStoreReplaced(ledgerBaseUrl);
     return response;
   }

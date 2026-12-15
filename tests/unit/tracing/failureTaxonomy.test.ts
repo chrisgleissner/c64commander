@@ -23,6 +23,20 @@ describe("failureTaxonomy", () => {
     expect(classifyError(new Error("Request timed out")).failureClass).toBe("network-transient");
   });
 
+  it("classifies a request the C64 did not answer within its time limit as a timeout and network-transient", () => {
+    expect(classifyError(new Error("The C64 did not answer within 3 s"))).toMatchObject({
+      category: "timeout",
+      failureClass: "network-transient",
+    });
+  });
+
+  it("classifies a connection the C64 did not accept, reported as Host unreachable, as a network failure", () => {
+    expect(classifyError(new Error("Host unreachable"))).toMatchObject({
+      category: "network",
+      failureClass: "network-unreachable",
+    });
+  });
+
   it("classifies unreachable network as network-unreachable", () => {
     expect(classifyError(new Error("getaddrinfo ENOTFOUND c64u")).failureClass).toBe("network-unreachable");
   });

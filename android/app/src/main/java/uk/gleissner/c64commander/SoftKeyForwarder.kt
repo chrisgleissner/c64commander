@@ -77,15 +77,6 @@ class SoftKeyRouter(
       builtInKeypadReported = true
       onBuiltInKeypad()
     }
-    if (isKeypadSoftKey(event, KeyEvent.KEYCODE_MENU, LINUX_KEY_MENU)) {
-      return dispatch(withKeyCode(event, KeyEvent.KEYCODE_BACK))
-    }
-    if (isKeypadSoftKey(event, KeyEvent.KEYCODE_BACK, LINUX_KEY_BACK)) {
-      if (event.action == KeyEvent.ACTION_DOWN) {
-        runScript(SoftKeyForwarder.keydownScript(SOFT_RIGHT, event.repeatCount > 0))
-      }
-      return true
-    }
     if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
       if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || !okPressInProgress)) {
         okPressInProgress = true
@@ -95,7 +86,8 @@ class SoftKeyRouter(
       if (event.action == KeyEvent.ACTION_UP) reset()
       return dispatch(if (sendAsEnter) withKeyCode(event, KeyEvent.KEYCODE_ENTER) else event)
     }
-    val domCode = SoftKeyForwarder.domCodeFor(event.keyCode) ?: return dispatch(event)
+    val domCode = (if (isKeypadMenuSoftKey(event)) SOFT_RIGHT else SoftKeyForwarder.domCodeFor(event.keyCode))
+      ?: return dispatch(event)
     if (event.action == KeyEvent.ACTION_DOWN) {
       runScript(SoftKeyForwarder.keydownScript(domCode, event.repeatCount > 0))
     }
@@ -103,13 +95,12 @@ class SoftKeyRouter(
   }
 
   /**
-   * Some keypads report their two soft keys as the Linux Menu and Back keys instead of as the
-   * Android soft keys. Their left key is the keypad bar's Back and their right key its Menu, the
-   * opposite of what Menu and Back mean to Android, so they are swapped back here. The scan code
-   * and the device keep a navigation-bar Back gesture and a keyboard's Menu key as they are.
+   * The keypad phone reports its top-right soft key as the Linux Menu key and its top-left one as
+   * Back. Back stays Android Back; Menu becomes the page's right soft key, which also deletes in a
+   * text field. A keyboard's Menu key, or one with another scan code, stays the menu key.
    */
-  private fun isKeypadSoftKey(event: KeyEvent, keyCode: Int, scanCode: Int): Boolean =
-    event.keyCode == keyCode && event.scanCode == scanCode && isKeypad(event)
+  private fun isKeypadMenuSoftKey(event: KeyEvent): Boolean =
+    event.keyCode == KeyEvent.KEYCODE_MENU && event.scanCode == LINUX_KEY_MENU && isKeypad(event)
 
   /** Looked up once per input device: the check asks the system which keys the device has. */
   private fun isKeypad(event: KeyEvent): Boolean = keypadByDevice.getOrPut(event.deviceId) { fromHardwareKeypad(event) }
@@ -129,13 +120,9 @@ class SoftKeyRouter(
     )
 }
 
-private const val LINUX_KEY_MENU = 139
-private const val LINUX_KEY_BACK = 158
-private const val SOFT_RIGHT = "SoftRight"
-
 /**
  * A built-in keypad with a D-pad, as a keypad handset's keys are. A Bluetooth keyboard or remote is
- * external, and Android maps its Menu and Back keys to the same scan codes, so it keeps their meaning.
+ * external.
  */
 internal fun isBuiltInKeypad(isVirtual: Boolean, isExternal: Boolean, hasDpad: Boolean): Boolean =
   !isVirtual && !isExternal && hasDpad
@@ -145,3 +132,6 @@ internal fun isFromHardwareKeypad(event: KeyEvent): Boolean {
   val external = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.isExternal
   return isBuiltInKeypad(device.isVirtual, external, device.hasKeys(KeyEvent.KEYCODE_DPAD_UP).firstOrNull() == true)
 }
+
+private const val LINUX_KEY_MENU = 139
+private const val SOFT_RIGHT = "SoftRight"

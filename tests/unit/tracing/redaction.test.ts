@@ -27,7 +27,7 @@ describe("redaction", () => {
     const redacted = redactHeaders(input);
 
     expect(redacted.Authorization).toBe(`Bearer sec${REDACTION.PARTIAL_SUFFIX}`);
-    expect(redacted["X-Password"]).toBe(`hun${REDACTION.PARTIAL_SUFFIX}`);
+    expect(redacted["X-Password"]).toBe(REDACTION.REDACTED);
     expect(redacted["X-Token"]).toEqual([`tok${REDACTION.PARTIAL_SUFFIX}`, `tok${REDACTION.PARTIAL_SUFFIX}`]);
     expect(redacted["Content-Type"]).toBe("application/json");
     expect(redacted["X-Path"]).toBe("REDACTED_URI");
@@ -56,7 +56,7 @@ describe("redaction", () => {
       nested: {
         auth: `sec${REDACTION.PARTIAL_SUFFIX}`,
         uri: "REDACTED_URI",
-        list: [{ password: `pw${REDACTION.PARTIAL_SUFFIX}` }, "REDACTED_URI"],
+        list: [{ password: REDACTION.REDACTED }, "REDACTED_URI"],
       },
     });
   });
@@ -103,5 +103,22 @@ describe("redaction", () => {
     // value is not string and not array → `typeof value === "string"` FALSE → returns value as-is
     const result = redactHeaders({ "X-Custom": 42 as unknown as string });
     expect(result["X-Custom"]).toBe(42);
+  });
+});
+
+describe("password redaction", () => {
+  it("keeps no character of a password, under any spelling of the key", () => {
+    const redacted = JSON.stringify(
+      redactPayload({
+        "Network Settings": { "Network Password": "hunter2", items: { "Network Password": { current: "hunter2" } } },
+        password: "hunter2",
+        networkPassword: "hunter2",
+      }),
+    );
+    expect(redacted).not.toContain("hun");
+  });
+
+  it("keeps no character of the password header", () => {
+    expect(JSON.stringify(redactHeaders({ "X-Password": "hunter2" }))).not.toContain("hun");
   });
 });

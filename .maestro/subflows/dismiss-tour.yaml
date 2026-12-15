@@ -2,12 +2,14 @@ appId: uk.gleissner.c64commander
 tags:
   - subflow
 ---
-# The first-run tour opens over the whole screen 900 ms after the last startup dialog closes, so a
-# single look straight after dismissing a dialog misses it and the next tap lands on the tour.
+# The first-run tour opens over the whole screen as soon as the welcome ends, so a single look straight
+# after dismissing a dialog can still miss it. The accessible name distinguishes the tour action
+# from the welcome action, which leaves the app offline.
 - extendedWaitUntil:
-    visible: "Skip"
+    visible:
+      text: "Skip tour"
     timeout: 2500
     optional: true
 - tapOn:
-    text: "Skip"
+    text: "Skip tour"
     optional: true

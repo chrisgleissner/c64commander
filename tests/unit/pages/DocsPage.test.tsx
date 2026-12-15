@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { openAllCards, resetCardMemory } from "../helpers/cards";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetKnownKeypadPhoneForTests } from "@/hooks/useKnownKeypadPhone";
 import DocsPage from "@/pages/DocsPage";
 import type { FeatureFlags } from "@/lib/config/featureFlags";
 import { buildGuideChapters } from "@/lib/docs/guide/chapters";
@@ -80,6 +81,9 @@ vi.mock("@/hooks/useFeatureFlags", () => ({
   useFeatureFlagValue: () => false,
   useFeatureFlags: () => ({ flags: featureFlagsRef.flags }),
 }));
+
+const { knownKeypadPhoneMock } = vi.hoisted(() => ({ knownKeypadPhoneMock: vi.fn(async () => false) }));
+vi.mock("@/lib/native/keypadPhone", () => ({ readKnownKeypadPhone: knownKeypadPhoneMock }));
 
 vi.mock("@/lib/tracing/userTrace", () => ({
   wrapUserEvent: (handler: () => void) => handler,
@@ -241,6 +245,35 @@ describe("DocsPage", () => {
     expect(keypad).toMatch(/Right Soft Key/);
     expect(keypad).toMatch(/In a text field/);
     expect(broad).not.toMatch(/Soft Key|In a text field/);
+  });
+
+  it("shows a picture of each key of the keypad phone only once Android confirms that phone", async () => {
+    const overview = () => screen.queryByText("Your phone's keys");
+
+    __resetKnownKeypadPhoneForTests();
+    knownKeypadPhoneMock.mockResolvedValueOnce(false);
+    const { unmount } = render(<DocsPage />);
+    fireEvent.click(screen.getByTestId("docs-toggle-keypad"));
+    await waitFor(() => expect(screen.getByTestId("docs-card-keypad")).toHaveAttribute("data-open", "true"));
+    await waitFor(() => expect(knownKeypadPhoneMock).toHaveBeenCalled());
+    expect(overview()).toBeNull();
+    unmount();
+
+    __resetKnownKeypadPhoneForTests();
+    knownKeypadPhoneMock.mockResolvedValueOnce(true);
+    render(<DocsPage />);
+    if (screen.getByTestId("docs-card-keypad").getAttribute("data-open") !== "true") {
+      fireEvent.click(screen.getByTestId("docs-toggle-keypad"));
+    }
+
+    await waitFor(() => expect(overview()).not.toBeNull());
+    const topLeft = screen.getByText("Top-left soft key").closest("[data-guide-key]");
+    expect(topLeft?.querySelector('[data-key="softLeft"]')).toHaveAttribute("data-filled", "true");
+    expect(topLeft?.querySelector('[data-key="softRight"]')).toHaveAttribute("data-filled", "false");
+    const labeled = screen.getByTestId("keypad-phone-labeled");
+    expect(labeled.querySelector('[data-key-label="9"]')).toHaveTextContent("9wxyz");
+    expect(labeled.querySelector('[data-key-label="commodore"]')).toHaveTextContent("C=");
+    expect(labeled.querySelector('[data-key-label="f1"]')).toHaveTextContent("F1");
   });
 
   it("jumps from the contents list to a chapter, opens it, and focuses its header", async () => {

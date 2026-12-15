@@ -1,0 +1,63 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { loadStartupMode, saveStartupModeByUser, type AppMode } from "@/lib/appMode/appModeStore";
+import { enterSidPlayer, switchToFullApp } from "@/lib/appMode";
+import {
+  getConnectionSnapshot,
+  pinDemoModeByUserChoice,
+  transitionToOfflineNoDemo,
+} from "@/lib/connection/connectionManager";
+import { acknowledgeDeviceDiscoveryResults, discardDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { clearHistoryBaseline } from "@/lib/navigation/navigateBack";
+import { requestTourStart } from "@/lib/tour/tourState";
+import { tourStepsFor } from "@/lib/tour/steps";
+import { completeWelcome, recordWelcomeChoice, skipWelcome } from "@/lib/welcome/welcomeSession";
+import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
+
+export const chooseSidPlayer = async (): Promise<void> => {
+  recordWelcomeChoice("sid-player");
+  await enterSidPlayer();
+};
+
+export const chooseDemo = async (): Promise<void> => {
+  recordWelcomeChoice("demo");
+  saveStartupModeByUser("demo");
+  await pinDemoModeByUserChoice();
+};
+
+/** Going back from a choice's screen puts the app as the welcome found it, and searches for a C64 again. */
+export const undoChoice = async (choice: WelcomeChoice | null): Promise<void> => {
+  if (choice === "sid-player" || choice === "demo") await switchToFullApp();
+};
+
+/** The tour's first step only greets, which the welcome has just done, so the tour opens on its second. */
+export const tourStepAfterGreeting = (appMode: AppMode): string | undefined => tourStepsFor(appMode)[1]?.id;
+
+export const finishWelcome = (): void => {
+  const appMode: AppMode = loadStartupMode() === "sid-player" ? "sid-player" : "full";
+  acknowledgeDeviceDiscoveryResults();
+  completeWelcome();
+  requestTourStart({ fromStepId: tourStepAfterGreeting(appMode) });
+};
+
+/**
+ * Skip ends the welcome and leaves the app offline on Home. A search still running is ended too, because
+ * with the welcome gone its failure would offer Demo Mode, which nobody chose.
+ */
+export const leaveWelcome = async (): Promise<void> => {
+  const { state } = getConnectionSnapshot();
+  discardDeviceDiscovery();
+  if (loadStartupMode() !== "default") {
+    saveStartupModeByUser("default");
+    clearHistoryBaseline();
+  }
+  const offline = state !== "OFFLINE_NO_DEMO" ? transitionToOfflineNoDemo("manual") : undefined;
+  skipWelcome();
+  await offline;
+};

@@ -1,0 +1,337 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null as Record<string, string> | null },
+  found: { devices: [] as unknown[], searching: false },
+  check: { phase: "idle", tryAgain: vi.fn(async () => undefined), run: vi.fn(async (start: () => unknown) => start()) },
+  watch: vi.fn(),
+  connectCandidate: vi.fn(async () => true),
+  onConnected: { current: (() => undefined) as () => void },
+  actions: {
+    chooseSidPlayer: vi.fn(async () => undefined),
+    chooseDemo: vi.fn(async () => undefined),
+    undoChoice: vi.fn(async () => undefined),
+    finishWelcome: vi.fn(),
+    leaveWelcome: vi.fn(async () => undefined),
+  },
+  saveHost: vi.fn(() => "c64u.local"),
+  recordChoice: vi.fn(),
+  card: vi.fn(),
+}));
+
+vi.mock("@/hooks/useConnectionState", () => ({ useConnectionProbeState: () => mocks.connection }));
+vi.mock("@/hooks/useWelcomeFoundDevices", () => ({ useWelcomeFoundDevices: () => mocks.found }));
+vi.mock("@/hooks/useWelcomeConnectCheck", () => ({ useWelcomeConnectCheck: () => mocks.check }));
+vi.mock("@/hooks/useSetupWatch", () => ({
+  useWelcomeConnectWatch: (open: boolean, host: string | null) => mocks.watch(open, host),
+}));
+vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
+  useConnectDiscoveredDevice: (onConnected: () => void) => {
+    mocks.onConnected.current = onConnected;
+    return { busyCandidateId: null, connectCandidate: mocks.connectCandidate };
+  },
+}));
+vi.mock("@/lib/welcome/welcomeActions", () => mocks.actions);
+vi.mock("@/lib/welcome/welcomeSession", () => ({ recordWelcomeChoice: mocks.recordChoice }));
+vi.mock("@/lib/connection/hostEdit", () => ({
+  getConfiguredHost: () => "c64u",
+  saveConfiguredHostAndRetry: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => string)(...args),
+}));
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ acknowledgeDeviceDiscoveryResults: vi.fn() }));
+vi.mock("@/components/connection/lazyConnectionHelp", () => ({
+  LazyConnectedHelpCard: (props: { testIdPrefix?: string; only?: string[]; enterAddress?: () => void }) => {
+    mocks.card(props);
+    return (
+      <div data-testid={`${props.testIdPrefix}-card`}>
+        {props.enterAddress ? (
+          <button type="button" data-testid="card-enter-address" onClick={props.enterAddress}>
+            Enter address
+          </button>
+        ) : null}
+      </div>
+    );
+  },
+}));
+
+import WelcomeFlow from "@/components/welcome/WelcomeFlow";
+
+const renderFlow = () =>
+  render(
+    <MemoryRouter>
+      <WelcomeFlow />
+    </MemoryRouter>,
+  );
+
+const next = () => fireEvent.click(screen.getByTestId("welcome-next"));
+const stepOf = () => screen.getByTestId("welcome-overlay").getAttribute("data-welcome-step");
+const toChoices = () => {
+  renderFlow();
+  next();
+};
+
+describe("WelcomeFlow", () => {
+  beforeEach(() => {
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    mocks.found = { devices: [], searching: false };
+    mocks.check.phase = "idle";
+    Object.values(mocks.actions).forEach((mock) => mock.mockClear());
+    mocks.check.tryAgain.mockClear();
+    mocks.check.run.mockClear();
+    mocks.watch.mockClear();
+    mocks.connectCandidate.mockClear();
+    mocks.saveHost.mockClear();
+    mocks.recordChoice.mockClear();
+    document.body.innerHTML = "";
+  });
+
+  it("opens on the greeting, with Back off and Next and Skip on", () => {
+    renderFlow();
+    expect(stepOf()).toBe("intro");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/^Welcome to /);
+    expect(screen.getByTestId("welcome-back")).toBeDisabled();
+    expect(screen.getByTestId("welcome-skip")).toBeEnabled();
+    expect(screen.getByTestId("welcome-progress")).toHaveAttribute("data-step", "1");
+    expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "none");
+  });
+
+  it("asks one question with three equal choices", () => {
+    toChoices();
+    expect(stepOf()).toBe("choose");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("How do you want to start?");
+    expect(screen.getByTestId("welcome-choice-c64")).toBeInTheDocument();
+    expect(screen.getByTestId("welcome-choice-sid-player")).toBeInTheDocument();
+    expect(screen.getByTestId("welcome-choice-demo")).toBeInTheDocument();
+    expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "back");
+    expect(screen.getByTestId("welcome-next")).toBeDisabled();
+  });
+
+  it("shows the searching line only while the search runs", () => {
+    mocks.found = { devices: [], searching: true };
+    toChoices();
+    expect(screen.getByTestId("welcome-searching")).toHaveTextContent("Looking for a C64…");
+  });
+
+  it("shows no searching line once the search has ended", () => {
+    toChoices();
+    expect(screen.queryByTestId("welcome-searching")).toBeNull();
+  });
+
+  it("I have a C64 opens the connect step and starts watching for it", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(stepOf()).toBe("connect");
+    expect(mocks.recordChoice).toHaveBeenCalledWith("c64");
+    expect(mocks.watch).toHaveBeenLastCalledWith(true, "c64u");
+    expect(screen.getByTestId("welcome-card")).toBeInTheDocument();
+    expect(screen.getByTestId("welcome-connect-watching")).toHaveTextContent(
+      "Checking every few seconds. We’ll continue when your C64 answers.",
+    );
+  });
+
+  it("does not watch before the connect step", () => {
+    toChoices();
+    expect(mocks.watch).toHaveBeenLastCalledWith(false, "c64u");
+  });
+
+  it("the connect step becomes Connected to the C64 by itself when it answers", () => {
+    const view = renderFlow();
+    next();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(stepOf()).toBe("connect");
+
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", hostname: "c64u" } };
+    view.rerender(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+
+    expect(stepOf()).toBe("connected");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connected to C64 Ultimate · c64u");
+    expect(screen.getByTestId("welcome-next")).toHaveTextContent("Next");
+  });
+
+  it("lists what Live View needs for a device that streams, and not for one that cannot", () => {
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", core_version: "1.4B" } };
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(screen.getByTestId("welcome-live-view")).toHaveTextContent("For Live View");
+    expect(screen.getByTestId("welcome-live-view-ethernet-cable")).toBeInTheDocument();
+  });
+
+  it("gives a cartridge no Live View list", () => {
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "Ultimate-II+L" } };
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(stepOf()).toBe("connected");
+    expect(screen.queryByTestId("welcome-live-view")).toBeNull();
+  });
+
+  it("shows the finish-setup card inline on the connected step", () => {
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate" } };
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(mocks.card).toHaveBeenLastCalledWith(expect.objectContaining({ only: ["finish-setup"] }));
+  });
+
+  it("Try again is the connect step's primary and checks without leaving the step", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(screen.getByTestId("welcome-next")).toHaveTextContent("Try again");
+    next();
+    expect(mocks.check.tryAgain).toHaveBeenCalledTimes(1);
+    expect(stepOf()).toBe("connect");
+  });
+
+  it.each([
+    ["checking", "Checking…"],
+    ["no-answer", "Still no answer. Checked just now."],
+  ])("says %s in place on the connect step", (phase, words) => {
+    mocks.check.phase = phase;
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent(words);
+  });
+
+  it("Enter address opens an inline field, and Connect saves the address without closing the step", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("card-enter-address"));
+
+    const input = screen.getByTestId("welcome-address-input");
+    fireEvent.change(input, { target: { value: "my-c64.local" } });
+    fireEvent.click(screen.getByTestId("welcome-address-connect"));
+
+    expect(mocks.check.run).toHaveBeenCalledTimes(1);
+    expect(mocks.saveHost).toHaveBeenCalledWith("my-c64.local", "c64u", { trigger: "manual" });
+    expect(stepOf()).toBe("connect");
+  });
+
+  it("Escape closes the address field before it goes back a step", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("card-enter-address"));
+    fireEvent.keyDown(screen.getByTestId("welcome-address-input"), { key: "Escape" });
+    expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+    expect(stepOf()).toBe("connect");
+  });
+
+  it("Back from the connect step returns to the choices and stops watching", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("welcome-back"));
+    expect(stepOf()).toBe("choose");
+    expect(mocks.watch).toHaveBeenLastCalledWith(false, "c64u");
+  });
+
+  it("Escape is Back on every step after the first, and nothing on the first", () => {
+    renderFlow();
+    fireEvent.keyDown(screen.getByTestId("welcome-overlay"), { key: "Escape" });
+    expect(stepOf()).toBe("intro");
+
+    next();
+    expect(stepOf()).toBe("choose");
+    fireEvent.keyDown(screen.getByTestId("welcome-overlay"), { key: "Escape" });
+    expect(stepOf()).toBe("intro");
+
+    next();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.keyDown(screen.getByTestId("welcome-overlay"), { key: "Escape" });
+    expect(stepOf()).toBe("choose");
+  });
+
+  it("Play C64 music enters SID Player, opens Play and shows the one step", async () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-sid-player"));
+    await waitFor(() => expect(stepOf()).toBe("sid-player"));
+    expect(mocks.actions.chooseSidPlayer).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/^Play music on this /);
+    expect(screen.getByTestId("welcome-progress")).toHaveAttribute("data-step", "3");
+  });
+
+  it("the simulated C64 pins Demo Mode and shows the one step", async () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-demo"));
+    await waitFor(() => expect(stepOf()).toBe("demo"));
+    expect(mocks.actions.chooseDemo).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("This is a simulated C64");
+  });
+
+  it("Back from the Demo Mode step undoes the choice", async () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-demo"));
+    await waitFor(() => expect(stepOf()).toBe("demo"));
+    fireEvent.click(screen.getByTestId("welcome-back"));
+    await waitFor(() => expect(mocks.actions.undoChoice).toHaveBeenCalledWith("demo"));
+    expect(stepOf()).toBe("choose");
+  });
+
+  it("Next on a choice's own step finishes the welcome", async () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-demo"));
+    await waitFor(() => expect(stepOf()).toBe("demo"));
+    next();
+    expect(mocks.actions.finishWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("Skip leaves the welcome from any step", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-skip"));
+    expect(mocks.actions.leaveWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("a found C64 is offered with its whole name and Use it, and uses the shared handler", async () => {
+    const candidate = { id: "id:38c1ba", requiresPassword: false };
+    mocks.found = {
+      devices: [{ id: "id:38c1ba", title: "Ultimate 64 Elite · u64", requiresPassword: false, candidate }],
+      searching: false,
+    };
+    toChoices();
+    expect(screen.getByTestId("welcome-found-device-id:38c1ba")).toHaveTextContent("Found your C64");
+    expect(screen.getByTestId("welcome-found-device-id:38c1ba")).toHaveTextContent("Ultimate 64 Elite · u64");
+
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-id:38c1ba"));
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, undefined);
+
+    act(() => mocks.onConnected.current());
+    expect(stepOf()).toBe("connect");
+    expect(mocks.recordChoice).toHaveBeenCalledWith("c64");
+  });
+
+  it("a found C64 that needs a password asks for it before it is used", () => {
+    const candidate = { id: "address:1", requiresPassword: true };
+    mocks.found = {
+      devices: [{ id: "address:1", title: "C64 Ultimate", requiresPassword: true, candidate }],
+      searching: false,
+    };
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-address:1"));
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("welcome-found-password-address:1"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-address:1"));
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, "secret");
+  });
+
+  it("a C64 the app already reached moves straight on", () => {
+    mocks.found = {
+      devices: [{ id: "connected", title: "C64 Ultimate · c64u", requiresPassword: false, candidate: null }],
+      searching: false,
+    };
+    mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", hostname: "c64u" } };
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-connected"));
+    expect(stepOf()).toBe("connected");
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
+  });
+});

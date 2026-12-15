@@ -23,7 +23,7 @@ import {
 /**
  * The guidance bar's label policy is a PURE function of a DOM-free snapshot
  * (CONFIRMED DECISION 3). These tests pin the policy in isolation: visibility
- * gate, the Back/Exit/Close/Done back-chain labels, the OK label per control
+ * gate, the Back/Close/Done back-chain labels, the OK label per control
  * kind, the Menu soft key, and the breadcrumb cap. The DOM helpers
  * (classify/accessibleLabel/hasContextMenu) are covered against real jsdom nodes.
  */
@@ -35,6 +35,7 @@ const baseState: GuidanceState = {
   currentKind: "button",
   breadcrumb: [],
   atRoot: true,
+  backLeavesApp: false,
   fieldEngaged: false,
   layerOpen: false,
   hasMenu: false,
@@ -66,16 +67,91 @@ describe("resolveGuidanceLabels — left soft key (back chain order)", () => {
     expect(resolveGuidanceLabels(state({ fieldEngaged: true })).left).toBe("Done");
   });
 
-  it("'Exit' when inside a nested scope (ascend the group)", () => {
-    expect(resolveGuidanceLabels(state({ atRoot: false })).left).toBe("Exit");
+  it("'Back' inside a nested scope too, because the key goes back out of the card, not out of the app", () => {
+    expect(resolveGuidanceLabels(state({ atRoot: false })).left).toBe("Back");
   });
 
-  it("'Back' at the page root with nothing to unwind", () => {
+  it("'Back' at the page root when Back returns to the previous page", () => {
     expect(resolveGuidanceLabels(state()).left).toBe("Back");
+  });
+
+  it("'Leave app' at the page root when Back would send the app to the background", () => {
+    expect(resolveGuidanceLabels(state({ backLeavesApp: true })).left).toBe("Leave app");
+  });
+
+  it("'Back' inside a card even on the first page, because Back then only leaves the card", () => {
+    expect(resolveGuidanceLabels(state({ atRoot: false, backLeavesApp: true })).left).toBe("Back");
+  });
+
+  it("'Close' and 'Done' still win where Back would otherwise leave the app", () => {
+    expect(resolveGuidanceLabels(state({ layerOpen: true, backLeavesApp: true })).left).toBe("Close");
+    expect(resolveGuidanceLabels(state({ fieldEngaged: true, backLeavesApp: true })).left).toBe("Done");
+  });
+
+  it("says Close, not Leave app, while an overlay the ring has no layer for is open on the first page", () => {
+    expect(resolveGuidanceLabels(state({ overlayOpen: true, backLeavesApp: true })).left).toBe("Close");
+  });
+
+  it("still says Done in an engaged field inside an open overlay, because Back leaves the field first", () => {
+    expect(resolveGuidanceLabels(state({ overlayOpen: true, fieldEngaged: true })).left).toBe("Done");
   });
 
   it("prioritises an open overlay over an engaged field and a nested scope", () => {
     expect(resolveGuidanceLabels(state({ layerOpen: true, fieldEngaged: true, atRoot: false })).left).toBe("Close");
+  });
+});
+
+describe("resolveGuidanceLabels — a surface that declares what Back does", () => {
+  it("says Back for backAction back, though an overlay is open and Back would otherwise read Close", () => {
+    expect(resolveGuidanceLabels(state({ overlayOpen: true, backAction: "back" })).left).toBe("Back");
+  });
+
+  it("says Cancel for backAction cancel", () => {
+    expect(resolveGuidanceLabels(state({ overlayOpen: true, backAction: "cancel" })).left).toBe("Cancel");
+  });
+
+  it("says Done for backAction done, and leaves OK on its own word", () => {
+    const labels = resolveGuidanceLabels(state({ overlayOpen: true, backAction: "done" }));
+    expect(labels.left).toBe("Done");
+    expect(labels.center).toBe("Press");
+  });
+
+  it("shows no left word for backAction none, because Back is vetoed", () => {
+    expect(resolveGuidanceLabels(state({ overlayOpen: true, backAction: "none" })).left).toBeNull();
+  });
+
+  it("lets backAction win over Leave app at the root of the first page", () => {
+    expect(resolveGuidanceLabels(state({ backLeavesApp: true, backAction: "cancel" })).left).toBe("Cancel");
+  });
+
+  it("keeps Close for an open ring layer, which Back dismisses before anything else", () => {
+    expect(resolveGuidanceLabels(state({ layerOpen: true, backAction: "back" })).left).toBe("Close");
+  });
+});
+
+describe("resolveGuidanceLabels — a notification Back would close", () => {
+  it("says Close while a closable toast is open, ahead of an engaged field and a declared back action", () => {
+    expect(resolveGuidanceLabels(state({ toastOpen: true, fieldEngaged: true })).left).toBe("Close");
+    expect(resolveGuidanceLabels(state({ toastOpen: true, backAction: "cancel" })).left).toBe("Close");
+    expect(resolveGuidanceLabels(state({ toastOpen: true, backLeavesApp: true })).left).toBe("Close");
+  });
+});
+
+describe("resolveGuidanceLabels — Back where the first route has nowhere to go", () => {
+  it("shows no left word at the page root when there is no previous route and the app does not leave", () => {
+    expect(resolveGuidanceLabels(state({ previousRoute: false })).left).toBeNull();
+  });
+
+  it("still says Back inside a card on the first route, because Back climbs out of the card", () => {
+    expect(resolveGuidanceLabels(state({ previousRoute: false, atRoot: false })).left).toBe("Back");
+  });
+
+  it("still says Leave app on the first route of the Android app", () => {
+    expect(resolveGuidanceLabels(state({ previousRoute: false, backLeavesApp: true })).left).toBe("Leave app");
+  });
+
+  it("still says Done in an engaged field on the first route", () => {
+    expect(resolveGuidanceLabels(state({ previousRoute: false, fieldEngaged: true })).left).toBe("Done");
   });
 });
 
@@ -126,6 +202,15 @@ describe("resolveGuidanceLabels — right soft key (Menu)", () => {
 
   it("is hidden (null) when there is no context menu", () => {
     expect(resolveGuidanceLabels(state({ hasMenu: false })).right).toBeNull();
+  });
+
+  it("'Menu' when the item has no menu of its own but the key opens the Quick menu", () => {
+    expect(resolveGuidanceLabels(state({ hasMenu: false, quickMenu: true })).right).toBe("Menu");
+  });
+
+  it("is hidden while an overlay or an engaged field owns the keys, where the Quick menu does not open", () => {
+    expect(resolveGuidanceLabels(state({ quickMenu: true, layerOpen: true })).right).toBeNull();
+    expect(resolveGuidanceLabels(state({ quickMenu: true, fieldEngaged: true })).right).toBeNull();
   });
 
   it("'Delete' in a T9 field with text, where a keypad has no other way to erase", () => {

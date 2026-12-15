@@ -76,33 +76,26 @@ Enable the network services used by C64 Commander.
 
 ### Step 3: Connect to Your Device
 
-1. Start C64 Commander. If no reachable device is configured, the app scans the local network automatically.
-2. Tap **Use** to connect to a discovered device, or **Save** to keep it for later. Enter the network password when prompted.
+1. Start C64 Commander and choose **Next** in the welcome guide. The app searches your local network in the background.
 
-   <img src="docs/img/app/launch/discovery/startup-autodiscovery-interstitial.png" alt="C64 systems found during a network scan" width="320"/>
-
-3. To scan again later, open **Settings > Device > Connection** and tap **Discover devices**.
-4. If discovery does not find your device, enter its IP address or hostname manually under **Settings > Device > Connection**.
-5. A green health indicator at the top right confirms a successful connection.
+   <img src="docs/img/app/launch/welcome/01-intro.png" alt="Welcome to C64 Commander, setup step 1 of 3" width="280"/>
+   <img src="docs/img/app/launch/welcome/02-choices.png" alt="The welcome guide’s three ways to start" width="280"/>
+2. If the guide shows **Found your C64**, choose **Use it**. Otherwise select **Connect a C64** and follow the connection steps. Enter the device's network password if prompted.
+3. The guide checks for your C64 while you set it up. Choose **Try again** to check now or **Enter address** to supply the name or address shown in the C64's network settings.
+4. After connecting, choose **Next** to start the tour. A green badge in the top right confirms that your C64 is answering.
 
 ![Connected C64U badge](docs/img/app/home/02-connection-status-popover.png)
 
-C64 Commander reconnects to saved devices automatically on later launches.
+C64 Commander reconnects to saved devices on later launches. Use **Settings > Device > Connection > Discover devices** to search again.
+
+   <img src="docs/img/app/launch/discovery/startup-autodiscovery-interstitial.png" alt="C64 systems found during a network scan" width="320"/>
 
 ### No C64 Ultimate yet? The app still runs
 
-Start the app on a phone or tablet with no network connection at all and it offers **Demo Mode**, a built-in simulated C64 Ultimate. 
+In the welcome guide, choose **Play C64 music** for [SID Player](#sid-player), or **Try Demo Mode** to explore with a simulated C64. In Demo Mode, Home, configuration, disks, playback, the HVSC collection, Remote Input and Live View use the simulator.
 
-Choose **Continue in Demo Mode** and Home, configuration,
-disks, playback, the HVSC collection, Remote Input and Live View all work against the simulator.
+Choose **Skip** to open Home offline and skip the tour. You can connect real hardware later from **Settings > Device > Connection**.
 
-Close the offer instead, or choose **Try again** while there is still no network, and the app stays
-offline for the session.
-
-If you only want to listen, choose **SID Player** instead; see [SID Player](#sid-player).
-
-Connect real hardware at any time from **Settings > Device > Connection**. Once the app has reached
-a real device in a session, it never falls back to the simulator.
 
 ## Pages
 

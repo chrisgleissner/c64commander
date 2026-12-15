@@ -29,6 +29,10 @@ import {
   readNativeNetworkStatus,
   shouldStartDemoModeForOfflineDevice,
 } from "../../../../src/lib/connection/offlineStartup";
+import {
+  getPhoneNetworkTransport,
+  resetNetworkStatusWatchForTests,
+} from "../../../../src/lib/connection/networkStatusWatch";
 import { resetPluginAvailabilityForTests } from "../../../../src/lib/native/pluginAvailability";
 
 describe("shouldStartDemoModeForOfflineDevice", () => {
@@ -87,6 +91,15 @@ describe("readNativeNetworkStatus", () => {
     getNetworkStatus.mockResolvedValue({ online: false, supported: true });
     await expect(readNativeNetworkStatus()).resolves.toEqual({ online: false, supported: true });
     await expect(isDeviceConfirmedOffline()).resolves.toBe(true);
+  });
+
+  it("keeps the transport of the native answer for the phone network watch", async () => {
+    resetNetworkStatusWatchForTests();
+    getNetworkStatus.mockResolvedValue({ online: true, supported: true, transport: "vpn" });
+
+    await expect(readNativeNetworkStatus()).resolves.toEqual({ online: true, supported: true });
+
+    expect(getPhoneNetworkTransport()).toBe("vpn");
   });
 
   it("reports connectivity as unknown when the bridge is missing the method", async () => {

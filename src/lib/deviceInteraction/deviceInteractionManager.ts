@@ -814,7 +814,28 @@ const applyTelnetConnectPacing = async (hostScope: string, action: TraceActionCo
   telnetConnectCooldownUntil.set(hostScope, Date.now() + cooldownMs);
 };
 
-export const withFtpInteraction = async <T>(meta: FtpRequestMeta, handler: () => Promise<T>): Promise<T> => {
+/** Only a user action can open a card, so the check loads on the first failed one, not at startup. */
+const reportServiceFailure = (service: "ftp" | "telnet", intent: InteractionIntent, error: unknown) => {
+  if (intent !== "user") return;
+  import("@/lib/connection/serviceFailureConnectionHelp")
+    .then(({ noteServiceFailure }) => noteServiceFailure(service, intent, error))
+    .catch((loadError: unknown) => {
+      const failure = loadError instanceof Error ? loadError : new Error(String(loadError));
+      addLog("warn", "Connection help could not check a failed service connection", {
+        service,
+        error: failure.message,
+        stack: failure.stack,
+      });
+    });
+};
+
+export const withFtpInteraction = <T>(meta: FtpRequestMeta, handler: () => Promise<T>): Promise<T> =>
+  runFtpInteraction(meta, handler).catch((error: unknown) => {
+    reportServiceFailure("ftp", meta.intent, error);
+    throw error;
+  });
+
+const runFtpInteraction = async <T>(meta: FtpRequestMeta, handler: () => Promise<T>): Promise<T> => {
   assertDeviceTrafficAllowed("ftp", { host: meta.host, path: meta.path });
   if (isGovernorBypassed()) {
     markDeviceRequestStart();
@@ -934,7 +955,13 @@ export const withFtpInteraction = async <T>(meta: FtpRequestMeta, handler: () =>
   }
 };
 
-export const withTelnetInteraction = async <T>(meta: TelnetRequestMeta, handler: () => Promise<T>): Promise<T> => {
+export const withTelnetInteraction = <T>(meta: TelnetRequestMeta, handler: () => Promise<T>): Promise<T> =>
+  runTelnetInteraction(meta, handler).catch((error: unknown) => {
+    reportServiceFailure("telnet", meta.intent, error);
+    throw error;
+  });
+
+const runTelnetInteraction = async <T>(meta: TelnetRequestMeta, handler: () => Promise<T>): Promise<T> => {
   assertDeviceTrafficAllowed("telnet", { host: meta.host, port: meta.port });
   // HARD18-026 (M4): pause REST polling for the WHOLE telnet interaction, not
   // just the discovery call site useTelnetActions already covered - this is

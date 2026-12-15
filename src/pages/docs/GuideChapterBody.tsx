@@ -10,6 +10,8 @@ import { Fragment, type ReactNode } from "react";
 import { READING_STOP_ATTR } from "@/lib/input/discovery";
 import type { GuideBlock, GuideChapter, GuideText } from "@/lib/docs/guide/types";
 import { cn } from "@/lib/utils";
+import { KeypadPhonePicture } from "@/components/input/KeypadPhonePicture";
+import { KeypadPhoneLabeledPicture } from "@/components/input/KeypadPhoneLabeledPicture";
 
 const MARKUP = /(\*\*[^*]+\*\*|`[^`]+`)/g;
 const LABEL = /^\*\*[^*]+\*\*$/;
@@ -79,10 +81,21 @@ const GuideBlockView = ({ block, testId }: { block: GuideBlock; testId: string }
       return (
         <div className="space-y-1" data-testid={testId}>
           <BlockHeading text={block.heading} />
+          {block.phonePicture ? <KeypadPhoneLabeledPicture className="mx-auto my-2 w-[13.75rem] max-w-full" /> : null}
           <dl className="space-y-1">
             {block.items.map((item, index) => (
-              <div key={index} {...readingStop} className={STOP_CLASS} data-guide-key="true">
-                <dt className="font-semibold">{renderGuideText(item.key)}</dt>
+              <div
+                key={index}
+                {...readingStop}
+                className={cn(STOP_CLASS, item.phoneKeys && "relative min-h-16 pl-14")}
+                data-guide-key="true"
+              >
+                <dt className="font-semibold">
+                  {item.phoneKeys ? (
+                    <KeypadPhonePicture highlight={item.phoneKeys} className="absolute left-0 top-0 h-16 w-10" />
+                  ) : null}
+                  {renderGuideText(item.key)}
+                </dt>
                 <dd className="text-muted-foreground">{renderGuideText(item.action)}</dd>
               </div>
             ))}

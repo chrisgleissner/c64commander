@@ -4,9 +4,33 @@ env:
 tags:
   - subflow
 ---
-- tapOn:
-    text: "(Continue in Demo Mode|Try Demo Mode)"
-# The first-run tour opens once the Demo Mode offer is answered, over the whole screen.
+# The native WebViews expose the choice's visible label, including its description.
+# Check each step separately so a retry can pick up from the current screen.
+- runFlow:
+    when:
+      visible: "Welcome to .*"
+    commands:
+      - tapOn: "Next"
+- runFlow:
+    when:
+      visible: "How do you want to start[?]"
+    commands:
+      - tapOn: "Try Demo Mode.*"
+      - extendedWaitUntil:
+          visible: "This is a simulated C64"
+          timeout: ${SHORT_TIMEOUT}
+- runFlow:
+    when:
+      visible: "This is a simulated C64"
+    commands:
+      - tapOn: "Next"
+# Later launches without a device make the plain Demo Mode offer.
+- runFlow:
+    when:
+      visible: "Continue in Demo Mode"
+    commands:
+      - tapOn: "Continue in Demo Mode"
+# The first-run tour opens over the whole screen once the welcome or the Demo Mode offer is answered.
 - runFlow: dismiss-tour.yaml
 - extendedWaitUntil:
     visible:

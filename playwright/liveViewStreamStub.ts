@@ -13,9 +13,9 @@ import type { Page } from "@playwright/test";
  *
  * Colour-bar frames in the app's own packet format go through the real receiver, controller and
  * decoder, so the Live View stats panel renders with genuine values. The stream start/stop REST
- * calls are answered with success.
+ * calls are answered with success, unless `answerStreamRequests` is false and the server answers them.
  */
-export const installLiveViewStreamStub = async (page: Page) => {
+export const installLiveViewStreamStub = async (page: Page, { answerStreamRequests = true } = {}) => {
   await page.addInitScript(() => {
     for (const flag of ["audio_mirror_enabled", "video_mirror_enabled"]) {
       localStorage.setItem(`c64u_feature_flag:${flag}`, "1");
@@ -81,6 +81,7 @@ export const installLiveViewStreamStub = async (page: Page) => {
     }
     window.WebSocket = StubStreamWebSocket as unknown as typeof WebSocket;
   });
+  if (!answerStreamRequests) return;
   await page.route("**/v1/streams/**", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ errors: [] }) }),
   );

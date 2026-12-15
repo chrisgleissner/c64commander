@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { transportUserMessage } from "@/lib/c64api/transportErrors";
 import { __clearDedupStateForTests } from "@/lib/uiErrors";
 import { updateDeviceConnectionState } from "@/lib/deviceInteraction/deviceStateStore";
 import { toast } from "@/hooks/use-toast";
@@ -106,7 +107,7 @@ describe("connectionSaveRefusal", () => {
     reportConnectionSaveRefused("Host unreachable (DNS)", "c64u");
 
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Connection not saved", description: "Host unreachable (DNS)" }),
+      expect.objectContaining({ title: "Connection not saved", description: transportUserMessage("dns") }),
     );
   });
 

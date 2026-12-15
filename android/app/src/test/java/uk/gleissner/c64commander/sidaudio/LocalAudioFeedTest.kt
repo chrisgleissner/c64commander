@@ -88,6 +88,19 @@ class LocalAudioFeedTest {
     /** How many frames of [samples] had reached the speaker when the last flush discarded the rest. */
     var heardAtFlush = 0L
 
+    var cuts = 0
+    /** [writtenFrames] when the last cut was made: everything before it that had not played was dropped. */
+    var writtenAtCut = -1L
+
+    /** As the pipeline does: the ring and the track's own buffer both go, so nothing queued is heard. */
+    override fun cutTrack() {
+      cuts += 1
+      writtenAtCut = writtenFrames
+      heardAtFlush = minOf(writtenFrames, consumed())
+      consumedAtResume = writtenFrames
+      resumedAtNanos = clock.now
+    }
+
     override fun pause() {
       consumedAtResume = consumed()
       paused = true
@@ -529,6 +542,45 @@ class LocalAudioFeedTest {
     assertTrue("the cut ends near silence: ${outgoing.last()}", outgoing.last() < 200)
     assertTrue("the cut only falls", outgoing.zipWithNext().all { (a, b) -> b <= a })
     assertEquals("only the next tune after the ramp", 3000, after[rate / 100 + 10].toInt())
+  }
+
+  @Test
+  fun `a listener's skip plays the outgoing tune on during the open, then cuts the track before the next tune's first audio`() {
+    feed.openSession(1, settings)
+    feed.enqueue(1, 1, segment(rate * 2, 8000))
+    pump()
+    advance(200)
+    val output = host.current!!
+    feed.beginTransition(1, 2, 4.01, cut = true)
+    advance(300)
+    assertEquals("the track was cut before the next tune had audio", 0, output.cuts)
+    feed.openSession(2, settings)
+    feed.takeTail(1, 3, 9, 4.01)
+    feed.release(1, 4)
+    feed.adoptTail(2, 1, 9, 0.01)
+    feed.enqueue(2, 2, segment(rate / 10, 3000))
+    advance(300)
+    assertEquals("the track was not cut once", 1, output.cuts)
+    val afterCut = left(output, output.writtenAtCut.toInt())
+    assertTrue("nothing written after the cut", afterCut.isNotEmpty())
+    assertTrue("the outgoing tune was mixed under the next one: ${afterCut.distinct()}", afterCut.all { it == 3000 })
+  }
+
+  @Test
+  fun `a transition that is not a cut never cuts the track`() {
+    feed.openSession(1, settings)
+    feed.enqueue(1, 1, segment(rate * 2, 8000))
+    pump()
+    advance(200)
+    val output = host.current!!
+    feed.beginTransition(1, 2, 4.01)
+    feed.openSession(2, settings)
+    feed.takeTail(1, 3, 9, 4.01)
+    feed.release(1, 4)
+    feed.adoptTail(2, 1, 9, 0.01)
+    feed.enqueue(2, 2, segment(rate / 10, 3000))
+    advance(300)
+    assertEquals(0, output.cuts)
   }
 
   private fun left(output: FakeOutput, from: Int = 0) = output.samples().filterIndexed { i, _ -> i % 2 == 0 }.drop(from).map { it.toInt() }

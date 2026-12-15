@@ -140,6 +140,13 @@ describe("launchSequence", () => {
 
     expect(stylesXml).toContain('<item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>');
     expect(stylesXml).toContain('<item name="windowSplashScreenBackground">@color/ic_launcher_background</item>');
-    expect(stylesXml).toContain('<item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>');
+    expect(stylesXml).toContain('<item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>');
+  });
+
+  it("ships the start-screen icon at every density, so Android never enlarges a launcher-sized bitmap", () => {
+    const res = path.resolve(process.cwd(), "android/app/src/main/res");
+    for (const density of ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]) {
+      expect(fs.existsSync(path.join(res, `drawable-${density}/splash_icon.png`)), density).toBe(true);
+    }
   });
 });

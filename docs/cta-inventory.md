@@ -51,13 +51,13 @@ listener delivers it as an Escape keydown with no key code at the focused
 element. Android key codes are never bound as DOM key codes, where 17, 18, 20
 and 82 mean Ctrl, Alt, Caps Lock and R.
 
-A keypad handset may report its keys differently. Measured on one: the left and
-right soft keys arrive as Android `MENU` and `BACK` (Linux scan codes 139 and
-158), OK as `ENTER`, and the F1 / F3 row as Linux `KEY_F21` / `KEY_F23`, which
-Android has no key code for, so the WebView delivers `{ key: "Unidentified",
-code: "F21" }`. The native shell swaps such soft keys back when they come from a
-physical device with a D-pad: the left one is dispatched as Back and the right
-one forwarded as `SoftRight`. The keypad profile binds `F21` and `F23` by code.
+A keypad handset may report its keys differently. Measured on one: the top-left
+soft key arrives as Android `BACK` (Linux scan code 158) and the top-right one as
+`MENU` (scan code 139), OK as `ENTER`, and the F1 / F3 row as Linux `KEY_F21` /
+`KEY_F23`, which Android has no key code for, so the WebView delivers
+`{ key: "Unidentified", code: "F21" }`. `BACK` stays Android Back. A `MENU` with
+scan code 139 from a physical device with a D-pad is forwarded as `SoftRight`, so
+it also deletes in a text field. The keypad profile binds `F21` and `F23` by code.
 
 | Physical key          | Android keycode                     | Semantic action    | Behaviour in app                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------- | ----------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,7 +69,7 @@ one forwarded as `SoftRight`. The keypad profile binds `F21` and `F23` by code.
 | **Back / Clear**      | `BACK` 4                            | `back`             | **"Back goes out":** dismiss overlay → leave field → ascend group → finally the previous route, or, on the first route of the session, send the app to the background as Android's own Back does. Works with `keypad_input_enabled` off too.                                                                                                                                                                                             |
 | **Call / Send**       | `CALL` 5                            | `activate`         | Primary activate of the focused leaf.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Menu**              | `MENU` 82                           | `openMenu`         | Right soft-key "Menu": the focused control's own context menu, else the **Quick Menu** (jump-to-page / Game Mode / Diagnostics / Switch device). A card or other group has no menu of its own, even when a row inside it does.                                                                                                                                                                                                           |
-| **Left soft key**     | `SOFTLEFT` 1                        | `softLeft`         | Follows the Back chain (Back/Exit/Close/Done). Inside an open dialog, sheet or the tour it closes it, as Back does. Forwarded by the native shell.                                                                                                                                                                                                                                                                                       |
+| **Left soft key**     | `SOFTLEFT` 1                        | `softLeft`         | Follows the Back chain (Back/Close/Done/Cancel, or Leave app on the session's first page on Android, where Back puts the app in the background; no word on the first page elsewhere, where Back does nothing). While a closable notification is open and no overlay is, it closes the newest notification. Inside an open dialog, sheet or the tour it closes it, as Back does, unless the surface declares otherwise with `data-back-action` (`back`, `cancel`, `done` or `none`). Forwarded by the native shell.                                                                                                                                                                                                                                                                                       |
 | **Right soft key**    | `SOFTRIGHT` 2                       | `softRight`        | Same as Menu. In a text field that holds text, **deletes the last character** (T9 editions; the guidance bar labels it Delete). Forwarded by the native shell.                                                                                                                                                                                                                                                                           |
 | **1–9**               | `KEYCODE_1..9` 8–16                 | `digit1`–`digit9`  | In a text field: T9 entry. In a "View all" list with a letter rail: **jump to a letter** (see that overlay below). Outside a field: **jump to tab 1–6** (Home/Play/Disks/Config/Settings/Docs); **7 opens Search**, on its own listener so it survives `keypad_input_enabled = off`; **8 pauses or resumes** the machine and **9 resets** it (after a confirmation). 8, 9, 0, ✱, # and Call ignore key repeat.                           |
 | **0**                 | `KEYCODE_0` 7                       | `digit0`           | In a text field: T9 entry. Outside a field: **enter Game Mode** (starts the remembered Watch/Listen and opens the sheet ready to play). Inside the Remote Input sheet it is a joystick direction, which the open-overlay exclusion keeps this shortcut away from.                                                                                                                                                                        |
@@ -93,7 +93,7 @@ F1 is the neutral `function1` action (see the F1 row).
   clears it the same frame.
 - **Guidance bar:** a fixed bar above the TabBar (at the screen edge while a
   dialog or sheet hides the TabBar) showing the breadcrumb plus the contextual
-  soft-key labels — left = Back/Exit, center = Open/Select/Adjust/Activate, or
+  soft-key labels — left = Back/Close/Done/Cancel/Leave app, or empty where Back does nothing, center = Open/Select/Adjust/Activate, or
   Expand/Collapse on a control with `aria-expanded` (by control kind; on a card
   whose only control is its header, by that control), right = Menu only where the focused control has a menu of its
   own. The breadcrumb names the selected control by its accessible name, or by a
@@ -1033,16 +1033,11 @@ comes back, so the only decisions left are to continue or to try again. The rout
 real hardware also stays in **Settings → Device → Connection**.
 
 **Mode dialogs** (`mode-dialog-*`, `mode-sheet`; one host, opened from Settings, the Quick menu, Home's
-connect card, the first-run offer and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —
+connect card and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —
 confirm `mode-dialog-enter-confirm`, cancel `mode-dialog-cancel`; Leave confirmation (`mode-dialog-leave`) —
 `mode-dialog-leave-full-app`, `mode-dialog-leave-demo-mode`, `mode-dialog-cancel`; mode sheet
 (`mode-sheet`, opened by tapping the SID Player badge) — the three `device-less-choice-*` buttons and
 Diagnostics (`mode-sheet-diagnostics`). Back and the left soft key cancel. Not yet verified on hardware.
-
-In the first-run case (no device has ever connected) the Demo Mode dialog reads "No C64 Ultimate found" and
-leads with Use SID Player (`demo-interstitial-use-sid-player`), then Try Demo Mode
-(`demo-interstitial-continue`) and Retry connection (`demo-interstitial-retry`); on the compact profile the
-hostname field and Save & retry are not shown (`SPM-FRST-01`).
 
 **Automatic device discovery dialog** (`startup-discovered-device-*`, shown after
 startup/resume discovery completes while no configured device is reachable):
@@ -1654,6 +1649,96 @@ expanded detail, only on a skipped check that recorded a reason]` — opens the
     plain-language explanation popover described in §5.2; on this sheet Telnet and
     Config are always skipped, because the switcher does not open Telnet sessions or
     change settings
+
+---
+
+### 5.2.2 Connection help cards and sheet
+
+One card explains why the C64 is not answering, or what is left to set up, and offers
+at most two buttons. The same card appears on several surfaces; each surface prefixes
+its test ids, so the card is listed once here with its placements. Code-verified
+against source; the R/I marks are omitted, as in §5.1. Every button is the shared
+`Button` (44 px minimum) and is found by the focus engine of the scope it sits in.
+
+**The card** — `<prefix>-connection-help-card` (not a control). Title, lead, up to
+three numbered steps (`<prefix>-connection-help-step-<n>`, reading stops, not
+controls) and notes, then:
+
+- Primary action — button — `<prefix>-connection-help-primary` — Try again, Open
+  Wi-Fi settings, Enter address, Enter password, Turn on file and menu access, Save
+  settings, Turn on file access, Turn on menu access, or OK, depending on the situation;
+  Try again also retries turning a service on after the C64 refused the change
+- Secondary action — button — `<prefix>-connection-help-secondary` — usually Not now
+  or Enter address; absent on some situations
+- A status line under the buttons (`<prefix>-connection-help-waiting`, not a control)
+  while the app watches for the C64 in the background
+
+Placements, with `<prefix>`:
+
+- `startup` — inside **No C64 found** (`DeviceDiscoveryInterstitial`), below the
+  address field; Enter address focuses that field, and Try again tries the typed
+  address when there is one
+- `welcome` — inline on the Connect your C64 step of the first-run welcome; it omits
+  Try again because the step has its own check action
+- `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
+  the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
+  in place of that card's general advice
+- `live-view` — inside the Live View card when a stream could not start or stopped
+  arriving (`live-view-connection-help-primary` only; none when the firmware lacks
+  streaming). Below it, `live-view-requirements` is a static "What Live View needs"
+  list with no controls
+- `diagnostics` — at the top of Diagnostics (§5.2), only while the connection has a
+  problem, in the compact size of the Diagnostics panels; wrapper `diagnostics-connection-help`
+- no prefix — inside the connection help sheet below
+
+**Connection help sheet** (`connection-help-sheet`, title `connection-help-sheet-title`) —
+one app-level sheet that every "Show me how" opens. It holds the unprefixed card. The
+app opens it by itself once per C64 and session to offer setup after the first
+connection.
+
+**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for eligible new
+installs. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
+`welcome-back`, `welcome-next` — each at least 44 px. On Connect your C64, the primary button reads Try again while
+the app is looking for a device and Enter address while a found device awaits
+selection. The header's `welcome-progress` reports the current step. On the
+choices step, three equal cards are buttons —
+`welcome-choice-c64`, `welcome-choice-sid-player`, `welcome-choice-demo` — each with a
+title and one explanatory line. A background search may add `welcome-searching`, then a
+found-device card with a wrapped name and a Use it button
+(`welcome-use-discovered-device-<id>`); a password-protected device also exposes
+`welcome-found-password-<id>` before Use it. On Connect your C64, connection help uses
+the shared card controls with the `welcome` prefix. Enter address opens the inline
+`welcome-address-form`, containing `welcome-address-input` and Connect button
+`welcome-address-connect`; a rejected value adds the `welcome-address-error` message.
+Status, body copy and Live View requirements are informational, not controls. When the
+C64 answers, the overlay advances to Connected, then Next hands over to the tour. Skip
+ends the welcome and leaves the app offline; it does not enter Demo Mode or start the
+tour. Back behavior is defined by the current step.
+
+**Other entries into connection help**
+
+- Turn on file access, Turn on menu access, or Turn on file and menu access — button —
+  `diagnostics-connection-help-setup` — at the top of Diagnostics, only while a real C64 is
+  connected with that service switched off; the label names what it turns on
+- Show how to fix — button — `health-check-how-to-fix-<probe>` — in a failed REST, FTP
+  or TELNET row of the health check detail, in Diagnostics and in the device switcher
+  (§5.2.1); opens the sheet at the matching situation
+- Show me how — button — `connection-help-setup-hint` — in a panel
+  (`connection-help-setup-hint-panel`, portaled to the page body) shown during the
+  first automatic search while no device has ever connected; opens the sheet
+- Show me how — toast action — on the "C64 Ultimate not reachable" notice (§5.4)
+- The badge explanation (`badge-explanation`) at the top of the device switcher is
+  text, not a control
+
+**Connection guard** (`connection-guard-dialog`) — asks before a config write that
+could cut the app off (Web Remote Control Service set to Disabled, Network Password,
+Host Name, or any item of Ethernet Settings or WiFi settings), from either Config
+write path.
+
+- Cancel — button — `connection-guard-cancel` — focused when the dialog opens; writes
+  nothing. Closing the dialog in any other way also writes nothing
+- Change anyway / Switch off anyway — button — `connection-guard-confirm` — writes the
+  value
 
 ---
 

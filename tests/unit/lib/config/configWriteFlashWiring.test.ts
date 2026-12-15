@@ -23,7 +23,11 @@ vi.mock("@/lib/config/appConfigStore", () => ({
 
 import { C64API } from "@/lib/c64api";
 import { savePersistConfigToFlash } from "@/lib/config/appSettings";
-import { CONFIG_FLASH_SAVE_QUIET_MS, __resetConfigFlashPersistence } from "@/lib/config/configFlashPersistence";
+import {
+  CONFIG_FLASH_SAVE_QUIET_MS,
+  __resetConfigFlashPersistence,
+  flashSaveWouldAlsoKeep,
+} from "@/lib/config/configFlashPersistence";
 
 /**
  * The wiring, not the policy.
@@ -94,6 +98,16 @@ describe("config writes and flash persistence", () => {
     await settle();
 
     expect(savedToFlash()).toHaveLength(1);
+  });
+
+  it("forgets temporary changes once the C64 has loaded its settings back from flash", async () => {
+    const api = new C64API("http://127.0.0.1");
+    await api.setConfigValue("U64 Specific Settings", "Palette Definition", "night.vpl");
+    expect(flashSaveWouldAlsoKeep()).toBe("temporary-changes");
+
+    await api.loadConfig();
+
+    expect(flashSaveWouldAlsoKeep()).toBeNull();
   });
 
   it("leaves the change transient while the setting is off, which is the default", async () => {

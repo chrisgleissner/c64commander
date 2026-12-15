@@ -1,0 +1,27 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useMemo } from "react";
+import { useConnectionProbeState } from "@/hooks/useConnectionState";
+import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+import { foundDevicesFor, type WelcomeFoundDevice } from "@/lib/welcome/welcomeDevice";
+
+const NO_CANDIDATES: readonly DeviceDiscoveryCandidate[] = [];
+
+/** What the search has found so far, and whether it is still looking. */
+export function useWelcomeFoundDevices(): { devices: WelcomeFoundDevice[]; searching: boolean } {
+  const discovery = useDeviceDiscovery();
+  const connection = useConnectionProbeState();
+  const connectedInfo = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
+  const candidates = discovery.acknowledged ? NO_CANDIDATES : discovery.candidates;
+  const devices = useMemo(() => foundDevicesFor(candidates, connectedInfo), [candidates, connectedInfo]);
+  const searching =
+    discovery.phase === "scanning" || connection.state === "UNKNOWN" || connection.state === "DISCOVERING";
+  return { devices, searching };
+}

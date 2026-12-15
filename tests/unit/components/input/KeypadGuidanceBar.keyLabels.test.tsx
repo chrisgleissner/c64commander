@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { resolveGuidanceLabels, resolveSoftKeyMenuOverlayLabels, resolveSoftKeyMenuPanelLabels } from "@/lib/input";
-import { setKeyLabelsOverride } from "@/lib/variant/keyLabels";
+import { setKeyLabelsOverride, usesSoftKeyLayout } from "@/lib/variant/keyLabels";
 
 afterEach(() => setKeyLabelsOverride(null));
 
@@ -22,6 +22,7 @@ const state = {
   currentKind: "button",
   breadcrumb: [],
   atRoot: true,
+  backLeavesApp: false,
   fieldEngaged: false,
   layerOpen: false,
   hasMenu: true,
@@ -64,5 +65,9 @@ describe("guidance bar key labels", () => {
 
   it("draws Back, OK and Menu caps by default", () => {
     expect(renderedCaps()).toEqual(["Back", "OK", "Menu"]);
+  });
+
+  it("lays the keys out as soft keys only in the keypad edition", () => {
+    expect([usesSoftKeyLayout("c64u-remote"), usesSoftKeyLayout("c64commander")]).toEqual([true, false]);
   });
 });

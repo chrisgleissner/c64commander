@@ -7,9 +7,11 @@
  */
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
-import { useMemo, useState } from "react";
+import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
+import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,12 +26,17 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
+import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
+import { recordDiscoveryResult, recordManualHost } from "@/lib/connection/connectionHelpState";
+import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
+import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
   persistDiscoveredDevice,
@@ -68,6 +75,8 @@ const MANUAL_FORM_ID = "startup-manual-device-form";
 
 const normalizeHostKey = (host: string) => host.trim().toLowerCase();
 
+const focusManualHostField = () => document.getElementById("startup-manual-device-host")?.focus();
+
 const buildManualDeviceId = (host: string, httpPort: number) =>
   `manual-${
     host
@@ -83,7 +92,6 @@ export function DeviceDiscoveryInterstitial() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-  const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
   const [savedCandidateIds, setSavedCandidateIds] = useState<ReadonlySet<string>>(() => new Set());
   const [passwordIntent, setPasswordIntent] = useState<PasswordIntent | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
@@ -98,12 +106,17 @@ export function DeviceDiscoveryInterstitial() {
     [deviceDiscovery.candidates, deviceDiscovery.completedAt],
   );
   const sidPlayer = useAppMode() === "sid-player";
+  const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
+  useEffect(() => {
+    if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
+  }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
   const hasCandidates = candidates.length > 0;
   // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
   const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
   const shouldOffer =
     !sidPlayer &&
+    !welcomeActive &&
     !deviceDiscovery.acknowledged &&
     deviceDiscovery.phase === "complete" &&
     isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
@@ -114,15 +127,19 @@ export function DeviceDiscoveryInterstitial() {
     // cannot yank away a choice the user is in the middle of making.
     (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
   const open = shouldOffer && dismissedKey !== discoveryKey;
+  // A typed address is only the subject of connection help while the dialog it was typed into is open.
+  useEffect(() => {
+    if (!open) recordManualHost(null);
+  }, [open]);
 
   const dismissCurrentDiscovery = () => {
+    recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
     // automatic-reconnection gate stops treating these results as an unmade choice.
     // A component-local dismissedKey alone left every background probe/resume path
     // suspended for the rest of the session.
     acknowledgeDeviceDiscoveryResults();
-    setBusyCandidateId(null);
     setPasswordIntent(null);
     setPasswordInput("");
     setPasswordError(null);
@@ -131,6 +148,8 @@ export function DeviceDiscoveryInterstitial() {
     setManualBusy(false);
     setManualError(null);
   };
+
+  const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(dismissCurrentDiscovery);
 
   const hasUsableSavedPassword = (candidate: DeviceDiscoveryCandidate) => {
     const savedDeviceId = candidate.alreadySavedDeviceId;
@@ -184,42 +203,7 @@ export function DeviceDiscoveryInterstitial() {
       openPasswordPrompt(candidate, "use");
       return false;
     }
-    setBusyCandidateId(candidate.id);
-    try {
-      // HARD12-003: persist without selecting, then store the password (a native
-      // keystore write that can throw) BEFORE switching. switchSavedDevice selects
-      // and verifies the device anyway, so a keystore failure here cannot strand a
-      // half-selected device — the user stays on their current device.
-      const persisted = persistDiscoveredDevice(await resolveDiscoveredCandidateIdentity(candidate, password), {
-        select: false,
-        passwordPresent: Boolean(password),
-      });
-      if (password) {
-        await setPasswordForDevice(persisted.deviceId, password);
-      }
-      const verification = await switchSavedDevice(persisted.deviceId);
-      if (isSupersededSavedDeviceSwitch(verification)) return false;
-      if (isOfflineSwitchResult(verification)) {
-        throw new Error(
-          verification.error ??
-            `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
-        );
-      }
-      toast({ title: "Discovered device selected" });
-      dismissCurrentDiscovery();
-      return true;
-    } catch (error) {
-      reportUserError({
-        operation: "DEVICE_DISCOVERY_SELECT",
-        title: "Unable to select discovered device",
-        description: (error as Error).message,
-        error,
-        deviceHost: candidate.address,
-      });
-      return false;
-    } finally {
-      setBusyCandidateId(null);
-    }
+    return connectCandidate(candidate, password);
   };
 
   const handleConfirmPassword = async () => {
@@ -252,7 +236,7 @@ export function DeviceDiscoveryInterstitial() {
   const resolveManualTarget = (): ManualPasswordTarget | null => {
     const trimmed = manualHostInput.trim();
     if (!trimmed) {
-      setManualError("Enter a host or IP address.");
+      setManualError("Enter your C64's name or address.");
       return null;
     }
     const { host, httpPort } = splitSavedDeviceHostAndHttpPort(trimmed);
@@ -322,10 +306,12 @@ export function DeviceDiscoveryInterstitial() {
   const handleManualConnect = async () => {
     const target = resolveManualTarget();
     if (!target) return;
+    recordManualHost(target.deviceHost);
     setManualBusy(true);
     setManualError(null);
     try {
       const probe = await probeDeviceReachability({ deviceHost: target.deviceHost });
+      logSetupJourney("info", "Connection setup", { step: "manual-connect", outcome: probe.restOutcome ?? "unknown" });
       if (probe.ok) {
         const deviceId = await persistManualDevice(target, probe);
         await switchToManualDevice(deviceId, target.host);
@@ -337,7 +323,7 @@ export function DeviceDiscoveryInterstitial() {
         setPasswordError(null);
         return;
       }
-      setManualError(probe.error ?? `Couldn't reach ${target.host}.`);
+      setManualError(MANUAL_ADDRESS_NO_ANSWER);
     } catch (error) {
       reportUserError({
         operation: "STARTUP_MANUAL_DEVICE_CONNECT",
@@ -346,7 +332,7 @@ export function DeviceDiscoveryInterstitial() {
         error,
         deviceHost: target.host,
       });
-      setManualError((error as Error).message);
+      setManualError(describeForUser(error));
     } finally {
       setManualBusy(false);
     }
@@ -387,7 +373,7 @@ export function DeviceDiscoveryInterstitial() {
     }
   };
 
-  if (!shouldOffer) return null;
+  if (!shouldOffer) return <LazyFirstLaunchSetupHint />;
 
   // The two titles stay symmetric on the noun and drop "system", which said
   // nothing the reader needed and wrapped to two lines on the compact profile.
@@ -486,7 +472,7 @@ export function DeviceDiscoveryInterstitial() {
           >
             <div className="space-y-2">
               <Label htmlFor="startup-manual-device-host" className="text-sm">
-                Host or IP
+                Your C64's name or address
               </Label>
               <Input
                 id="startup-manual-device-host"
@@ -518,10 +504,16 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               ) : (
                 <p id="startup-manual-device-help" className="text-xs text-muted-foreground">
-                  Use the name shown in the C64 Ultimate network menu, or its IP.
+                  Use the name or address shown in your C64's network menu.
                 </p>
               )}
             </div>
+            <LazyConnectedHelpCard
+              testIdPrefix="startup"
+              fallback="c64-not-answering"
+              retry={manualHostInput.trim() ? handleManualConnect : undefined}
+              enterAddress={focusManualHostField}
+            />
           </form>
         )}
 

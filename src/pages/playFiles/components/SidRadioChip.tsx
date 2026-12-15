@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ListMusic, Radio } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import { cn } from "@/lib/utils";
 import { resolveTrackDisplayName } from "@/lib/playback/sidDisplayName";
 import { useFriendlySidNames } from "@/lib/playback/useFriendlySidNames";
@@ -119,6 +120,7 @@ export const SidRadioChip = ({
       className="relative flex w-full flex-col border-b border-border"
       data-testid="now-playing-source"
       data-station-active={station ? "true" : "false"}
+      {...(expanded && whyThisTune ? { [BACK_ACTION_ATTR]: "done" } : {})}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !expanded) return;
         event.stopPropagation();

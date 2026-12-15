@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 let demoInterstitialVisible = true;
@@ -23,8 +24,11 @@ const getC64APIConfigSnapshot = vi.fn(() => ({
   deviceHost: "mydevice.local",
 }));
 
+const probeState = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+
 vi.mock("@/hooks/useConnectionState", () => ({
   useConnectionState: () => ({ demoInterstitialVisible, demoInterstitialReason }),
+  useConnectionProbeState: () => probeState,
 }));
 
 vi.mock("@/lib/connection/connectionManager", () => ({
@@ -45,24 +49,15 @@ vi.mock("@/lib/c64api", () => ({
   getC64APIConfigSnapshot: () => getC64APIConfigSnapshot(),
 }));
 
-let neverConnected = false;
-vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => neverConnected }));
-
-const enterSidPlayer = vi.fn(async () => undefined);
-vi.mock("@/lib/appMode/appModeTransitions", () => ({ enterSidPlayer: () => enterSidPlayer() }));
-
 let profileName = "medium";
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: profileName }) }));
 
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
-import { MODE_COPY } from "@/lib/appMode/copy";
-import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
 describe("DemoModeInterstitial", () => {
   beforeEach(() => {
-    neverConnected = false;
     profileName = "medium";
-    enterSidPlayer.mockClear();
     demoInterstitialVisible = true;
     demoInterstitialReason = "discovery-failed";
     resolveDeviceHostFromStorage.mockReturnValue("mydevice.local");
@@ -71,6 +66,7 @@ describe("DemoModeInterstitial", () => {
       password: "saved-pass",
       deviceHost: "mydevice.local",
     });
+    resetConnectionHelpStateForTests();
     declineDemoMode.mockReset();
     pinDemoModeByUserChoice.mockReset();
     updateC64APIConfig.mockReset();
@@ -193,77 +189,23 @@ describe("DemoModeInterstitial", () => {
     expect(screen.getByTestId("demo-interstitial-host-error")).toHaveTextContent("network timeout");
   });
 
-  describe("the first run without a device", () => {
-    beforeEach(() => {
-      neverConnected = true;
-    });
-
-    it("SPM-FRST-01 first run offers SID Player first, then Demo Mode, then a retry", () => {
+  describe("on a first run, where the welcome has taken over the first offer", () => {
+    it("is the plain Demo Mode offer, with no SID Player button and no embedded help card", async () => {
       render(<DemoModeInterstitial />);
+      await flushLazyConnectionHelp();
 
-      expect(screen.getByRole("heading")).toHaveTextContent(MODE_COPY.firstRun.title);
-      expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(MODE_COPY.firstRun.body);
-      const labels = screen
-        .getAllByRole("button")
-        .map((button) => button.textContent)
-        .filter((text) => text && !/close/i.test(text));
-      expect(labels.slice(0, 2)).toEqual([MODE_COPY.firstRun.useSidPlayer, MODE_COPY.firstRun.tryDemoMode]);
-      expect(labels).toContain(MODE_COPY.firstRun.retry);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Demo Mode");
+      expect(screen.getByTestId("demo-interstitial-continue")).toHaveTextContent("Continue in Demo Mode");
+      expect(screen.getByTestId("demo-interstitial-retry")).toHaveTextContent("Retry connection");
+      expect(screen.queryByTestId("demo-interstitial-use-sid-player")).toBeNull();
+      expect(screen.queryByTestId("demo-interstitial-connection-help-card")).toBeNull();
     });
+  });
 
-    it("SPM-FRST-01 first run with no network says the phone has no network", () => {
-      demoInterstitialReason = "no-network";
-      render(<DemoModeInterstitial />);
-
-      expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(MODE_COPY.firstRun.noNetworkBody);
-      expect(screen.getByTestId("demo-interstitial-message")).not.toHaveTextContent("switched on");
-    });
-
-    it("SPM-FRST-01 Use SID Player enters SID Player, Try Demo Mode pins Demo Mode, Retry connection retries", () => {
-      const { rerender } = render(<DemoModeInterstitial />);
-      fireEvent.click(screen.getByTestId("demo-interstitial-use-sid-player"));
-      expect(enterSidPlayer).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByTestId("demo-interstitial-continue"));
-      expect(pinDemoModeByUserChoice).toHaveBeenCalledTimes(1);
-
-      rerender(<DemoModeInterstitial />);
-      fireEvent.click(screen.getByTestId("demo-interstitial-retry"));
-      expect(declineDemoMode).toHaveBeenCalledWith({ retry: "manual" });
-    });
-
-    it("SPM-FRST-01 the compact profile uses the short body and drops the host field and Save & retry", () => {
-      profileName = "compact";
-      render(<DemoModeInterstitial />);
-
-      expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(MODE_COPY.firstRun.compactBody);
-      expect(screen.queryByTestId("demo-interstitial-host-input")).toBeNull();
-      expect(screen.queryByTestId("demo-interstitial-save-retry")).toBeNull();
-    });
-
-    it("SPM-FRST-01 a larger profile keeps the host field and Save & retry", () => {
-      render(<DemoModeInterstitial />);
-
-      expect(screen.getByTestId("demo-interstitial-host-input")).toBeInTheDocument();
-      expect(screen.getByTestId("demo-interstitial-save-retry")).toBeInTheDocument();
-    });
-
-    it("SPM-FRST-01 closing the offer keeps today's decline semantics", () => {
-      render(<DemoModeInterstitial />);
-      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-      expect(declineDemoMode).toHaveBeenCalledTimes(1);
-      expect(enterSidPlayer).not.toHaveBeenCalled();
-    });
-
-    it("SPM-FRST-01 a Demo Mode start-up is never offered SID Player first", () => {
-      saveStartupModeByUser("demo");
-      try {
-        render(<DemoModeInterstitial />);
-        expect(screen.queryByTestId("demo-interstitial-use-sid-player")).toBeNull();
-      } finally {
-        saveStartupModeByUser("default");
-      }
-    });
+  it("shows no connection help card in the Demo Mode offer made to someone whose device connected before", async () => {
+    render(<DemoModeInterstitial />);
+    await flushLazyConnectionHelp();
+    expect(screen.queryByTestId("demo-interstitial-connection-help-card")).toBeNull();
   });
 
   it("SPM-FRST-01 a user whose device connected before is not offered SID Player first", () => {

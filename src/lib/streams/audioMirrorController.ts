@@ -17,6 +17,7 @@
 import { addLog } from "@/lib/logging";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
 import { describeForeignSenders, foreignSenders } from "./foreignSenderGuard";
+import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/connectionHelpState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, parseAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";
@@ -207,6 +208,12 @@ export class AudioMirrorController {
 
   private update(patch: Partial<AudioMirrorSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
+    if (patch.state !== undefined || patch.error !== undefined) {
+      recordStreamStopped(
+        "audio",
+        this.snapshot.state === "error" && this.snapshot.error === AUDIO_STOPPED_ARRIVING_MESSAGE,
+      );
+    }
     // Throttle the React broadcast like the video path: the chunk/dropped snapshot changes ~31/s but
     // state/error transitions must not be delayed. getSnapshot() stays current for the session tick.
     const important =
@@ -325,14 +332,16 @@ export class AudioMirrorController {
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
       await this.deps.startStream("audio", receiver.destination);
+      recordStreamStartResult("audio", null);
     } catch (error) {
+      recordStreamStartResult("audio", error);
       addLog("warn", socketOpen ? "Audio Mirror: device stream start failed" : "Audio Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });
       await this.stop();
       this.update({
         state: "error",
-        error: socketOpen ? describeStreamStartFailure(error, "audio") : describeReceiverOpenFailure(error, "audio"),
+        error: socketOpen ? describeStreamStartFailure(error, "audio") : describeReceiverOpenFailure("audio"),
       });
     }
   }

@@ -161,6 +161,13 @@ export class RenderedTuneCache {
     return this.entries.has(key);
   }
 
+  /** How many seconds of `key` are cached, without marking it used: all of a whole render, the opening of a lead-in. */
+  coveredSeconds(key: string): number {
+    const entry = this.entries.get(key);
+    if (!entry) return 0;
+    return entry.partial ? entry.durationSeconds : Number.POSITIVE_INFINITY;
+  }
+
   /** Fetch and mark as most-recently-used. */
   get(key: string): RenderedTune | null {
     const entry = this.entries.get(key);

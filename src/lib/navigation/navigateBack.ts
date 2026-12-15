@@ -32,13 +32,18 @@ export const clearHistoryBaseline = (): void => {
   historyBaseline = 0;
 };
 
+export const hasPreviousRoute = (): boolean => routerHistoryIndex() > historyBaseline;
+
+/** Whether Back, once nothing inside the page is left to close, sends the app to the background. */
+export const backLeavesApp = (): boolean => !hasPreviousRoute() && getPlatform() === "android";
+
 /**
  * What the Back key does once nothing inside the page is left to close: return to the previous
  * route, or, on the first route of the session, send the app to the background the way Android's
  * own Back does. The app registers a Back listener, which stops Android doing that by itself.
  */
 export const navigateBackOrLeave = (navigate: (delta: number) => void): void => {
-  if (routerHistoryIndex() > historyBaseline) {
+  if (hasPreviousRoute()) {
     navigate(-1);
     return;
   }

@@ -10,6 +10,7 @@ import {
   resolveVariantFeatureRegistry,
 } from "./generate-variant.mjs";
 import { parseRegistrySource } from "./compile-feature-flags.mjs";
+import { liveViewRequirements } from "../src/lib/connection/liveViewRequirements.ts";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(scriptDir, "..");
@@ -165,6 +166,28 @@ const profileImage = (profile, imagePath) => `../../img/app/${imagePath.replace(
 
 const image = (alt, profile, imagePath) => `![${alt}](${profileImage(profile, imagePath)})`;
 
+/**
+ * The setup a factory C64 Ultimate needs before any app can reach it, boxed on the first content page
+ * because it is the one step a reader cannot skip. Worded exactly like the app's setup card.
+ */
+const beforeYouStartBox = (variant) => [
+  "> **Before you start.** A new C64 keeps its remote control switched off. Switch it on once:",
+  ">",
+  "> 1. On your C64, hold C= and press RESTORE.",
+  "> 2. Choose NETWORK SERVICES & TIMEZONE and set Web Remote Control Service to Enabled.",
+  '> 3. Leave the menu and choose Yes when asked "Save changes to Flash?".',
+  ">",
+  ...(isC64uRemoteVariant(variant)
+    ? []
+    : [
+        "> On an Ultimate 64, press its button briefly, then F2, and choose Network Settings. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose Network Settings.",
+        ">",
+      ]),
+  `> Connect your ${appDeviceName(variant)} to the same Wi-Fi as your C64.`,
+  ">",
+  "> If Live View is what you want, plug your C64 into your router with a network cable.",
+];
+
 const sidPlayerChapter = (variant, profile) => {
   const phone = appDeviceName(variant);
   return [
@@ -178,7 +201,7 @@ const sidPlayerChapter = (variant, profile) => {
     "",
     "You can reach SID Player in three ways:",
     "",
-    "1. When the app finds no C64 Ultimate at start-up, it offers **Use SID Player**. Choose it.",
+    `1. In the welcome guide, choose **Play C64 music on this ${appDeviceName(variant)}**.`,
     "2. Open **Settings**, find **App mode**, and choose **SID Player**.",
     "3. While no C64 Ultimate is connected, open the **Quick menu** and choose **Use SID Player**.",
     "",
@@ -769,7 +792,7 @@ const renderKeyboardReference = ({ features, variant }) => {
     "",
     `${featureAvailability(features.keypad_input_enabled)} Directional navigation answers to D-pad keys, arrow keys, and hardware keyboards.`,
     "",
-    "While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Exit, Done or Close on the left; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.",
+    "While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Done, Close, Cancel or Leave app on the left, and nothing where the key would do nothing; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.",
     "",
     "#### Directional Pad",
     "",
@@ -792,15 +815,15 @@ const renderKeyboardReference = ({ features, variant }) => {
       ? [
           "#### The two keys under the screen",
           "",
-          "The keys under the screen have no printed labels, and the bar along the bottom of the app names what each does right now. The bar draws a word at the same side as its key, so read it like the labels on an older phone.",
+          "The keys under the screen have no printed labels, and the bar along the bottom of the app names what each does right now. Each word sits at the same side of the screen as its key, with the word for OK in the middle, and beside it a small picture of the three keys with that key filled in. Read it like the labels on an older phone.",
           "",
           table(
             ["Key on your phone", "Word in the bar", "What it does"],
             [
               [
                 variant.runtime.keyLabels.leftSoft,
-                `${variant.runtime.keyLabels.backWord}, Exit, Done or ${variant.runtime.keyLabels.closeWord}`,
-                "Leaves the current dialog, field, group or page. In Remote Input it gives the keypad back to your C64.",
+                `${variant.runtime.keyLabels.backWord}, Done, ${variant.runtime.keyLabels.closeWord}, Cancel or Leave app`,
+                "Leaves the current dialog, field, group or page. On the first page you opened it says Leave app, because there it puts the app in the background. While a dialog cannot be closed, for example during a download, it shows no word. In Remote Input it gives the keypad back to your C64.",
               ],
               [
                 variant.runtime.keyLabels.center,
@@ -817,7 +840,7 @@ const renderKeyboardReference = ({ features, variant }) => {
           "",
           `The word is always about the key on the same side, not about a key called ${variant.runtime.keyLabels.backWord} or ${variant.runtime.keyLabels.menuWord}: your phone has no keys with those names.`,
           "",
-          "**Android system picker exception:** right soft key is **Back**, left soft key opens the menu. Press the right soft key again if it first closes a menu or leaves a folder; repeat until the app returns. **C=** opens Home and does not cancel the picker.",
+          "**Android's system picker:** the soft keys work there as they do here. The left soft key is **Back**; press it again if it first closes a menu or leaves a folder, and repeat until the app returns. **C=** opens Home and does not cancel the picker.",
           "",
         ]
       : []),
@@ -972,6 +995,8 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "## Welcome",
     "",
+    ...beforeYouStartBox(variant),
+    "",
     `${appName} puts your C64 at your fingertips: its music, its games, its disks and its settings, over your own home network.`,
     "",
     "- **It plays.** SID music, games, demos and disk images, from your own files, from the machine itself, or from the great free archives.",
@@ -986,7 +1011,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     `Three things work together: ${appDeviceSubject(variant)}, ${targetDeviceShortName(variant)}, and the network between them.`,
     "",
-    "First, put the two on the same Wi-Fi or wired network. Then, on the machine itself, open **Network Services & Timezone**.",
+    `First, put the two on the same Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64. Then, on your C64, hold **C=** and press **RESTORE**, and open **NETWORK SERVICES & TIMEZONE**.`,
     "",
     docsImage("C64 Ultimate Network Services & Timezone menu", "setup/enable_services.png"),
     "",
@@ -996,43 +1021,45 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "- **FTP File Service** carries the files, so the app can browse the machine, build playlists and mount disks.",
     "- **Telnet Remote Menu Service** carries a few extra actions that reach into the device menu. Turn it on if you want them.",
     "",
+    'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.',
+    "",
+    `Only Web Remote Control Service has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.`,
+    "",
+    "Live View, the picture and sound of your C64 on your " +
+      appDeviceName(variant) +
+      ", leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your " +
+      appDeviceName(variant) +
+      " can stay on Wi-Fi.",
+    "",
     `Now jot down the IP address shown under **Wired Network Setup** or **WI-FI Network Setup**. You will need it if the app cannot find ${targetDeviceShortName(variant)} by itself.`,
     "",
     "## First Connection",
     "",
-    `Next, start ${appName}. If no saved device is reachable, it scans the local network for ${discoveryTargetDescription(
-      variant,
-    )}.`,
-    "",
-    "If it finds one, the app opens **Choose your C64**:",
-    "",
-    "1. Choose **Use** to connect now.",
-    "2. Choose **Save** to keep the device for later.",
-    "3. If the device has a password, enter its network password when asked.",
-    "",
-    `If it finds nothing and no saved device has ever connected, ${appName} opens **No C64 found** so you can set it up by hand.`,
+    `Open ${appName} and choose **Next** in the welcome guide. It scans the local network for ${discoveryTargetDescription(variant)} while you decide how to start.`,
     "",
     isC64uRemoteVariant(variant)
-      ? "Enter a hostname such as `c64u` or an IP address such as `192.168.1.64`, then choose **Connect**. If the Commodore 64 Ultimate asks for a password, the same dialog asks you for it before saving and connecting."
-      : "Enter a hostname such as `c64u`, `u64`, or `u2`, or an IP address such as `192.168.1.64`, then choose **Connect**. If the device asks for a password, the same dialog asks you for it before saving and connecting.",
+      ? "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps."
+      : "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.",
     "",
-    "Now look at the top right of the screen. A green badge there means your C64 is answering. You are ready to go. To scan again later, use **Settings → Connection → Discover devices**.",
+    "The guide keeps checking and moves on when your C64 answers. Choose **Try again** to check now, or **Enter address** to enter the name or address from your C64's network settings.",
     "",
-    "### Starting With No Network",
+    isC64uRemoteVariant(variant)
+      ? "Enter a hostname such as `c64u` or use the address from the C64's network settings. If the device asks for a password, use its network password."
+      : "Enter a hostname such as `c64u`, `u64`, or `u2` or use the address from the C64's network settings. If the device asks for a password, use its network password.",
     "",
-    `Start ${appName} on a ${appDeviceName(variant)} with no network at all (airplane mode, or Wi-Fi and mobile data both off), and there is nothing to scan for. Instead, the app offers **Demo Mode**: a built-in simulation of ${targetDeviceDescription(variant)}. Choose **Continue in Demo Mode** and the badge reads **DEMO**, so you always know which machine you are looking at.`,
+    "A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.",
     "",
-    `Try anything the simulator answers for: Home, the configuration, disks and drives, the playlist, Remote Input, the HVSC collection, and Live View, which shows the simulated screen and plays its sound. There is no real 6502 inside, so a program shows a demonstration screen, and a tune plays on your ${appDeviceName(variant)}'s own SID engine.`,
+    "### Starting Without a C64",
     "",
-    `Close the offer, or choose **Try again** while there is still no network, and the app stays offline without offering Demo Mode again that session. Tunes stored on your ${appDeviceName(variant)} still play there. When your ${appDeviceName(variant)} joins a network where your C64 Ultimate answers, the app connects by itself. **Use the simulated device**, behind the connectivity badge, brings Demo Mode back whenever you like.`,
+    `Choose **Play C64 music** to open SID Player with the music collection and SID Radio. Choose **Try Demo Mode** to explore the app with a simulated C64. The **DEMO** badge identifies the simulated device.`,
     "",
-    "When you do have hardware, connect to it from **Settings → Connection**. Once the app has reached a real device, it never slips into Demo Mode on its own for the rest of that session. If the network goes away, the device is shown offline, and the app reconnects when the network returns.",
+    `Demo Mode includes Home, configuration, disks and drives, the playlist, Remote Input, the HVSC collection, and Live View with a simulated picture and sound. The music plays on your ${appDeviceName(variant)}'s SID engine.`,
     "",
-    "The offer keeps coming until you have seen it once and a C64 Ultimate has connected. After that, the app assumes you are simply away from your machine: it shows the device offline without asking, and connects again when it can. **Use the simulated device** and **Preview Demo Mode** still start Demo Mode when you want it.",
+    "Choose **Skip** to open Home offline without taking the tour. You can connect a device later from Home or **Settings → Connection**.",
     "",
     "## Your First Tour",
     "",
-    "Let's take a walk through the app, one page at a time. First come two things you can reach from anywhere: the badge in the corner, and search.",
+    "Choose **Next** on the last welcome screen to start the tour. It walks through the controls for the mode you chose.",
     "",
     "### The Header Badge",
     "",
@@ -1150,7 +1177,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "The picker stays inside the source you chose, so **Up** never wanders off somewhere else. Tick files or folders and confirm. **Include subfolders** decides whether a ticked folder means just that folder or everything beneath it. That can be the difference between adding twelve files and twelve thousand.",
     "",
     isC64uRemoteVariant(variant)
-      ? "**Leaving Android's system picker.** Local files, folders and `.cfg` imports can open Android's own picker. Its soft keys are the opposite of this app's: **right soft key = Back**, **left soft key = menu**. Press the right soft key to cancel without selecting anything. Back may first close a menu, search or folder; repeat it until C64U Remote returns. **C=** opens the phone's Home screen; it does not cancel the selection."
+      ? "**Leaving Android's system picker.** Local files, folders and `.cfg` imports can open Android's own picker. Its soft keys work as they do in this app: **left soft key = Back**, **right soft key = menu**. Press the left soft key to cancel without selecting anything. Back may first close a menu, search or folder; repeat it until C64U Remote returns. **C=** opens the phone's Home screen; it does not cancel the selection."
       : "**Leaving Android's system picker.** Use Android **Back** to cancel a local file, folder or `.cfg` selection without choosing anything. Back may first close a menu or leave a folder; press it again to return to the app.",
     "",
 
@@ -1775,6 +1802,18 @@ export const renderManualMarkdown = ({ variant, features }) => {
           "",
           "Live View needs no setting up. Nothing crosses the network until you press **Watch** or **Listen**.",
           "",
+          "#### What Live View needs",
+          "",
+          "If Live View does not start or stops, check these:",
+          "",
+          ...liveViewRequirements(appDeviceName(variant)).map(({ title, detail }) => `- **${title}.** ${detail}`),
+          "",
+          "Live View uses the same remote control as the rest of the app, so **Web Remote Control Service** must be on in your C64's network settings and saved to Flash.",
+          "",
+          "When the card reports a problem, it shows this list under its explanation. If your C64's firmware is too old to stream, the card says so and asks you to update it. If a stream stops arriving, the card names the likely causes in order: the network cable, the Wi-Fi network or the router's client isolation, and the screen of your " +
+            appDeviceName(variant) +
+            " going off.",
+          "",
           "The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.",
           "",
           `Your C64 sends the sound and the picture straight to your ${appDeviceName(variant)}, so only one ${appDeviceName(variant)} can have Live View on at a time. Start it on a second one and the first loses the stream. The first one tries once to get it back, then says that another app has it and leaves it with the second, so the two do not keep taking the stream from each other.`,
@@ -1929,7 +1968,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
           "",
           "**Keys** shows a full Commodore 64 keyboard, with the SHIFT, CTRL and C= modifiers, SHIFT LOCK, the function keys f1 to f8, and RESTORE. Tap a modifier once to apply it to the next key, or hold it down while you press another.",
           "",
-          "Above the keyboard, **BASIC commands** opens a short list: `LIST`, `RUN`, `LOAD\"$\",8` and `LOAD\"*\",8,1`. One press types the command and RETURN on your C64. They work only at the BASIC prompt, so leave any running program first. With a keypad, the same commands are in the controls menu as **Send LIST** and so on.",
+          'Above the keyboard, **BASIC commands** opens a short list: `LIST`, `RUN`, `LOAD"$",8` and `LOAD"*",8,1`. One press types the command and RETURN on your C64. They work only at the BASIC prompt, so leave any running program first. With a keypad, the same commands are in the controls menu as **Send LIST** and so on.',
           "",
           variant.runtime.defaultT9InputEnabled
             ? `While Remote Input is open, the keypad drives your C64. With the joystick, the **${variant.runtime.keyLabels.rightSoft}** opens a menu of the controls on the screen: switch between **Joystick** and **Keys**, open **Options** on a small screen, start or leave **Game Mode**, **Adjust view** when the picture is on, move to the other controls, **Release all**, or close Remote Input. Press it again to close the menu. While you use the other controls, the keypad moves between them instead of reaching your C64, and the **${variant.runtime.keyLabels.leftSoft}** gives the keypad back to your C64. In **Keys**, the keypad types on your C64 the way it types in the app's text fields: letters by multi-tap, \`#\` to switch between letters and digits, OK for RETURN, the D-pad for the cursor keys, and the **${variant.runtime.keyLabels.rightSoft}** to delete. Letters arrive as your C64's ordinary unshifted letters. While you type, the **${variant.runtime.keyLabels.leftSoft}** opens the menu, which is also where you close Remote Input.`
@@ -2261,12 +2300,16 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Find your symptom below. If none fits, open Diagnostics. It records what the app asked for and what came back, and that usually shows where the trouble is.",
     "",
-    "### Discovery finds nothing",
+    "### The app can't find my C64",
     "",
-    "- Check that both devices are on the same network.",
-    "- Check that Web Remote Control Service is turned on.",
-    "- Enter the hostname or IP address by hand.",
-    "- If the hostname does not work, try the IP address.",
+    '- A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".',
+    isC64uRemoteVariant(variant)
+      ? "- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself."
+      : "- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself on Android; elsewhere, enter the new address.",
+    '- If it is on and still not found, Web Remote Control Service is probably off again. Turn it on and choose Yes at "Save changes to Flash?", so it stays on.',
+    `- Check that your ${appDeviceName(variant)} is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.`,
+    "- Enter the address shown on your C64 by hand.",
+    "- Leave the app open: it connects by itself as soon as your C64 answers.",
     "",
     "### Password required",
     "",
@@ -2518,7 +2561,7 @@ export const INDEX_TERMS = [
   { term: "Switch device", match: ["**Switch device**", "Switch device"] },
   { term: "devices, saved", match: ["Saved devices", "saved devices"] },
   { term: "Diagnostics", match: ["Reading Diagnostics"] },
-  { term: "discovery", match: ["Discovery finds nothing", "Discover devices"] },
+  { term: "discovery", match: ["The app can't find my C64", "Discover devices"] },
   { term: "Disk Explorer", match: ["Disk Explorer"] },
   { term: "disk groups", match: ["**group**"] },
   { term: "disk images", match: ["disk images"] },

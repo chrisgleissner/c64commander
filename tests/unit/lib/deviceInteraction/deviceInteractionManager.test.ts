@@ -55,6 +55,11 @@ const recordDeviceGuard = vi.fn();
 const addLog = vi.fn();
 const addErrorLog = vi.fn();
 
+const noteServiceFailure = vi.fn();
+vi.mock("@/lib/connection/serviceFailureConnectionHelp", () => ({
+  noteServiceFailure: (...args: unknown[]) => noteServiceFailure(...args),
+}));
+
 vi.mock("@/lib/config/deviceSafetySettings", async (importOriginal) => ({
   loadDeviceSafetyConfig,
   subscribeDeviceSafetyUpdates,
@@ -660,8 +665,39 @@ describe("deviceInteractionManager", () => {
 
     const failingHandler = vi.fn().mockRejectedValue(new Error("FTP failed"));
     await expect(withFtpInteraction(meta, failingHandler)).rejects.toThrow("FTP failed");
+    expect(noteServiceFailure).not.toHaveBeenCalled();
+    await expect(withFtpInteraction({ ...meta, intent: "user" }, failingHandler)).rejects.toThrow("FTP failed");
+    await expect
+      .poll(() => noteServiceFailure.mock.calls)
+      .toContainEqual(["ftp", "user", expect.objectContaining({ message: "FTP failed" })]);
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "FTP failed" });
     expect(addErrorLog).not.toHaveBeenCalledWith("FTP request failed", expect.any(Object));
+  });
+
+  it("logs a failing connection help check with its stack and still rejects the user's FTP action with its own failure", async () => {
+    const { withFtpInteraction, resetInteractionState } =
+      await import("@/lib/deviceInteraction/deviceInteractionManager");
+    resetInteractionState("test");
+    noteServiceFailure.mockImplementationOnce(() => {
+      throw new Error("help check broke");
+    });
+
+    const meta = { action: makeAction("ftp-list"), operation: "list", path: "/root", intent: "user" as const };
+    await expect(withFtpInteraction(meta, vi.fn().mockRejectedValue(new Error("FTP failed")))).rejects.toThrow(
+      "FTP failed",
+    );
+
+    await expect
+      .poll(() => addLog.mock.calls)
+      .toContainEqual([
+        "warn",
+        "Connection help could not check a failed service connection",
+        expect.objectContaining({
+          service: "ftp",
+          error: "help check broke",
+          stack: expect.stringContaining("help check broke"),
+        }),
+      ]);
   });
 
   it("HARD20-003: dispatches each same-path write instead of coalescing different payloads", async () => {
@@ -1518,6 +1554,11 @@ describe("deviceInteractionManager", () => {
     const handler = vi.fn().mockRejectedValue(new Error("Fast Telnet error"));
 
     await expect(withTelnetInteraction(meta, handler)).rejects.toThrow("Fast Telnet error");
+    await expect(withTelnetInteraction({ ...meta, intent: "user" }, handler)).rejects.toThrow("Fast Telnet error");
+    await expect
+      .poll(() => noteServiceFailure.mock.calls)
+      .toContainEqual(["telnet", "user", expect.objectContaining({ message: "Fast Telnet error" })]);
+    expect(noteServiceFailure).not.toHaveBeenCalledWith("telnet", "system", expect.anything());
     expect(markDeviceRequestEnd).toHaveBeenCalledWith({ success: false, errorMessage: "Fast Telnet error" });
   });
 

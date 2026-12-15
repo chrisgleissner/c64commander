@@ -6,6 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { variant } from "@/generated/variant";
+import { appDeviceName } from "@/lib/docs/deviceNames";
 import { isDnsFailureMessage } from "@/lib/c64api/dnsFailure";
 
 export type TransportErrorClass = "dns" | "no-route" | "refused" | "reset" | "timeout" | "cors" | "unknown";
@@ -17,6 +19,20 @@ export type TransportFailure = {
   /** Original raw message for logging / diagnostics. */
   rawMessage: string;
 };
+
+const TRANSPORT_USER_MESSAGES: Record<TransportErrorClass, () => string> = {
+  dns: () => "Couldn't find your C64 by that name. Enter the address shown on your C64 instead.",
+  "no-route": () => `Couldn't reach your C64. Check that your ${appDeviceName(variant.appId)} is on the same Wi-Fi.`,
+  refused: () => "Your C64 is there, but remote control is off.",
+  reset: () => "The connection dropped. Trying again.",
+  timeout: () => "Your C64 didn't answer. Check that it is switched on and on the same Wi-Fi.",
+  cors: () => "Couldn't reach your C64 from this browser.",
+  unknown: () => "Something went wrong talking to your C64. Try again.",
+};
+
+/** The words a user sees for a transport failure of this class. */
+export const transportUserMessage = (transportClass: TransportErrorClass): string =>
+  TRANSPORT_USER_MESSAGES[transportClass]();
 
 const getMessage = (error: unknown): string => {
   if (typeof error === "string") return error;
@@ -38,11 +54,40 @@ const getMessage = (error: unknown): string => {
  * - the diagnostics ring buffer transport entries
  * - Add-Device dialog error rows
  */
-export const normalizeTransportError = (error: unknown, context: { host?: string } = {}): TransportFailure => {
+const TRANSPORT_ERROR_CLASSES: ReadonlySet<string> = new Set<TransportErrorClass>([
+  "dns",
+  "no-route",
+  "refused",
+  "reset",
+  "timeout",
+  "cors",
+  "unknown",
+]);
+
+/**
+ * Android reports a refused connection and an absent host on the same subnet with the same text,
+ * "Failed to connect to /<ip>:<port>", or "<name>/<ip>:<port>" when the C64 is saved by name. Measured:
+ * a refusal arrives in 9-40 ms (139 ms by name, the lookup included); an absent host fails after its
+ * ARP lookup gives up, about 2.3 s, or in about 560 ms on the keypad phone while a recent failed lookup
+ * is still cached.
+ */
+export const ANDROID_CONNECT_REFUSED_MAX_MS = 300;
+
+const ANDROID_CONNECT_FAILURE = /failed to connect to [^\s/]*\//i;
+const ANDROID_CONNECT_TIMEOUT = /failed to connect to [^\s/]*\/.*\bafter \d+\s?ms/i;
+
+const classifyAndroidConnectFailure = (lower: string, durationMs: number | undefined): TransportErrorClass | null => {
+  if (!ANDROID_CONNECT_FAILURE.test(lower)) return null;
+  if (ANDROID_CONNECT_TIMEOUT.test(lower)) return "timeout";
+  return durationMs !== undefined && durationMs <= ANDROID_CONNECT_REFUSED_MAX_MS ? "refused" : "no-route";
+};
+
+export const normalizeTransportError = (
+  error: unknown,
+  context: { host?: string; durationMs?: number } = {},
+): TransportFailure => {
   const raw = getMessage(error);
   const lower = raw.toLowerCase();
-  const hostLabel = context.host ? `'${context.host}'` : "device";
-
   // "unable to resolve host" is what Android's CapacitorHttp reports, and
   // "host unreachable (dns)" is the form c64api leaves behind once it has
   // flattened a network failure. Neither is a Node-shaped message, and missing
@@ -50,48 +95,57 @@ export const normalizeTransportError = (error: unknown, context: { host?: string
   if (isDnsFailureMessage(lower)) {
     return {
       class: "dns",
-      userMessage: `Couldn't resolve ${hostLabel}. Check the device's hostname, or use its IP address.`,
+      userMessage: transportUserMessage("dns"),
       rawMessage: raw,
     };
   }
-  if (/(network is unreachable|no route to host|enetunreach|ehostunreach)/i.test(lower)) {
+  const androidConnectClass = classifyAndroidConnectFailure(lower, context.durationMs);
+  if (
+    androidConnectClass === "no-route" ||
+    /(network is unreachable|no route to host|enetunreach|ehostunreach)/i.test(lower)
+  ) {
     return {
       class: "no-route",
-      userMessage: `No route to ${hostLabel} (check WiFi).`,
+      userMessage: transportUserMessage("no-route"),
       rawMessage: raw,
     };
   }
-  if (/(connection refused|econnrefused)/i.test(lower)) {
+  if (androidConnectClass === "refused" || /(connection refused|econnrefused)/i.test(lower)) {
     return {
       class: "refused",
-      userMessage: `${hostLabel} is on the network but not responding (firmware booting?).`,
+      userMessage: transportUserMessage("refused"),
       rawMessage: raw,
     };
   }
   if (/(connection reset|econnreset|epipe|broken pipe)/i.test(lower)) {
     return {
       class: "reset",
-      userMessage: "Lost connection mid-request — retrying.",
+      userMessage: transportUserMessage("reset"),
       rawMessage: raw,
     };
   }
-  if (/(request timed out|timeout|aborterror|aborted|deadline exceeded)/i.test(lower)) {
+  if (
+    androidConnectClass === "timeout" ||
+    /(request timed out|timeout|aborterror|aborted|deadline exceeded)/i.test(lower)
+  ) {
     return {
       class: "timeout",
-      userMessage: `${hostLabel} timed out. Check that the device is powered on.`,
+      userMessage: transportUserMessage("timeout"),
       rawMessage: raw,
     };
   }
-  if (/(failed to fetch|networkerror|cors|access-control)/i.test(lower)) {
+  // c64api wraps every native Android failure as "Failed to fetch (<native message>)"; only the bare
+  // form comes from a browser.
+  if (/(failed to fetch(?! \()|networkerror|cors|access-control)/i.test(lower)) {
     return {
       class: "cors",
-      userMessage: `${hostLabel} unreachable from the WebView.`,
+      userMessage: transportUserMessage("cors"),
       rawMessage: raw,
     };
   }
   return {
     class: "unknown",
-    userMessage: raw || "Unknown transport error",
+    userMessage: transportUserMessage("unknown"),
     rawMessage: raw,
   };
 };
@@ -140,6 +194,21 @@ export const getHttpStatusFromError = (error: unknown): number | null => {
   if (typeof candidate.status === "number") return candidate.status;
   if (typeof candidate.message === "string") return parseHttpStatusFromMessage(candidate.message);
   return null;
+};
+
+/** The `errors` strings of the JSON body c64api attached to an HTTP failure, or none. */
+export const getFirmwareErrorsFromError = (error: unknown): string[] => {
+  const candidate = (error as { c64uFirmwareErrors?: unknown } | null)?.c64uFirmwareErrors;
+  return Array.isArray(candidate) ? candidate.filter((entry): entry is string => typeof entry === "string") : [];
+};
+
+/** The transport class c64api attached to a REST failure it threw, or null when none is attached. */
+export const getTransportClassFromError = (error: unknown): TransportErrorClass | null => {
+  if (!error || typeof error !== "object") return null;
+  const candidate = (error as { c64uTransportClass?: unknown }).c64uTransportClass;
+  return typeof candidate === "string" && TRANSPORT_ERROR_CLASSES.has(candidate)
+    ? (candidate as TransportErrorClass)
+    : null;
 };
 
 /**

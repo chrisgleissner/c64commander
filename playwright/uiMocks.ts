@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { TOUR_STATE_KEY, TOUR_TAKEN_STATE } from "./tourState";
+import { TOUR_STATE_KEY, TOUR_TAKEN_STATE, WELCOME_DONE_STATE, WELCOME_STATE_KEY } from "./tourState";
 import { ensureValidSidBase64 } from "./sidFixture";
 import { variant } from "../src/generated/variant";
 
@@ -44,7 +44,15 @@ type HvscFixture = {
  * and so do not seed anything else.
  */
 export async function markTourTaken(page: Page) {
-  await page.addInitScript((state: string) => localStorage.setItem(TOUR_STATE_KEY, state), TOUR_TAKEN_STATE);
+  await page.addInitScript(
+    (entries) => {
+      for (const [key, value] of entries) localStorage.setItem(key, value);
+    },
+    [
+      [TOUR_STATE_KEY, TOUR_TAKEN_STATE],
+      [WELCOME_STATE_KEY, WELCOME_DONE_STATE],
+    ],
+  );
 }
 
 export async function dismissStartupDiscoveryDialog(page: Page) {
@@ -231,6 +239,7 @@ export async function seedUiMocks(page: Page, baseUrl: string, options: UiMockSe
       clearStorageBeforeSeeding: clearStorage,
       currentDeviceHostKey: currentDeviceHostKeyArg,
       tourTakenState,
+      welcomeDoneState,
     }: {
       baseUrl: string;
       songData: string;
@@ -246,10 +255,15 @@ export async function seedUiMocks(page: Page, baseUrl: string, options: UiMockSe
       clearStorageBeforeSeeding: boolean;
       currentDeviceHostKey: string;
       tourTakenState: string;
+      welcomeDoneState: string;
     }) => {
       if (clearStorage) {
         localStorage.clear();
         sessionStorage.clear();
+      }
+      // The offer to finish setup opens a sheet over the page, which specs about anything else must not meet.
+      if (!localStorage.getItem("c64u_repair_consent")) {
+        localStorage.setItem("c64u_repair_consent", JSON.stringify({ "TEST-123": "declined" }));
       }
 
       const parseStoredPort = (value: string | null, fallback: number) => {
@@ -550,6 +564,7 @@ export async function seedUiMocks(page: Page, baseUrl: string, options: UiMockSe
          * itself; see playwright/tour.spec.ts.
          */
         localStorage.setItem("c64u_tour_state:v1", tourTakenState);
+        localStorage.setItem("c64u_welcome_state:v1", welcomeDoneState);
         if (seedFeatureFlags) {
           localStorage.setItem("c64u_dev_mode_enabled", "1");
           localStorage.setItem("c64u_feature_flag:demo_mode_enabled", "1");
@@ -657,6 +672,7 @@ export async function seedUiMocks(page: Page, baseUrl: string, options: UiMockSe
       clearStorageBeforeSeeding,
       currentDeviceHostKey,
       tourTakenState: TOUR_TAKEN_STATE,
+      welcomeDoneState: WELCOME_DONE_STATE,
     },
   );
 }

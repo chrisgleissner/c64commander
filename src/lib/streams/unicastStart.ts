@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { getFirmwareErrorsFromError } from "@/lib/c64api/transportErrors";
 import { addLog } from "@/lib/logging";
 import { StreamUdp } from "@/lib/native/streamUdp";
 
@@ -13,8 +14,11 @@ export const UNICAST_START_ATTEMPTS = 4;
 export const UNICAST_RETRY_DELAY_MS = 300;
 
 /** The firmware's answer when it could not find the destination's hardware address in time. */
+const HOST_RESOLVE_ERROR = /Network Host Resolve Error/i;
+
 export const isHostResolveError = (error: unknown): boolean =>
-  /Network Host Resolve Error/i.test(error instanceof Error ? error.message : String(error));
+  HOST_RESOLVE_ERROR.test(error instanceof Error ? error.message : String(error)) ||
+  getFirmwareErrorsFromError(error).some((message) => HOST_RESOLVE_ERROR.test(message));
 
 /** A group from 224.0.0.0 to 239.255.255.255 is sent to every listener and needs no address lookup. */
 export const isMulticastDestination = (destination: string): boolean => {

@@ -9,7 +9,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "r
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { SKIP_ATTR, VERTICAL_OWNER_ATTR } from "@/lib/input";
+import { BACK_ACTION_ATTR, SKIP_ATTR, VERTICAL_OWNER_ATTR } from "@/lib/input";
 import { useInputModality } from "@/hooks/useInputModality";
 import {
   TONE_BAND_COUNT,
@@ -177,6 +177,7 @@ export const ToneCurveEditor = ({
           "data-key-nav-horizontal": "",
           [VERTICAL_OWNER_ATTR]: editing ? "true" : "false",
           "data-editing": editing ? "true" : "false",
+          ...(editing ? { [BACK_ACTION_ATTR]: "done" } : {}),
           "data-selected-band": selected,
           "data-testid": "sound-tone-plot",
           className: cn(editing && "ring-2 ring-foreground/70 ring-offset-2 ring-offset-card"),

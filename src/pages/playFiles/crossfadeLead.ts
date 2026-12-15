@@ -7,6 +7,8 @@
  */
 
 import { loadPlaybackCrossfadeMs } from "@/lib/config/appSettings";
+import type { TuneTransition } from "@/lib/playback/localSidEngine";
+import type { PlaybackLaunchOrigin } from "@/lib/remoteInput/gameModeLaunch";
 
 /**
  * How much earlier than its crossfade the next tune is started. It covers the delays measured on a Pixel 4:
@@ -39,3 +41,7 @@ export const autoAdvanceDelayMs = (durationMs: number, elapsedMs: number, onPhon
  */
 export const deferralToTuneEndMs = (alreadyDeferred: boolean, nowMs: number, endsAtMs: number) =>
   alreadyDeferred || endsAtMs <= nowMs ? null : endsAtMs;
+
+/** Only the playlist moving on by itself crossfades; Next, Previous and picking a tune cut over at once. */
+export const tuneTransitionFor = (origin: PlaybackLaunchOrigin | undefined): TuneTransition =>
+  origin === "auto" ? "playlist-advance" : "listener-change";

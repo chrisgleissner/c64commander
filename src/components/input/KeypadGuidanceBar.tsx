@@ -25,7 +25,10 @@
  * this component only assembles the DOM-free snapshot and writes the result.
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { backLeavesApp, hasPreviousRoute } from "@/lib/navigation/navigateBack";
+import type { fitKeyPictures as FitKeyPictures } from "@/components/input/keyBarFit";
+import type { PhoneKeyId } from "@/lib/input/keypadPhoneKeys";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useInRouterContext, useLocation } from "react-router-dom";
 
 import { useConnectionState } from "@/hooks/useConnectionState";
@@ -35,13 +38,16 @@ import { useFocusNavigationContext, type FocusNavigationContextValue } from "@/h
 import { TOUR_ACTIVE_ATTRIBUTE } from "@/lib/tour/tourState";
 import {
   accessibleLabelFor,
+  BACK_ACTION_ATTR,
   guidanceLabelFor,
   CENTER_VERB_ATTR,
+  parseBackAction,
   classifyFocusKind,
   getInputModality,
   hasContextMenu,
   openOverlayOffersSoftKeyMenu,
   resolveGuidanceLabels,
+  widestGuidanceWords,
   resolveSearchOverlayLabels,
   SEARCH_OVERLAY_ATTR,
   resolveSoftKeyMenuOverlayLabels,
@@ -49,20 +55,64 @@ import {
   SKIP_ATTR,
   SOFT_KEY_MENU_ATTR,
   SOFT_KEY_MENU_PANEL_ATTR,
+  type BackAction,
   type GuidanceLabels,
   type GuidanceState,
 } from "@/lib/input";
-import { isAnyOverlayOpen, isSingleLineField, OPEN_OVERLAY_ANCESTOR_SELECTOR } from "@/lib/input/eventTargets";
+import {
+  isAnyOverlayOpen,
+  isClosableToastOpen,
+  isSingleLineField,
+  OPEN_OVERLAY_ANCESTOR_SELECTOR,
+  subscribeOverlayPresence,
+  subscribeToastPresence,
+} from "@/lib/input/eventTargets";
+import { FIELD_FRAME_ATTR } from "@/lib/input/ringDom";
 import { isT9Field } from "@/lib/input/t9FieldComposer";
 import { isDefaultT9InputEnabled } from "@/lib/input/t9Defaults";
 import { KEYPAD_GUIDANCE_RESERVE_EVENT } from "@/lib/ui/keypadGuidanceReserve";
-import { getKeyLabels } from "@/lib/variant/keyLabels";
+import { getKeyLabels, usesSoftKeyLayout } from "@/lib/variant/keyLabels";
+
+type KeyPosition = "left" | "center" | "right";
+
+/** Fits the key pictures to the bar; loaded with them, as there is nothing to fit until they are shown. */
+let fitKeyPictures: typeof FitKeyPictures | null = null;
+
+/** Only the keypad edition draws the keys, so the other editions do not load their outlines at startup. */
+const KeypadPhonePicture = lazy(() =>
+  Promise.all([import("@/components/input/KeypadPhonePicture"), import("@/components/input/keyBarFit")]).then(
+    ([picture, fit]) => {
+      fitKeyPictures = fit.fitKeyPictures;
+      return { default: picture.KeypadPhonePicture };
+    },
+  ),
+);
+
+const KEY_AT: Readonly<Record<KeyPosition, PhoneKeyId>> = { left: "softLeft", center: "ok", right: "softRight" };
+
+/** Runs once its Suspense boundary has put the loaded pictures on the page. */
+const WhenShown = ({ run }: { run: () => void }) => {
+  useLayoutEffect(run, [run]);
+  return null;
+};
+
+/** The top of the phone's keypad, with the key that does the action filled in. */
+const KeyRowPicture = ({ position, onShown }: { position: KeyPosition; onShown: () => void }) => (
+  <span className="keypad-guidance-cap keypad-guidance-cap-picture" data-key-position={position}>
+    <Suspense fallback={<svg aria-hidden="true" data-part="top" />}>
+      <KeypadPhonePicture highlight={[KEY_AT[position]]} part="top" />
+      <KeypadPhonePicture highlight={[KEY_AT[position]]} part="key" />
+      <WhenShown run={onShown} />
+    </Suspense>
+  </span>
+);
 
 /** Assemble the DOM-free {@link GuidanceState} the pure resolver consumes. */
 const buildGuidanceState = (
   context: FocusNavigationContextValue,
   gameModeShortcut: boolean,
   t9Enabled: boolean,
+  quickMenu: boolean,
 ): GuidanceState => {
   const { controller, engine, enabled } = context;
   const focus = controller.focus;
@@ -83,6 +133,7 @@ const buildGuidanceState = (
   const kindElement = onlyControl ? engine.elementForId(onlyControl.id) : currentElement;
   const currentKind = classifyFocusKind(kindElement, onlyControl ? false : isGroup);
   const centerVerb = kindElement?.getAttribute(CENTER_VERB_ATTR) ?? null;
+  const overlayOpen = isAnyOverlayOpen();
 
   return {
     enabled,
@@ -92,9 +143,17 @@ const buildGuidanceState = (
     centerVerb,
     breadcrumb,
     atRoot: focus.currentScopeParentId() === null,
-    fieldEngaged: controller.isFieldEngaged || isPageTextField(document.activeElement),
+    backLeavesApp: backLeavesApp(),
+    fieldEngaged:
+      controller.isFieldEngaged || isPageTextField(document.activeElement) || isFrameInput(document.activeElement),
     layerOpen: controller.layerDepth > 0,
+    overlayOpen,
+    backAction: declaredBackAction(overlayOpen),
+    toastOpen: !overlayOpen && isClosableToastOpen(),
+    previousRoute: hasPreviousRoute(),
     hasMenu: hasContextMenu(currentElement, isGroup) || openOverlayOffersSoftKeyMenu(),
+    // Inside an open overlay the provider leaves the key to the overlay, so it opens no Quick menu.
+    quickMenu: quickMenu && !overlayOpen,
     fieldDeletes: t9Enabled && isT9FieldWithText(document.activeElement),
     gameModeShortcut,
   };
@@ -103,6 +162,36 @@ const buildGuidanceState = (
 /** A single-line field on a page, where OK and Back both leave the field. */
 const isPageTextField = (element: Element | null): boolean =>
   isSingleLineField(element) && element.closest(OPEN_OVERLAY_ANCESTOR_SELECTOR) === null;
+
+/** The input of a field row in a dialog while it is being edited: Back returns to the row and keeps the dialog. */
+const isFrameInput = (element: Element | null): boolean => {
+  if (!isSingleLineField(element)) return false;
+  const frame = element.closest(`[${FIELD_FRAME_ATTR}]`);
+  return frame !== null && frame !== element;
+};
+
+const isOpenOverlay = (element: Element): boolean => element.getAttribute("data-state") !== "closed";
+
+/** The last open overlay in document order. Portalled overlays are the last children of the body, so the search stops early. */
+const topmostOpenOverlay = (): Element | null => {
+  for (let child = document.body.lastElementChild; child; child = child.previousElementSibling) {
+    const overlays = child.matches(OPEN_OVERLAY_ANCESTOR_SELECTOR)
+      ? [child]
+      : Array.from(child.querySelectorAll(OPEN_OVERLAY_ANCESTOR_SELECTOR));
+    const open = overlays.filter(isOpenOverlay);
+    if (open.length > 0) return open[open.length - 1];
+  }
+  return null;
+};
+
+/** What Back does where the keys are: the field row being edited, else the nearest declaration, else the topmost overlay's. */
+const declaredBackAction = (overlayOpen: boolean): BackAction | null => {
+  const focused = document.activeElement;
+  if (isFrameInput(focused)) return "done";
+  const nearest = parseBackAction(focused?.closest(`[${BACK_ACTION_ATTR}]`)?.getAttribute(BACK_ACTION_ATTR));
+  if (nearest) return nearest;
+  return overlayOpen ? parseBackAction(topmostOpenOverlay()?.getAttribute(BACK_ACTION_ATTR)) : null;
+};
 
 const isT9FieldWithText = (element: Element | null): boolean => isT9Field(element) && element.value.length > 0;
 
@@ -217,7 +306,8 @@ const wordTheCapSays = (label: string): boolean =>
 
 const setActionText = (action: HTMLElement | null, cap: string, label: string): void => {
   const repeatsCap = label.trim().toLowerCase() === cap.toLowerCase();
-  setTextIfChanged(action, repeatsCap || (isCompactProfile() && wordTheCapSays(label)) ? "" : label);
+  const capSaysIt = cap !== "" && isCompactProfile() && wordTheCapSays(label);
+  setTextIfChanged(action, repeatsCap || capSaysIt ? "" : label);
 };
 
 /**
@@ -233,6 +323,13 @@ const formatBreadcrumb = (segments: readonly string[]): string => {
   return isCompactProfile() ? segments[segments.length - 1] : segments.join("  ›  ");
 };
 
+/** A key that does nothing keeps its place so the other words stay where they are, and shows no cap or word. */
+const setKeyUnused = (key: HTMLElement | null, unused: boolean): void => {
+  if (!key || key.hasAttribute("data-unused") === unused) return;
+  if (unused) key.setAttribute("data-unused", "");
+  else key.removeAttribute("data-unused");
+};
+
 /** Show/hide a soft-key slot and set its action text, each guarded by a value bail. */
 const applySlot = (slot: HTMLElement | null, action: HTMLElement | null, label: string | null, cap = ""): void => {
   if (!slot || !action) return;
@@ -244,13 +341,16 @@ const applySlot = (slot: HTMLElement | null, action: HTMLElement | null, label: 
   }
 };
 
-export const KeypadGuidanceBar = () => {
+/** `quickMenu`: the right soft key opens the Quick menu wherever the item has no menu of its own. */
+export const KeypadGuidanceBar = ({ quickMenu = false }: { quickMenu?: boolean }) => {
+  const softKeys = usesSoftKeyLayout();
   const context = useFocusNavigationContext();
   const connection = useConnectionState();
   const gameModeAvailable = useGameModeAvailable() && connection.state === "REAL_CONNECTED";
   const t9Enabled = useFeatureFlagValue("keypad_input_enabled") && isDefaultT9InputEnabled();
   const rootRef = useRef<HTMLDivElement>(null);
   const breadcrumbRef = useRef<HTMLSpanElement>(null);
+  const leftSlotRef = useRef<HTMLSpanElement>(null);
   const leftActionRef = useRef<HTMLSpanElement>(null);
   const centerSlotRef = useRef<HTMLSpanElement>(null);
   const centerActionRef = useRef<HTMLSpanElement>(null);
@@ -269,7 +369,7 @@ export const KeypadGuidanceBar = () => {
     // already refreshes on every ring change and modality flip, and a router hook
     // would make this piece of chrome unrenderable outside a Router.
     const ringLabels = resolveGuidanceLabels(
-      buildGuidanceState(context, gameModeAvailable && isGameModeShortcutPath(currentPathname()), t9Enabled),
+      buildGuidanceState(context, gameModeAvailable && isGameModeShortcutPath(currentPathname()), t9Enabled, quickMenu),
     );
     const labels = softKeyMenuOverlayLabels(ringLabels.visible) ?? ringLabels;
     /*
@@ -294,12 +394,15 @@ export const KeypadGuidanceBar = () => {
     // chrome that mirrors on-screen text, so a single string keeps it out of
     // role/text queries for the real controls behind it.
     setTextIfChanged(breadcrumbRef.current, formatBreadcrumb(labels.breadcrumb));
-    const caps = getKeyLabels();
-    setActionText(leftActionRef.current, caps.leftCap, labels.left);
+    // A picture of the key row says nothing an action word could repeat, so no word is dropped.
+    const caps = softKeys ? { leftCap: "", centerCap: "", rightCap: "" } : getKeyLabels();
+    setKeyUnused(leftSlotRef.current, labels.left === null);
+    setActionText(leftActionRef.current, caps.leftCap, labels.left ?? "");
     applySlot(centerSlotRef.current, centerActionRef.current, labels.center, caps.centerCap);
     applySlot(rightSlotRef.current, rightActionRef.current, labels.right, caps.rightCap);
     applySlot(shortcutSlotRef.current, shortcutActionRef.current, labels.shortcut);
-  }, [context, gameModeAvailable, t9Enabled]);
+    if (softKeys) fitKeyPictures?.(root, widestGuidanceWords());
+  }, [context, gameModeAvailable, t9Enabled, softKeys, quickMenu]);
 
   // Subscribe imperatively (mirrors refreshHighlight). The provider's notifyRing
   // fans out here on assembly, on each handled key, and on a modality flip, so
@@ -318,12 +421,20 @@ export const KeypadGuidanceBar = () => {
     fieldEvents.forEach((type) => document.addEventListener(type, refresh));
     document.addEventListener("keydown", refreshAfterFieldKey);
     const unsubscribe = context.subscribeRingChange(refresh);
+    const unsubscribeOverlays = subscribeOverlayPresence(refresh);
+    const unsubscribeToasts = subscribeToastPresence(refresh);
+    const root = rootRef.current;
+    const resize = softKeys && root && typeof ResizeObserver !== "undefined" ? new ResizeObserver(refresh) : null;
+    if (resize && root) resize.observe(root);
     return () => {
       fieldEvents.forEach((type) => document.removeEventListener(type, refresh));
       document.removeEventListener("keydown", refreshAfterFieldKey);
       unsubscribe();
+      unsubscribeOverlays();
+      unsubscribeToasts();
+      resize?.disconnect();
     };
-  }, [context, refresh]);
+  }, [context, refresh, softKeys]);
 
   if (!context) return null;
 
@@ -336,6 +447,7 @@ export const KeypadGuidanceBar = () => {
       ref={rootRef}
       className="keypad-guidance-bar"
       data-visible="false"
+      data-layout={softKeys ? "soft-keys" : "legend"}
       data-testid="keypad-guidance-bar"
       aria-hidden="true"
     >
@@ -344,8 +456,12 @@ export const KeypadGuidanceBar = () => {
         <span ref={breadcrumbRef} className="keypad-guidance-breadcrumb-text" />
       </div>
       <div className="keypad-guidance-keys">
-        <span className="keypad-guidance-key" data-soft="left" data-testid="keypad-guidance-left">
-          <kbd className="keypad-guidance-cap">{caps.leftCap}</kbd>
+        <span ref={leftSlotRef} className="keypad-guidance-key" data-soft="left" data-testid="keypad-guidance-left">
+          {softKeys ? (
+            <KeyRowPicture position="left" onShown={refresh} />
+          ) : (
+            <kbd className="keypad-guidance-cap">{caps.leftCap}</kbd>
+          )}
           <span ref={leftActionRef} className="keypad-guidance-action" />
         </span>
         <span
@@ -354,7 +470,11 @@ export const KeypadGuidanceBar = () => {
           data-soft="center"
           data-testid="keypad-guidance-center"
         >
-          <kbd className="keypad-guidance-cap">{caps.centerCap}</kbd>
+          {softKeys ? (
+            <KeyRowPicture position="center" onShown={refresh} />
+          ) : (
+            <kbd className="keypad-guidance-cap">{caps.centerCap}</kbd>
+          )}
           <span ref={centerActionRef} className="keypad-guidance-action" />
         </span>
         <span
@@ -364,7 +484,11 @@ export const KeypadGuidanceBar = () => {
           data-testid="keypad-guidance-right"
           hidden
         >
-          <kbd className="keypad-guidance-cap">{caps.rightCap}</kbd>
+          {softKeys ? (
+            <KeyRowPicture position="right" onShown={refresh} />
+          ) : (
+            <kbd className="keypad-guidance-cap">{caps.rightCap}</kbd>
+          )}
           <span ref={rightActionRef} className="keypad-guidance-action" />
         </span>
         <span

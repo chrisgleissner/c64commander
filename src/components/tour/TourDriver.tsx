@@ -11,8 +11,12 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PanelBottomClose, PanelBottomOpen, PanelTopClose, PanelTopOpen } from "lucide-react";
 
+import { GuidedPanelFooter } from "@/components/guided/GuidedPanelFooter";
+import { GuidedPanelHeader } from "@/components/guided/GuidedPanelHeader";
+import { isolateApp } from "@/components/guided/isolateApp";
 import { Button } from "@/components/ui/button";
 import { useC64Connection } from "@/hooks/useC64Connection";
+import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 import { dismissAllToasts } from "@/hooks/use-toast";
 import { isHvscInstalled } from "@/lib/hvsc/hvscStateStore";
 import { queryOnActivePage } from "@/lib/navigation/activePage";
@@ -79,21 +83,6 @@ const readInset = (name: string): number => {
   return Number.isFinite(value) ? value : 0;
 };
 
-/** Takes the app out of reach while the guide is up, and returns what puts it back as it was. */
-const isolateApp = (): (() => void) | undefined => {
-  const root = document.getElementById("root");
-  if (!root) return undefined;
-  const previousHidden = root.getAttribute("aria-hidden");
-  const wasInert = root.hasAttribute("inert");
-  root.setAttribute("aria-hidden", "true");
-  root.setAttribute("inert", "");
-  return () => {
-    if (previousHidden === null) root.removeAttribute("aria-hidden");
-    else root.setAttribute("aria-hidden", previousHidden);
-    if (!wasInert) root.removeAttribute("inert");
-  };
-};
-
 export interface TourDriverProps {
   /** Where to start. A new object per request, so a second request restarts the walk. */
   readonly request: TourStartRequest;
@@ -104,6 +93,7 @@ export const TourDriver = ({ request, onFinished }: TourDriverProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { status } = useC64Connection();
+  const captionPadding = useDisplayProfile().profile === "compact" ? "0.25rem" : "0.75rem";
 
   const appMode = useAppMode();
   const steps = useMemo(() => tourStepsFor(appMode), [appMode]);
@@ -493,86 +483,66 @@ export const TourDriver = ({ request, onFinished }: TourDriverProps) => {
       */}
       <div
         ref={setCaptionElement}
-        className="absolute inset-x-0 space-y-1 border-border bg-card px-4 py-3 shadow-elev-2"
+        className="absolute inset-x-0 space-y-1 border-border bg-card px-4 shadow-elev-2"
         style={{
           // In landscape the system navigation bar runs down one side, over the Next button.
+          paddingTop:
+            placement === "top" ? `calc(${captionPadding} + var(--safe-area-inset-top, 0px))` : captionPadding,
+          paddingBottom:
+            placement === "bottom" ? `calc(${captionPadding} + var(--safe-area-inset-bottom, 0px))` : captionPadding,
           paddingLeft: "calc(1rem + var(--safe-area-inset-left, 0px))",
           paddingRight: "calc(1rem + var(--safe-area-inset-right, 0px))",
           ...(placement === "bottom"
             ? {
                 bottom: 0,
                 borderTopWidth: 1,
-                paddingBottom: "calc(0.75rem + var(--safe-area-inset-bottom, 0px))",
               }
             : {
                 top: 0,
                 borderBottomWidth: 1,
-                paddingTop: "calc(0.75rem + var(--safe-area-inset-top, 0px))",
               }),
         }}
         data-testid="tour-caption"
         data-placement={placement}
         data-mode={mode}
       >
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 id="tour-caption-title" className="min-w-0 text-base font-semibold">
-            {step.title}
-          </h2>
-          <p
-            className="shrink-0 text-xs text-muted-foreground"
-            data-testid="tour-progress"
-            data-step={stepNumber}
-            data-step-count={stepCount}
-          >
-            <span aria-hidden="true">
-              {stepNumber}/{stepCount}
-            </span>
-            <span className="sr-only">
-              Step {stepNumber} of {stepCount}
-            </span>
-          </p>
-        </div>
+        <GuidedPanelHeader
+          titleId="tour-caption-title"
+          title={step.title}
+          stepNumber={stepNumber}
+          stepCount={stepCount}
+          testIdPrefix="tour"
+        />
         {reading ? (
           <p id="tour-caption-body" className="text-sm text-muted-foreground" data-testid="tour-body">
             {body}
           </p>
         ) : null}
-        <div className="flex items-center gap-2 pt-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={toggleMode}
-            aria-pressed={!reading}
-            title={reading ? "Hide the text" : "Show the text"}
-            className="size-11 shrink-0"
-            data-testid="tour-toggle-text"
-          >
-            <FoldIcon className="h-6 w-6" aria-hidden />
-            {/* A toggle keeps one name and reports its state through aria-pressed. As an aria-label
-                it did not reach Android's accessibility tree, and TalkBack found a nameless button. */}
-            <span className="sr-only">Hide the text</span>
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => finish("skipped")}
-            className="ml-auto min-h-11"
-            data-testid="tour-skip"
-          >
-            Skip
-          </Button>
-          <Button
-            variant="outline"
-            onClick={back}
-            disabled={stepIndex === firstIndex}
-            className="min-h-11"
-            data-testid="tour-back"
-          >
-            Back
-          </Button>
-          <Button ref={nextButtonRef} onClick={next} className="min-h-11" data-testid="tour-next">
-            {stepIndex === lastIndex ? "Done" : "Next"}
-          </Button>
-        </div>
+        <GuidedPanelFooter
+          testIdPrefix="tour"
+          onSkip={() => finish("skipped")}
+          onBack={back}
+          backDisabled={stepIndex === firstIndex}
+          primaryLabel={stepIndex === lastIndex ? "Done" : "Next"}
+          onPrimary={next}
+          primaryRef={nextButtonRef}
+          leading={
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleMode}
+              aria-pressed={!reading}
+              title={reading ? "Hide the text" : "Show the text"}
+              className="size-11 shrink-0"
+              data-testid="tour-toggle-text"
+            >
+              <FoldIcon className="h-6 w-6" aria-hidden />
+              {/* A toggle keeps one name and reports its state through aria-pressed. As an aria-label
+                  it did not reach Android's accessibility tree, and TalkBack found a nameless button. */}
+              <span className="sr-only">Hide the text</span>
+            </Button>
+          }
+        />
       </div>
     </div>,
     document.body,

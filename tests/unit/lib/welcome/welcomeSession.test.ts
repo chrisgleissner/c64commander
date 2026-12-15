@@ -1,0 +1,144 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const memory = vi.hoisted(() => ({ neverConnected: true }));
+vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => memory.neverConnected }));
+
+import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { EMPTY_TOUR_STATE, TOUR_STATE_KEY, loadTourState } from "@/lib/tour/tourState";
+import {
+  beginWelcomeIfDue,
+  completeWelcome,
+  isWelcomeActive,
+  isWelcomeDue,
+  recordWelcomeChoice,
+  resetWelcomeSessionForTests,
+  skipWelcome,
+  subscribeWelcome,
+  welcomeChoiceWithholdsDemoOffer,
+} from "@/lib/welcome/welcomeSession";
+import { EMPTY_WELCOME_STATE, WELCOME_STATE_KEY, loadWelcomeState, saveWelcomeState } from "@/lib/welcome/welcomeState";
+
+const newInstall = {
+  state: EMPTY_WELCOME_STATE,
+  startupMode: "default" as const,
+  neverConnected: true,
+  tour: EMPTY_TOUR_STATE,
+};
+
+describe("isWelcomeDue", () => {
+  it("is due on a new installation", () => {
+    expect(isWelcomeDue(newInstall)).toBe(true);
+  });
+
+  it.each([
+    ["the welcome was completed", { state: { ...EMPTY_WELCOME_STATE, completedAt: 1 } }],
+    ["the welcome was skipped", { state: { ...EMPTY_WELCOME_STATE, skippedAt: 1 } }],
+    ["the start-up mode is Demo Mode", { startupMode: "demo" as const }],
+    ["the start-up mode is SID Player", { startupMode: "sid-player" as const }],
+    ["a device was reached before", { neverConnected: false }],
+    ["the tour was completed", { tour: { ...EMPTY_TOUR_STATE, completedAt: 1 } }],
+    ["the tour was skipped", { tour: { ...EMPTY_TOUR_STATE, skippedAt: 1 } }],
+  ])("is not due when %s, so an upgrade never sees the welcome", (_name, override) => {
+    expect(isWelcomeDue({ ...newInstall, ...override })).toBe(false);
+  });
+});
+
+describe("the welcome session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    memory.neverConnected = true;
+    saveStartupModeByUser("default");
+    resetWelcomeSessionForTests();
+  });
+
+  it("opens on a new installation and tells subscribers", () => {
+    const listener = vi.fn();
+    subscribeWelcome(listener);
+
+    expect(beginWelcomeIfDue()).toBe(true);
+
+    expect(isWelcomeActive()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays closed on an installation that predates the welcome", () => {
+    localStorage.setItem(TOUR_STATE_KEY, JSON.stringify({ ...EMPTY_TOUR_STATE, completedAt: 5 }));
+
+    expect(beginWelcomeIfDue()).toBe(false);
+    expect(isWelcomeActive()).toBe(false);
+  });
+
+  it("stays open after choosing Demo Mode changes the start-up mode", () => {
+    beginWelcomeIfDue();
+
+    saveStartupModeByUser("demo");
+
+    expect(isWelcomeActive()).toBe(true);
+  });
+
+  it("closes and records the time when it is completed", () => {
+    beginWelcomeIfDue();
+
+    completeWelcome(1234);
+
+    expect(isWelcomeActive()).toBe(false);
+    expect(loadWelcomeState().completedAt).toBe(1234);
+  });
+
+  it("closes on Skip, marks the tour skipped too and keeps the choice made so far", () => {
+    beginWelcomeIfDue();
+    recordWelcomeChoice("c64");
+
+    skipWelcome(777);
+
+    expect(isWelcomeActive()).toBe(false);
+    expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: 777, choice: "c64" });
+    expect(loadTourState().skippedAt).toBe(777);
+  });
+
+  it("does not open again once it was completed", () => {
+    beginWelcomeIfDue();
+    completeWelcome(1);
+    resetWelcomeSessionForTests();
+
+    expect(beginWelcomeIfDue()).toBe(false);
+  });
+});
+
+describe("the later-launch Demo Mode rule", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    memory.neverConnected = true;
+  });
+
+  it("withholds the Demo Mode offer from a C64 owner who has never connected", () => {
+    saveWelcomeState({ completedAt: null, skippedAt: 1, choice: "c64" });
+    expect(welcomeChoiceWithholdsDemoOffer()).toBe(true);
+  });
+
+  it("leaves the offer for everybody else", () => {
+    saveWelcomeState({ completedAt: null, skippedAt: 1, choice: null });
+    expect(welcomeChoiceWithholdsDemoOffer()).toBe(false);
+    saveWelcomeState({ completedAt: 1, skippedAt: null, choice: "demo" });
+    expect(welcomeChoiceWithholdsDemoOffer()).toBe(false);
+  });
+
+  it("leaves the offer once a device has been reached", () => {
+    saveWelcomeState({ completedAt: 1, skippedAt: null, choice: "c64" });
+    memory.neverConnected = false;
+    expect(welcomeChoiceWithholdsDemoOffer()).toBe(false);
+  });
+
+  it("reads a stored state with unknown fields as empty values", () => {
+    localStorage.setItem(WELCOME_STATE_KEY, JSON.stringify({ completedAt: "x", choice: "other" }));
+    expect(loadWelcomeState()).toEqual(EMPTY_WELCOME_STATE);
+  });
+});

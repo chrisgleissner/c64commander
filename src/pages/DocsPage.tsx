@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { useKnownKeypadPhone } from "@/hooks/useKnownKeypadPhone";
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { ExternalLink } from "lucide-react";
@@ -51,7 +52,11 @@ export default function DocsPage() {
   // against the other variant's literal would not compile on whichever variant was generated.
   const variantId: string = variant.id;
   const appMode = useAppMode();
-  const chapters = useMemo(() => buildGuideChapters({ variantId, flags, appMode }), [variantId, flags, appMode]);
+  const keypadPhone = useKnownKeypadPhone();
+  const chapters = useMemo(
+    () => buildGuideChapters({ variantId, flags, appMode, keypadPhone }),
+    [variantId, flags, appMode, keypadPhone],
+  );
   const externalResourceLinks = getDocsExternalResourceLinks();
   return (
     <div className={pageShellClassName}>

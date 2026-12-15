@@ -16,7 +16,6 @@ export const APP_MODE_INTERNALS_ALLOWED_IMPORTERS = [
   "src/components/appMode/**",
   "src/App.tsx",
   "src/components/ConnectionController.tsx",
-  "src/components/DemoModeInterstitial.tsx",
   "src/components/UnifiedHealthBadge.tsx",
   "src/components/input/KeypadQuickMenu.tsx",
   "src/pages/home/components/ConnectC64Card.tsx",

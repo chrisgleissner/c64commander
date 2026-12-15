@@ -92,6 +92,35 @@ describe("KeypadGuidanceBar", () => {
     expect(screen.getByTestId("keypad-guidance-right")).toHaveAttribute("hidden");
   });
 
+  it("names the right soft key Menu where it opens the Quick menu, so the key is never a hidden action", () => {
+    render(
+      <FocusNavigationProvider enabled shortcuts={{ openQuickMenu: () => undefined }}>
+        <button>Home</button>
+        <button>Settings</button>
+      </FocusNavigationProvider>,
+    );
+
+    fireEvent.keyDown(document.body, { code: "ArrowDown" });
+
+    expect(screen.getByTestId("keypad-guidance-right")).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("keypad-guidance-right")).toHaveTextContent("Menu");
+  });
+
+  it("offers no Menu inside an open dialog, where the right soft key does not open the Quick menu", () => {
+    render(
+      <FocusNavigationProvider enabled shortcuts={{ openQuickMenu: () => undefined }}>
+        <div role="dialog" aria-label="Diagnostics">
+          <button>Run health check</button>
+          <button>Close</button>
+        </div>
+      </FocusNavigationProvider>,
+    );
+
+    fireEvent.keyDown(document.body, { code: "ArrowDown" });
+
+    expect(screen.getByTestId("keypad-guidance-right")).toHaveAttribute("hidden");
+  });
+
   it("shows a control's own verb on the OK key", () => {
     render(
       <FocusNavigationProvider enabled>

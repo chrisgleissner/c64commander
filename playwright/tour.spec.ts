@@ -242,15 +242,19 @@ test.describe("first-run tour", () => {
 
       const geometry = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-        const caption = box('[data-testid="tour-caption"]')!;
+        const panel = document.querySelector('[data-testid="tour-caption"]')!;
+        const caption = panel.getBoundingClientRect();
         const hole = box('[data-testid="tour-spotlight"]');
-        const atBottom = caption.top > window.innerHeight / 2;
+        const atBottom = panel.getAttribute("data-placement") === "bottom";
         // What the caption leaves of the screen, and of the app's own area between the app bar and
         // the tab bar, which the tour dims but which are not what a step describes.
         const screenBand = atBottom
           ? { top: 0, bottom: caption.top }
           : { top: caption.bottom, bottom: window.innerHeight };
-        const appTop = box('[data-testid="app-bar-row"]')?.bottom ?? 0;
+        const appTop =
+          box('[data-slot-active="true"] [data-testid="app-bar-row"]')?.bottom ??
+          box('[data-testid="app-bar-row"]')?.bottom ??
+          0;
         const appBottom = box('[data-testid="tab-bar"]')?.top ?? window.innerHeight;
         const appFree = Math.min(appBottom, screenBand.bottom) - Math.max(appTop, screenBand.top);
         const visible = hole

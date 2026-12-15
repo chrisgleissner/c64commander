@@ -28,6 +28,10 @@ import {
 vi.mock("@/lib/logging", () => ({ addErrorLog: vi.fn(), addLog: vi.fn() }));
 vi.mock("@/lib/sid/sidUtils", () => ({ computeSidMd5: vi.fn(async () => "788728f8e8eb6f7e2c5918b28383a1d6") }));
 vi.mock("@/lib/roms/romStore", () => ({ loadStoredRoms: vi.fn(() => ({})) }));
+vi.mock("@/lib/romDependency/digest", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/romDependency/digest")>();
+  return { ...real, sha256Hex: vi.fn(real.sha256Hex) };
+});
 
 import { loadStoredRoms } from "@/lib/roms/romStore";
 
@@ -50,6 +54,22 @@ describe("resolveActiveRomLane", () => {
     ["residfp", { basic: FAKE_ROMS.basic }, "residfpNone", false],
   ] as const)("%s with %j is the %s configuration", (engine, roms, expected, approximate) => {
     expect(lane(engine, roms)).toEqual({ kind: "lane", lane: expected, approximate });
+  });
+
+  it("hashes each stored image once, not once for every tune that is started", async () => {
+    const { sha256Hex } = await import("@/lib/romDependency/digest");
+    const roms = {
+      kernal: FAKE_ROMS.kernal.slice(),
+      basic: FAKE_ROMS.basic.slice(),
+      chargen: FAKE_ROMS.chargen.slice(),
+    };
+    vi.mocked(sha256Hex).mockClear();
+
+    lane("residfp", roms);
+    lane("residfp", roms);
+    lane("sidlite", roms);
+
+    expect(vi.mocked(sha256Hex)).toHaveBeenCalledTimes(3);
   });
 
   it("is the reference configuration with all three authentic ROMs, whatever the engine", () => {

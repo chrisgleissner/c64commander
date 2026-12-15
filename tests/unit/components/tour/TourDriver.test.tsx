@@ -120,6 +120,11 @@ describe("TourDriver", () => {
         "idle",
       ],
       [
+        "while a device the user asked for is being looked up, which can end in a device picker",
+        { state: "DISCOVERING", lastDiscoveryTrigger: "manual" },
+        "idle",
+      ],
+      [
         "while the launch scan searches the network",
         { state: "OFFLINE_NO_DEMO", lastDiscoveryTrigger: "startup" },
         "scanning",
@@ -134,13 +139,6 @@ describe("TourDriver", () => {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       });
       expect(screen.queryByTestId("tour-overlay")).toBeNull();
-    });
-
-    it("starts while a device the user asked for is being looked up", async () => {
-      connectionStateRef.current = { state: "DISCOVERING", lastDiscoveryTrigger: "manual" };
-      renderDriver();
-
-      await screen.findByTestId("tour-overlay", undefined, { timeout: 5_000 });
     });
 
     it("starts once every interstitial has gone and the app has settled", async () => {

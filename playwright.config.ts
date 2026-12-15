@@ -14,7 +14,7 @@ const probeEnv = "VITE_ENABLE_TEST_PROBES=1 ";
 const skipBuild = process.env.PLAYWRIGHT_SKIP_BUILD === "1";
 const explicitWorkers = process.env.PLAYWRIGHT_WORKERS?.trim();
 const parsedWorkers = explicitWorkers && /^[0-9]+$/.test(explicitWorkers) ? Number(explicitWorkers) : undefined;
-import { TOUR_STATE_KEY, TOUR_TAKEN_STATE } from "./playwright/tourState";
+import { TOUR_STATE_KEY, TOUR_TAKEN_STATE, WELCOME_DONE_STATE, WELCOME_STATE_KEY } from "./playwright/tourState";
 
 const serverPort = Number(process.env.PLAYWRIGHT_PORT ?? "4173");
 const cpuCount = os.cpus().length;
@@ -121,14 +121,17 @@ export default defineConfig({
      * is every test, and it intercepts the clicks the test is there to make. seedUiMocks writes the
      * same key, but the specs that build their own state — an offline device, a particular dialog —
      * do not call it, and each of those had to remember on its own. Setting it on the context is one
-     * place instead of one per spec. playwright/tour.spec.ts clears it again for the first load.
+     * place instead of one per spec. tour.spec.ts and welcomeFlow.spec.ts clear it again for the first load.
      */
     storageState: {
       cookies: [],
       origins: [
         {
           origin: `http://127.0.0.1:${serverPort}`,
-          localStorage: [{ name: TOUR_STATE_KEY, value: TOUR_TAKEN_STATE }],
+          localStorage: [
+            { name: TOUR_STATE_KEY, value: TOUR_TAKEN_STATE },
+            { name: WELCOME_STATE_KEY, value: WELCOME_DONE_STATE },
+          ],
         },
       ],
     },

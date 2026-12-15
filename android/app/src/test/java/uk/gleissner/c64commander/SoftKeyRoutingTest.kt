@@ -104,20 +104,23 @@ class SoftKeyRoutingTest {
       runScript = { scripts += it },
     )
 
+  // Measured on the keypad phone on 2026-12-14: its top-left soft key reports Back (scan code 158) and
+  // its top-right soft key reports Menu (scan code 139), the same keys the bar shows on those sides.
   @Test
-  fun sendsAKeypadLeftSoftKeyReportedAsMenuOnAsBack() {
-    routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 139))
-    routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU, 139))
+  fun sendsTheKeypadTopLeftSoftKeyOnAsBack() {
+    val down = keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 158)
+    val up = keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 158)
+    routeFrom(keypad = true, down)
+    routeFrom(keypad = true, up)
 
-    assertEquals(listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BACK), dispatched.map { it.keyCode })
-    assertEquals(listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP), dispatched.map { it.action })
+    assertEquals(listOf(down, up), dispatched)
     assertTrue(scripts.isEmpty())
   }
 
   @Test
-  fun forwardsAKeypadRightSoftKeyReportedAsBackAsSoftRightAndConsumesIt() {
-    assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 158)))
-    assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 158)))
+  fun forwardsTheKeypadTopRightSoftKeyToThePageAsTheRightSoftKey() {
+    assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 139)))
+    assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU, 139)))
 
     assertTrue(scripts.single().contains("code:'SoftRight'"))
     assertTrue(dispatched.isEmpty())

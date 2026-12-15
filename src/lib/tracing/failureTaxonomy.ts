@@ -7,6 +7,7 @@
  */
 
 import { isDnsFailureMessage } from "@/lib/c64api/dnsFailure";
+import { DEVICE_NO_ANSWER_PHRASE } from "@/lib/c64api/requestFailureMessage";
 import { LocalSourceListingError } from "@/lib/sourceNavigation/localSourceErrors";
 import { isNetworkKnownOffline, isNetworkSettling } from "@/lib/connection/networkStatusWatch";
 
@@ -46,10 +47,11 @@ const normalizeMessage = (error: unknown) => {
 const isAbortError = (error: Error, message: string) =>
   error.name === "AbortError" || /aborted|canceled|cancelled/i.test(message);
 
-const isTimeoutError = (message: string) => /timed out|timeout/i.test(message);
+const isTimeoutError = (message: string) =>
+  /timed out|timeout/i.test(message) || message.toLowerCase().includes(DEVICE_NO_ANSWER_PHRASE);
 
 const isNetworkError = (message: string) =>
-  /failed to fetch|networkerror|network request failed|offline|econn|socket/i.test(message) ||
+  /failed to fetch|networkerror|network request failed|offline|econn|socket|host unreachable/i.test(message) ||
   isDnsFailureMessage(message);
 
 const isUserError = (message: string) =>

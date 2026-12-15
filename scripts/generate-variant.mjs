@@ -69,6 +69,19 @@ const ANDROID_ICON_SIZES = [
   ["xxxhdpi", 192],
 ];
 
+/**
+ * Android 12+ draws the start-screen icon on a 288 dp canvas. Reusing the 48 dp launcher bitmap there
+ * enlarged it six times, so the logo was blurry until the web page replaced it.
+ */
+const ANDROID_SPLASH_ICON_DP = 288;
+const ANDROID_DENSITY_SCALES = [
+  ["mdpi", 1],
+  ["hdpi", 1.5],
+  ["xhdpi", 2],
+  ["xxhdpi", 3],
+  ["xxxhdpi", 4],
+];
+
 const IOS_SPLASH_FILENAMES = ["splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"];
 
 const TRANSPARENT_BACKGROUND = { r: 0, g: 0, b: 0, alpha: 0 };
@@ -1150,6 +1163,16 @@ const renderAndroidAssets = async ({ repoRoot, selection, check }) => {
       check,
     }),
   ];
+
+  for (const [density, scale] of ANDROID_DENSITY_SCALES) {
+    changes.push(
+      await writeBinaryOutputFile({
+        outputPath: path.join(repoRoot, `android/app/src/main/res/drawable-${density}/splash_icon.png`),
+        content: await renderImageAsPng(iconPath, { size: ANDROID_SPLASH_ICON_DP * scale, fit: "contain" }),
+        check,
+      }),
+    );
+  }
 
   for (const [density, size] of ANDROID_ICON_SIZES) {
     const directory = path.join(repoRoot, `android/app/src/main/res/mipmap-${density}`);

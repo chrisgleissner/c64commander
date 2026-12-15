@@ -285,6 +285,7 @@ vi.mock("@/lib/logging", async () => {
 vi.mock("@/lib/c64api", () => ({
   getC64API: () => ({ getDeviceHost: () => "c64u" }),
   resolveDeviceHostFromStorage: () => selectedDeviceHostRef.current,
+  getC64APIConfigSnapshot: () => ({ deviceHost: selectedDeviceHostRef.current }),
 }));
 
 vi.mock("@/hooks/useInteractiveConfigWrite", () => ({
@@ -421,7 +422,8 @@ vi.mock("@/lib/secureStorage", () => ({
   getPassword: async () => (selectedDeviceHostRef.current === "c64u" ? "secret" : "other-secret"),
 }));
 
-vi.mock("@/lib/c64api/hostConfig", () => ({
+vi.mock("@/lib/c64api/hostConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/c64api/hostConfig")>()),
   stripPortFromDeviceHost: (host: string) => host,
 }));
 

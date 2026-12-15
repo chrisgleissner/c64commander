@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { BACK_ACTION_ATTR } from "@/lib/input/guidance";
 import {
   AppDialog,
   AppDialogBody,
@@ -27,7 +28,7 @@ export function ReuProgressDialog({ open, progress }: ReuProgressDialogProps) {
 
   return (
     <AppDialog open={open} onOpenChange={() => undefined}>
-      <AppDialogContent hideClose data-testid="reu-progress-dialog">
+      <AppDialogContent hideClose data-testid="reu-progress-dialog" {...{ [BACK_ACTION_ATTR]: "none" }}>
         <AppDialogHeader>
           <AppDialogTitle>{progress.title}</AppDialogTitle>
           <AppDialogDescription>{progress.description}</AppDialogDescription>

@@ -71,7 +71,7 @@ describe("mode copy", () => {
   });
 
   it("SPM-SWT-03 the compact bodies fit two compact lines", () => {
-    for (const body of [MODE_COPY.enter.compactBody, MODE_COPY.leave.compactBody, MODE_COPY.firstRun.compactBody]) {
+    for (const body of [MODE_COPY.enter.compactBody, MODE_COPY.leave.compactBody]) {
       expect(body.length, body).toBeLessThanOrEqual(50);
     }
   });
@@ -80,17 +80,9 @@ describe("mode copy", () => {
     expect(MODE_NAMES).toEqual({ fullApp: "Full App", demoMode: "Demo Mode", sidPlayer: "SID Player" });
   });
 
-  it("SPM-TONE-02 the first-run dialog says what to do in plain words, without ROM or network jargon", () => {
-    const text = strings(MODE_COPY.firstRun).join(" ");
-    expect(text).not.toMatch(/\b(REST|FTP|IP|host|KERNAL|BASIC|PAL|NTSC|dB)\b/);
-    expect(MODE_COPY.firstRun.useSidPlayer).toBe("Use SID Player");
-    expect(MODE_COPY.firstRun.tryDemoMode).toBe("Try Demo Mode");
-    expect(MODE_COPY.firstRun.retry).toBe("Retry connection");
-  });
-
   it("SPM-TONE-01 SID Player-only copy avoids the jargon list", () => {
     const jargon = /\b(REST|FTP|Telnet|host|IP|PAL|NTSC|dB|KERNAL|BASIC)\b/;
-    for (const copy of [START_LISTENING_COPY, COLLECTION_CONSENT_COPY, MODE_COPY.firstRun, MODE_COPY.sheet]) {
+    for (const copy of [START_LISTENING_COPY, COLLECTION_CONSENT_COPY, MODE_COPY.sheet]) {
       for (const text of strings(copy)) expect(text, text).not.toMatch(jargon);
     }
   });

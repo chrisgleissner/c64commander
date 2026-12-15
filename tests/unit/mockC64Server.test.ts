@@ -271,6 +271,26 @@ describe("createMockC64Server", () => {
     server.setFaultMode("none");
   });
 
+  it("does not hold later requests behind one the app gave up on, as a device that never got it would not", async () => {
+    server.setFaultMode("timeout");
+    server.setLatencyMs(null);
+    await new Promise<void>((resolve) => {
+      const parsed = new URL(`${server.baseUrl}/v1/info`);
+      const req = http.request({ hostname: parsed.hostname, port: parsed.port, path: parsed.pathname });
+      req.on("error", () => resolve());
+      req.end();
+      setTimeout(() => {
+        req.destroy();
+        resolve();
+      }, 100);
+    });
+    server.setFaultMode("none");
+
+    const start = Date.now();
+    await requestJson(`${server.baseUrl}/v1/info`);
+    expect(Date.now() - start).toBeLessThan(700);
+  });
+
   it("defaults to fast timing mode and can switch back to realistic timing", async () => {
     expect(server.getTimingMode()).toBe("fast");
 
@@ -335,6 +355,51 @@ describe("createMockC64Server", () => {
     drives = await requestJson(`${server.baseUrl}/v1/drives`);
     expect(drives.json.drives[1].b.enabled).toBe(false);
     expect(drives.json.drives[3]["Printer Emulation"].enabled).toBe(true);
+  });
+
+  describe("route overrides", () => {
+    it("answers a matching route with the given status and JSON body, and leaves other routes alone", async () => {
+      server.setRouteOverrides([
+        {
+          method: "PUT",
+          pathPattern: /^\/v1\/streams\/[^/]+:start$/,
+          status: 500,
+          json: { errors: ["No Operational Network Interface"] },
+        },
+      ]);
+
+      const start = await requestJson(`${server.baseUrl}/v1/streams/vic:start?ip=239.0.1.64:11000`, { method: "PUT" });
+      expect(start.status).toBe(500);
+      expect(start.json).toEqual({ errors: ["No Operational Network Interface"] });
+      expect(start.headers["content-type"]).toContain("application/json");
+
+      const info = await requestJson(`${server.baseUrl}/v1/info`);
+      expect(info.status).toBe(200);
+      expect(info.json.product).toBe("C64 Ultimate");
+    });
+
+    it("answers with no body and no content type when the override has none, as a firmware without the route does", async () => {
+      server.setRouteOverrides([{ pathPattern: /^\/v1\/machine:input$/, status: 404 }]);
+
+      const response = await requestJson(`${server.baseUrl}/v1/machine:input`);
+      expect(response.status).toBe(404);
+      expect(response.json).toBeNull();
+      expect(response.headers["content-type"]).toBeUndefined();
+      expect(response.headers["access-control-allow-origin"]).toBe("*");
+    });
+
+    it("serves an HTML page when the override has one, and stops overriding once the list is cleared", async () => {
+      server.setRouteOverrides([{ pathPattern: /^\/v1\/info$/, status: 200, html: "<html>router</html>" }]);
+
+      const page = await requestJsonViaHttp(`${server.baseUrl}/v1/info`);
+      expect(page.status).toBe(200);
+      expect(page.headers["content-type"]).toBe("text/html");
+      expect(page.json).toBe("<html>router</html>");
+
+      server.setRouteOverrides([]);
+      const info = await requestJson(`${server.baseUrl}/v1/info`);
+      expect(info.json.product).toBe("C64 Ultimate");
+    });
   });
 
   it("handles server close redundantly", async () => {

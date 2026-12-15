@@ -27,6 +27,18 @@ Play SID music, run games and demos, mount disks, and control a Commodore 64 Ult
 
 ## Welcome
 
+> **Before you start.** A new C64 keeps its remote control switched off. Switch it on once:
+>
+> 1. On your C64, hold C= and press RESTORE.
+> 2. Choose NETWORK SERVICES & TIMEZONE and set Web Remote Control Service to Enabled.
+> 3. Leave the menu and choose Yes when asked "Save changes to Flash?".
+>
+> On an Ultimate 64, press its button briefly, then F2, and choose Network Settings. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose Network Settings.
+>
+> Connect your phone or tablet to the same Wi-Fi as your C64.
+>
+> If Live View is what you want, plug your C64 into your router with a network cable.
+
 C64 Commander puts your C64 at your fingertips: its music, its games, its disks and its settings, over your own home network.
 
 - **It plays.** SID music, games, demos and disk images, from your own files, from the machine itself, or from the great free archives.
@@ -45,7 +57,7 @@ In lists and pickers, the source called **C64U** means the storage on your conne
 
 Three things work together: the device running the app, the connected Ultimate-family device, and the network between them.
 
-First, put the two on the same Wi-Fi or wired network. Then, on the machine itself, open **Network Services & Timezone**.
+First, put the two on the same Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64. Then, on your C64, hold **C=** and press **RESTORE**, and open **NETWORK SERVICES & TIMEZONE**.
 
 ![C64 Ultimate Network Services & Timezone menu](../../img/setup/enable_services.png)
 
@@ -55,39 +67,37 @@ Turn on the services the app uses:
 - **FTP File Service** carries the files, so the app can browse the machine, build playlists and mount disks.
 - **Telnet Remote Menu Service** carries a few extra actions that reach into the device menu. Turn it on if you want them.
 
+Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.
+
+Only Web Remote Control Service has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.
+
+Live View, the picture and sound of your C64 on your phone or tablet, leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your phone or tablet can stay on Wi-Fi.
+
 Now jot down the IP address shown under **Wired Network Setup** or **WI-FI Network Setup**. You will need it if the app cannot find the connected Ultimate-family device by itself.
 
 ## First Connection
 
-Next, start C64 Commander. If no saved device is reachable, it scans the local network for supported devices.
+Open C64 Commander and choose **Next** in the welcome guide. It scans the local network for supported devices while you decide how to start.
 
-If it finds one, the app opens **Choose your C64**:
+If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.
 
-1. Choose **Use** to connect now.
-2. Choose **Save** to keep the device for later.
-3. If the device has a password, enter its network password when asked.
+The guide keeps checking and moves on when your C64 answers. Choose **Try again** to check now, or **Enter address** to enter the name or address from your C64's network settings.
 
-If it finds nothing and no saved device has ever connected, C64 Commander opens **No C64 found** so you can set it up by hand.
+Enter a hostname such as `c64u`, `u64`, or `u2` or use the address from the C64's network settings. If the device asks for a password, use its network password.
 
-Enter a hostname such as `c64u`, `u64`, or `u2`, or an IP address such as `192.168.1.64`, then choose **Connect**. If the device asks for a password, the same dialog asks you for it before saving and connecting.
+A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
-Now look at the top right of the screen. A green badge there means your C64 is answering. You are ready to go. To scan again later, use **Settings → Connection → Discover devices**.
+### Starting Without a C64
 
-### Starting With No Network
+Choose **Play C64 music** to open SID Player with the music collection and SID Radio. Choose **Try Demo Mode** to explore the app with a simulated C64. The **DEMO** badge identifies the simulated device.
 
-Start C64 Commander on a phone or tablet with no network at all (airplane mode, or Wi-Fi and mobile data both off), and there is nothing to scan for. Instead, the app offers **Demo Mode**: a built-in simulation of a Commodore 64 Ultimate, Ultimate 64, Ultimate 64 Elite, Ultimate 64 Elite II, or Ultimate-II. Choose **Continue in Demo Mode** and the badge reads **DEMO**, so you always know which machine you are looking at.
+Demo Mode includes Home, configuration, disks and drives, the playlist, Remote Input, the HVSC collection, and Live View with a simulated picture and sound. The music plays on your phone or tablet's SID engine.
 
-Try anything the simulator answers for: Home, the configuration, disks and drives, the playlist, Remote Input, the HVSC collection, and Live View, which shows the simulated screen and plays its sound. There is no real 6502 inside, so a program shows a demonstration screen, and a tune plays on your phone or tablet's own SID engine.
-
-Close the offer, or choose **Try again** while there is still no network, and the app stays offline without offering Demo Mode again that session. Tunes stored on your phone or tablet still play there. When your phone or tablet joins a network where your C64 Ultimate answers, the app connects by itself. **Use the simulated device**, behind the connectivity badge, brings Demo Mode back whenever you like.
-
-When you do have hardware, connect to it from **Settings → Connection**. Once the app has reached a real device, it never slips into Demo Mode on its own for the rest of that session. If the network goes away, the device is shown offline, and the app reconnects when the network returns.
-
-The offer keeps coming until you have seen it once and a C64 Ultimate has connected. After that, the app assumes you are simply away from your machine: it shows the device offline without asking, and connects again when it can. **Use the simulated device** and **Preview Demo Mode** still start Demo Mode when you want it.
+Choose **Skip** to open Home offline without taking the tour. You can connect a device later from Home or **Settings → Connection**.
 
 ## Your First Tour
 
-Let's take a walk through the app, one page at a time. First come two things you can reach from anywhere: the badge in the corner, and search.
+Choose **Next** on the last welcome screen to start the tour. It walks through the controls for the mode you chose.
 
 ### The Header Badge
 
@@ -518,7 +528,7 @@ While SID Player is on, you see three pages at the bottom of the screen: **Play*
 
 You can reach SID Player in three ways:
 
-1. When the app finds no C64 Ultimate at start-up, it offers **Use SID Player**. Choose it.
+1. In the welcome guide, choose **Play C64 music**.
 2. Open **Settings**, find **App mode**, and choose **SID Player**.
 3. While no C64 Ultimate is connected, open the **Quick menu** and choose **Use SID Player**.
 
@@ -805,6 +815,20 @@ If the stream stops reaching the device running the app, because the network dro
 If only the picture stops while your C64 still answers, the header badge keeps its screen mark in a warning color and the card says **Video lost, reconnecting…**. The app then starts the picture again once. If it stops again soon after, the app leaves it alone and the card says another app has it. Press **Watch** to take it back.
 
 Live View needs no setting up. Nothing crosses the network until you press **Watch** or **Listen**.
+
+#### What Live View needs
+
+If Live View does not start or stops, check these:
+
+- **Network cable on your C64.** Picture and sound leave your C64 only through its network cable, never over Wi-Fi. Plug it into your router. Your phone or tablet can stay on Wi-Fi.
+- **Same Wi-Fi network.** Your phone or tablet must be on the same network as your C64: not mobile data, a guest network or a VPN. Switch off "client isolation" or "AP isolation" on the router.
+- **App open, screen on.** Keep the app open and the screen on while you watch. Live View stops when the app goes to the background.
+- **5 GHz Wi-Fi works best.** If your router offers a 5 GHz network, connect your phone or tablet to it.
+- **One phone or tablet at a time.** Only one phone or tablet can watch your C64 at once. Stop Live View on the other one first.
+
+Live View uses the same remote control as the rest of the app, so **Web Remote Control Service** must be on in your C64's network settings and saved to Flash.
+
+When the card reports a problem, it shows this list under its explanation. If your C64's firmware is too old to stream, the card says so and asks you to update it. If a stream stops arriving, the card names the likely causes in order: the network cable, the Wi-Fi network or the router's client isolation, and the screen of your phone or tablet going off.
 
 The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.
 
@@ -1190,12 +1214,14 @@ Changing the CPU speed can drop the network for a moment while the device applie
 
 Find your symptom below. If none fits, open Diagnostics. It records what the app asked for and what came back, and that usually shows where the trouble is.
 
-### Discovery finds nothing
+### The app can't find my C64
 
-- Check that both devices are on the same network.
-- Check that Web Remote Control Service is turned on.
-- Enter the hostname or IP address by hand.
-- If the hostname does not work, try the IP address.
+- A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".
+- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself on Android; elsewhere, enter the new address.
+- If it is on and still not found, Web Remote Control Service is probably off again. Turn it on and choose Yes at "Save changes to Flash?", so it stays on.
+- Check that your phone or tablet is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.
+- Enter the address shown on your C64 by hand.
+- Leave the app open: it connects by itself as soon as your C64 answers.
 
 ### Password required
 
@@ -1299,7 +1325,7 @@ The best place to look is listed first, in bold.
 
 On by default. Turn it off under **Keyboard and keypad navigation** in Settings → Stable Features. Directional navigation answers to D-pad keys, arrow keys, and hardware keyboards.
 
-While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Exit, Done or Close on the left; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.
+While you are steering by keys, a bar along the bottom shows where you are and what the keys under your thumb will do: Back, Done, Close, Cancel or Leave app on the left, and nothing where the key would do nothing; Open, Press, Edit, Select, Toggle, Adjust, Expand, Collapse or Open menu in the middle; Menu on the right where there is one; and, on Home and Play, a reminder that `0` starts Game Mode.
 
 #### Directional Pad
 

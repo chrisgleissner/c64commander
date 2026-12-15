@@ -32,6 +32,37 @@ const stateFor = (currentKind: FocusKind): GuidanceState => ({
 });
 
 describe("keypad chapter of the in-app guide", () => {
+  it("lists every key of the keypad phone, top to bottom, in either edition, only once that phone is confirmed", () => {
+    const overview = (keypadPhone?: boolean) =>
+      keypadChapter({ variantId: "c64u-remote", flags: {}, keypadPhone }).blocks.find(
+        (block) => block.kind === "keys" && block.heading === "Your phone's keys",
+      );
+
+    const confirmed = overview(true);
+    expect(confirmed?.kind === "keys" ? confirmed.items.map((item) => item.key) : []).toEqual([
+      "Top-left soft key",
+      "Top-right soft key",
+      "Arrow keys",
+      "Middle key",
+      "Call and end keys",
+      "F1 and F3",
+      "C=",
+      "Number keys, `*` and `#`",
+    ]);
+    const phoneKeys = confirmed?.kind === "keys" ? confirmed.items[4] : undefined;
+    expect(phoneKeys).toMatchObject({
+      key: "Call and end keys",
+      action: "The keys with phone symbols; this app does not use them",
+    });
+    expect(overview(false)).toBeUndefined();
+    expect(overview(undefined)).toBeUndefined();
+    expect(
+      keypadChapter({ variantId: "c64commander", flags: {}, keypadPhone: true }).blocks.some(
+        (block) => block.kind === "keys" && block.heading === "Your phone's keys",
+      ),
+    ).toBe(true);
+  });
+
   it("explains the two keys under the screen on the keypad edition, with the key names the variant uses", () => {
     const section = keyBlocks("c64u-remote").find((block) => block.heading === SECTION);
 

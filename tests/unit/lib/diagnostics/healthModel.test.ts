@@ -380,6 +380,87 @@ describe("deriveAppContributorHealth", () => {
     const old = makeEvent("error", 6 * 60_000);
     expect(deriveAppContributorHealth([old])).toMatchObject({ state: "Idle" });
   });
+
+  describe("device communication errors followed by a successful device operation", () => {
+    const noAnswerError = (offsetMs: number) =>
+      makeEvent("error", offsetMs, {
+        message: "The C64 did not answer within 3 s",
+        errorCategory: "timeout",
+        failureClass: "network-transient",
+      });
+    const restOk = (offsetMs: number, path = "/v1/info") =>
+      makeEvent("rest-response", offsetMs, { method: "GET", path, status: 200 });
+
+    it("does not count a did-not-answer error that a successful REST response followed 2 s later", () => {
+      const events = [noAnswerError(10_000), restOk(8_000)];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Idle", problemCount: 0 });
+    });
+
+    it("counts a did-not-answer error when no successful device operation followed it", () => {
+      const events = [noAnswerError(10_000)];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Degraded", problemCount: 1 });
+    });
+
+    it("counts a did-not-answer error when the successful REST response came before it", () => {
+      const events = [restOk(12_000), noAnswerError(10_000)];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Degraded", problemCount: 1 });
+    });
+
+    it("counts a did-not-answer error when the only later REST response was a failure", () => {
+      const events = [noAnswerError(10_000), makeEvent("rest-response", 8_000, { status: 503 })];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Degraded", problemCount: 1 });
+    });
+
+    it("does not count a network-category error that a successful FTP operation followed", () => {
+      const events = [
+        makeEvent("error", 10_000, { message: "Failed to fetch", errorCategory: "network", failureClass: "unknown" }),
+        makeEvent("ftp-operation", 8_000, { result: "success" }),
+      ];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Idle", problemCount: 0 });
+    });
+
+    it("does not count a network-transient error that a successful Telnet operation followed", () => {
+      const events = [
+        makeEvent("error", 10_000, { message: "boom", errorCategory: "unknown", failureClass: "network-transient" }),
+        makeEvent("telnet-operation", 8_000, { result: "success" }),
+      ];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Idle", problemCount: 0 });
+    });
+
+    it("still counts a non-communication error that a successful REST response followed", () => {
+      const events = [
+        makeEvent("error", 10_000, {
+          message: "Cannot read properties of undefined",
+          errorCategory: "unknown",
+          failureClass: "unknown",
+        }),
+        restOk(8_000),
+      ];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Degraded", problemCount: 1 });
+    });
+
+    it("keeps counting a non-communication error while dropping the answered did-not-answer error beside it", () => {
+      const events = [
+        noAnswerError(10_000),
+        makeEvent("error", 9_000, { message: "bug", errorCategory: "unknown", failureClass: "unknown" }),
+        restOk(8_000),
+      ];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Degraded", problemCount: 1 });
+    });
+
+    it("is not Degraded for the recorded sequence: no answer within 1.5 s, then GET /v1/info and GET /v1/configs succeed", () => {
+      const events = [
+        makeEvent("error", 10_000, {
+          message: "The C64 did not answer within 1.5 s",
+          errorCategory: "timeout",
+          failureClass: "network-transient",
+        }),
+        restOk(8_300, "/v1/info"),
+        restOk(8_200, "/v1/configs"),
+      ];
+      expect(deriveAppContributorHealth(events)).toMatchObject({ state: "Idle", problemCount: 0 });
+    });
+  });
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -543,6 +624,42 @@ describe("rollUpHealth", () => {
       TELNET: idleContributor(),
     };
     expect(rollUpHealth(contributors, "Online")).toBe("Unavailable");
+  });
+
+  it("does not degrade the badge for an unreachable FTP service the user declined to repair", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Healthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Healthy"),
+    };
+    expect(rollUpHealth(contributors, "Online", ["FTP"])).toBe("Healthy");
+  });
+
+  it("still degrades the badge for an unreachable FTP service nobody declined", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Healthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Healthy"),
+    };
+    expect(rollUpHealth(contributors, "Online")).toBe("Degraded");
+    expect(rollUpHealth(contributors, "Online", ["TELNET"])).toBe("Degraded");
+  });
+
+  it("keeps a declined service from hiding a REST failure", () => {
+    const contributors = {
+      App: withState("Healthy"),
+      REST: withState("Unhealthy"),
+      FTP: withState("Unhealthy"),
+      TELNET: withState("Unhealthy"),
+    };
+    expect(rollUpHealth(contributors, "Online", ["FTP", "TELNET"])).toBe("Unhealthy");
+  });
+
+  it("ignores a declined entry for a contributor that is not an optional service", () => {
+    const contributors = { App: withState("Healthy"), REST: withState("Unhealthy"), FTP: idleContributor() };
+    expect(rollUpHealth(contributors as never, "Online", ["REST"])).toBe("Unhealthy");
   });
 
   // HARD19-027 (D5): FTP and Telnet are optional c64u services; an unreachable

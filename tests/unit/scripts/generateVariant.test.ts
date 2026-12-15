@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import prettier from "prettier";
+import sharp from "sharp";
 import {
   VariantCompileError,
   compileVariant,
@@ -825,6 +826,37 @@ describe("generate-variant", () => {
       true,
     );
     expect(existsSync(path.join(repoRoot, "android/app/src/main/res/drawable/splash.png"))).toBe(true);
+  });
+
+  it("renders Android's start-screen icon at the 288 dp it is drawn at, so it is sharp from the first frame", async () => {
+    const repoRoot = createTempDir("variant-compile-");
+    writeRepoFixtures(repoRoot);
+    const variantsPath = path.join(repoRoot, "variants/variants.yaml");
+    writeFile(variantsPath, buildVariantsYaml());
+
+    await compileVariantTyped({
+      variantsPath,
+      featureFlagsPath: path.join(repoRoot, "src/lib/config/feature-flags.yaml"),
+      overlaysDir: path.join(repoRoot, "variants/feature-flags"),
+      runtimeTsPath: path.join(repoRoot, "src/generated/variant.ts"),
+      runtimeJsonPath: path.join(repoRoot, "src/generated/variant.json"),
+      variantId: "c64commander",
+    });
+
+    const sizes = await Promise.all(
+      ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"].map(async (density) => {
+        const file = path.join(repoRoot, `android/app/src/main/res/drawable-${density}/splash_icon.png`);
+        const { width, height } = await sharp(file).metadata();
+        return [density, width, height];
+      }),
+    );
+    expect(sizes).toEqual([
+      ["mdpi", 288, 288],
+      ["hdpi", 432, 432],
+      ["xhdpi", 576, 576],
+      ["xxhdpi", 864, 864],
+      ["xxxhdpi", 1152, 1152],
+    ]);
   });
 
   it("resolves default and explicit publish selections", () => {

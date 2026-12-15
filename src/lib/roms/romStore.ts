@@ -70,11 +70,13 @@ function fromBase64(value: string): Uint8Array {
   return bytes;
 }
 
-function readRaw(): StoredRomSet {
-  if (typeof localStorage === "undefined") return {};
+function readRawText(): string | null {
+  return typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_KEY);
+}
+
+function readRaw(raw: string | null = readRawText()): StoredRomSet {
+  if (!raw) return {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as StoredRomSet;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch (error) {
@@ -84,14 +86,27 @@ function readRaw(): StoredRomSet {
 }
 
 /**
- * Load and re-validate the stored images.
+ * Load the stored images, re-validated whenever the stored value changes.
  *
- * Re-validating on read rather than trusting what was written means a corrupted
+ * Validating what is read rather than trusting what was written means a corrupted
  * or truncated entry degrades to "no ROMs" — which routes playback to the C64 —
  * instead of feeding the engine a broken image.
  */
 export function loadStoredRoms(): Partial<Record<C64RomKind, Uint8Array>> {
-  const stored = readRaw();
+  const raw = readRawText();
+  if (decoded && decoded.raw === raw) return decoded.roms;
+  decoded = { raw, roms: decodeStoredRoms(readRaw(raw)) };
+  return decoded.roms;
+}
+
+/**
+ * The last stored value and its images. Starting a tune asks for the ROMs several times, and each
+ * decode, fingerprint and validation of all three cost tens of milliseconds on the keypad phone.
+ * Callers only read the images, or copy them before handing them on.
+ */
+let decoded: { raw: string | null; roms: Partial<Record<C64RomKind, Uint8Array>> } | null = null;
+
+function decodeStoredRoms(stored: StoredRomSet): Partial<Record<C64RomKind, Uint8Array>> {
   const result: Partial<Record<C64RomKind, Uint8Array>> = {};
   for (const kind of C64_ROM_KINDS) {
     const entry = stored[kind];

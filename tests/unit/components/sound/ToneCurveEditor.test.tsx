@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FocusNavigationProvider } from "@/hooks/useFocusNavigation";
 import { ToneCurveEditor } from "@/components/sound/ToneCurveEditor";
 import { flatBands, frequencyToFraction } from "@/lib/audio/tone/toneCurve";
 import { reachableTargets } from "@/lib/audio/tone/toneResponse";
@@ -270,5 +271,36 @@ describe("ToneCurveEditor", () => {
     render(<Harness />);
     expect(fireEvent.keyDown(plot(), { key: "Escape" })).toBe(true);
     expect(plot()).toHaveAttribute("data-editing", "false");
+  });
+
+  it("declares that Back ends gain editing while the gain is being edited, and not before", () => {
+    render(<Harness />);
+    expect(plot()).not.toHaveAttribute("data-back-action");
+
+    fireEvent.keyDown(plot(), { key: "Enter" });
+    expect(plot()).toHaveAttribute("data-back-action", "done");
+
+    fireEvent.keyDown(plot(), { key: "Enter" });
+    expect(plot()).not.toHaveAttribute("data-back-action");
+  });
+
+  it.each([
+    ["the device Back key", { key: "Escape", code: "", keyCode: 0 }],
+    ["the left soft key", { key: "SoftLeft", code: "SoftLeft" }],
+  ])("lets %s end gain editing without the ring leaving the page first", (_name, key) => {
+    const onNavigateBack = vi.fn();
+    render(
+      <FocusNavigationProvider profileId="keypad" onNavigateBack={onNavigateBack}>
+        <Harness />
+      </FocusNavigationProvider>,
+    );
+    plot().focus();
+    fireEvent.keyDown(plot(), { key: "Enter" });
+    expect(plot()).toHaveAttribute("data-editing", "true");
+
+    fireEvent.keyDown(plot(), key);
+
+    expect(plot()).toHaveAttribute("data-editing", "false");
+    expect(onNavigateBack).not.toHaveBeenCalled();
   });
 });

@@ -65,6 +65,12 @@ class SidAudioPluginTest {
       flushes += 1
     }
 
+    var cuts = 0
+
+    override fun cutTrack() {
+      cuts += 1
+    }
+
     override fun pause() = Unit
 
     override fun resume() = Unit

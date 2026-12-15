@@ -89,6 +89,16 @@ class LocalAudioFeedTranscriptTest {
 
     override fun ringMs(): Double = bufferedMs()
 
+    var cuts = 0
+    /** Frames offered before the last cut: everything from there on is what the listener hears next. */
+    var offeredAtCut = -1
+
+    override fun cutTrack() {
+      flush()
+      cuts += 1
+      offeredAtCut = played.size() / 4
+    }
+
     override fun underruns(): Int = 0
 
     fun leftChannel(): IntArray {
@@ -158,7 +168,8 @@ class LocalAudioFeedTranscriptTest {
       "flush" -> feed.flush(serial, e.getLong("seq"))
       "pause" -> feed.pause(serial)
       "resume" -> feed.resume(serial)
-      "beginTransition" -> feed.beginTransition(serial, e.getLong("seq"), e.getDouble("seconds"), e.optDouble("playOutDeclickSeconds", 0.0))
+      "beginTransition" ->
+          feed.beginTransition(serial, e.getLong("seq"), e.getDouble("seconds"), e.optDouble("playOutDeclickSeconds", 0.0), e.optBoolean("cut", false))
       "takeTail" -> feed.takeTail(serial, e.getLong("seq"), e.getInt("tailId"), e.getDouble("maxSeconds"))
       "adoptTail" -> feed.adoptTail(serial, e.getLong("seq"), e.getInt("tailId"), e.getDouble("seconds"))
       "release" -> feed.release(serial, e.getLong("seq"))
@@ -194,7 +205,18 @@ class LocalAudioFeedTranscriptTest {
 
   @Test fun `the outgoing tune covers a slow open and still fades under the next`() = assertSeamlessCrossfade("crossfade-1500-slow-open")
 
-  @Test fun `crossfade Off keeps the outgoing tune sounding through a slow open then blends for 10 ms`() = assertSeamlessCrossfade("cut")
+  @Test
+  fun `a listener's skip keeps the outgoing tune sounding through a slow open, then cuts to the next tune alone`() {
+    val replay = replay("cut")
+    val speaker = replay.host.outputs.single()
+    assertEquals("the speaker never ran dry", 0.0, speaker.underrunMs, 0.0)
+    assertEquals("one cut", 1, speaker.cuts)
+    val samples = speaker.leftChannel()
+    val beforeCut = samples.copyOfRange(samples.indexOf(8000), speaker.offeredAtCut)
+    assertTrue("the outgoing tune kept its level through the open", beforeCut.all { it == 8000 })
+    val afterCut = samples.copyOfRange(speaker.offeredAtCut, samples.size)
+    assertTrue("only the next tune after the cut, never both mixed: ${afterCut.distinct()}", afterCut.all { it == 12000 })
+  }
 
   @Test
   fun `crossfade Off at a tune's end plays the outgoing tune on to its songlength, then the next tune without a gap`() {

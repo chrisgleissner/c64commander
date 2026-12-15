@@ -143,6 +143,8 @@ vi.mock("@/lib/deviceInteraction/deviceInteractionManager", () => ({
 
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
+import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import { setRepairConsent } from "@/lib/connection/repairConsent";
 import { addLog } from "@/lib/logging";
 import {
   cancelHealthCheck,
@@ -302,6 +304,36 @@ describe("runHealthCheck — all-success path", () => {
     } finally {
       mockListsCategory.mockReturnValue(null);
     }
+  });
+
+  describe("an FTP service the user declined to repair", () => {
+    afterEach(() => {
+      setConnectedDeviceIdentity(null);
+      localStorage.removeItem("c64u_repair_consent");
+    });
+
+    it("leaves the overall health Healthy for the device that declined", async () => {
+      setupAllProbesSuccess();
+      mockPingFtp.mockRejectedValue(new Error("FTP connection refused"));
+      setConnectedDeviceIdentity({ unique_id: "U-DECLINED" });
+      setRepairConsent("U-DECLINED", "declined");
+
+      const result = await runHealthCheck();
+
+      expect(result!.probes.FTP.outcome).toBe("Fail");
+      expect(result!.overallHealth).toBe("Healthy");
+    });
+
+    it("still reports Degraded for a device that did not decline", async () => {
+      setupAllProbesSuccess();
+      mockPingFtp.mockRejectedValue(new Error("FTP connection refused"));
+      setConnectedDeviceIdentity({ unique_id: "U-OTHER" });
+      setRepairConsent("U-DECLINED", "declined");
+
+      const result = await runHealthCheck();
+
+      expect(result!.overallHealth).toBe("Degraded");
+    });
   });
 
   it("returns overallHealth Healthy when all probes pass", async () => {

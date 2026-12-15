@@ -7,10 +7,20 @@
  */
 
 import { C64API, buildBaseUrlFromDeviceHost, type DeviceInfo } from "@/lib/c64api";
-import { isAuthRequiredError, normalizeTransportError } from "@/lib/c64api/transportErrors";
+import {
+  getHttpStatusFromError,
+  getTransportClassFromError,
+  isAuthRequiredError,
+  normalizeTransportError,
+  type TransportErrorClass,
+} from "@/lib/c64api/transportErrors";
 import { loadDiscoveryProbeTimeoutMs } from "@/lib/config/appSettings";
+import { recordProbeOutcome } from "@/lib/connection/connectionHelpState";
 import { isNewProbeFailure, noteProbeAnswered } from "@/lib/connection/probeFailureLog";
 import { addLog } from "@/lib/logging";
+
+export type RestProbeOutcome =
+  "ok" | "refused" | "timeout" | "no-route" | "dns" | "auth" | "not-ultimate" | "http-error" | "unknown";
 
 export type ProbeInfoResult = {
   ok: boolean;
@@ -18,7 +28,24 @@ export type ProbeInfoResult = {
   error: string | null;
   /** Set when the failure was a 401/403 — the device answered, it rejected the password. */
   authRequired?: boolean;
+  restOutcome?: RestProbeOutcome;
 };
+
+const restOutcomeForTransportClass = (transportClass: TransportErrorClass): RestProbeOutcome => {
+  switch (transportClass) {
+    case "refused":
+    case "timeout":
+    case "no-route":
+    case "dns":
+      return transportClass;
+    default:
+      return "unknown";
+  }
+};
+
+// Something that answers /v1/info with 404 is a web server, not an Ultimate.
+const restOutcomeForHttpFailure = (error: unknown): RestProbeOutcome =>
+  getHttpStatusFromError(error) === 404 ? "not-ultimate" : "http-error";
 
 export const loadSwitchConnectionConfig = (options: { deviceHost: string; password?: string | null }) => {
   const deviceHost = options.deviceHost;
@@ -67,31 +94,57 @@ const classifyProbeFailure = (error: unknown, config: ProbeConnectionConfig): Pr
     noteProbeAnswered(config.deviceHost);
     return {
       kind: authRequired ? "auth" : "http",
-      result: { ok: false, deviceInfo: null, error: message, authRequired },
+      result: {
+        ok: false,
+        deviceInfo: null,
+        error: message,
+        authRequired,
+        restOutcome: authRequired ? "auth" : restOutcomeForHttpFailure(error),
+      },
     };
   }
   // Contextualize raw transport failures (e.g. DNS "Unable to resolve host")
   // so the connection snapshot, UnifiedHealthBadge, and downstream diagnostics
   // see a user-friendly message instead of the raw fetch error text.
   const failure = normalizeTransportError(error, { host: config.deviceHost });
-  if (isNewProbeFailure(config.deviceHost, failure.class)) {
+  const transportClass = getTransportClassFromError(error) ?? failure.class;
+  if (isNewProbeFailure(config.deviceHost, transportClass)) {
     addLog("info", "Probe request failed", {
       baseUrl: config.baseUrl,
       deviceHost: config.deviceHost,
-      class: failure.class,
+      class: transportClass,
       userMessage: failure.userMessage,
       error: failure.rawMessage,
     });
   }
   return {
     kind: "transport",
-    result: { ok: false, deviceInfo: null, error: failure.userMessage, authRequired: false },
+    result: {
+      ok: false,
+      deviceInfo: null,
+      error: failure.userMessage,
+      authRequired: false,
+      restOutcome: restOutcomeForTransportClass(transportClass),
+    },
   };
 };
 
 export const runProbeInfo = async (
   config: ProbeConnectionConfig,
   options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<ProbeOutcome> => {
+  const outcome = await probeInfoOutcome(config, options);
+  recordProbeOutcome(
+    config.deviceHost,
+    outcome.result.restOutcome ?? "unknown",
+    outcome.result.deviceInfo?.product ?? null,
+  );
+  return outcome;
+};
+
+const probeInfoOutcome = async (
+  config: ProbeConnectionConfig,
+  options: { signal?: AbortSignal; timeoutMs?: number },
 ): Promise<ProbeOutcome> => {
   try {
     const api = new C64API(config.baseUrl, config.password, config.deviceHost);
@@ -108,6 +161,7 @@ export const runProbeInfo = async (
         ok: healthy,
         deviceInfo: response,
         error: healthy ? null : "Probe payload missing required identity",
+        restOutcome: healthy ? "ok" : "not-ultimate",
       },
     };
   } catch (error) {

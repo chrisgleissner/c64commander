@@ -7,9 +7,12 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { beginWelcomeIfDue, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { MemoryRouter } from "react-router-dom";
+import { clearLogs, getLogs } from "@/lib/logging";
 import type { DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
 
 const persistDiscoveredDevice = vi.fn(() => ({
@@ -33,6 +36,9 @@ const reportUserError = vi.fn();
 const toast = vi.fn();
 const acknowledgeDeviceDiscoveryResults = vi.fn();
 
+let neverConnected = true;
+vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => neverConnected }));
+
 let discoveryState: DeviceDiscoveryState;
 let connectionState: { state: string };
 let savedDevices: {
@@ -44,8 +50,11 @@ vi.mock("@/hooks/useDeviceDiscovery", () => ({
   useDeviceDiscovery: () => discoveryState,
 }));
 
+const probeState = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+
 vi.mock("@/hooks/useConnectionState", () => ({
   useConnectionState: () => connectionState,
+  useConnectionProbeState: () => probeState,
 }));
 
 vi.mock("@/hooks/useSavedDevices", () => ({
@@ -78,7 +87,8 @@ vi.mock("@/lib/savedDevices/store", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/secureStorage", () => ({
+vi.mock("@/lib/secureStorage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secureStorage")>()),
   setPasswordForDevice: (...args: unknown[]) => setPasswordForDevice(...args),
 }));
 
@@ -91,6 +101,10 @@ vi.mock("@/lib/uiErrors", () => ({
 }));
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
 import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 
 const candidate = (requiresPassword = false) => ({
@@ -149,6 +163,9 @@ describe("DeviceDiscoveryInterstitial", () => {
     updateSavedDevice.mockClear();
     reportUserError.mockClear();
     toast.mockClear();
+    resetConnectionHelpStateForTests();
+    resetConnectionHelpSheetForTests();
+    neverConnected = true;
   });
 
   it("shows automatic startup discovery results while the app is offline", () => {
@@ -171,6 +188,20 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(screen.queryByText("No C64 found")).toBeNull();
     } finally {
       saveStartupModeByUser("default");
+    }
+  });
+
+  it("raises no picker and no manual address prompt while the welcome is open, with results waiting or none", () => {
+    beginWelcomeIfDue();
+    try {
+      renderDialog();
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+
+      discoveryState = { ...discoveryState, candidates: [] };
+      renderDialog();
+      expect(screen.queryByText("No C64 found")).toBeNull();
+    } finally {
+      resetWelcomeSessionForTests();
     }
   });
 
@@ -253,6 +284,31 @@ describe("DeviceDiscoveryInterstitial", () => {
     });
   });
 
+  it("logs each manual connection attempt by its outcome alone, never the address", async () => {
+    discoveryState = { ...discoveryState, candidates: [] };
+    clearLogs();
+    probeDeviceReachability.mockResolvedValueOnce({
+      ok: false,
+      deviceInfo: null,
+      error: new Error("refused"),
+      restOutcome: "refused",
+    });
+    renderDialog();
+
+    fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.168.1.146" } });
+    fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+
+    await waitFor(() =>
+      expect(getLogs().find((entry) => entry.message === "Connection setup")?.details).toEqual({
+        step: "manual-connect",
+        outcome: "refused",
+      }),
+    );
+    expect(JSON.stringify(getLogs().filter((entry) => entry.message === "Connection setup"))).not.toContain(
+      "192.168.1.146",
+    );
+  });
+
   it("does not announce a manual host as selected when a newer device switch superseded it", async () => {
     discoveryState = { ...discoveryState, candidates: [] };
     switchSavedDevice.mockResolvedValueOnce(SAVED_DEVICE_SWITCH_SUPERSEDED as never);
@@ -272,7 +328,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a host or IP address.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter your C64's name or address.");
     expect(probeDeviceReachability).not.toHaveBeenCalled();
   });
 
@@ -632,5 +688,172 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-device-discovery-open-settings"));
 
     expect(acknowledgeDeviceDiscoveryResults).toHaveBeenCalledTimes(1);
+  });
+  describe("connection help", () => {
+    const scanning = () => {
+      discoveryState = {
+        ...discoveryState,
+        phase: "scanning",
+        completedAt: null,
+        candidates: [],
+        acknowledged: false,
+      };
+    };
+
+    it("records how many devices the search found", () => {
+      renderDialog();
+      expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 1 });
+    });
+
+    it("records an empty search, and shows the card in place of a bare failure when nothing was found", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      renderDialog();
+
+      expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 0 });
+      const card = await screen.findByTestId("startup-connection-help-card");
+      expect(card).toHaveAttribute("data-situation", "c64-not-answering");
+      expect(screen.getByTestId("startup-connection-help-primary")).toHaveTextContent("Try again");
+    });
+
+    it("does not show the card over a list of found devices", async () => {
+      renderDialog();
+      await flushLazyConnectionHelp();
+      expect(screen.queryByTestId("startup-connection-help-card")).toBeNull();
+    });
+
+    it("moves focus to the host field when the card asks for an address", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      renderDialog();
+      screen.getByTestId("startup-manual-device-connect").focus();
+
+      fireEvent.click(await screen.findByTestId("startup-connection-help-secondary"));
+
+      expect(screen.getByTestId("startup-manual-device-host-input")).toHaveFocus();
+    });
+
+    it("records the typed host when it is submitted and shows the card, not the probe's text, when it fails", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500 raw text" });
+      renderDialog();
+
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
+      await waitFor(() => expect(screen.getByTestId("startup-manual-device-connect")).not.toBeDisabled());
+      expect(screen.queryByText("HTTP 500 raw text")).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent(MANUAL_ADDRESS_NO_ANSWER);
+      expect(await screen.findByTestId("startup-connection-help-card")).toBeInTheDocument();
+    });
+
+    it("tries the typed address again when Try again is chosen after it failed", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500" });
+      renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+      await waitFor(() => expect(screen.getByTestId("startup-manual-device-connect")).not.toBeDisabled());
+
+      fireEvent.click(await screen.findByTestId("startup-connection-help-primary"));
+
+      await waitFor(() => expect(probeDeviceReachability).toHaveBeenCalledTimes(2));
+      expect(probeDeviceReachability).toHaveBeenLastCalledWith({ deviceHost: "192.0.2.50" });
+    });
+
+    it("forgets the typed host once it connects", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      renderDialog();
+
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+
+      await waitFor(() => expect(switchSavedDevice).toHaveBeenCalled());
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBeNull());
+    });
+
+    it("forgets the typed host when the dialog is dismissed", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500" });
+      renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
+
+      fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
+
+      expect(getConnectionHelpState().manualHost).toBeNull();
+    });
+
+    it("forgets the typed host when a background reconnect closes the dialog", async () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 500" });
+      const view = renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBe("192.0.2.50"));
+
+      connectionState = { state: "REAL_CONNECTED" };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => expect(getConnectionHelpState().manualHost).toBeNull());
+    });
+
+    it("offers the setup hint from the start of the very first search", async () => {
+      scanning();
+      renderDialog();
+
+      expect(await screen.findByTestId("connection-help-setup-hint-panel")).toHaveTextContent(SETUP_HINT.text);
+      const action = screen.getByTestId("connection-help-setup-hint");
+      expect(action).toHaveTextContent(SETUP_HINT.action);
+
+      fireEvent.click(action);
+
+      expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "first-setup", fallback: null });
+    });
+
+    it("shows no setup hint while the welcome is open", async () => {
+      beginWelcomeIfDue();
+      try {
+        scanning();
+        renderDialog();
+        await flushLazyConnectionHelp();
+
+        expect(screen.queryByTestId("connection-help-setup-hint-panel")).toBeNull();
+      } finally {
+        resetWelcomeSessionForTests();
+      }
+    });
+
+    it("shows no setup hint to someone whose C64 has connected before", async () => {
+      scanning();
+      neverConnected = false;
+      renderDialog();
+      await flushLazyConnectionHelp();
+      expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
+    });
+
+    it("shows no setup hint during a search the user started, or once the search is over", async () => {
+      scanning();
+      discoveryState = { ...discoveryState, trigger: "settings" };
+      renderDialog();
+      await flushLazyConnectionHelp();
+      expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
+    });
+
+    it("shows no setup hint over SID Player", async () => {
+      scanning();
+      saveStartupModeByUser("sid-player");
+      try {
+        renderDialog();
+        await flushLazyConnectionHelp();
+        expect(screen.queryByTestId("connection-help-setup-hint")).toBeNull();
+      } finally {
+        saveStartupModeByUser("default");
+      }
+    });
   });
 });

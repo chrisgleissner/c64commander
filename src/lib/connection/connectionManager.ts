@@ -90,6 +90,7 @@ import {
 } from "@/lib/connection/offlineStartup";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
+import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
 import { isNativePlatform } from "@/lib/native/platform";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
@@ -848,6 +849,15 @@ const tryAutomaticDeviceDiscoveryFallback = async (
     return false;
   }
 
+  const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
+  if (await relocateSelectedDevice(async () => result.candidates)) {
+    const reachable = isCurrentRun() && (await probeOnce());
+    if (!isCurrentRun()) return true;
+    if (reachable) {
+      await transitionToRealConnected(trigger);
+      return true;
+    }
+  }
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),
     lastProbeError: null,
@@ -912,6 +922,10 @@ const transitionToDemoActive = async (
 ) => {
   if (stickyRealDeviceLock && !options.bypassStickyRealDeviceLock) {
     addLog("info", "Sticky real-device lock active; skipping demo mode transition", { trigger });
+    await transitionToOfflineNoDemo(trigger);
+    return;
+  }
+  if (isWelcomeActive() && !options.bypassStickyRealDeviceLock) {
     await transitionToOfflineNoDemo(trigger);
     return;
   }
@@ -1366,8 +1380,9 @@ export async function initializeConnectionManager() {
   const restored = restoreDemoModeSessionFlags();
   demoInterstitialShownThisSession = restored.interstitialShown;
   demoModePinnedByUser = restored.pinned;
-  // Somebody who has seen the offer and has used a real device is most likely just away from it: no offer unasked.
-  demoModeDeclinedByUser = restored.declined || (!restored.chosen && isAwayFromKnownDevice());
+  // Keep the owner's welcome choice even if they tried Demo Mode before choosing to connect.
+  demoModeDeclinedByUser =
+    restored.declined || welcomeChoiceWithholdsDemoOffer() || (!restored.chosen && isAwayFromKnownDevice());
   stickyRealDeviceLock = false;
   setSnapshot({
     state: "UNKNOWN",

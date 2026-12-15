@@ -209,4 +209,19 @@ describe("HvscPreparationSheet", () => {
       expect(screen.queryByTestId("hvsc-consent-download")).toBeNull();
     });
   });
+
+  it.each(["DOWNLOADING", "INGESTING", "DOWNLOADED"] as const)(
+    "declares that Back does nothing while the state is %s, because closing is vetoed",
+    (state) => {
+      render(<HvscPreparationSheet {...buildProps({ state })} />);
+
+      expect(screen.getByTestId("hvsc-preparation-sheet")).toHaveAttribute("data-back-action", "none");
+    },
+  );
+
+  it("declares nothing once preparation has failed, where Back closes the sheet", () => {
+    render(<HvscPreparationSheet {...buildProps({ state: "ERROR", errorReason: "No space left" })} />);
+
+    expect(screen.getByTestId("hvsc-preparation-sheet")).not.toHaveAttribute("data-back-action");
+  });
 });

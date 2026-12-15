@@ -68,8 +68,11 @@ export interface LocalSidAudioSink {
    *
    * With `playOutDeclickSeconds` above zero the tune is ending by itself instead: `seconds` is what is
    * left of it, it ends there over that declick, and the next tune plays it whole before its own audio.
+   *
+   * With `cut` it is a listener's skip: this tune plays on only until the next one has audio, which then
+   * starts at once instead of queuing behind what the speaker's own buffer still holds.
    */
-  beginCrossfadeTailPlayout?: (seconds: number, playOutDeclickSeconds?: number) => void;
+  beginCrossfadeTailPlayout?: (seconds: number, playOutDeclickSeconds?: number, cut?: boolean) => void;
   /** Stop feeding the shared track without tearing it down, so the next tune writes onto the end. */
   releaseForHandover?: () => void;
   /** Call `listener` once, when this sink's own first sample has been heard, after a predecessor's play-out. */

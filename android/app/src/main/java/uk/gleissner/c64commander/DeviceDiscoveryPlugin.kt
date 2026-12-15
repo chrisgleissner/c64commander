@@ -9,12 +9,15 @@
 package uk.gleissner.c64commander
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -113,9 +116,15 @@ class DeviceDiscoveryPlugin : Plugin() {
   private val networkStatusCheck = Runnable { publishNetworkStatusIfChanged() }
   internal var lastPublishedOnline: Boolean? = null
     private set
+  internal var lastPublishedTransport: String? = null
+    private set
   internal var onlineReader: () -> Boolean = { hasRoutableNetworkInterface() }
-  internal var networkStatusPublisher: (Boolean) -> Unit = { online ->
-    notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).put("online", online))
+  internal var transportReader: () -> String = { readNetworkTransport() }
+  internal var networkStatusPublisher: (Boolean, String) -> Unit = { online, transport ->
+    notifyListeners(
+      NETWORK_STATUS_EVENT,
+      JSObject().put("supported", true).put("online", online).put("transport", transport),
+    )
   }
 
   override fun load() {
@@ -169,9 +178,11 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   internal fun publishNetworkStatusIfChanged() {
     val online = onlineReader()
-    if (online == lastPublishedOnline) return
+    val transport = transportReader()
+    if (online == lastPublishedOnline && transport == lastPublishedTransport) return
     lastPublishedOnline = online
-    networkStatusPublisher(online)
+    lastPublishedTransport = transport
+    networkStatusPublisher(online, transport)
   }
 
   // Answered inline rather than on `executor`: that executor is serialised behind a
@@ -181,8 +192,55 @@ class DeviceDiscoveryPlugin : Plugin() {
     val payload = JSObject()
     payload.put("supported", true)
     payload.put("online", hasRoutableNetworkInterface())
+    payload.put("transport", readNetworkTransport())
     call.resolve(payload)
   }
+
+  @PluginMethod
+  fun openWifiSettings(call: PluginCall) {
+    try {
+      val intent = Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      call.resolve()
+    } catch (error: Exception) {
+      AppLogger.warn(context, logTag, "Failed to open the Wi-Fi settings screen", "DeviceDiscoveryPlugin", error)
+      call.reject("Failed to open the Wi-Fi settings screen: ${error.message}", error)
+    }
+  }
+
+  // Reported as unknown on failure: the transport only words a hint, and a guess here would
+  // name a network the phone may not be using.
+  private fun readNetworkTransport(): String =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      val capabilities = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+      networkTransportOf(
+        capabilities?.let {
+          NetworkTransportFlags(
+            vpn = it.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+            wifi = it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            ethernet = it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            cellular = it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+          )
+        },
+      )
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read the active network transport; reporting unknown",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      TRANSPORT_UNKNOWN
+    }
+
+  internal data class NetworkTransportFlags(
+    val vpn: Boolean,
+    val wifi: Boolean,
+    val ethernet: Boolean,
+    val cellular: Boolean,
+  )
 
   internal data class NetworkInterfaceSnapshot(
     val isUp: Boolean,
@@ -646,6 +704,19 @@ class DeviceDiscoveryPlugin : Plugin() {
     internal const val PROBE_BUDGET_PERCENT = 80
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"
     internal const val NETWORK_STATUS_SETTLE_MS = 250L
+    internal const val TRANSPORT_NONE = "none"
+    internal const val TRANSPORT_UNKNOWN = "unknown"
+
+    /** A VPN is named ahead of the network beneath it; null flags mean there is no active network. */
+    internal fun networkTransportOf(flags: NetworkTransportFlags?): String =
+      when {
+        flags == null -> TRANSPORT_NONE
+        flags.vpn -> "vpn"
+        flags.wifi -> "wifi"
+        flags.ethernet -> "ethernet"
+        flags.cellular -> "cellular"
+        else -> TRANSPORT_UNKNOWN
+      }
 
     internal fun routableAddressIn(interfaces: List<NetworkInterfaceSnapshot>): Boolean =
       interfaces.any { snapshot ->

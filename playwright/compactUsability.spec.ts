@@ -13,6 +13,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { createMockArchiveServer } from "./mockArchiveServer";
 import { seedUiMocks } from "./uiMocks";
+import { WELCOME_DONE_STATE, WELCOME_STATE_KEY } from "./tourState";
 import { disableTraceAssertions } from "./traceUtils";
 import { clickSourceSelectionButton } from "./sourceSelection";
 import { enableKeypad, ringFocus } from "./focusRing";
@@ -1021,16 +1022,20 @@ test.describe("Offline surfaces are usable on a 320x427 panel", () => {
   test.beforeEach(async ({ page }, testInfo) => {
     disableTraceAssertions(testInfo, "Layout-only coverage; trace assertions disabled.");
     await emulatePhoneSystemBars(page);
-    await page.addInitScript((tourTaken: string) => {
-      localStorage.setItem("c64u_display_profile_override", "compact");
-      localStorage.setItem("c64u_tour_state:v1", tourTaken);
-      localStorage.setItem("c64u_startup_discovery_window_ms", "1000");
-      localStorage.setItem("c64u_discovery_probe_timeout_ms", "600");
-      localStorage.setItem("c64u_background_rediscovery_interval_ms", "60000");
-      localStorage.setItem("c64u_device_host", "127.0.0.1:1");
-      localStorage.removeItem("c64u_password");
-      localStorage.removeItem("c64u_has_password");
-    }, TOUR_TAKEN);
+    await page.addInitScript(
+      ({ tourTaken, welcomeKey, welcomeDone }: { tourTaken: string; welcomeKey: string; welcomeDone: string }) => {
+        localStorage.setItem("c64u_display_profile_override", "compact");
+        localStorage.setItem("c64u_tour_state:v1", tourTaken);
+        localStorage.setItem(welcomeKey, welcomeDone);
+        localStorage.setItem("c64u_startup_discovery_window_ms", "1000");
+        localStorage.setItem("c64u_discovery_probe_timeout_ms", "600");
+        localStorage.setItem("c64u_background_rediscovery_interval_ms", "60000");
+        localStorage.setItem("c64u_device_host", "127.0.0.1:1");
+        localStorage.removeItem("c64u_password");
+        localStorage.removeItem("c64u_has_password");
+      },
+      { tourTaken: TOUR_TAKEN, welcomeKey: WELCOME_STATE_KEY, welcomeDone: WELCOME_DONE_STATE },
+    );
   });
 
   test("the Demo Mode offer fits the panel", async ({ page }) => {
@@ -1046,12 +1051,7 @@ test.describe("Offline surfaces are usable on a 320x427 panel", () => {
     });
 
     await openCompact(page, "/");
-    await auditOne(
-      page,
-      "Demo Mode offer",
-      page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ }),
-      "confirmation",
-    );
+    await auditOne(page, "Demo Mode offer", page.getByRole("dialog", { name: /Demo Mode/ }), "confirmation");
   });
 
   test("the device discovery picker fits the panel", async ({ page }) => {

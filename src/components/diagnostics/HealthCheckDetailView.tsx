@@ -16,7 +16,16 @@ import { useHealthCheckState } from "@/lib/diagnostics/healthCheckState";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { SkippedProbeStatus } from "@/components/diagnostics/SkippedProbeStatus";
+import { Button } from "@/components/ui/button";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { cn } from "@/lib/utils";
+import { describeForUser } from "@/lib/userFacingErrors";
+
+const HOW_TO_FIX: Partial<Record<HealthCheckProbeType, () => void>> = {
+  REST: () => openConnectionHelp(undefined, "c64-not-answering"),
+  FTP: () => openConnectionHelp("file-access-off"),
+  TELNET: () => openConnectionHelp("menu-access-off"),
+};
 
 type Props = {
   result: HealthCheckRunResult | null;
@@ -126,7 +135,9 @@ export function HealthCheckDetailView({
                   : (outcomeColorClass[probe?.outcome ?? ""] ?? "text-foreground");
               const heldOpenSkipInfo = openSkipInfo?.probe === probeName ? openSkipInfo : null;
               const skipped = Boolean(heldOpenSkipInfo) || (settled && finalStatusLabel === "Skipped");
-              const reasonText = settled && !skipped ? recordedReason : "";
+              const failed = settled && !skipped && (finalStatusLabel === "Fail" || finalStatusLabel === "Timeout");
+              const howToFix = failed ? HOW_TO_FIX[probeName] : undefined;
+              const reasonText = settled && !skipped ? describeForUser(recordedReason) : "";
               const isDetailRow = reasonText.length > REASON_COMPACT_LIMIT;
               const ReasonElement = isDetailRow ? "p" : "span";
 
@@ -184,6 +195,18 @@ export function HealthCheckDetailView({
                       </ReasonElement>
                     ) : null}
                   </div>
+                  {howToFix ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-1"
+                      onClick={howToFix}
+                      data-testid={`health-check-how-to-fix-${probeName.toLowerCase()}`}
+                    >
+                      Show how to fix
+                    </Button>
+                  ) : null}
                 </div>
               );
             })}

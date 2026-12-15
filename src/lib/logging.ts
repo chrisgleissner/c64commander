@@ -161,7 +161,7 @@ const scheduleLogPersist = () => {
   if (pendingPersistTimer !== null) return;
   pendingPersistTimer = setTimeout(() => {
     pendingPersistTimer = null;
-    persistLogsNow(cachedLogs ?? []);
+    if (cachedLogs !== null) persistLogsNow(cachedLogs);
   }, LOG_WRITE_DEBOUNCE_MS) as unknown as number;
 };
 

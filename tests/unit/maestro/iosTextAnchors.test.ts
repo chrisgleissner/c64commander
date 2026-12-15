@@ -1,4 +1,3 @@
-import { MODE_COPY } from "@/lib/appMode/copy";
 import { describe, expect, it } from "vitest";
 import { loadAll } from "js-yaml";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -8,6 +7,7 @@ import { FEATURE_FLAG_DEFINITIONS, FEATURE_FLAG_GROUPS } from "@/lib/config/feat
 import { TAB_ROUTES } from "@/lib/navigation/tabRoutes";
 import { SOURCE_LABELS } from "@/lib/sourceNavigation/sourceTerms";
 import { resolveUltimateSourceName } from "@/lib/sourceNavigation/useUltimateSourceLocation";
+import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
 
 /*
  * The iOS Maestro flows failed on three text anchors that production has never presented as a
@@ -108,7 +108,12 @@ const CONNECTION_ANCHOR = "Connection.*";
 const HVSC_FLAG_ANCHOR = "HVSC downloads.*";
 const PLAY_ANCHOR = "(Your playlist|Select a playlist item to start|Playlist)";
 const FEATURE_GROUP_ANCHOR = "Stable.*";
-const DEMO_CONTINUE_ANCHOR = "(Continue in Demo Mode|Try Demo Mode)";
+const DEMO_OFFER_ANCHOR = "Continue in Demo Mode";
+const WELCOME_ANCHOR = "Welcome to .*";
+const WELCOME_CHOICE_ANCHOR = "How do you want to start[?]";
+const WELCOME_DEMO_ANCHOR = "This is a simulated C64";
+const DEMO_CONTINUE_ANCHOR =
+  "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)";
 
 /**
  * Every `scrollUntilVisible` node in a flow, so the guard below can read its options.
@@ -649,7 +654,15 @@ describe("iOS CI flow anchors are all bound to production", () => {
       expect(matchesWholeText(selector, name), `${selector} does not match production's "${name}"`).toBe(true);
     }
     // The alternation anchors are checked against their own production strings above.
-    const checkedElsewhere = new Set([PLAY_ANCHOR, FEATURE_GROUP_ANCHOR, DEMO_CONTINUE_ANCHOR]);
+    const checkedElsewhere = new Set([
+      PLAY_ANCHOR,
+      FEATURE_GROUP_ANCHOR,
+      DEMO_CONTINUE_ANCHOR,
+      DEMO_OFFER_ANCHOR,
+      WELCOME_ANCHOR,
+      WELCOME_CHOICE_ANCHOR,
+      WELCOME_DEMO_ANCHOR,
+    ]);
 
     const unbound: string[] = [];
     for (const flow of ciFlowPaths()) {
@@ -663,13 +676,36 @@ describe("iOS CI flow anchors are all bound to production", () => {
     expect(unbound, "a CI flow steers on an anchor no test binds to production").toEqual([]);
   });
 
-  it("binds the Demo Mode continue anchor to both words the dialog uses, the usual one and the first-run one", () => {
+  it("binds the Demo Mode anchors to the Demo Mode offer and to the welcome that answers for it on a first run", () => {
     expect(elementText("src/components/DemoModeInterstitial.tsx", "Continue in Demo Mode")).toBe(
       "Continue in Demo Mode",
     );
+    expect(matchesWholeText(DEMO_OFFER_ANCHOR, "Continue in Demo Mode")).toBe(true);
     expect(matchesWholeText(DEMO_CONTINUE_ANCHOR, "Continue in Demo Mode")).toBe(true);
-    expect(matchesWholeText(DEMO_CONTINUE_ANCHOR, MODE_COPY.firstRun.tryDemoMode)).toBe(true);
-    expect(readSource("src/components/DemoModeInterstitial.tsx")).toContain("MODE_COPY.firstRun.tryDemoMode");
+
+    for (const variantId of ["c64commander", "c64u-remote"]) {
+      const copy = welcomeCopy(variantId, "App name");
+      expect(matchesWholeText(WELCOME_ANCHOR, copy.intro.title), copy.intro.title).toBe(true);
+      expect(matchesWholeText(WELCOME_CHOICE_ANCHOR, copy.choose.title)).toBe(true);
+      expect(matchesWholeText(WELCOME_DEMO_ANCHOR, copy.demo.title)).toBe(true);
+      for (const title of [copy.intro.title, copy.choose.title, copy.demo.title]) {
+        expect(matchesWholeText(DEMO_CONTINUE_ANCHOR, title)).toBe(true);
+      }
+    }
+  });
+
+  it("binds the welcome's Demo Mode card to the words the flow taps, and Next and the tour's Skip label to production", () => {
+    const { choose, footer } = welcomeCopy("c64commander", "App name");
+    // A card is one button holding its title and its line, so the flow matches the title and a wildcard.
+    expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title} ${choose.demo.line}`)).toBe(true);
+    expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title}${choose.demo.line}`)).toBe(true);
+    expect(footer.next).toBe("Next");
+    expect(readSource("src/components/tour/TourDriver.tsx")).toContain('testIdPrefix="tour"');
+    expect(readSource(".maestro/subflows/continue-demo.yaml")).toContain('tapOn: "Try Demo Mode.*"');
+    expect(readSource(".maestro/subflows/dismiss-tour.yaml")).toContain('text: "Skip tour"');
+    expect(readSource("src/components/guided/GuidedPanelFooter.tsx")).toContain(
+      'aria-label={testIdPrefix === "tour" ? "Skip tour" : undefined}',
+    );
   });
 
   it("proves the C64U source anchor matches the name the Play page gives the mock's product", () => {

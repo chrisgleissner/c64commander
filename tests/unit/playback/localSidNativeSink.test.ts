@@ -366,6 +366,14 @@ describe("the native sink controller", () => {
     expect(of("fadeIn")).toEqual([{ serial: expect.any(Number), seq: expect.any(Number), ms: 1500 }]);
   });
 
+  it("asks the feed to cut the track for a listener's skip, and only then", async () => {
+    const { audio, of } = build();
+    audio.beginCrossfadeTailPlayout!(4.01, 0, true);
+    audio.beginCrossfadeTailPlayout!(4.01);
+    await flush();
+    expect(of("beginTransition").map((o) => o.cut)).toEqual([true, undefined]);
+  });
+
   it("asks the feed for a play-out, with its declick, when the tune ends by itself", async () => {
     const { audio, of } = build();
     audio.beginCrossfadeTailPlayout!(2.4, 0.01);

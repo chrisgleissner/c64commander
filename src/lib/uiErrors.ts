@@ -17,6 +17,8 @@ import { isDnsFailureMessage } from "@/lib/c64api/dnsFailure";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { getDeviceStateSnapshot } from "@/lib/deviceInteraction/deviceStateStore";
+import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
+import { describeForUser } from "@/lib/userFacingErrors";
 
 export type UiErrorReport = {
   operation: string;
@@ -52,6 +54,7 @@ const dedupMap = new Map<string, DedupEntry>();
 export const DEVICE_NOT_CONNECTED_MESSAGE = "Device not connected. Check connection settings.";
 const OFFLINE_NOTICE_TITLE = "C64 Ultimate not reachable";
 const OFFLINE_NOTICE_DESCRIPTION = "It reconnects by itself when it is back on the network.";
+const SHOW_ME_HOW_LABEL = "Show me how";
 let offlineNoticeShown = false;
 
 const isDeviceKnownAbsent = () =>
@@ -224,6 +227,11 @@ export const reportUserError = ({
         title: statedOffline ? title : OFFLINE_NOTICE_TITLE,
         description: statedOffline ? description : OFFLINE_NOTICE_DESCRIPTION,
         alwaysVisible: true,
+        action: React.createElement(
+          ToastAction,
+          { altText: SHOW_ME_HOW_LABEL, onClick: () => openConnectionHelp(undefined, "c64-not-answering") },
+          SHOW_ME_HOW_LABEL,
+        ) as unknown as ToastActionElement,
       });
     }
     return;
@@ -258,7 +266,7 @@ export const reportUserError = ({
   const variant = severity === "S2" ? undefined : "destructive";
   const toastResult = toast({
     title,
-    description,
+    description: describeForUser(error instanceof Error && error.message === description ? error : description),
     variant,
     onToastDismiss: () => {
       dedupMap.delete(dedupKey);

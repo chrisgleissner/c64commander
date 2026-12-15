@@ -24,8 +24,9 @@ import { TabBar } from "@/components/TabBar";
 import { ConnectionController } from "@/components/ConnectionController";
 import { AvMirrorGovernorDriver } from "@/components/streams/AvMirrorGovernorDriver";
 import { LocalSidModelDriver } from "@/components/playback/LocalSidModelDriver";
-import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
+import { LazyDemoModeInterstitial } from "@/components/lazyDemoModeInterstitial";
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
+import { LazyConnectionHelpHost } from "@/components/connection/lazyConnectionHelp";
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
 import { RefreshControlProvider } from "@/hooks/useRefreshControl";
 import { addErrorLog, addLog } from "@/lib/logging";
@@ -47,6 +48,7 @@ import { SearchKeyListener } from "@/components/search/SearchKeyListener";
 import { T9FieldListener } from "@/components/input/T9FieldListener";
 import { SearchOverlayHost } from "@/components/search/SearchOverlayHost";
 import { TourHost } from "@/components/tour/TourHost";
+import { WelcomeHost } from "@/components/welcome/WelcomeHost";
 import { NotificationPermissionMoment } from "@/components/NotificationPermissionMoment";
 import { requestDiagnosticsOpen } from "@/lib/diagnostics/diagnosticsOverlay";
 import { requestQuickMenuOpen } from "@/lib/input/keypadCommands";
@@ -367,12 +369,14 @@ const AppRoutes = () => {
             <SearchKeyListener />
             <T9FieldListener />
             <SearchOverlayHost />
+            <WelcomeHost />
             <TourHost />
             <ModeDialogs />
             <NotificationPermissionMoment />
             <ConnectionController />
-            <DemoModeInterstitial />
+            <LazyDemoModeInterstitial />
             <DeviceDiscoveryInterstitial />
+            <LazyConnectionHelpHost />
             <DeviceAuthChallengeDialog />
             <LightingStudioDialogHost />
             {coverageProbeEnabled && TestHeartbeat ? (

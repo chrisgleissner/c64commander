@@ -21,6 +21,7 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn(), addErrorLog: vi.fn() }));
 import { addErrorLog, addLog } from "@/lib/logging";
 import {
   LEAD_IN_SECONDS,
+  QUICK_LEAD_IN_SECONDS,
   resolveHvscDurationSecondsForSongNr,
   resolveUltimateSidDurationByMd5,
   warmNeighbouringLeadIns,
@@ -66,7 +67,7 @@ describe("reading SID bytes ahead", () => {
 
   it("warms the neighbours it can read and carries on past one it cannot resolve or read", async () => {
     const warmLeadIn = vi.fn();
-    const controller = { warmLeadIn } as unknown as LocalSidPlaybackController;
+    const controller = { warmLeadIn, supersedeWarms: vi.fn() } as unknown as LocalSidPlaybackController;
     const bytes = new ArrayBuffer(4);
     const playlist = [
       item("previous", { arrayBuffer: async () => Promise.reject("gone") }),
@@ -97,7 +98,7 @@ describe("reading SID bytes ahead", () => {
 
   it("warms an Ultimate-hosted neighbour from prefetched bytes, and leaves it alone when none were prefetched", async () => {
     const warmLeadIn = vi.fn();
-    const controller = { warmLeadIn } as unknown as LocalSidPlaybackController;
+    const controller = { warmLeadIn, supersedeWarms: vi.fn() } as unknown as LocalSidPlaybackController;
     const next = {
       id: "next",
       label: "next.sid",
@@ -110,18 +111,15 @@ describe("reading SID bytes ahead", () => {
     expect(warmLeadIn).not.toHaveBeenCalled();
 
     await warmNeighbouringLeadIns(playlist, 0, resolve, controller, () => new Blob([new Uint8Array([1, 2, 3])]));
-    expect(warmLeadIn).toHaveBeenCalledTimes(1);
-    expect(warmLeadIn).toHaveBeenCalledWith(
-      expect.stringContaining("next"),
-      expect.any(ArrayBuffer),
-      0,
-      LEAD_IN_SECONDS,
-    );
+    expect(warmLeadIn.mock.calls.map(([key, , , seconds]) => [key, seconds])).toEqual([
+      [expect.stringContaining("next"), QUICK_LEAD_IN_SECONDS],
+      [expect.stringContaining("next"), LEAD_IN_SECONDS],
+    ]);
   });
 
   it("warms the song after one the playlist would pass over, in either direction", async () => {
     const warmLeadIn = vi.fn();
-    const controller = { warmLeadIn } as unknown as LocalSidPlaybackController;
+    const controller = { warmLeadIn, supersedeWarms: vi.fn() } as unknown as LocalSidPlaybackController;
     const bytesOf = (marker: number) => ({ arrayBuffer: async () => new Uint8Array([marker]).buffer });
     const playlist = [
       item("before", bytesOf(1)),
@@ -138,13 +136,53 @@ describe("reading SID bytes ahead", () => {
     expect(warmLeadIn.mock.calls.map(([key]) => key)).toEqual([
       expect.stringContaining("next"),
       expect.stringContaining("before"),
+      expect.stringContaining("next"),
+      expect.stringContaining("before"),
     ]);
     expect(passedOver).toHaveBeenCalledWith(expect.any(Uint8Array), 1);
   });
 
+  it("warms a short opening of both neighbours before the full lead-in of either, each from its own bytes", async () => {
+    const warmLeadIn = vi.fn();
+    const controller = { warmLeadIn, supersedeWarms: vi.fn() } as unknown as LocalSidPlaybackController;
+    const playlist = [
+      item("previous", { arrayBuffer: async () => new ArrayBuffer(1) }),
+      item("current"),
+      item("next", { arrayBuffer: async () => new ArrayBuffer(1) }),
+    ];
+
+    await warmNeighbouringLeadIns(playlist, 1, vi.fn(), controller);
+
+    const calls = warmLeadIn.mock.calls.map(([key, bytes, , seconds]) => ({ key, bytes, seconds }));
+    expect(calls.map(({ key, seconds }) => [key, seconds])).toEqual([
+      [expect.stringContaining("next"), QUICK_LEAD_IN_SECONDS],
+      [expect.stringContaining("previous"), QUICK_LEAD_IN_SECONDS],
+      [expect.stringContaining("next"), LEAD_IN_SECONDS],
+      [expect.stringContaining("previous"), LEAD_IN_SECONDS],
+    ]);
+    expect(new Set(calls.map(({ bytes }) => bytes)).size).toBe(4);
+  });
+
+  it("drops the warms of tunes that are no longer neighbours before warming the new ones", async () => {
+    const order: string[] = [];
+    const controller = {
+      supersedeWarms: vi.fn((keys: string[]) => order.push(`keep ${keys.map((key) => key.split("#")[0]).join(",")}`)),
+      warmLeadIn: vi.fn((key: string) => order.push(`warm ${key.split("#")[0]}`)),
+    } as unknown as LocalSidPlaybackController;
+    const playlist = [
+      item("previous", { arrayBuffer: async () => new ArrayBuffer(1) }),
+      item("current"),
+      item("next", { arrayBuffer: async () => new ArrayBuffer(1) }),
+    ];
+
+    await warmNeighbouringLeadIns(playlist, 1, vi.fn(), controller);
+
+    expect(order.slice(0, 2)).toEqual(["keep next,previous", "warm next"]);
+  });
+
   it("gives up looking past passed-over songs after a few, and warms nothing then", async () => {
     const warmLeadIn = vi.fn();
-    const controller = { warmLeadIn } as unknown as LocalSidPlaybackController;
+    const controller = { warmLeadIn, supersedeWarms: vi.fn() } as unknown as LocalSidPlaybackController;
     const playlist = Array.from({ length: 8 }, (_, index) =>
       item(`song${index}`, { arrayBuffer: async () => new ArrayBuffer(1) }),
     );
