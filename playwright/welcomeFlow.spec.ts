@@ -599,11 +599,15 @@ test.describe("first-run welcome", () => {
         await openChoices(page);
 
         const scroll = page.getByTestId("welcome-scroll");
-        const { scrollHeight, clientHeight } = await scroll.evaluate((element) => ({
-          scrollHeight: element.scrollHeight,
-          clientHeight: element.clientHeight,
-        }));
-        expect(scrollHeight, "the choices step does not scroll").toBeLessThanOrEqual(clientHeight + 1);
+        // Let the display profile and fonts settle before measuring the no-device layout.
+        await expect(page.locator("html")).toHaveAttribute("data-display-profile", "compact");
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await expect(page.locator('[data-testid^="welcome-found-device-"]')).toHaveCount(0);
+        await expect
+          .poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight), {
+            message: "the choices step does not scroll",
+          })
+          .toBeLessThanOrEqual(1);
         for (const choice of ["c64", "sid-player", "demo"]) {
           await expectInsideViewport(page, page.getByTestId(`welcome-choice-${choice}`), choice);
         }

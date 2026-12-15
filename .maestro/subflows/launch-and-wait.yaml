@@ -16,7 +16,7 @@ tags:
     commands:
       - runFlow:
           when:
-            visible: "(Continue in Demo Mode|Welcome to .*)"
+            visible: "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)"
           file: continue-demo.yaml
       - tapOn:
           text: "Continue in Demo Mode"

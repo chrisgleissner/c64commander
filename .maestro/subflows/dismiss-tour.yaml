@@ -3,13 +3,13 @@ tags:
   - subflow
 ---
 # The first-run tour opens over the whole screen as soon as the welcome ends, so a single look straight
-# after dismissing a dialog can still miss it and the next tap lands on the tour. Matched by id: the
-# welcome has a Skip button of its own, which would leave the app offline instead of in Demo Mode.
+# after dismissing a dialog can still miss it. The accessible name distinguishes the tour action
+# from the welcome action, which leaves the app offline.
 - extendedWaitUntil:
     visible:
-      id: "tour-skip"
+      text: "Skip tour"
     timeout: 2500
     optional: true
 - tapOn:
-    id: "tour-skip"
+    text: "Skip tour"
     optional: true

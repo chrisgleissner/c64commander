@@ -4,15 +4,25 @@ env:
 tags:
   - subflow
 ---
-# On a fresh install the welcome opens first. Move past the greeting, choose the Demo path by its
-# stable test id, then continue to the tour. Skip would leave the app offline.
+# The native WebViews expose the choice's visible label, including its description.
+# Check each step separately so a retry can pick up from the current screen.
 - runFlow:
     when:
       visible: "Welcome to .*"
     commands:
       - tapOn: "Next"
-      - tapOn:
-          id: "welcome-choice-demo"
+- runFlow:
+    when:
+      visible: "How do you want to start[?]"
+    commands:
+      - tapOn: "Try Demo Mode.*"
+      - extendedWaitUntil:
+          visible: "This is a simulated C64"
+          timeout: ${SHORT_TIMEOUT}
+- runFlow:
+    when:
+      visible: "This is a simulated C64"
+    commands:
       - tapOn: "Next"
 # Later launches without a device make the plain Demo Mode offer.
 - runFlow:

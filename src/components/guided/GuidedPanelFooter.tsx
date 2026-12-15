@@ -42,6 +42,7 @@ export function GuidedPanelFooter({
       {leading}
       <Button
         variant="ghost"
+        aria-label={testIdPrefix === "tour" ? "Skip tour" : undefined}
         onClick={onSkip}
         className="mr-auto min-h-11"
         data-guided-type="button"

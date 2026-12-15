@@ -110,7 +110,10 @@ const PLAY_ANCHOR = "(Your playlist|Select a playlist item to start|Playlist)";
 const FEATURE_GROUP_ANCHOR = "Stable.*";
 const DEMO_OFFER_ANCHOR = "Continue in Demo Mode";
 const WELCOME_ANCHOR = "Welcome to .*";
-const DEMO_CONTINUE_ANCHOR = "(Continue in Demo Mode|Welcome to .*)";
+const WELCOME_CHOICE_ANCHOR = "How do you want to start[?]";
+const WELCOME_DEMO_ANCHOR = "This is a simulated C64";
+const DEMO_CONTINUE_ANCHOR =
+  "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)";
 
 /**
  * Every `scrollUntilVisible` node in a flow, so the guard below can read its options.
@@ -657,6 +660,8 @@ describe("iOS CI flow anchors are all bound to production", () => {
       DEMO_CONTINUE_ANCHOR,
       DEMO_OFFER_ANCHOR,
       WELCOME_ANCHOR,
+      WELCOME_CHOICE_ANCHOR,
+      WELCOME_DEMO_ANCHOR,
     ]);
 
     const unbound: string[] = [];
@@ -681,18 +686,26 @@ describe("iOS CI flow anchors are all bound to production", () => {
     for (const variantId of ["c64commander", "c64u-remote"]) {
       const copy = welcomeCopy(variantId, "App name");
       expect(matchesWholeText(WELCOME_ANCHOR, copy.intro.title), copy.intro.title).toBe(true);
-      expect(matchesWholeText(DEMO_CONTINUE_ANCHOR, copy.intro.title)).toBe(true);
+      expect(matchesWholeText(WELCOME_CHOICE_ANCHOR, copy.choose.title)).toBe(true);
+      expect(matchesWholeText(WELCOME_DEMO_ANCHOR, copy.demo.title)).toBe(true);
+      for (const title of [copy.intro.title, copy.choose.title, copy.demo.title]) {
+        expect(matchesWholeText(DEMO_CONTINUE_ANCHOR, title)).toBe(true);
+      }
     }
   });
 
-  it("binds the welcome's Demo Mode card to the words the flow taps, and Next and the tour's Skip id to production", () => {
+  it("binds the welcome's Demo Mode card to the words the flow taps, and Next and the tour's Skip label to production", () => {
     const { choose, footer } = welcomeCopy("c64commander", "App name");
     // A card is one button holding its title and its line, so the flow matches the title and a wildcard.
     expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title} ${choose.demo.line}`)).toBe(true);
     expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title}${choose.demo.line}`)).toBe(true);
     expect(footer.next).toBe("Next");
     expect(readSource("src/components/tour/TourDriver.tsx")).toContain('testIdPrefix="tour"');
-    expect(readSource("src/components/guided/GuidedPanelFooter.tsx")).toContain("`${testIdPrefix}-skip`");
+    expect(readSource(".maestro/subflows/continue-demo.yaml")).toContain('tapOn: "Try Demo Mode.*"');
+    expect(readSource(".maestro/subflows/dismiss-tour.yaml")).toContain('text: "Skip tour"');
+    expect(readSource("src/components/guided/GuidedPanelFooter.tsx")).toContain(
+      'aria-label={testIdPrefix === "tour" ? "Skip tour" : undefined}',
+    );
   });
 
   it("proves the C64U source anchor matches the name the Play page gives the mock's product", () => {
