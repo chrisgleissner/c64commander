@@ -1,0 +1,90 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
+import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
+import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
+import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
+import type { WelcomeFoundDevice } from "@/lib/welcome/welcomeDevice";
+
+export type WelcomeConnectStepProps = {
+  copy: WelcomeCopy["connect"];
+  foundCopy: WelcomeCopy["choose"]["found"];
+  found: WelcomeFoundDevice[];
+  busyDeviceId: string | null;
+  addressOpen: boolean;
+  addressInitialValue: string;
+  onOpenAddress: () => void;
+  onCloseAddress: () => void;
+  onConnectAddress: (input: string) => void;
+  onUseFound: (device: WelcomeFoundDevice, password?: string) => void;
+};
+
+/**
+ * Why the C64 does not answer yet, and what to do about it, shown in full on the step itself. The
+ * step keeps checking by itself and moves on when the C64 answers.
+ */
+export function WelcomeConnectStep({
+  copy,
+  foundCopy,
+  found,
+  busyDeviceId,
+  addressOpen,
+  addressInitialValue,
+  onOpenAddress,
+  onCloseAddress,
+  onConnectAddress,
+  onUseFound,
+}: WelcomeConnectStepProps) {
+  return (
+    <>
+      {found.map((device) => (
+        <FoundDeviceCard
+          key={device.id}
+          device={device}
+          heading={foundCopy.title}
+          useLabel={foundCopy.use}
+          busyLabel={foundCopy.connecting}
+          passwordLabel={foundCopy.password}
+          busy={busyDeviceId === device.id}
+          anyBusy={busyDeviceId !== null}
+          onUse={onUseFound}
+        />
+      ))}
+      {found.length === 0 ? (
+        <>
+          <p
+            className="text-sm text-muted-foreground"
+            data-guided-type="caption"
+            data-testid="welcome-connect-watching"
+          >
+            {copy.watching}
+          </p>
+          <LazyConnectedHelpCard
+            className="space-y-2 p-3"
+            testIdPrefix="welcome"
+            fallback="c64-not-answering"
+            omit={["retry"]}
+            waiting=""
+            enterAddress={onOpenAddress}
+          />
+        </>
+      ) : null}
+      {addressOpen ? (
+        <WelcomeAddressForm
+          label={copy.addressLabel}
+          connectLabel={copy.addressConnect}
+          invalidMessage={copy.addressInvalid}
+          initialValue={addressInitialValue}
+          onConnect={onConnectAddress}
+          onClose={onCloseAddress}
+        />
+      ) : null}
+    </>
+  );
+}

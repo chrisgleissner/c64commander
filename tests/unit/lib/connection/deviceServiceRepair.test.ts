@@ -57,6 +57,9 @@ vi.mock("@/lib/deviceInteraction/deviceInteractionManager", async (importOrigina
 
 import { readServiceState, repairServices, type RepairApi } from "@/lib/connection/deviceServiceRepair";
 import { savePersistConfigToFlash } from "@/lib/config/appSettings";
+import { deriveFtpContributorHealth } from "@/lib/diagnostics/healthModel";
+import { createActionContext } from "@/lib/tracing/actionTrace";
+import { getTraceEvents, recordFtpOperation, resetTraceSession } from "@/lib/tracing/traceSession";
 import {
   CONFIG_FLASH_SAVE_QUIET_MS,
   __resetConfigFlashPersistence,
@@ -132,6 +135,7 @@ const recordedCalls = () => [...hoisted.calls];
 const retryNow = { portCheckRetryDelayMs: 0, portCheckStartDelayMs: 0 };
 
 beforeEach(() => {
+  resetTraceSession();
   hoisted.everyCall.push(...hoisted.calls);
   hoisted.calls.length = 0;
   hoisted.writeOptions.length = 0;
@@ -150,6 +154,25 @@ afterAll(() => {
   for (const forbidden of FORBIDDEN_ITEMS) {
     expect(hoisted.everyCall.filter((call) => call.includes(forbidden))).toEqual([]);
   }
+});
+
+it("clears a failed FTP read in live health when setup verifies the repaired service", async () => {
+  const { api } = createFakeApi();
+  const scope = { deviceId: null, host: HOST };
+  recordFtpOperation(createActionContext("ftp.read", "user"), {
+    operation: "read",
+    hostname: HOST,
+    path: "/file.sid",
+    result: "failure",
+    error: new Error("connection refused"),
+  });
+  expect(deriveFtpContributorHealth(getTraceEvents(), scope).problemCount).toBe(1);
+
+  await expect(repairServices(api, { enable: ["ftp"], persist: true, ...retryNow })).resolves.toMatchObject({
+    ok: true,
+  });
+
+  expect(deriveFtpContributorHealth(getTraceEvents(), scope)).toMatchObject({ state: "Healthy", problemCount: 0 });
 });
 
 describe("repairServices", () => {

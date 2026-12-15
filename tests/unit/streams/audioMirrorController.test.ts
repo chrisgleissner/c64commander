@@ -14,6 +14,7 @@ import {
   type AudioMirrorSnapshot,
 } from "@/lib/streams/audioMirrorController";
 import type { StreamReceiver, StreamConnectionState } from "@/lib/streams/streamReceiver";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
 import type { NativeAudioSink } from "@/lib/streams/audioNativeSink";
 import {
@@ -380,6 +381,59 @@ describe("AudioMirrorController", () => {
     expect(startStream).not.toHaveBeenCalled();
     expect(stopStream).not.toHaveBeenCalled();
     expect(controller.getSnapshot().state).toBe("error");
+  });
+
+  it("tells connection help the audio stopped arriving only once no restart follows, and clears it on stop", async () => {
+    resetConnectionHelpStateForTests();
+    vi.useFakeTimers();
+    try {
+      const receiver = new FakeReceiver();
+      const controller = new AudioMirrorController({
+        createReceiver: () => receiver,
+        createPlayer: () => fakePlayer(true),
+        startStream: vi.fn(async () => ({ errors: [] })),
+        stopStream: vi.fn(async () => ({ errors: [] })),
+        onChange: vi.fn(),
+        onStreamLost: () => true,
+        networkBufferMs: 0,
+      });
+      await controller.start();
+      receiver.emitState("open");
+      await tickSeconds(10);
+      expect(getConnectionHelpState().streamStopped).toBe(false);
+
+      controller.abandonReconnect();
+      expect(getConnectionHelpState().streamStopped).toBe(true);
+
+      await controller.stop();
+      expect(getConnectionHelpState().streamStopped).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells connection help the audio stopped arriving when it goes silent with no restart", async () => {
+    resetConnectionHelpStateForTests();
+    vi.useFakeTimers();
+    try {
+      const receiver = new FakeReceiver();
+      const controller = new AudioMirrorController({
+        createReceiver: () => receiver,
+        createPlayer: () => fakePlayer(true),
+        startStream: vi.fn(async () => ({ errors: [] })),
+        stopStream: vi.fn(async () => ({ errors: [] })),
+        onChange: vi.fn(),
+        onStreamLost: () => false,
+        networkBufferMs: 0,
+      });
+      await controller.start();
+      receiver.emitState("open");
+      await tickSeconds(10);
+      expect(controller.getSnapshot().error).toBe("The audio stream stopped arriving.");
+      expect(getConnectionHelpState().streamStopped).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tells its owner how long the audio had been live when it went silent, and shows the reconnecting state", async () => {

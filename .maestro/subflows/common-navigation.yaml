@@ -10,10 +10,10 @@ tags:
     commands:
       - runFlow:
           when:
-            visible: "(Continue in Demo Mode|Try Demo Mode)"
+            visible: "(Continue in Demo Mode|Welcome to .*)"
           file: continue-demo.yaml
       - tapOn:
-          text: "(Continue in Demo Mode|Try Demo Mode)"
+          text: "Continue in Demo Mode"
           optional: true
       - runFlow: dismiss-tour.yaml
       - tapOn:

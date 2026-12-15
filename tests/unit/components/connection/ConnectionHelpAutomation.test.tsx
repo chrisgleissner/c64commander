@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   handleRepairAction: vi.fn(async () => undefined),
   api: { getDeviceHost: () => "c64u" },
   neverConnected: false,
+  welcomeActive: false,
   addLog: vi.fn(),
   toast: vi.fn(),
 }));
@@ -31,6 +32,7 @@ vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] }, facts: { attemptedHost: "c64u" } }),
 }));
 vi.mock("@/hooks/useSetupWatch", () => ({ useSetupWatch: mocks.useSetupWatch }));
+vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive }));
 vi.mock("@/lib/appMode/appModeStore", () => ({ useAppMode: () => mocks.appMode }));
 vi.mock("@/lib/c64api", () => ({ getC64API: () => mocks.api }));
 vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
@@ -54,6 +56,7 @@ describe("ConnectionHelpAutomation", () => {
     mocks.situation = "all-good";
     mocks.appMode = "full";
     mocks.neverConnected = false;
+    mocks.welcomeActive = false;
     mocks.addLog.mockClear();
     mocks.toast.mockClear();
     mocks.useSetupWatch.mockImplementation(() => false);
@@ -157,6 +160,25 @@ describe("ConnectionHelpAutomation", () => {
     rerender(<ConnectionHelpAutomation />);
 
     expect(mocks.openConnectionHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens no setup sheet over the welcome and does not open it once the welcome has ended", () => {
+    mocks.welcomeActive = true;
+    mocks.situation = "finish-setup";
+    const { rerender } = render(<ConnectionHelpAutomation />);
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
+
+    mocks.welcomeActive = false;
+    rerender(<ConnectionHelpAutomation />);
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
+  });
+
+  it("leaves the watching to the welcome while it is open", () => {
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    mocks.situation = "c64-not-answering";
+    mocks.welcomeActive = true;
+    render(<ConnectionHelpAutomation />);
+    expect(mocks.useSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
   });
 
   it("offers nothing in SID Player", () => {

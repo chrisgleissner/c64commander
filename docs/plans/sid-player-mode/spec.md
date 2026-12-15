@@ -31,7 +31,7 @@ Recorded by the delegated principal engineer. Each decision supersedes earlier t
 | ID | Question | Decision | Rationale for both audiences | Consequence | Spec IDs |
 | --- | --- | --- | --- | --- | --- |
 | D-01 | Bundle a replacement ROM set? | No. Nothing is bundled. ROMs come from the user's own files or own device, and the guide explains lawful sources. A free-form URL download is cut. | Retro fans already own ROMs or a device. Newcomers do not need ROMs, because most tunes play on the built-in minimal KERNAL. Bundling would need a licence review and a timing measurement for a small gain. | Skip plus import plus device read is the whole ROM story. | SPM-ROM-16, -22, -24, -25, -26 |
-| D-02 | How does a brand-new user with no device reach SID Player in the first minute? | Default variant: the existing bounded startup discovery runs (a probe window of about 3 s, then the one-time network scan). If it finds nothing and no device has ever connected, one dialog offers "Use SID Player" first. No question is asked before discovery. SID Player variant: no discovery and no question; it opens on Play. | A retro fan's device is found silently, so they are never asked anything. A newcomer gets one plain choice within seconds. Asking first would burden every device owner. The no-traffic rule binds SID Player, and the scan happens before SID Player exists. | First-run copy is plain (SPM-FRST-01). | SPM-FRST-01..03, SPM-START-01 |
+| D-02 | How does a brand-new user with no device reach SID Player in the first minute? | The default variant opens the welcome while discovery runs. Choose **Play C64 music on this phone or tablet**. A SID Player start-up opens on Play. | People can choose local music as soon as they reach the start choices. | Welcome and mode copy (SPM-TONE-02). | SPM-FRST-01..03, SPM-START-01 |
 | D-03 | Wording and tone | SID Player-only copy uses plain words (song, music, collection, this phone, C64 ROM files). It avoids REST, FTP, host, IP, PAL/NTSC, dB, chip numbers and KERNAL/BASIC as primary labels. Shared surfaces keep their current wording. Full App keeps precise terms. | Newcomers meet no jargon. Retro fans keep the terms they search for and that match the machine's own menus. | `SPM-TONE-01/02`; plain volume labels (`SPM-PLAY-09`). | SPM-TONE-01, SPM-TONE-02, SPM-PLAY-09, SPM-ROM-09/11 |
 | D-04 | Landing screen and tab set in SID Player | No Home. Play is the landing page. The tabs are Play, Settings, Docs (digits 1 to 3). Search and the listen tiles are composed into Play. | Play is the product for newcomers. A Home that repeats Play's content costs a tab and a press. Retro fans in Full App keep Home unchanged. | `/` redirects to `/play`; tour steps re-anchored. | SPM-NAV-01..04, SPM-HOME-01..04, SPM-TOUR-01, SPM-ED-03, SPM-FS-08 |
 | D-05 | Out-of-the-box listening without files | Play's empty state is "Start listening". Its primary action is "Get the free C64 music collection" (HVSC). The size is shown and Wi-Fi is recommended before the download starts; there is no automatic download. After it finishes, SID Radio is offered as "Play a station". Secondary actions are "Add your own SID files" and "Browse the online archive". Offline, the primary action is replaced by "Add your own SID files" with one line explaining that the collection needs internet. ROMs are never part of this flow. No music is bundled: the Demo Mode collection is generated filler, not music. | Newcomers own no SID files; HVSC and SID Radio are the instant path. Data use stays a choice. Retro fans already know HVSC and skip straight to their library. | `SPM-START-01..03` | SPM-START-01, SPM-START-02, SPM-START-03, SPM-HOME-03 |
@@ -42,7 +42,7 @@ Recorded by the delegated principal engineer. Each decision supersedes earlier t
 | D-10 | What is stored locally | App-private storage only: mode and full-screen settings, app settings, playlists, HVSC library and index, liked and recently played lists, SID Radio rankings, ROM images (never exported), saved devices, and device passwords (secure storage). The SID Radio similarity data ships inside the app. Network use: the HVSC mirror and the online archive configured in the variant endpoints, and the user's own device in Full App or through "Get ROMs from my Ultimate". | Both audiences can see exactly what stays on the phone; the guide states it. | `SPM-PRIV-02` | SPM-PRIV-02, SPM-ROM-03 |
 | D-11 | Remaining SHOULD and MAY items | Made binding: share target (SPM-ROM-20, phase 4c); the repeat notice after a ROM change (SPM-ROM-08); feeding the measured silent set into `romNeedFor` when it is exact (SPM-ROM-23); the SID Player launch smoke (SPM-TST-03); the handset device-read check (SPM-ROM-04). Deferred with a reason: character ROM (SPM-ROM-16), FTP or SMB (SPM-ROM-22), replacement ROMs (SPM-ROM-24), ROM export (SPM-ROM-25), the Home offline arrangement in SID Player (SPM-HOME-01). | No ambiguity is left for implementers. | Statuses updated in §10. | as listed |
 | D-12 | Digits past the visible tabs | The first press in a session shows "Pages are on keys 1 to 3"; later presses do nothing. | Keypad users learn the mapping once without being nagged. | SPM-NAV-03 | SPM-NAV-03, SPM-ED-03 |
-| D-13 | A retro fan whose device is off at first launch | They see the first-run dialog with "Retry connection" visible and the line "Is your C64 Ultimate switched on?". Choosing nothing keeps today's decline semantics. A later successful connection never shows the dialog again. | Device owners are not pushed into SID Player by a powered-off machine; newcomers lose nothing. | FRST-01 copy | SPM-FRST-01 |
+| D-13 | A retro fan whose device is off at first launch | Choose the device-owner path for connection steps, automatic checks, and **Try again**. | The person can finish setup while the app checks for their C64. | Welcome connection guidance. | SPM-FRST-01 |
 
 ## 1. Summary
 
@@ -848,23 +848,11 @@ Radio, resume, recently played) is composed into Play from the existing componen
 
 ### 5.11 First run
 
-#### SPM-FRST-01 Offer SID Player when no device is found
+#### SPM-FRST-01 Offer SID Player in the welcome
 
-- Requirement: In a variant whose start-up mode is `default`, when startup discovery ends without a device and
-  no saved device has ever connected (`lastSuccessfulConnectionAt` absent on all), the existing
-  `DemoModeInterstitial` MUST offer, in this order: "Use SID Player" (primary), "Try Demo Mode", "Retry
-  connection", with the copy of `SPM-TONE-02`. The host field and Save & retry MUST stay on non-compact
-  profiles only. Closing the dialog MUST keep today's decline semantics. No question is asked before
-  discovery (D-02).
-- Rationale: The person with no device should not be led into a simulated machine they do not own.
-- Files: `src/components/DemoModeInterstitial.tsx`, `src/lib/connection/demoOfferMemory.ts` (first-run
-  predicate).
-- Choke point: `DemoModeInterstitial`.
-- Tests: `tests/unit/components/DemoModeInterstitial.test.tsx` — "first run offers SID Player first", "a user
-  whose device connected before is not offered SID Player first"; `playwright/sidPlayerMode.spec.ts` —
-  "first run without a device offers SID Player".
-- Verification: unit, Playwright, handset in flight mode.
-- Status: Done. Evidence: DemoModeInterstitial.test.tsx, demoModeEntry.spec.ts; handset not run.
+- Requirement: A new default-mode install opens the welcome while it searches for a C64. The start choices give equal weight to connecting a device, playing C64 music locally, and exploring Demo Mode. Choosing local music opens Play in SID Player. The last screen leads straight to the tour. Skip opens Home offline.
+- Files: `src/components/welcome/WelcomeFlow.tsx`, `src/lib/welcome/welcomeActions.ts`, `src/lib/welcome/welcomeSession.ts`.
+- Tests: `tests/unit/lib/welcome/`, `playwright/welcomeFlow.spec.ts`.
 
 #### SPM-FRST-02 A SID Player start-up never asks
 
@@ -1835,16 +1823,9 @@ Current state that shapes it:
 
 #### SPM-TONE-02 First-run and mode copy
 
-- Requirement: The first-run dialog (`SPM-FRST-01`) MUST read: title "No C64 Ultimate found"; body "Use SID
-  Player to play C64 music on this phone. Is your C64 Ultimate switched on? Retry once it is. You can change
-  this later in Settings."; buttons "Use SID Player" (primary), "Try Demo Mode", "Retry connection". The compact
-  body is "Play C64 music on this phone, or retry." The mode sheet reads: title "SID Player"; body "Music on
-  this phone only. Your C64 Ultimate controls are hidden."; then the `DeviceLessChoices` buttons.
-- Files: `src/lib/appMode/copy.ts`, `DemoModeInterstitial.tsx`, `ModeSheet.tsx`.
-- Tests: `tests/unit/lib/appMode/copy.test.ts` — "the compact first-run body fits two lines at the compact
-  profile".
-- Verification: unit, Playwright compact. Phase 3.
-- Status: Not started. Evidence: —
+- Requirement: The welcome labels the local music choice **Play C64 music on this phone** or **Play C64 music on this phone or tablet**, with **No C64 needed**. The mode sheet reads **SID Player** with **Music on this phone only. Your C64 Ultimate controls are hidden.**, followed by the mode choices.
+- Files: `src/lib/welcome/welcomeCopy.ts`, `src/lib/appMode/copy.ts`, `ModeSheet.tsx`.
+- Tests: `playwright/welcomeFlow.spec.ts`, `tests/unit/lib/welcome/`, `tests/unit/lib/appMode/copy.test.ts`.
 
 #### SPM-PLAY-09 Plain volume labels in SID Player
 
@@ -2026,7 +2007,7 @@ Current state that shapes it:
 | 0 | Headroom extractions, no behavior change | SPM-ARCH-05 | existing suites | unit | 0 net / 0 |
 | 1 | Store, surface map, variant field, flag `requires_device`, discovery guard, traffic gate, health label | SPM-ARCH-01..03, SPM-VAR-01..02, SPM-SET-03, SPM-MODE-01..02, SPM-NET-02..03, SPM-ERR-02, SPM-FRST-02..03 | appModeStore, surfaces, connectionManager.sidPlayer, deviceTrafficGate, featureFlags.sidPlayer, generateVariant | unit | 450 / 700 |
 | 2 | Navigation, Home, Settings, Quick menu, search, tour, guide gating | SPM-NAV-01..04, SPM-HOME-01..04, SPM-SET-01..02, SPM-QM-01, SPM-SRCH-01, SPM-TOUR-01, SPM-DOC-01, SPM-ERR-03..04 | tabRoutes, swipeNavigationModel, CollapsibleSection, PlayFilesPage.sidPlayer, ConnectC64Card, KeypadQuickMenu, sidPlayerSearch, steps, chapters | unit, Playwright | 350 / 600 |
-| 3 | Switch UX and first run | SPM-ARCH-06, SPM-SWT-01..03, SPM-FRST-01, SPM-MODE-04 | DeviceLessChoices, appModeTransitions, DemoModeInterstitial, keypadOnlyNavigation addition | unit, Playwright, handset | 300 / 400 |
+| 3 | Switch UX and first run | SPM-ARCH-06, SPM-SWT-01..03, SPM-FRST-01, SPM-MODE-04 | DeviceLessChoices, appModeTransitions, WelcomeFlow, welcomeFlow.spec.ts | unit, Playwright, handset | 300 / 400 |
 | 3a | First minute and tone | SPM-START-01..02, SPM-TONE-01..02 | PlayFilesPage.sidPlayer, HvscPreparationSheet, copy | unit, Playwright, handset | 150 / 200 |
 | 3b | Full-screen player | SPM-FS-01..11 | appModeStore, chromeVisibility, AppBar, TabBar, navigateBack, resolveGuidanceLabels, KeypadQuickMenu, sidPlayerFullScreen.spec | unit, Playwright (compact and medium), handset | 220 / 350 |
 | 4 | Playback and notice policy | SPM-PLAY-01..03, SPM-PLAY-06..09, SPM-ERR-01, SPM-A11Y-03 | playbackEngineRouting, PlayFilesPage.sidPlayer, uiErrors.sidPlayer, playlistRowSubtitle | unit, Playwright, handset | 120 / 250 |
@@ -2088,7 +2069,7 @@ real panel, audio on the phone in SID Player, and absence of device traffic on a
 | SPM-SWT-01 | Entry points | Done | sidPlayerMode.spec.ts, SettingsPage.test.tsx, KeypadQuickMenu.test.tsx | — |
 | SPM-SWT-02 | Transitions and confirmation | Done | ModeDialogs.test.tsx, DeviceLessChoices.test.tsx | — |
 | SPM-SWT-03 | Copy follows the rules | Done | copy.test.ts | — |
-| SPM-FRST-01 | Offer SID Player when no device is found | Done | DemoModeInterstitial.test.tsx, demoModeEntry.spec.ts | — |
+| SPM-FRST-01 | Offer SID Player in the welcome | Done | welcomeActions.test.ts, welcomeFlow.spec.ts | — |
 | SPM-FRST-02 | A SID Player start-up never asks | Done | startForStartupMode.test.ts, appModeStartup.spec.ts | — |
 | SPM-FRST-03 | A Demo start-up skips discovery | Done | startForStartupMode.test.ts | — |
 | SPM-VAR-01 | Variant field runtime.startup_mode | Done | generateVariant.test.ts | — |

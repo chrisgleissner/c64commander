@@ -1,0 +1,265 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { WelcomeChooseStep } from "@/components/welcome/WelcomeChooseStep";
+import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
+import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
+import { WelcomePanel } from "@/components/welcome/WelcomePanel";
+import { variant } from "@/generated/variant";
+import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
+import { useConnectionProbeState } from "@/hooks/useConnectionState";
+import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
+import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
+import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
+import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
+import { getConfiguredHost, saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
+import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
+import { appDeviceName } from "@/lib/docs/deviceNames";
+import { addErrorLog } from "@/lib/logging";
+import { chooseDemo, chooseSidPlayer, finishWelcome, leaveWelcome, undoChoice } from "@/lib/welcome/welcomeActions";
+import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
+import {
+  deviceNameOf,
+  findWelcomeDeviceForHost,
+  supportsLiveView,
+  type WelcomeFoundDevice,
+} from "@/lib/welcome/welcomeDevice";
+import {
+  WELCOME_STEP_COUNT,
+  backActionOf,
+  choiceOfStep,
+  resolveStep,
+  stepBefore,
+  stepForChoice,
+  stepNumber,
+  type WelcomeStep,
+} from "@/lib/welcome/welcomeFlow";
+import { recordWelcomeChoice } from "@/lib/welcome/welcomeSession";
+import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
+
+const PLAY_PATH = "/play";
+const HOME_PATH = "/";
+
+/** The first-run welcome: a greeting, one question, and the screen for the answer, before the tour. */
+export default function WelcomeFlow() {
+  const navigate = useNavigate();
+  const connection = useConnectionProbeState();
+  const copy = useMemo(() => welcomeCopy(variant.appId, variant.displayName), []);
+  const [step, setStep] = useState<WelcomeStep>("intro");
+  const [selected, setSelected] = useState<WelcomeChoice | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const applying = useRef(false);
+  const triedByName = useRef(new Set<string>());
+
+  const shown = resolveStep(step, connection.state === "REAL_CONNECTED");
+  const { devices, searching } = useWelcomeFoundDevices();
+  const check = useWelcomeConnectCheck();
+  const choosingDevice = shown === "connect" && devices.length > 0;
+  const configuredHost = getConfiguredHost();
+  useWelcomeConnectWatch(shown === "connect" && !choosingDevice, configuredHost);
+
+  const goToConnect = useCallback(() => {
+    recordWelcomeChoice("c64");
+    setSelected("c64");
+    setStep("connect");
+  }, []);
+  const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(
+    useCallback(() => {
+      acknowledgeDeviceDiscoveryResults();
+      if (step === "choose") goToConnect();
+    }, [goToConnect, step]),
+  );
+
+  useEffect(() => {
+    if (!choosingDevice || addressOpen || busyCandidateId !== null) return;
+    const match = findWelcomeDeviceForHost(devices, configuredHost);
+    if (!match || triedByName.current.has(match.id)) return;
+    triedByName.current.add(match.id);
+    void connectCandidate(match);
+  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices]);
+
+  const useFoundDevice = (device: WelcomeFoundDevice, password?: string) => {
+    if (device.candidate === null) {
+      goToConnect();
+      return;
+    }
+    void connectCandidate(device.candidate, password);
+  };
+
+  const choose = async (choice: WelcomeChoice) => {
+    if (applying.current) return;
+    applying.current = true;
+    setSelected(choice);
+    try {
+      if (choice === "c64") goToConnect();
+      else if (choice === "sid-player") {
+        await chooseSidPlayer();
+        navigate(PLAY_PATH);
+        setStep(stepForChoice(choice));
+      } else {
+        await chooseDemo();
+        setStep(stepForChoice(choice));
+      }
+    } catch (error) {
+      addErrorLog("Welcome could not apply the start choice", {
+        choice,
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    } finally {
+      applying.current = false;
+    }
+  };
+
+  const goBack = async () => {
+    if (step === "intro" || applying.current) return;
+    const leaving = choiceOfStep(shown);
+    setAddressOpen(false);
+    setStep(stepBefore(step));
+    applying.current = true;
+    try {
+      await undoChoice(leaving);
+      if (leaving === "sid-player") navigate(HOME_PATH);
+    } catch (error) {
+      addErrorLog("Welcome could not undo the start choice", {
+        choice: leaving,
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    } finally {
+      applying.current = false;
+    }
+  };
+
+  const connectAddress = (input: string) => {
+    acknowledgeDeviceDiscoveryResults();
+    void check.run(() => saveConfiguredHostAndRetry(input, getConfiguredHost(), { trigger: "manual" }));
+  };
+
+  const onSkip = () => {
+    if (applying.current) return;
+    applying.current = true;
+    void leaveWelcome().catch((error: unknown) => {
+      addErrorLog("Welcome could not switch to offline mode", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    });
+    navigate(HOME_PATH, { replace: true });
+  };
+
+  const phone = appDeviceName(variant.appId);
+  const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
+  const openAddress = () => setAddressOpen(true);
+  const onPrimary = () => {
+    if (shown === "intro") setStep("choose");
+    else if (shown === "choose") {
+      if (selected) void choose(selected);
+    } else if (choosingDevice) openAddress();
+    else if (shown === "connect") void check.tryAgain();
+    else finishWelcome();
+  };
+
+  const title =
+    shown === "intro"
+      ? copy.intro.title
+      : shown === "choose"
+        ? copy.choose.title
+        : shown === "connect"
+          ? copy.connect.title
+          : shown === "connected"
+            ? copy.connected.title(deviceNameOf(info))
+            : shown === "sid-player"
+              ? copy.sidPlayer.title
+              : copy.demo.title;
+
+  return (
+    <WelcomePanel
+      step={shown}
+      title={title}
+      stepNumber={stepNumber(shown)}
+      stepCount={WELCOME_STEP_COUNT}
+      backAction={backActionOf(shown)}
+      onEscape={() => void goBack()}
+      footerStatus={
+        shown === "connect" && !choosingDevice ? (
+          <div role="status" data-testid="welcome-connect-status">
+            {check.phase !== "idle" ? (
+              <p className="rounded-md bg-muted px-2 py-1 text-sm" data-testid="welcome-connect-result">
+                {check.phase === "checking" ? copy.connect.checking : copy.connect.stillNoAnswer}
+              </p>
+            ) : null}
+          </div>
+        ) : null
+      }
+      footer={{
+        onSkip,
+        onBack: () => void goBack(),
+        backDisabled: shown === "intro",
+        primaryLabel:
+          shown === "connect" ? (choosingDevice ? copy.connect.enterAddress : copy.connect.retry) : copy.footer.next,
+        primaryVariant: choosingDevice ? "outline" : "default",
+        onPrimary,
+        primaryDisabled: (shown === "choose" && selected === null) || (choosingDevice && addressOpen),
+      }}
+    >
+      {shown === "intro" ? (
+        <div className="flex flex-col items-center gap-4 py-4 text-center">
+          <img src={variant.assets.public.homeLogoPng} alt="" className="h-auto w-32 max-w-full" />
+          <p className="max-w-xs text-base" data-guided-type="body" data-testid="welcome-intro-body">
+            {copy.intro.body}
+          </p>
+        </div>
+      ) : null}
+      {shown === "choose" ? (
+        <WelcomeChooseStep
+          copy={copy.choose}
+          selected={selected}
+          searching={searching}
+          found={devices}
+          busyDeviceId={busyCandidateId}
+          onChoose={(choice) => void choose(choice)}
+          onUseFound={useFoundDevice}
+        />
+      ) : null}
+      {shown === "connect" ? (
+        <WelcomeConnectStep
+          copy={copy.connect}
+          foundCopy={copy.choose.found}
+          found={devices}
+          busyDeviceId={busyCandidateId}
+          addressOpen={addressOpen}
+          addressInitialValue={getConfiguredHost()}
+          onOpenAddress={openAddress}
+          onCloseAddress={() => setAddressOpen(false)}
+          onConnectAddress={connectAddress}
+          onUseFound={useFoundDevice}
+        />
+      ) : null}
+      {shown === "connected" ? (
+        <WelcomeConnectedStep
+          body={copy.connected.body}
+          liveViewHeading={copy.connected.liveViewHeading}
+          liveViewRequirements={supportsLiveView(info) ? liveViewRequirements(phone) : []}
+        />
+      ) : null}
+      {shown === "sid-player" ? (
+        <p className="text-base" data-guided-type="body" data-testid="welcome-sid-player-body">
+          {copy.sidPlayer.body}
+        </p>
+      ) : null}
+      {shown === "demo" ? (
+        <p className="text-base" data-guided-type="body" data-testid="welcome-demo-body">
+          {copy.demo.body}
+        </p>
+      ) : null}
+    </WelcomePanel>
+  );
+}

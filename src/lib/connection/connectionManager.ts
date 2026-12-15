@@ -90,6 +90,7 @@ import {
 } from "@/lib/connection/offlineStartup";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
+import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
 import { isNativePlatform } from "@/lib/native/platform";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
@@ -924,6 +925,10 @@ const transitionToDemoActive = async (
     await transitionToOfflineNoDemo(trigger);
     return;
   }
+  if (isWelcomeActive() && !options.bypassStickyRealDeviceLock) {
+    await transitionToOfflineNoDemo(trigger);
+    return;
+  }
   if (demoModeDeclinedByUser) {
     addLog("info", "Demo Mode was declined, or is known to a user of a real device; staying offline", { trigger });
     await transitionToOfflineNoDemo(trigger);
@@ -1375,8 +1380,9 @@ export async function initializeConnectionManager() {
   const restored = restoreDemoModeSessionFlags();
   demoInterstitialShownThisSession = restored.interstitialShown;
   demoModePinnedByUser = restored.pinned;
-  // Somebody who has seen the offer and has used a real device is most likely just away from it: no offer unasked.
-  demoModeDeclinedByUser = restored.declined || (!restored.chosen && isAwayFromKnownDevice());
+  // Keep the owner's welcome choice even if they tried Demo Mode before choosing to connect.
+  demoModeDeclinedByUser =
+    restored.declined || welcomeChoiceWithholdsDemoOffer() || (!restored.chosen && isAwayFromKnownDevice());
   stickyRealDeviceLock = false;
   setSnapshot({
     state: "UNKNOWN",

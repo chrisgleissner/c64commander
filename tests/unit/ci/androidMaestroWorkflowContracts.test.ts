@@ -14,6 +14,21 @@ describe("Android Maestro workflow contracts", () => {
     expect(flow).not.toContain('point: "8%,95%"');
   });
 
+  it("answers the first-run welcome by choosing the simulated C64, and dismisses the tour by its own id", () => {
+    const launch = readRepoFile(".maestro", "subflows", "launch-and-wait.yaml");
+    const continueDemo = readRepoFile(".maestro", "subflows", "continue-demo.yaml");
+    const dismissTour = readRepoFile(".maestro", "subflows", "dismiss-tour.yaml");
+
+    expect(launch).toContain('visible: "(Continue in Demo Mode|Welcome to .*)"');
+    expect(launch).toContain("file: continue-demo.yaml");
+    expect(continueDemo).toContain('visible: "Welcome to .*"');
+    expect(continueDemo).toContain('tapOn: "Look around with a simulated C64.*"');
+    expect(continueDemo).not.toContain('"Skip"');
+    expect(dismissTour).toContain('id: "tour-skip"');
+    expect(dismissTour).not.toContain('text: "Skip"');
+    for (const flow of [launch, continueDemo]) expect(flow).not.toContain("Try Demo Mode");
+  });
+
   it("opens the play tab through app selectors instead of bottom-edge coordinates", () => {
     const flow = readRepoFile(".maestro", "perf-hvsc-baseline.yaml");
     expect(flow).toContain('visible: "Status: Ready"');

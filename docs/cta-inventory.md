@@ -1033,16 +1033,11 @@ comes back, so the only decisions left are to continue or to try again. The rout
 real hardware also stays in **Settings → Device → Connection**.
 
 **Mode dialogs** (`mode-dialog-*`, `mode-sheet`; one host, opened from Settings, the Quick menu, Home's
-connect card, the first-run offer and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —
+connect card and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —
 confirm `mode-dialog-enter-confirm`, cancel `mode-dialog-cancel`; Leave confirmation (`mode-dialog-leave`) —
 `mode-dialog-leave-full-app`, `mode-dialog-leave-demo-mode`, `mode-dialog-cancel`; mode sheet
 (`mode-sheet`, opened by tapping the SID Player badge) — the three `device-less-choice-*` buttons and
 Diagnostics (`mode-sheet-diagnostics`). Back and the left soft key cancel. Not yet verified on hardware.
-
-In the first-run case (no device has ever connected) the Demo Mode dialog reads "No C64 Ultimate found" and
-leads with Use SID Player (`demo-interstitial-use-sid-player`), then Try Demo Mode
-(`demo-interstitial-continue`) and Retry connection (`demo-interstitial-retry`); on the compact profile the
-hostname field and Save & retry are not shown (`SPM-FRST-01`).
 
 **Automatic device discovery dialog** (`startup-discovered-device-*`, shown after
 startup/resume discovery completes while no configured device is reachable):
@@ -1683,13 +1678,15 @@ Placements, with `<prefix>`:
 - `startup` — inside **No C64 found** (`DeviceDiscoveryInterstitial`), below the
   address field; Enter address focuses that field, and Try again tries the typed
   address when there is one
-- `demo-interstitial` — inside the first-run dialog (`DemoModeInterstitial`); the card
-  leaves out Try again, because the dialog's own Retry connection does the same
+- `welcome` — inline on the Connect your C64 step of the first-run welcome; it omits
+  Try again because the step has its own check action
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
   the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
   in place of that card's general advice
-- `live-view` — inside the Live View card when a stream could not start
-  (`live-view-connection-help-primary` only)
+- `live-view` — inside the Live View card when a stream could not start or stopped
+  arriving (`live-view-connection-help-primary` only; none when the firmware lacks
+  streaming). Below it, `live-view-requirements` is a static "What Live View needs"
+  list with no controls
 - `diagnostics` — at the top of Diagnostics (§5.2), only while the connection has a
   problem, in the compact size of the Diagnostics panels; wrapper `diagnostics-connection-help`
 - no prefix — inside the connection help sheet below
@@ -1698,6 +1695,25 @@ Placements, with `<prefix>`:
 one app-level sheet that every "Show me how" opens. It holds the unprefixed card. The
 app opens it by itself once per C64 and session to offer setup after the first
 connection.
+
+**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for eligible new
+installs. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
+`welcome-back`, `welcome-next` — each at least 44 px. On Connect your C64, the primary button reads Try again while
+the app is looking for a device and Enter address while a found device awaits
+selection. The header's `welcome-progress` reports the current step. On the
+choices step, three equal cards are buttons —
+`welcome-choice-c64`, `welcome-choice-sid-player`, `welcome-choice-demo` — each with a
+title and one explanatory line. A background search may add `welcome-searching`, then a
+found-device card with a wrapped name and a Use it button
+(`welcome-use-discovered-device-<id>`); a password-protected device also exposes
+`welcome-found-password-<id>` before Use it. On Connect your C64, connection help uses
+the shared card controls with the `welcome` prefix. Enter address opens the inline
+`welcome-address-form`, containing `welcome-address-input` and Connect button
+`welcome-address-connect`; a rejected value adds the `welcome-address-error` message.
+Status, body copy and Live View requirements are informational, not controls. When the
+C64 answers, the overlay advances to Connected, then Next hands over to the tour. Skip
+ends the welcome and leaves the app offline; it does not enter Demo Mode or start the
+tour. Back behavior is defined by the current step.
 
 **Other entries into connection help**
 

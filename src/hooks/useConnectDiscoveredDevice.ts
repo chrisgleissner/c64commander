@@ -1,0 +1,72 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useCallback, useState } from "react";
+import { toast } from "@/hooks/use-toast";
+import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
+import { persistDiscoveredDevice, resolveDiscoveredCandidateIdentity } from "@/lib/deviceDiscovery/discoveryManager";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { setPasswordForDevice } from "@/lib/secureStorage";
+import { reportUserError } from "@/lib/uiErrors";
+
+const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: string | null } =>
+  typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
+
+/**
+ * Connects to a device the search found: saves it, stores its password when one was given, switches to it and
+ * checks that it answers. The startup picker and the welcome both use it, so "Use" means the same in both.
+ */
+export function useConnectDiscoveredDevice(onConnected: () => void) {
+  const switchSavedDevice = useSavedDeviceSwitching();
+  const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
+
+  const connectCandidate = useCallback(
+    async (candidate: DeviceDiscoveryCandidate, password?: string): Promise<boolean> => {
+      setBusyCandidateId(candidate.id);
+      try {
+        // HARD12-003: persist without selecting, then store the password (a native
+        // keystore write that can throw) BEFORE switching. switchSavedDevice selects
+        // and verifies the device anyway, so a keystore failure here cannot strand a
+        // half-selected device — the user stays on their current device.
+        const persisted = persistDiscoveredDevice(await resolveDiscoveredCandidateIdentity(candidate, password), {
+          select: false,
+          passwordPresent: Boolean(password),
+        });
+        if (password) {
+          await setPasswordForDevice(persisted.deviceId, password);
+        }
+        const verification = await switchSavedDevice(persisted.deviceId);
+        if (isSupersededSavedDeviceSwitch(verification)) return false;
+        if (isOfflineSwitchResult(verification)) {
+          throw new Error(
+            verification.error ??
+              `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
+          );
+        }
+        toast({ title: "Discovered device selected" });
+        onConnected();
+        return true;
+      } catch (error) {
+        reportUserError({
+          operation: "DEVICE_DISCOVERY_SELECT",
+          title: "Unable to select discovered device",
+          description: (error as Error).message,
+          error,
+          deviceHost: candidate.address,
+        });
+        return false;
+      } finally {
+        setBusyCandidateId(null);
+      }
+    },
+    [onConnected, switchSavedDevice],
+  );
+
+  return { busyCandidateId, connectCandidate };
+}

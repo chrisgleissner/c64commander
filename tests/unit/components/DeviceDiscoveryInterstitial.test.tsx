@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { beginWelcomeIfDue, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { MemoryRouter } from "react-router-dom";
 import { clearLogs, getLogs } from "@/lib/logging";
 import type { DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
@@ -187,6 +188,20 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(screen.queryByText("No C64 found")).toBeNull();
     } finally {
       saveStartupModeByUser("default");
+    }
+  });
+
+  it("raises no picker and no manual address prompt while the welcome is open, with results waiting or none", () => {
+    beginWelcomeIfDue();
+    try {
+      renderDialog();
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+
+      discoveryState = { ...discoveryState, candidates: [] };
+      renderDialog();
+      expect(screen.queryByText("No C64 found")).toBeNull();
+    } finally {
+      resetWelcomeSessionForTests();
     }
   });
 
@@ -798,6 +813,19 @@ describe("DeviceDiscoveryInterstitial", () => {
       fireEvent.click(action);
 
       expect(getConnectionHelpSheet()).toEqual({ open: true, situation: "first-setup", fallback: null });
+    });
+
+    it("shows no setup hint while the welcome is open", async () => {
+      beginWelcomeIfDue();
+      try {
+        scanning();
+        renderDialog();
+        await flushLazyConnectionHelp();
+
+        expect(screen.queryByTestId("connection-help-setup-hint-panel")).toBeNull();
+      } finally {
+        resetWelcomeSessionForTests();
+      }
     });
 
     it("shows no setup hint to someone whose C64 has connected before", async () => {

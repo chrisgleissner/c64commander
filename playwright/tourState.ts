@@ -21,3 +21,8 @@ export const TOUR_TAKEN_STATE = JSON.stringify({
   lastStepId: null,
   deviceStepsPending: false,
 });
+
+export const WELCOME_STATE_KEY = "c64u_welcome_state:v1";
+
+/** The first-run welcome, recorded as already answered, so it does not cover a spec's own first load. */
+export const WELCOME_DONE_STATE = JSON.stringify({ completedAt: 1735689600000, skippedAt: null, choice: null });

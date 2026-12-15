@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { resolveAppBarHeightPx } from "@/components/ui/interstitialStyles";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
 import { openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
@@ -22,8 +23,10 @@ export function FirstLaunchSetupHint() {
   const discovery = useDeviceDiscovery();
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
+  const welcomeActive = useWelcomeActive();
   const visible =
     !sidPlayer &&
+    !welcomeActive &&
     discovery.phase === "scanning" &&
     isAutomaticDiscoveryTrigger(discovery.trigger) &&
     (connection.state === "UNKNOWN" || connection.state === "DISCOVERING" || connection.state === "OFFLINE_NO_DEMO") &&

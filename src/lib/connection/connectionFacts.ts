@@ -52,6 +52,7 @@ export const streamStartOutcomeFromError = (error: unknown): StreamStartOutcome 
   ) {
     return "no-cable";
   }
+  if (isMissingRouteError(error)) return "needs-firmware";
   return "other";
 };
 
@@ -80,6 +81,7 @@ export type ConnectionFactInputs = {
   consent?: RepairConsent;
   featureNeeds?: ConnectionFacts["featureNeeds"];
   streamStartError?: unknown;
+  streamStopped?: boolean;
 };
 
 const withDefined = (facts: ConnectionFacts): ConnectionFacts =>
@@ -106,6 +108,7 @@ export const buildConnectionFacts = (inputs: ConnectionFactInputs): ConnectionFa
     featureNeeds: inputs.featureNeeds,
     streamStart:
       inputs.streamStartError === undefined ? undefined : streamStartOutcomeFromError(inputs.streamStartError),
+    streamStopped: inputs.streamStopped || undefined,
   });
 };
 

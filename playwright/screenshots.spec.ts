@@ -28,6 +28,7 @@ import { variant } from "../src/generated/variant";
 // Load full YAML config for tests
 import "../tests/mocks/setupMockConfigForTests";
 import { seedUiMocks } from "./uiMocks";
+import { TOUR_STATE_KEY, WELCOME_STATE_KEY } from "./tourState";
 import { installAudioFxMock, installLiveViewAudioStub, startPhoneSoundAndOpenPlay } from "./audioFxMock";
 import { seedFtpConfig, startFtpTestServers } from "./ftpTestUtils";
 import {
@@ -4412,6 +4413,59 @@ test.describe("App screenshots", () => {
   });
 
   test(
+    "capture first-run welcome screenshots",
+    { tag: "@screenshots" },
+    async ({ page }: { page: Page }, testInfo: TestInfo) => {
+      allowWarnings(testInfo, "Expected probe failures during the offline welcome.");
+      await page.addInitScript(
+        ({ welcomeStateKey, tourStateKey, compactOverride, currentDeviceHostKey }) => {
+          localStorage.removeItem(welcomeStateKey);
+          localStorage.removeItem(tourStateKey);
+          localStorage.setItem("c64u_e2e_first_launch", "1");
+          localStorage.setItem("c64u_startup_discovery_window_ms", "600");
+          localStorage.setItem("c64u_device_host", "127.0.0.1:1");
+          localStorage.setItem(currentDeviceHostKey, "127.0.0.1:1");
+          localStorage.setItem("c64u_display_profile_override", compactOverride);
+          (window as Window & { __c64uMockDeviceDiscovery?: unknown }).__c64uMockDeviceDiscovery = {
+            supported: true,
+            scannedHosts: 254,
+            elapsedMs: 120,
+            unsupported: false,
+            candidates: [],
+          };
+        },
+        {
+          welcomeStateKey: WELCOME_STATE_KEY,
+          tourStateKey: TOUR_STATE_KEY,
+          compactOverride: DISPLAY_PROFILE_VIEWPORTS.compact.override,
+          currentDeviceHostKey: CURRENT_DEVICE_HOST_KEY,
+        },
+      );
+
+      server.setReachable(false);
+      try {
+        await page.setViewportSize(DISPLAY_PROFILE_VIEWPORTS.compact.viewport);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        const welcome = page.getByTestId("welcome-overlay");
+        await expect(welcome).toBeVisible({ timeout: 30_000 });
+        await expect(welcome).toHaveAttribute("data-welcome-step", "intro");
+        await captureScreenshot(page, testInfo, "launch/welcome/01-intro.png", { locator: welcome });
+
+        await page.getByTestId("welcome-next").click();
+        await expect(welcome).toHaveAttribute("data-welcome-step", "choose");
+        await expect(page.getByTestId("welcome-searching")).toHaveCount(0);
+        await captureScreenshot(page, testInfo, "launch/welcome/02-choices.png", { locator: welcome });
+
+        await page.getByTestId("welcome-choice-c64").click();
+        await expect(page.getByTestId("welcome-connection-help-card")).toBeVisible();
+        await captureScreenshot(page, testInfo, "launch/welcome/03-connect.png", { locator: welcome });
+      } finally {
+        server.setReachable(true);
+      }
+    },
+  );
+
+  test(
     "capture demo mode interstitial screenshot",
     { tag: "@screenshots" },
     async ({ page }: { page: Page }, testInfo: TestInfo) => {
@@ -4438,10 +4492,10 @@ test.describe("App screenshots", () => {
       );
 
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      const dialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+      const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
       await expect(dialog).toBeVisible({ timeout: 10000 });
       await captureScreenshot(page, testInfo, "home/03-demo-mode-interstitial.png");
-      await dialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+      await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
       await expect(dialog).toBeHidden();
     },
   );
@@ -4551,9 +4605,9 @@ test.describe("App screenshots", () => {
       );
 
       await page.goto("/play", { waitUntil: "domcontentloaded" });
-      const demoDialog = page.getByRole("dialog", { name: /Demo Mode|No C64 Ultimate found/ });
+      const demoDialog = page.getByRole("dialog", { name: /Demo Mode/ });
       if (await demoDialog.isVisible()) {
-        await demoDialog.getByRole("button", { name: /Continue in Demo Mode|Try Demo Mode/ }).click();
+        await demoDialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
         await expect(demoDialog).toHaveCount(0);
       }
       await waitForDemoBadge(page);

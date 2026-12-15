@@ -35,7 +35,7 @@ import { videoStandardForHeight, type VideoStandard } from "./vicDecode";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
 import { StreamArrivalWatchdog } from "./streamArrivalWatchdog";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
-import { recordStreamStartResult } from "@/lib/connection/connectionHelpState";
+import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/connectionHelpState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 
 export type VideoMirrorState = "off" | "connecting" | "live" | "error";
@@ -274,6 +274,12 @@ export class VideoMirrorController {
 
   private update(patch: Partial<VideoMirrorSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
+    if (patch.state !== undefined || patch.error !== undefined) {
+      recordStreamStopped(
+        "video",
+        this.snapshot.state === "error" && this.snapshot.error === VIDEO_STOPPED_ARRIVING_MESSAGE,
+      );
+    }
     // Always keep getSnapshot() current (above); throttle only the React BROADCAST. State/error
     // transitions emit immediately; per-frame health/fps updates coalesce to ~10 Hz. Stats reads
     // live via the session tick, so it does not lose freshness.
@@ -490,7 +496,7 @@ export class VideoMirrorController {
       await this.stop();
       this.update({
         state: "error",
-        error: socketOpen ? describeStreamStartFailure(error, "video") : describeReceiverOpenFailure(error, "video"),
+        error: socketOpen ? describeStreamStartFailure(error, "video") : describeReceiverOpenFailure("video"),
       });
     }
   }

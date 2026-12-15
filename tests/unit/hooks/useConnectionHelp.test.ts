@@ -14,6 +14,7 @@ import {
   recordNetworkServices,
   recordProbeOutcome,
   recordStreamStartResult,
+  recordStreamStopped,
   resetConnectionHelpStateForTests,
 } from "@/lib/connection/connectionHelpState";
 
@@ -86,6 +87,25 @@ describe("deriveConnectionHelp", () => {
       derive({ connectionHelp: getConnectionHelpState(), connection, options: { includeStreamStart: true } }).diagnosis
         .id,
     ).toBe("live-view-needs-cable");
+  });
+
+  it("reads a stream that stopped arriving only when asked to", () => {
+    recordStreamStopped("audio", true);
+    const connection = { state: "REAL_CONNECTED" as const, deviceInfo: { product: "C64 Ultimate" } as never };
+    expect(derive({ connectionHelp: getConnectionHelpState(), connection }).diagnosis.id).toBe("all-good");
+    expect(
+      derive({ connectionHelp: getConnectionHelpState(), connection, options: { includeStreamStart: true } }).diagnosis
+        .id,
+    ).toBe("live-view-stream-stopped");
+  });
+
+  it("diagnoses a stream start refused by a firmware without the route", () => {
+    recordStreamStartResult("video", Object.assign(new Error("HTTP 404"), { c64uHttpStatus: 404 }));
+    const connection = { state: "REAL_CONNECTED" as const, deviceInfo: { product: "C64 Ultimate" } as never };
+    expect(
+      derive({ connectionHelp: getConnectionHelpState(), connection, options: { includeStreamStart: true } }).diagnosis
+        .id,
+    ).toBe("live-view-needs-firmware");
   });
 
   it("knows a saved device that answered before", () => {

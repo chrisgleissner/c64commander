@@ -48,6 +48,7 @@ import { SearchKeyListener } from "@/components/search/SearchKeyListener";
 import { T9FieldListener } from "@/components/input/T9FieldListener";
 import { SearchOverlayHost } from "@/components/search/SearchOverlayHost";
 import { TourHost } from "@/components/tour/TourHost";
+import { WelcomeHost } from "@/components/welcome/WelcomeHost";
 import { NotificationPermissionMoment } from "@/components/NotificationPermissionMoment";
 import { requestDiagnosticsOpen } from "@/lib/diagnostics/diagnosticsOverlay";
 import { requestQuickMenuOpen } from "@/lib/input/keypadCommands";
@@ -368,6 +369,7 @@ const AppRoutes = () => {
             <SearchKeyListener />
             <T9FieldListener />
             <SearchOverlayHost />
+            <WelcomeHost />
             <TourHost />
             <ModeDialogs />
             <NotificationPermissionMoment />

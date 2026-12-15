@@ -88,6 +88,24 @@ const ROWS: Row[] = [
     "live-view-phone-unreachable",
     [],
   ],
+  [
+    "18a stream start refused by a firmware without the route",
+    { restOutcome: "ok", streamStart: "needs-firmware", deviceFamily: "c64u" },
+    "live-view-needs-firmware",
+    [],
+  ],
+  [
+    "18b stream stopped arriving",
+    { restOutcome: "ok", streamStopped: true, deviceFamily: "c64u" },
+    "live-view-stream-stopped",
+    [],
+  ],
+  [
+    "18c a refused start explains more than a later stop",
+    { restOutcome: "ok", streamStart: "no-cable", streamStopped: true },
+    "live-view-needs-cable",
+    [],
+  ],
   ["19 stream no cable on u2", { restOutcome: "ok", streamStart: "no-cable", deviceFamily: "u2" }, "all-good", []],
   ["21 everything fine", { restOutcome: "ok" }, "all-good", []],
 ];
@@ -149,6 +167,25 @@ const ADDED_ROWS: Row[] = [
   [
     "A13 stream phone unreachable on u2",
     { restOutcome: "ok", streamStart: "phone-unreachable", deviceFamily: "u2" },
+    "all-good",
+    [],
+  ],
+  [
+    "A13a stream needing firmware on u2",
+    { restOutcome: "ok", streamStart: "needs-firmware", deviceFamily: "u2" },
+    "all-good",
+    [],
+  ],
+  ["A13b stream stopped on u2", { restOutcome: "ok", streamStopped: true, deviceFamily: "u2" }, "all-good", []],
+  [
+    "A13c stream stopped while the C64 itself does not answer",
+    { restOutcome: "timeout", phoneNetwork: "wifi", streamStopped: true },
+    "c64-not-answering",
+    [],
+  ],
+  [
+    "A13d a stream start that went through, and nothing stopped",
+    { restOutcome: "ok", streamStart: "ok", streamStopped: false },
     "all-good",
     [],
   ],

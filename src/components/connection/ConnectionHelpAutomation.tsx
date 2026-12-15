@@ -12,6 +12,7 @@ import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCri
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useSetupWatch } from "@/hooks/useSetupWatch";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { toast } from "@/hooks/use-toast";
 import { SETUP_FOUND } from "@/lib/connection/connectionHelpActionMessages";
 import { getC64API } from "@/lib/c64api";
@@ -37,6 +38,7 @@ const SETUP_FOUND_TOAST_WINDOW_MS = 30_000;
 export function ConnectionHelpAutomation() {
   const connection = useConnectionState();
   const sidPlayer = useAppMode() === "sid-player";
+  const welcomeActive = useWelcomeActive();
   const connectionHelp = useConnectionHelp();
   const deviceInfo = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const offeredTo = useRef(new Set<string>());
@@ -74,11 +76,13 @@ export function ConnectionHelpAutomation() {
   useEffect(() => {
     if (sidPlayer || !uniqueId || !SETUP_OFFERS.has(situation) || offeredTo.current.has(uniqueId)) return;
     offeredTo.current.add(uniqueId);
-    openConnectionHelp();
-  }, [sidPlayer, situation, uniqueId]);
+    // The welcome shows this offer inline on its own screen, so the sheet is not opened over it.
+    if (!welcomeActive) openConnectionHelp();
+  }, [sidPlayer, situation, uniqueId, welcomeActive]);
 
+  // The welcome runs its own watch while its connect screen is open.
   const watching = useSetupWatch(
-    connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE" ? null : situation,
+    welcomeActive || connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE" ? null : situation,
     connectionHelp.facts.attemptedHost ?? null,
   );
   useEffect(() => recordSetupWatching(watching), [watching]);

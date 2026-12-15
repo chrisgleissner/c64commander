@@ -36,6 +36,7 @@ import { DiagnosticsConnectionHelpCard } from "@/components/diagnostics/Diagnost
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
+import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 import {
   closeConnectionHelp,
@@ -48,6 +49,7 @@ import {
   recordNetworkServices,
   recordProbeOutcome,
   recordStreamStartResult,
+  recordStreamStopped,
   resetConnectionHelpStateForTests,
 } from "@/lib/connection/connectionHelpState";
 
@@ -183,6 +185,53 @@ describe("LiveViewConnectionHelpCard", () => {
       "data-situation",
       "live-view-needs-cable",
     );
+  });
+
+  it("explains a stream start refused by a firmware without the route, without the requirements list", () => {
+    connectionState = "REAL_CONNECTED";
+    probeState.state = "REAL_CONNECTED";
+    videoState = "error";
+    recordStreamStartResult("video", Object.assign(new Error("HTTP 404"), { c64uHttpStatus: 404 }));
+    render(<LiveViewConnectionHelpCard />);
+
+    expect(screen.getByTestId("live-view-connection-help-card")).toHaveAttribute(
+      "data-situation",
+      "live-view-needs-firmware",
+    );
+    expect(screen.getByTestId("live-view-connection-help-card")).toHaveTextContent("Updating its firmware adds it.");
+    expect(screen.queryByTestId("live-view-requirements")).toBeNull();
+  });
+
+  it("explains a stream that stopped arriving, followed by what Live View needs", () => {
+    connectionState = "REAL_CONNECTED";
+    probeState.state = "REAL_CONNECTED";
+    audioState = "error";
+    recordStreamStopped("audio", true);
+    render(<LiveViewConnectionHelpCard />);
+
+    expect(screen.getByTestId("live-view-connection-help-card")).toHaveAttribute(
+      "data-situation",
+      "live-view-stream-stopped",
+    );
+    const requirements = screen.getByTestId("live-view-requirements");
+    expect(requirements).toHaveTextContent("What Live View needs");
+    const expected = liveViewRequirements("phone or tablet");
+    expect(screen.getAllByTestId(/^live-view-requirement-/).map((item) => item.getAttribute("data-testid"))).toEqual(
+      expected.map((item) => `live-view-requirement-${item.id}`),
+    );
+    for (const item of expected) {
+      expect(requirements).toHaveTextContent(item.title);
+      expect(requirements).toHaveTextContent(item.detail);
+    }
+  });
+
+  it("shows what Live View needs under the cable card too", () => {
+    connectionState = "REAL_CONNECTED";
+    probeState.state = "REAL_CONNECTED";
+    videoState = "error";
+    recordStreamStartResult("video", noCable);
+    render(<LiveViewConnectionHelpCard />);
+    expect(screen.getByTestId("live-view-requirements")).toBeInTheDocument();
   });
 
   it("is absent while neither feed is in error", () => {

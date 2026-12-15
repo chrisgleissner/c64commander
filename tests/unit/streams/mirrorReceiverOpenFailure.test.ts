@@ -6,9 +6,10 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
+const addLogMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
 import { AudioMirrorController } from "@/lib/streams/audioMirrorController";
 import { VideoMirrorController } from "@/lib/streams/videoMirrorController";
@@ -24,8 +25,25 @@ const receiverThatCannotBind = (): StreamReceiver => ({
   close: vi.fn(),
 });
 
+const forbiddenWords = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/i;
+
+const expectPlainMessageAndRawLog = (error: string | null | undefined, stream: "audio" | "video") => {
+  expect(error).toBe(
+    `The app could not get ready to receive the ${stream} stream. Try again, or close and reopen the app.`,
+  );
+  expect(error).not.toContain("EADDRINUSE");
+  expect(error).not.toMatch(forbiddenWords);
+  expect(addLogMock).toHaveBeenCalledWith(
+    "warn",
+    `${stream === "audio" ? "Audio" : "Video"} Mirror: receive socket failed`,
+    { error: "bind failed: EADDRINUSE" },
+  );
+};
+
 describe("a Live View receive socket the app cannot open", () => {
-  it("reports the app's own socket failure for video instead of blaming the device", async () => {
+  beforeEach(() => addLogMock.mockClear());
+
+  it("says the app could not get ready for video, in plain words, and logs the native cause", async () => {
     const startStream = vi.fn(async () => ({}));
     const controller = new VideoMirrorController({
       createReceiver: receiverThatCannotBind,
@@ -39,11 +57,11 @@ describe("a Live View receive socket the app cannot open", () => {
     const { state, error } = controller.getSnapshot();
     expect(state).toBe("error");
     expect(error).not.toMatch(/tell the device/);
-    expect(error).toContain("bind failed: EADDRINUSE");
+    expectPlainMessageAndRawLog(error, "video");
     expect(startStream).not.toHaveBeenCalled();
   });
 
-  it("reports the app's own socket failure for audio instead of blaming the device", async () => {
+  it("says the app could not get ready for audio, in plain words, and logs the native cause", async () => {
     const startStream = vi.fn(async () => ({}));
     const controller = new AudioMirrorController({
       createReceiver: receiverThatCannotBind,
@@ -60,7 +78,7 @@ describe("a Live View receive socket the app cannot open", () => {
     const { state, error } = controller.getSnapshot();
     expect(state).toBe("error");
     expect(error).not.toMatch(/tell the device/);
-    expect(error).toContain("bind failed: EADDRINUSE");
+    expectPlainMessageAndRawLog(error, "audio");
     expect(startStream).not.toHaveBeenCalled();
   });
 });

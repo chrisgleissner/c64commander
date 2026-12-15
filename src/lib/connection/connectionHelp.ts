@@ -12,7 +12,7 @@ export type PhoneNetwork = "wifi" | "ethernet" | "cellular" | "vpn" | "none" | "
 export type DeviceFamily = "c64u" | "u64" | "u2" | "unknown";
 export type ServiceProbe = "ok" | "refused" | "timeout" | "untested";
 export type RepairConsent = "accepted" | "declined" | "not-asked";
-export type StreamStartOutcome = "ok" | "no-cable" | "phone-unreachable" | "other";
+export type StreamStartOutcome = "ok" | "no-cable" | "phone-unreachable" | "needs-firmware" | "other";
 
 export type ConnectionFacts = {
   platform: "android" | "ios" | "web";
@@ -29,6 +29,8 @@ export type ConnectionFacts = {
   consent?: RepairConsent;
   featureNeeds?: "ftp" | "telnet";
   streamStart?: StreamStartOutcome;
+  /** A stream that was arriving has stopped and no restart follows. */
+  streamStopped?: boolean;
 };
 
 export const SITUATION_IDS = [
@@ -47,6 +49,8 @@ export const SITUATION_IDS = [
   "menu-access-repair-failed",
   "live-view-needs-cable",
   "live-view-phone-unreachable",
+  "live-view-needs-firmware",
+  "live-view-stream-stopped",
   "all-good",
 ] as const;
 
@@ -119,6 +123,8 @@ const diagnoseLiveView = (facts: ConnectionFacts): ConnectionDiagnosis | null =>
   if (facts.deviceFamily === "u2") return null;
   if (facts.streamStart === "no-cable") return diagnosis("live-view-needs-cable");
   if (facts.streamStart === "phone-unreachable") return diagnosis("live-view-phone-unreachable");
+  if (facts.streamStart === "needs-firmware") return diagnosis("live-view-needs-firmware");
+  if (facts.streamStopped) return diagnosis("live-view-stream-stopped");
   return null;
 };
 

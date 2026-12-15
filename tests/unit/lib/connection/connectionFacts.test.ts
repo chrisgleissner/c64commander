@@ -82,6 +82,17 @@ describe("streamStartOutcomeFromError", () => {
   it("maps a missing error to ok", () => {
     expect(streamStartOutcomeFromError(null)).toBe("ok");
   });
+
+  it("maps a 404 without a JSON body, a firmware that lacks the stream route, to needs-firmware", () => {
+    expect(streamStartOutcomeFromError(httpError(404, { json: false }))).toBe("needs-firmware");
+    expect(streamStartOutcomeFromError(httpError(404))).toBe("needs-firmware");
+  });
+
+  it("maps a 404 that is the route answering with a JSON body to other", () => {
+    expect(
+      streamStartOutcomeFromError(httpError(404, { json: true, errors: ["Unrecognized stream name 'screen'"] })),
+    ).toBe("other");
+  });
 });
 
 describe("isMissingRouteError", () => {
@@ -152,6 +163,20 @@ describe("buildConnectionFacts", () => {
       deviceFamily: "c64u",
       streamStart: "no-cable",
     });
+  });
+
+  it("maps a stream start refused by a firmware without the route to needs-firmware", () => {
+    expect(buildConnectionFacts({ platform: "web", streamStartError: httpError(404, { json: false }) })).toMatchObject({
+      streamStart: "needs-firmware",
+    });
+  });
+
+  it("carries a stream that stopped arriving, and leaves the fact out otherwise", () => {
+    expect(buildConnectionFacts({ platform: "web", streamStopped: true })).toEqual({
+      platform: "web",
+      streamStopped: true,
+    });
+    expect(buildConnectionFacts({ platform: "web", streamStopped: false })).toEqual({ platform: "web" });
   });
 
   it("records discovery only when it ran", () => {

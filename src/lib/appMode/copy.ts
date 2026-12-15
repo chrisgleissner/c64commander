@@ -33,17 +33,6 @@ export const MODE_COPY = {
     confirmDemoMode: "Demo Mode",
     cancel: "Cancel",
   },
-  firstRun: {
-    title: "No C64 Ultimate found",
-    body: "Use SID Player to play C64 music on this phone, or connect your C64 as shown below. You can change this later in Settings.",
-    compactBody: "Play C64 music on this phone, or retry.",
-    noNetworkBody:
-      "Use SID Player to play C64 music on this phone, or connect as shown below. You can change this later in Settings.",
-    noNetworkCompactBody: "No network. Play C64 music on this phone.",
-    useSidPlayer: "Use SID Player",
-    tryDemoMode: "Try Demo Mode",
-    retry: "Retry connection",
-  },
   sheet: {
     title: "SID Player",
     body: "Music on this phone only. Your C64 Ultimate controls are hidden.",

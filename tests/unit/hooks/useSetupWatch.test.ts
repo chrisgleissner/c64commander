@@ -27,7 +27,7 @@ vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }))
 const addLogMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
-import { useSetupWatch } from "@/hooks/useSetupWatch";
+import { useSetupWatch, useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import {
   SETUP_WATCH_DISCOVERY_INTERVAL_MS,
   SETUP_WATCH_MAX_MS,
@@ -41,7 +41,8 @@ describe("useSetupWatch", () => {
     probeMock.mockResolvedValue({ ok: false, deviceInfo: null, error: "x", restOutcome: "refused" });
     discoverConnectionMock.mockClear();
     discoveryMock.mockClear();
-    relocateMock.mockClear();
+    relocateMock.mockReset();
+    relocateMock.mockImplementation(async (find: () => Promise<unknown[]>) => (await find()).length > 0);
     addLogMock.mockClear();
     connectionStateMock.state = "OFFLINE_NO_DEMO";
   });
@@ -139,5 +140,82 @@ describe("useSetupWatch", () => {
     await act(async () => answer({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" }));
 
     expect(discoverConnectionMock).not.toHaveBeenCalled();
+  });
+
+  describe("the welcome's connect step", () => {
+    it("checks every five seconds in a situation no setup card watches, while the step is open", async () => {
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 2));
+
+      expect(probeMock).toHaveBeenCalledTimes(2);
+      expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
+    });
+
+    it("runs no timer while the step is closed", () => {
+      const { result } = renderHook(() => useWelcomeConnectWatch(false, "c64u"));
+      expect(result.current).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("ignores a probe that answers after the welcome connection step closes", async () => {
+      let answer!: (value: unknown) => void;
+      probeMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { rerender } = renderHook(({ open }) => useWelcomeConnectWatch(open, "c64u"), {
+        initialProps: { open: true },
+      });
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      rerender({ open: false });
+      await act(async () => answer({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" }));
+
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+    });
+
+    it("connects through the normal path when the C64 answers", async () => {
+      probeMock.mockResolvedValue({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
+    });
+
+    it("publishes what its network search finds, so the welcome can show it", async () => {
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: false }));
+    });
+
+    it("searches even with no saved C64, which the setup card does not", async () => {
+      relocateMock.mockImplementation(async () => false);
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
+    });
+
+    it("keeps its search silent for a setup card, as before", async () => {
+      renderHook(() => useSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
+      expect(discoveryMock).not.toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
+    });
+
+    it("starts watching again when its time limit is reached while the step is still open", async () => {
+      const { result } = renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_MAX_MS));
+      const probesAtLimit = probeMock.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(result.current).toBe(true);
+      expect(probeMock.mock.calls.length).toBeGreaterThan(probesAtLimit);
+    });
   });
 });

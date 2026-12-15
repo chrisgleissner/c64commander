@@ -182,3 +182,30 @@ describe("the setup steps opened from the first-launch hint", () => {
     expect(copy.secondary?.id).not.toBe("retry");
   });
 });
+
+describe("the Live View situations", () => {
+  const copyFor = (id: Parameters<typeof getConnectionHelpCopy>[0], variant = "c64commander") =>
+    getConnectionHelpCopy(id, { variant, platform: "android", family: "c64u" });
+
+  it("tells a firmware without the stream route to update, in the sentence other surfaces already use", () => {
+    const copy = copyFor("live-view-needs-firmware");
+    expect(copy.lead).toBe(connectionHelpMessages.NEEDS_NEWER_FIRMWARE_LEAD);
+    expect(copy.steps).toEqual([]);
+    expect(copy.primary).toBeNull();
+  });
+
+  it.each([
+    ["c64commander", "phone or tablet"],
+    ["c64u-remote", "phone"],
+  ])("lists the likely causes of a stopped stream in order, for %s", (variant, phone) => {
+    const copy = copyFor("live-view-stream-stopped", variant);
+    expect(copy.title).toBe("Live View stopped");
+    expect(copy.steps).toHaveLength(3);
+    expect(copy.steps[0]).toMatch(/network cable/);
+    expect(copy.steps[1]).toMatch(/same Wi-Fi/);
+    expect(copy.steps[1]).toMatch(/client isolation/);
+    expect(copy.steps[2]).toMatch(/screen/);
+    expect(copy.steps.join(" ")).toContain(`your ${phone}`);
+    expect(copy.primary?.id).toBe("retry");
+  });
+});

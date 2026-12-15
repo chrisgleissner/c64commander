@@ -14,7 +14,9 @@ vi.mock("@/lib/logging", () => ({ addLog: (...args: unknown[]) => addLog(...args
 import {
   getConnectionHelpState,
   recordDiscoveryResult,
+  recordStreamStopped,
   resetConnectionHelpStateForTests,
+  subscribeConnectionHelpState,
 } from "@/lib/connection/connectionHelpState";
 
 describe("recordDiscoveryResult", () => {
@@ -33,5 +35,31 @@ describe("recordDiscoveryResult", () => {
       ["info", "Connection setup", { step: "discovery", count: 2 }],
     ]);
     expect(getConnectionHelpState().discovery).toEqual({ ran: true, count: 2 });
+  });
+});
+
+describe("recordStreamStopped", () => {
+  beforeEach(() => resetConnectionHelpStateForTests());
+
+  it("keeps the two streams apart and reads as stopped while either has stopped", () => {
+    recordStreamStopped("video", true);
+    expect(getConnectionHelpState().streamStopped).toBe(true);
+
+    recordStreamStopped("audio", true);
+    recordStreamStopped("video", false);
+    expect(getConnectionHelpState().streamStopped).toBe(true);
+
+    recordStreamStopped("audio", false);
+    expect(getConnectionHelpState().streamStopped).toBe(false);
+  });
+
+  it("does not notify listeners when nothing changed", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeConnectionHelpState(listener);
+    recordStreamStopped("video", false);
+    recordStreamStopped("video", true);
+    recordStreamStopped("video", true);
+    unsubscribe();
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

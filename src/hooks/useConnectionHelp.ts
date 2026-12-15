@@ -36,7 +36,7 @@ export type ConnectionHelpOptions = Pick<
   ConnectionFacts,
   "featureNeeds" | "servicesFromConfig" | "consent" | "ftp" | "telnet"
 > & {
-  /** Only the Live View card reads stream start failures; elsewhere a stale one must not hijack the card. */
+  /** Only the Live View card reads stream failures; elsewhere a stale one must not hijack the card. */
   includeStreamStart?: boolean;
 };
 
@@ -90,6 +90,7 @@ export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: st
     ftp: inputs.options.ftp,
     telnet: inputs.options.telnet,
     streamStartError: inputs.options.includeStreamStart ? inputs.connectionHelp.streamStartError : undefined,
+    streamStopped: inputs.options.includeStreamStart ? inputs.connectionHelp.streamStopped : undefined,
   });
   const diagnosis = diagnoseConnection(facts);
   const copy = getConnectionHelpCopy(diagnosis.id, {

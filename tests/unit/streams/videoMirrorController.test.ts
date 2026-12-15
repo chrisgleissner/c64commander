@@ -12,6 +12,7 @@ import { VideoMirrorController, type VideoMirrorSnapshot } from "@/lib/streams/v
 import type { StreamReceiver, StreamConnectionState } from "@/lib/streams/streamReceiver";
 import { VIC_HEADER_BYTES, VIC_BYTES_PER_LINE, VIC_LAST_LINE_FLAG } from "@/lib/streams/vicStream";
 import { VIC_FRAME_WIDTH, VIC_PAL_HEIGHT } from "@/lib/streams/vicDecode";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { buildTestPatternStream } from "@/lib/streams/vicTestPattern";
 
 class FakeReceiver implements StreamReceiver {
@@ -176,6 +177,32 @@ describe("VideoMirrorController", () => {
       controller.abandonReconnect();
       expect(controller.getSnapshot().reconnecting).toBe(false);
       expect(controller.getSnapshot().error).toMatch(/stopped arriving/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells connection help the video stopped arriving when no restart follows", async () => {
+    resetConnectionHelpStateForTests();
+    try {
+      await goSilent(() => false);
+      expect(getConnectionHelpState().streamStopped).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells connection help only once a reconnect is abandoned, and clears it when the user stops the video", async () => {
+    resetConnectionHelpStateForTests();
+    try {
+      const controller = await goSilent(() => true);
+      expect(getConnectionHelpState().streamStopped).toBe(false);
+
+      controller.abandonReconnect();
+      expect(getConnectionHelpState().streamStopped).toBe(true);
+
+      await controller.stop();
+      expect(getConnectionHelpState().streamStopped).toBe(false);
     } finally {
       vi.useRealTimers();
     }

@@ -21,6 +21,8 @@ import { pingFtp } from "@/lib/ftp/ftpClient";
 import { recordRepairing } from "@/lib/connection/connectionHelpState";
 import { createTelnetClient } from "@/lib/telnet/telnetClient";
 import { getStoredTelnetPort } from "@/lib/telnet/telnetConfig";
+import { createActionContext } from "@/lib/tracing/actionTrace";
+import { recordFtpOperation } from "@/lib/tracing/traceSession";
 
 export type RepairService = "ftp" | "telnet";
 export type RepairStepName = "write" | "read-back" | "port-check" | "save" | "device-changed";
@@ -207,12 +209,25 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
       assertSameDevice();
       try {
         if (service === "ftp") {
-          await pingFtp({
+          const port = getStoredFtpPort();
+          const result = await pingFtp({
             host: portHost,
-            port: getStoredFtpPort(),
+            port,
             password,
             connectTimeoutMs: PORT_CHECK_CONNECT_TIMEOUT_MS,
             __c64uIntent: REPAIR_INTENT,
+          });
+          if (!result.ok) throw new Error("File service did not confirm access");
+          assertSameDevice();
+          // The authenticated ping already verified recovery from the file service outage.
+          recordFtpOperation(createActionContext("connection-help.verify-file-access", REPAIR_INTENT), {
+            operation: "ping",
+            command: "NOOP",
+            hostname: portHost,
+            port,
+            path: "/",
+            result: "success",
+            error: null,
           });
         } else {
           await checkTelnetPort(portHost, getStoredTelnetPort());

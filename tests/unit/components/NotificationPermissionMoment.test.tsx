@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   tourActive: { current: false },
   tourOfferPending: { current: false },
   playbackActive: { current: false },
+  welcomeActive: { current: false },
 }));
 
 vi.mock("@/lib/native/backgroundExecution", () => ({
@@ -42,6 +43,7 @@ vi.mock("@/components/ui/interstitial-state", () => ({
   useInterstitialActive: () => mocks.interstitialActive.current,
 }));
 vi.mock("@/hooks/useTourActive", () => ({ useTourActive: () => mocks.tourActive.current }));
+vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive.current }));
 vi.mock("@/hooks/useActivePlayback", () => ({
   useActivePlayback: () => ({
     local: mocks.playbackActive.current,
@@ -85,6 +87,7 @@ describe("NotificationPermissionMoment", () => {
     mocks.tourActive.current = false;
     mocks.tourOfferPending.current = false;
     mocks.playbackActive.current = false;
+    mocks.welcomeActive.current = false;
   });
 
   afterEach(() => {
@@ -127,6 +130,7 @@ describe("NotificationPermissionMoment", () => {
       () => (mocks.tourOfferPending.current = false),
     ],
     ["a tune is playing", () => (mocks.playbackActive.current = true), () => (mocks.playbackActive.current = false)],
+    ["the welcome is open", () => (mocks.welcomeActive.current = true), () => (mocks.welcomeActive.current = false)],
   ])("holds the prompt while %s and asks once that ends", async (_label, begin, end) => {
     begin();
     const { settleMs, rerender } = await mountMoment();

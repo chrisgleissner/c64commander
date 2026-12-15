@@ -24,15 +24,23 @@ const WATCHED_SITUATIONS: ReadonlySet<SituationId> = new Set([
   "c64-off-or-moved",
 ]);
 
-const findCandidates = async () =>
-  (await startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8_000, silent: true })).candidates;
+/** A search that publishes shows what it finds to whoever listens to the discovery state; a silent one does not. */
+const findCandidates = async (publish: boolean) =>
+  (await startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8_000, silent: !publish }))
+    .candidates;
 
 export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
 
-const createSetupWatchDeps = (): SetupWatchDeps => ({
+/** The welcome searches even with no saved C64, because what the search finds is shown there as cards to use. */
+const relocateAfterPublishedSearch = async () => {
+  const candidates = await findCandidates(true);
+  return relocateSelectedDevice(async () => candidates);
+};
+
+const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
   probe: (deviceHost) => probeDeviceReachability({ deviceHost }),
-  discover: async () => (await findCandidates()).length,
-  relocate: () => relocateSelectedDevice(findCandidates),
+  discover: async () => (await findCandidates(publish)).length,
+  relocate: publish ? relocateAfterPublishedSearch : () => relocateSelectedDevice(() => findCandidates(false)),
   isBusy: () => getConnectionSnapshot().state === "DISCOVERING",
   isForeground: () => getLifecycleState() !== "background",
   canDiscover: getPlatform() === "android",
@@ -46,20 +54,24 @@ const connectFoundDevice = async () => {
   await discoverConnection("manual");
 };
 
-/** Runs the background setup watch while a setup card for one of the watched situations is visible. */
-export function useSetupWatch(situation: SituationId | null, host: string | null): boolean {
+type WatchMode = { publishDiscovery: boolean; restartOnExpiry: boolean };
+
+function useWatch(active: boolean, host: string | null, { publishDiscovery, restartOnExpiry }: WatchMode): boolean {
   const [watching, setWatching] = useState(false);
-  const active = situation !== null && isSetupWatchSituation(situation);
+  const [epoch, setEpoch] = useState(0);
   useEffect(() => {
     if (!active) return undefined;
+    let stopped = false;
     const watch = startSetupWatch({
       host,
-      deps: createSetupWatchDeps(),
+      deps: createSetupWatchDeps(publishDiscovery),
       onExpired: () => {
         setWatching(false);
         logSetupJourney("info", "Connection setup", { step: "setup-watch-expired" });
+        if (restartOnExpiry) setEpoch((current) => current + 1);
       },
       onFound: () => {
+        if (publishDiscovery && stopped) return;
         setWatching(false);
         connectFoundDevice().catch((error) => {
           addLog("warn", "Setup watch found the C64 but could not connect", {
@@ -71,9 +83,26 @@ export function useSetupWatch(situation: SituationId | null, host: string | null
     });
     setWatching(watch.active);
     return () => {
+      stopped = true;
       watch.stop();
       setWatching(false);
     };
-  }, [active, host]);
+  }, [active, host, publishDiscovery, restartOnExpiry, epoch]);
   return watching;
+}
+
+const SETUP_CARD_WATCH: WatchMode = { publishDiscovery: false, restartOnExpiry: false };
+const WELCOME_WATCH: WatchMode = { publishDiscovery: true, restartOnExpiry: true };
+
+/** Runs the background setup watch while a setup card for one of the watched situations is visible. */
+export function useSetupWatch(situation: SituationId | null, host: string | null): boolean {
+  return useWatch(situation !== null && isSetupWatchSituation(situation), host, SETUP_CARD_WATCH);
+}
+
+/**
+ * The watch for the welcome's connect step: it runs in every situation while the step is open, shows what
+ * its searches find as "Found your C64" cards, and starts over when its time limit is reached.
+ */
+export function useWelcomeConnectWatch(open: boolean, host: string | null): boolean {
+  return useWatch(open, host, WELCOME_WATCH);
 }

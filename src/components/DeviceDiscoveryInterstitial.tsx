@@ -26,7 +26,9 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
+import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
@@ -90,7 +92,6 @@ export function DeviceDiscoveryInterstitial() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-  const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
   const [savedCandidateIds, setSavedCandidateIds] = useState<ReadonlySet<string>>(() => new Set());
   const [passwordIntent, setPasswordIntent] = useState<PasswordIntent | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
@@ -105,6 +106,7 @@ export function DeviceDiscoveryInterstitial() {
     [deviceDiscovery.candidates, deviceDiscovery.completedAt],
   );
   const sidPlayer = useAppMode() === "sid-player";
+  const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
@@ -114,6 +116,7 @@ export function DeviceDiscoveryInterstitial() {
   const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
   const shouldOffer =
     !sidPlayer &&
+    !welcomeActive &&
     !deviceDiscovery.acknowledged &&
     deviceDiscovery.phase === "complete" &&
     isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
@@ -137,7 +140,6 @@ export function DeviceDiscoveryInterstitial() {
     // A component-local dismissedKey alone left every background probe/resume path
     // suspended for the rest of the session.
     acknowledgeDeviceDiscoveryResults();
-    setBusyCandidateId(null);
     setPasswordIntent(null);
     setPasswordInput("");
     setPasswordError(null);
@@ -146,6 +148,8 @@ export function DeviceDiscoveryInterstitial() {
     setManualBusy(false);
     setManualError(null);
   };
+
+  const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(dismissCurrentDiscovery);
 
   const hasUsableSavedPassword = (candidate: DeviceDiscoveryCandidate) => {
     const savedDeviceId = candidate.alreadySavedDeviceId;
@@ -199,42 +203,7 @@ export function DeviceDiscoveryInterstitial() {
       openPasswordPrompt(candidate, "use");
       return false;
     }
-    setBusyCandidateId(candidate.id);
-    try {
-      // HARD12-003: persist without selecting, then store the password (a native
-      // keystore write that can throw) BEFORE switching. switchSavedDevice selects
-      // and verifies the device anyway, so a keystore failure here cannot strand a
-      // half-selected device — the user stays on their current device.
-      const persisted = persistDiscoveredDevice(await resolveDiscoveredCandidateIdentity(candidate, password), {
-        select: false,
-        passwordPresent: Boolean(password),
-      });
-      if (password) {
-        await setPasswordForDevice(persisted.deviceId, password);
-      }
-      const verification = await switchSavedDevice(persisted.deviceId);
-      if (isSupersededSavedDeviceSwitch(verification)) return false;
-      if (isOfflineSwitchResult(verification)) {
-        throw new Error(
-          verification.error ??
-            `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
-        );
-      }
-      toast({ title: "Discovered device selected" });
-      dismissCurrentDiscovery();
-      return true;
-    } catch (error) {
-      reportUserError({
-        operation: "DEVICE_DISCOVERY_SELECT",
-        title: "Unable to select discovered device",
-        description: (error as Error).message,
-        error,
-        deviceHost: candidate.address,
-      });
-      return false;
-    } finally {
-      setBusyCandidateId(null);
-    }
+    return connectCandidate(candidate, password);
   };
 
   const handleConfirmPassword = async () => {

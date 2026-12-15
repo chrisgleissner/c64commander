@@ -12,12 +12,14 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { AudioMirrorController } from "@/lib/streams/audioMirrorController";
 import { VideoMirrorController } from "@/lib/streams/videoMirrorController";
-import { describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
+import { describeReceiverOpenFailure, describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
 import type { StreamReceiver } from "@/lib/streams/streamReceiver";
 
 const ETHERNET_MESSAGE = "The device's Ethernet port is not connected, and Live View streams leave only through it.";
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { c64uHttpStatus: status });
+
+const forbiddenWords = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|404|403|500|WebView)\b/i;
 
 const receiver = (): StreamReceiver => ({
   destination: "239.0.1.65:11001",
@@ -75,4 +77,17 @@ describe("a stream start refused because the device has no Ethernet link", () =>
 
     expect(controller.getSnapshot()).toMatchObject({ state: "error", error: ETHERNET_MESSAGE });
   });
+});
+
+describe("describeReceiverOpenFailure", () => {
+  it.each(["audio", "video"] as const)(
+    "explains the %s failure in plain words and never repeats the native text",
+    (stream) => {
+      const text = describeReceiverOpenFailure(stream);
+      expect(text).toBe(
+        `The app could not get ready to receive the ${stream} stream. Try again, or close and reopen the app.`,
+      );
+      expect(text).not.toMatch(forbiddenWords);
+    },
+  );
 });

@@ -7,7 +7,7 @@
  */
 
 import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
-import { PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
+import { NEEDS_NEWER_FIRMWARE_LEAD, PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
 import type { RepairService } from "@/lib/connection/connectionHelpActionMessages";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
 
@@ -135,7 +135,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         title: `Your ${phone} is not on Wi-Fi`,
         lead: "Your C64 can only be reached over your home Wi-Fi.",
         steps: [
-          `Connect your ${phone} to the same Wi-Fi as your C64.`,
+          `Connect your ${phone} to the same Wi-Fi as your C64, not a guest network.`,
           "If a VPN is on, switch it off while you use the app.",
         ],
         notes: [],
@@ -189,7 +189,9 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         steps: setup.steps,
         notes: [
           ...setup.notes,
+          "Still no answer? Make sure your C64 is switched on and has finished starting.",
           `Also check that your C64 and your ${phone} use the same Wi-Fi, not a guest network.`,
+          `${addressStep(family)} Then choose Enter address.`,
           ...(context.platform === "ios"
             ? [`On iPhone: Settings → Privacy & Security → Local Network → turn on ${appName(context.variant)}.`]
             : []),
@@ -263,6 +265,26 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         title: `Live View could not reach your ${phone}`,
         lead: "Keep the app open and the screen on, then try again.",
         steps: [],
+        notes: [],
+        primary: action("retry"),
+      };
+    case "live-view-needs-firmware":
+      return {
+        title: "Live View needs newer firmware",
+        lead: NEEDS_NEWER_FIRMWARE_LEAD,
+        steps: [],
+        notes: [],
+        primary: null,
+      };
+    case "live-view-stream-stopped":
+      return {
+        title: "Live View stopped",
+        lead: "Picture or sound stopped arriving from your C64. The likely causes, most likely first:",
+        steps: [
+          "Check that the network cable is plugged into your C64 and your router.",
+          `Check that your ${phone} is on the same Wi-Fi as your C64. A new network or client isolation blocks it.`,
+          `Keep the app open and your ${phone}'s screen on. Live View stops when the screen goes off.`,
+        ],
         notes: [],
         primary: action("retry"),
       };
