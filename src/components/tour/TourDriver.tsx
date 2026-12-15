@@ -16,6 +16,7 @@ import { GuidedPanelHeader } from "@/components/guided/GuidedPanelHeader";
 import { isolateApp } from "@/components/guided/isolateApp";
 import { Button } from "@/components/ui/button";
 import { useC64Connection } from "@/hooks/useC64Connection";
+import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 import { dismissAllToasts } from "@/hooks/use-toast";
 import { isHvscInstalled } from "@/lib/hvsc/hvscStateStore";
 import { queryOnActivePage } from "@/lib/navigation/activePage";
@@ -92,6 +93,7 @@ export const TourDriver = ({ request, onFinished }: TourDriverProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { status } = useC64Connection();
+  const captionPadding = useDisplayProfile().profile === "compact" ? "0.25rem" : "0.75rem";
 
   const appMode = useAppMode();
   const steps = useMemo(() => tourStepsFor(appMode), [appMode]);
@@ -481,21 +483,23 @@ export const TourDriver = ({ request, onFinished }: TourDriverProps) => {
       */}
       <div
         ref={setCaptionElement}
-        className="absolute inset-x-0 space-y-1 border-border bg-card px-4 py-3 shadow-elev-2"
+        className="absolute inset-x-0 space-y-1 border-border bg-card px-4 shadow-elev-2"
         style={{
           // In landscape the system navigation bar runs down one side, over the Next button.
+          paddingTop:
+            placement === "top" ? `calc(${captionPadding} + var(--safe-area-inset-top, 0px))` : captionPadding,
+          paddingBottom:
+            placement === "bottom" ? `calc(${captionPadding} + var(--safe-area-inset-bottom, 0px))` : captionPadding,
           paddingLeft: "calc(1rem + var(--safe-area-inset-left, 0px))",
           paddingRight: "calc(1rem + var(--safe-area-inset-right, 0px))",
           ...(placement === "bottom"
             ? {
                 bottom: 0,
                 borderTopWidth: 1,
-                paddingBottom: "calc(0.75rem + var(--safe-area-inset-bottom, 0px))",
               }
             : {
                 top: 0,
                 borderBottomWidth: 1,
-                paddingTop: "calc(0.75rem + var(--safe-area-inset-top, 0px))",
               }),
         }}
         data-testid="tour-caption"
