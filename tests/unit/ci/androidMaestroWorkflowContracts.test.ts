@@ -14,19 +14,28 @@ describe("Android Maestro workflow contracts", () => {
     expect(flow).not.toContain('point: "8%,95%"');
   });
 
-  it("answers the first-run welcome by choosing the simulated C64, and dismisses the tour by its own id", () => {
+  it("answers the first-run welcome by choosing the simulated C64, and dismisses the tour by its accessible name", () => {
     const launch = readRepoFile(".maestro", "subflows", "launch-and-wait.yaml");
     const continueDemo = readRepoFile(".maestro", "subflows", "continue-demo.yaml");
     const dismissTour = readRepoFile(".maestro", "subflows", "dismiss-tour.yaml");
 
-    expect(launch).toContain('visible: "(Continue in Demo Mode|Welcome to .*)"');
+    const resumeSelector = launch.match(/visible: "(\(Continue in Demo Mode\|[^"]+\))"/)?.[1];
+    expect(resumeSelector).toBeDefined();
+    const canResume = new RegExp(`^${resumeSelector}$`);
+    for (const label of [
+      "Continue in Demo Mode",
+      "Welcome to C64 Commander",
+      "How do you want to start?",
+      "This is a simulated C64",
+    ]) {
+      expect(label).toMatch(canResume);
+    }
     expect(launch).toContain("file: continue-demo.yaml");
     expect(continueDemo).toContain('visible: "Welcome to .*"');
-    expect(continueDemo).toContain('id: "welcome-choice-demo"');
+    expect(continueDemo).toContain('tapOn: "Try Demo Mode.*"');
     expect(continueDemo).not.toContain('"Skip"');
-    expect(dismissTour).toContain('id: "tour-skip"');
+    expect(dismissTour).toContain('text: "Skip tour"');
     expect(dismissTour).not.toContain('text: "Skip"');
-    for (const flow of [launch, continueDemo]) expect(flow).not.toContain("Try Demo Mode");
   });
 
   it("opens the play tab through app selectors instead of bottom-edge coordinates", () => {
