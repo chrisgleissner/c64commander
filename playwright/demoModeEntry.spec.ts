@@ -580,7 +580,7 @@ test.describe("The Demo Mode offer on a small screen", () => {
   // ships on. The offer is a dialog carrying a paragraph of prose, so it is exactly the shape of
   // thing that overflows there while looking fine on a phone.
   for (const viewport of [
-    { name: "callback-480x640", width: 320, height: 427 },
+    { name: "keypad-phone-320x427", width: 320, height: 427 },
     { name: "narrow-320x480", width: 320, height: 480 },
   ]) {
     test(`fits ${viewport.name} with every action whole on screen`, async ({
@@ -656,6 +656,49 @@ test.describe("The Demo Mode offer on a small screen", () => {
       expect(messageBottom, `${viewport.name}: the message runs under the buttons`).toBeLessThanOrEqual(buttonsTop);
 
       await snap(page, testInfo, `offer-${viewport.name}`);
+    });
+  }
+
+  // The first-run offer carries the connection help card, which is taller than any phone screen. Maestro
+  // and a keypad user can only act on a button that is on screen as the offer opens.
+  for (const viewport of [
+    { name: "keypad-phone-320x427", width: 320, height: 427 },
+    { name: "emulator-1080x2400", width: 411, height: 914 },
+  ]) {
+    test(`first-run offer keeps every action on screen at ${viewport.name}`, async ({
+      page,
+    }: { page: Page }, testInfo: TestInfo) => {
+      await startStrictUiMonitoring(page, testInfo);
+      allowWarnings(testInfo, "The configured device is deliberately unreachable in this test.");
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      device.setReachable(false);
+      await seedHandset(page, {
+        deviceHost: new URL(device.baseUrl).host,
+        deviceBaseUrl: device.baseUrl,
+        demoBaseUrl: demo.baseUrl,
+        networkStatus: { online: true, supported: true },
+      });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+
+      await expect(demoDialog(page)).toContainText("No C64 Ultimate found", { timeout: 20000 });
+      await expect(page.getByTestId("demo-interstitial-use-sid-player")).toBeVisible();
+
+      const offScreen = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            ["use-sid-player", "continue", "save-retry", "retry"]
+              .map((id) => `[data-testid='demo-interstitial-${id}']`)
+              .join(","),
+          ),
+        ]
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            const centre = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.top < 0 || box.bottom > window.innerHeight || !button.contains(centre);
+          })
+          .map((button) => button.textContent?.trim()),
+      );
+      expect(offScreen, `${viewport.name}: actions that need scrolling to reach`).toEqual([]);
     });
   }
 });

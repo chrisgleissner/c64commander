@@ -21,6 +21,7 @@ import {
 import { DISPLAY_PROFILE_VIEWPORTS, type DisplayProfileViewportId } from "./displayProfileViewports";
 import { allowWarnings } from "./testArtifacts";
 import { disableTraceAssertions } from "./traceUtils";
+import { saveCoverageFromPage } from "./withCoverage";
 
 /**
  * The connection help sheet at every supported screen size, in every app style and mode, at every text
@@ -235,6 +236,7 @@ test.describe("Connection help sheet in every screen size, style and text size",
         await expect(page.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "finish-setup");
         await expectAppearanceApplied(page, { style: "cool-grey", mode: "dark", textScale });
         await checkSheet(page, name);
+        await saveCoverageFromPage(page, name);
       });
     }
   }

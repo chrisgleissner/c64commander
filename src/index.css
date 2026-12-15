@@ -763,6 +763,16 @@ button:focus-visible,
   gap: 0.375rem;
 }
 
+/* The Menu key shows on every item, so the badge's name needs this room to be drawn whole in a wider fallback font. */
+:root[data-display-profile="compact"] .keypad-guidance-bar[data-layout="legend"] {
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+
+:root[data-display-profile="compact"] .keypad-guidance-bar[data-layout="legend"] .keypad-guidance-cap {
+  padding-inline: 0.25rem;
+}
+
 /*
  * A narrow screen fits the breadcrumb and three soft keys, and not the optional shortcut as well.
  * The shortcut is a convenience — the key still works — whereas a legend drawn past the right edge

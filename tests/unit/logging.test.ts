@@ -472,6 +472,20 @@ describe("logging", () => {
     vi.useRealTimers();
   });
 
+  it("keeps logs seeded into storage while an earlier entry's write is still pending", () => {
+    vi.useFakeTimers();
+    addLog("info", "written by the app just before the seed");
+    const seeded = [{ id: "seed-1", level: "error", message: "Seeded entry", timestamp: new Date().toISOString() }];
+
+    localStorage.setItem("c64u_app_logs", JSON.stringify(seeded));
+    window.dispatchEvent(new CustomEvent("c64u-logs-updated"));
+    vi.advanceTimersByTime(600);
+
+    expect(JSON.parse(localStorage.getItem("c64u_app_logs") as string)).toEqual(seeded);
+    expect(getLogs().map((entry) => entry.id)).toEqual(["seed-1"]);
+    vi.useRealTimers();
+  });
+
   it("recovers from a quota-exceeded write by halving the log count and retrying (HARD9-020)", () => {
     // vi.spyOn(localStorage, ...) does not reliably intercept calls made
     // from another module against jsdom's Storage implementation in this

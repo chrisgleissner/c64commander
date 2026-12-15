@@ -555,6 +555,7 @@ test.describe("Player controls stay put", () => {
       const slot = activeSlot(page);
       await slot.getByTestId("playlist-play").dispatchEvent("click");
       await expect(slot.getByTestId("playlist-play")).toHaveAttribute("aria-label", "Stop", { timeout: 20_000 });
+      await expect(slot.getByTestId("playlist-next"), "Next is enabled once the first tune has launched").toBeEnabled();
       await dismissToasts(page);
       await page.route("**/v1/runners:*", (route) =>
         route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ errors: ["refused"] }) }),

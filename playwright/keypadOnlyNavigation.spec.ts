@@ -1050,12 +1050,20 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     }
     await expect(badge).toHaveAttribute(SELECTED, "true");
     await expect(crumb).toHaveText(/^C64U: /);
+    const spare = await page.locator(".keypad-guidance-breadcrumb").evaluate((box) => {
+      const text = box.querySelector(".keypad-guidance-breadcrumb-text") as HTMLElement;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return {
+        whole: text.scrollWidth <= text.clientWidth + 1,
+        px: box.getBoundingClientRect().width - range.getBoundingClientRect().width,
+      };
+    });
+    expect(spare.whole, "The badge's name is drawn whole in the guidance bar").toBe(true);
     expect(
-      await page
-        .locator(".keypad-guidance-breadcrumb-text")
-        .evaluate((text) => text.scrollWidth <= text.clientWidth + 1),
-      "The badge's name is drawn whole in the guidance bar",
-    ).toBe(true);
+      spare.px,
+      "The badge's name leaves room for a wider fallback font than the one measured here",
+    ).toBeGreaterThan(8);
 
     const expected: Array<[string, RegExp]> = [
       ["home-drives-reset", /^Drives: reset$/],
@@ -1207,9 +1215,12 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     await expect(crumb).toBeVisible();
 
     // Widen the key legend until the breadcrumb beside it has 2rem left, as Remote Input's Keys mode does.
-    await page.addStyleTag({
-      content: ".keypad-guidance-keys { min-width: calc(100vw - 1.5rem - 0.75rem - 2rem); }",
+    const legendWidth = await page.getByTestId("keypad-guidance-bar").evaluate((bar) => {
+      const style = getComputedStyle(bar);
+      const chrome = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap);
+      return bar.clientWidth - chrome - 2 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     });
+    await page.addStyleTag({ content: `.keypad-guidance-keys { min-width: ${legendWidth}px; }` });
     expect(
       await page.getByTestId("keypad-guidance-breadcrumb").evaluate((element) => element.clientWidth),
     ).toBeLessThanOrEqual(32);
