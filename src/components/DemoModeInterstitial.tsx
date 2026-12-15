@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
 import { Button } from "@/components/ui/button";
@@ -114,61 +115,71 @@ export function DemoModeInterstitial() {
       }}
     >
       {/* Compact: the default 24 px padding and 16 px gaps took 80 of the 283 px this offer gets. */}
-      <DialogContent className={compact ? "gap-2 p-4" : undefined}>
+      <DialogContent className={cn(compact && "gap-2 p-4", firstRun && "flex flex-col overflow-hidden")}>
         <DialogHeader>
           <DialogTitle>{firstRun ? MODE_COPY.firstRun.title : "Demo Mode"}</DialogTitle>
           <DialogDescription data-testid="demo-interstitial-description">
             {firstRun ? firstRunBody : message}
           </DialogDescription>
         </DialogHeader>
-        <p className="px-4 pt-1 text-sm text-muted-foreground sm:px-6" data-testid="demo-interstitial-message">
+        {/* First run: the help card makes the offer taller than a phone, so only this part scrolls and the buttons stay below it. */}
+        <div
+          className={firstRun ? "-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1" : "contents"}
+          data-testid="demo-interstitial-scroll"
+        >
+          <p className="px-4 pt-1 text-sm text-muted-foreground sm:px-6" data-testid="demo-interstitial-message">
+            {firstRun ? (
+              firstRunBody
+            ) : noNetwork ? (
+              noNetworkMessage
+            ) : (
+              <>
+                {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
+                {notFoundSuffix}
+              </>
+            )}
+          </p>
           {firstRun ? (
-            firstRunBody
-          ) : noNetwork ? (
-            noNetworkMessage
-          ) : (
-            <>
-              {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
-              {notFoundSuffix}
-            </>
+            <div className="px-4 sm:px-6">
+              <LazyConnectedHelpCard
+                testIdPrefix="demo-interstitial"
+                fallback={noNetwork ? "phone-off-network" : "c64-not-answering"}
+                omit={["retry"]}
+                enterAddress={noNetwork || compact ? undefined : focusDemoHostField}
+                close={() => void declineDemoMode()}
+              />
+            </div>
+          ) : null}
+          {noNetwork || (firstRun && compact) ? null : (
+            <div className="space-y-2 px-4 py-2 sm:px-6">
+              <Label htmlFor="demo-device-host">Your C64's name or address</Label>
+              <Input
+                id="demo-device-host"
+                data-testid="demo-interstitial-host-input"
+                data-t9-mode="hostname"
+                value={deviceHostInput}
+                onChange={(e) => {
+                  setDeviceHostInput(e.target.value);
+                  setHostError(null);
+                }}
+                placeholder={attemptedHost}
+              />
+              {hostError ? (
+                <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
+                  {hostError}
+                </p>
+              ) : null}
+            </div>
           )}
-        </p>
-        {firstRun ? (
-          <div className="px-4 sm:px-6">
-            <LazyConnectedHelpCard
-              testIdPrefix="demo-interstitial"
-              fallback={noNetwork ? "phone-off-network" : "c64-not-answering"}
-              omit={["retry"]}
-              enterAddress={noNetwork || compact ? undefined : focusDemoHostField}
-              close={() => void declineDemoMode()}
-            />
-          </div>
-        ) : null}
-        {noNetwork || (firstRun && compact) ? null : (
-          <div className="space-y-2 px-4 py-2 sm:px-6">
-            <Label htmlFor="demo-device-host">Your C64's name or address</Label>
-            <Input
-              id="demo-device-host"
-              data-testid="demo-interstitial-host-input"
-              data-t9-mode="hostname"
-              value={deviceHostInput}
-              onChange={(e) => {
-                setDeviceHostInput(e.target.value);
-                setHostError(null);
-              }}
-              placeholder={attemptedHost}
-            />
-            {hostError ? (
-              <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
-                {hostError}
-              </p>
-            ) : null}
-          </div>
-        )}
-        {/* The buttons stay on screen while content that does not fit, such as the first-run help card, scrolls under them. */}
+        </div>
+        {/* No field to type into, so the buttons can stay put while prose that wraps further scrolls under them. */}
         <DialogFooter
           className={
-            noNetwork || firstRun ? "sticky bottom-0 z-10 border-t border-border bg-background pt-3" : undefined
+            firstRun
+              ? "shrink-0 border-t border-border pt-3"
+              : noNetwork
+                ? "sticky bottom-0 z-10 border-t border-border bg-background pt-3"
+                : undefined
           }
         >
           {/* Primary first: stacked on a phone it is the one action sure to be on screen when the offer opens. */}
