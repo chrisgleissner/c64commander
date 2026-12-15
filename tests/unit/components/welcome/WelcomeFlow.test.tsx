@@ -250,7 +250,7 @@ describe("WelcomeFlow", () => {
     expect(stepOf()).toBe("choose");
   });
 
-  it("Play C64 music on this phone enters SID Player, opens Play and shows the one step", async () => {
+  it("Play C64 music enters SID Player, opens Play and shows the one step", async () => {
     toChoices();
     fireEvent.click(screen.getByTestId("welcome-choice-sid-player"));
     await waitFor(() => expect(stepOf()).toBe("sid-player"));

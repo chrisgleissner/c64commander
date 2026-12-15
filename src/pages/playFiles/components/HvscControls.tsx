@@ -37,6 +37,7 @@ export type HvscControlsProps = {
   hvscInProgress: boolean;
   hvscCanIngest: boolean;
   hvscPreparationState: HvscPreparationState;
+  preparationSheetOpen?: boolean;
   hvscPreparationStatusLabel: string;
   hvscStage: string | null;
   hvscStageStep?: HvscStageId | null;
@@ -71,6 +72,7 @@ export const HvscControls = ({
   hvscInProgress,
   hvscCanIngest,
   hvscPreparationState,
+  preparationSheetOpen = false,
   hvscPreparationStatusLabel,
   hvscStage,
   hvscStageStep = null,
@@ -171,7 +173,7 @@ export const HvscControls = ({
                 : "HVSC will be prepared automatically the first time you choose Add items -> HVSC."}
             </p>
           )}
-          <p className="text-xs text-muted-foreground">Status: {statusLabel}</p>
+          {!preparationSheetOpen ? <p className="text-xs text-muted-foreground">Status: {statusLabel}</p> : null}
         </div>
 
         {/* Not `shrink-0`: at the largest Text size the three labels grow with the root, and a
@@ -230,7 +232,7 @@ export const HvscControls = ({
 
         {isDownloaded ? <p>The archive download is complete. Advanced reindex uses the cached archive.</p> : null}
 
-        {isPreparing ? (
+        {isPreparing && !preparationSheetOpen ? (
           <div className="space-y-2" data-testid="hvsc-progress">
             <div className="flex items-center justify-between gap-2">
               <span>{analyzing ? "Analyzing songs" : statusLabel}</span>
@@ -257,7 +259,7 @@ export const HvscControls = ({
           </p>
         ) : null}
         <p>Files extracted: {hvscSummaryFilesExtracted ?? "—"}</p>
-        {hvscMetadataProgressLabel ? <p>{hvscMetadataProgressLabel}</p> : null}
+        {hvscMetadataProgressLabel && !preparationSheetOpen ? <p>{hvscMetadataProgressLabel}</p> : null}
         <p>Duration: {formatHvscDuration(hvscSummaryDurationMs)}</p>
         <p>Last updated: {formatHvscTimestamp(hvscSummaryUpdatedAt)}</p>
         {hvscMetadataUpdatedAt ? <p>Song details updated: {formatHvscTimestamp(hvscMetadataUpdatedAt)}</p> : null}

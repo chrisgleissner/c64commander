@@ -30,9 +30,8 @@ export function GuidedPanelHeader({ titleId, title, stepNumber, stepCount, testI
         data-step={stepNumber}
         data-step-count={stepCount}
       >
-        <span aria-hidden="true" className="block text-center leading-tight">
-          <span className="block">{stage}</span>
-          {stepNumber}/{stepCount}
+        <span aria-hidden="true" className="block whitespace-nowrap text-center leading-tight">
+          {stage} {stepNumber}/{stepCount}
         </span>
         <span className="sr-only">
           {stage}. Step {stepNumber} of {stepCount}

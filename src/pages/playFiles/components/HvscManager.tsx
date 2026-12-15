@@ -14,11 +14,18 @@ import { HvscControls } from "./HvscControls";
 interface HvscManagerProps {
   hvscControlsEnabled: boolean;
   hvsc: HvscLibraryState;
+  /** Progress is presented in the preparation sheet while that sheet is open. */
+  preparationSheetOpen?: boolean;
   /** Opens the preparation sheet, which in SID Player asks before the first download. */
   onOpenPreparation?: () => void;
 }
 
-export function HvscManager({ hvscControlsEnabled, hvsc, onOpenPreparation }: HvscManagerProps) {
+export function HvscManager({
+  hvscControlsEnabled,
+  hvsc,
+  preparationSheetOpen = false,
+  onOpenPreparation,
+}: HvscManagerProps) {
   const { formatHvscDuration, formatHvscTimestamp } = hvsc;
   const sidPlayer = useAppMode() === "sid-player";
   const canceled =
@@ -37,6 +44,7 @@ export function HvscManager({ hvscControlsEnabled, hvsc, onOpenPreparation }: Hv
       hvscInProgress={hvsc.hvscInProgress}
       hvscCanIngest={hvsc.hvscCanIngest}
       hvscPreparationState={hvsc.hvscPreparationState}
+      preparationSheetOpen={preparationSheetOpen}
       hvscPreparationStatusLabel={hvsc.hvscPreparationStatusLabel}
       hvscStage={hvsc.hvscStage}
       hvscStageStep={hvsc.hvscStageStep}

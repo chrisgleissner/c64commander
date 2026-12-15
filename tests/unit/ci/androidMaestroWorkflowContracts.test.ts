@@ -22,7 +22,7 @@ describe("Android Maestro workflow contracts", () => {
     expect(launch).toContain('visible: "(Continue in Demo Mode|Welcome to .*)"');
     expect(launch).toContain("file: continue-demo.yaml");
     expect(continueDemo).toContain('visible: "Welcome to .*"');
-    expect(continueDemo).toContain('tapOn: "Look around with a simulated C64.*"');
+    expect(continueDemo).toContain('id: "welcome-choice-demo"');
     expect(continueDemo).not.toContain('"Skip"');
     expect(dismissTour).toContain('id: "tour-skip"');
     expect(dismissTour).not.toContain('text: "Skip"');

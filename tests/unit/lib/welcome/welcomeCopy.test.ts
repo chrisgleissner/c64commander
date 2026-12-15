@@ -56,7 +56,9 @@ describe.each(["c64commander", "c64u-remote"])("welcome copy in the %s edition",
     ];
     for (const title of titles) {
       const words = title.split(" ").slice(1);
-      const capitalised = words.filter((word) => /^[A-Z][a-z]/.test(word) && !/^(Wi-Fi|Demo|SID|Ultimate)/.test(word));
+      const capitalised = words.filter(
+        (word) => /^[A-Z][a-z]/.test(word) && !/^(Wi-Fi|Demo|Mode|SID|Ultimate)/.test(word),
+      );
       expect(capitalised, title).toEqual([]);
     }
   });
@@ -65,19 +67,19 @@ describe.each(["c64commander", "c64u-remote"])("welcome copy in the %s edition",
 describe("welcome copy per edition", () => {
   it("names the device the way each edition does", () => {
     expect(welcomeCopy("c64u-remote", "x").choose.c64).toEqual({
-      title: "I have a C64 Ultimate",
-      line: "Connect it over your Wi-Fi",
+      title: "Connect a C64",
+      line: "C64 Ultimate",
     });
     expect(welcomeCopy("c64commander", "x").choose.c64).toEqual({
-      title: "I have an Ultimate device",
-      line: "C64 Ultimate, Ultimate 64 or Ultimate-II+ cartridge",
+      title: "Connect a C64",
+      line: "C64 Ultimate, Ultimate 64 or Ultimate-II+",
     });
   });
 
   it("greets by the app's own name and says phone or phone or tablet as the edition does", () => {
     expect(welcomeCopy("c64u-remote", "C64U Remote").intro.title).toBe("Welcome to C64U Remote");
-    expect(welcomeCopy("c64u-remote", "x").choose.sidPlayer.title).toBe("Play C64 music on this phone");
-    expect(welcomeCopy("c64commander", "x").choose.sidPlayer.title).toBe("Play C64 music on this phone or tablet");
+    expect(welcomeCopy("c64u-remote", "x").choose.sidPlayer.title).toBe("Play C64 music");
+    expect(welcomeCopy("c64commander", "x").choose.sidPlayer.line).toBe("On this phone or tablet · no C64 needed");
   });
 
   it("describes automatic checks and manual retry in plain language", () => {

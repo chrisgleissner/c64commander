@@ -99,6 +99,24 @@ describe("HvscControls", () => {
     expect(screen.getByTestId("hvsc-stop")).toBeVisible();
   });
 
+  it("leaves progress details to the preparation sheet while it is open", () => {
+    renderOpen(
+      buildProps({
+        hvscPreparationState: "INGESTING",
+        hvscPreparationStatusLabel: "Indexing",
+        hvscStage: "sid_metadata_hydration",
+        hvscStageDone: 6_000,
+        hvscStageTotal: 60_000,
+        hvscMetadataProgressLabel: "6,000 songs indexed",
+        preparationSheetOpen: true,
+      }),
+    );
+
+    expect(screen.queryByText("Status: Indexing")).toBeNull();
+    expect(screen.queryByTestId("hvsc-progress")).toBeNull();
+    expect(screen.queryByText("6,000 songs indexed")).toBeNull();
+  });
+
   it("holds the finished steps on screen once the library is reachable", async () => {
     // Measured on the device: the display vanished the instant preparation finished, so the
     // completion the user had been waiting for was never shown. It went 73%, then gone.

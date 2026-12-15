@@ -688,12 +688,8 @@ describe("iOS CI flow anchors are all bound to production", () => {
   it("binds the welcome's Demo Mode card to the words the flow taps, and Next and the tour's Skip id to production", () => {
     const { choose, footer } = welcomeCopy("c64commander", "App name");
     // A card is one button holding its title and its line, so the flow matches the title and a wildcard.
-    expect(matchesWholeText("Look around with a simulated C64.*", `${choose.demo.title} ${choose.demo.line}`)).toBe(
-      true,
-    );
-    expect(matchesWholeText("Look around with a simulated C64.*", `${choose.demo.title}${choose.demo.line}`)).toBe(
-      true,
-    );
+    expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title} ${choose.demo.line}`)).toBe(true);
+    expect(matchesWholeText("Try Demo Mode.*", `${choose.demo.title}${choose.demo.line}`)).toBe(true);
     expect(footer.next).toBe("Next");
     expect(readSource("src/components/tour/TourDriver.tsx")).toContain('testIdPrefix="tour"');
     expect(readSource("src/components/guided/GuidedPanelFooter.tsx")).toContain("`${testIdPrefix}-skip`");

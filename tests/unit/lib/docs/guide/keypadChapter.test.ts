@@ -44,11 +44,16 @@ describe("keypad chapter of the in-app guide", () => {
       "Top-right soft key",
       "Arrow keys",
       "Middle key",
-      "Green and red keys",
+      "Call and end keys",
       "F1 and F3",
       "C=",
       "Number keys, `*` and `#`",
     ]);
+    const phoneKeys = confirmed?.kind === "keys" ? confirmed.items[4] : undefined;
+    expect(phoneKeys).toMatchObject({
+      key: "Call and end keys",
+      action: "The keys with phone symbols; this app does not use them",
+    });
     expect(overview(false)).toBeUndefined();
     expect(overview(undefined)).toBeUndefined();
     expect(

@@ -1038,8 +1038,8 @@ export const renderManualMarkdown = ({ variant, features }) => {
     `Open ${appName} and choose **Next** in the welcome guide. It scans the local network for ${discoveryTargetDescription(variant)} while you decide how to start.`,
     "",
     isC64uRemoteVariant(variant)
-      ? "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **I have a C64 Ultimate** and follow the connection steps."
-      : "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **I have an Ultimate device** and follow the connection steps.",
+      ? "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps."
+      : "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.",
     "",
     "The guide keeps checking and moves on when your C64 answers. Choose **Try again** to check now, or **Enter address** to enter the name or address from your C64's network settings.",
     "",
@@ -1051,7 +1051,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "### Starting Without a C64",
     "",
-    `Choose **Play C64 music on this ${appDeviceName(variant)}** to open SID Player with the music collection and SID Radio. Choose **Look around with a simulated C64** to see the app using Demo Mode. The **DEMO** badge identifies the simulated device.`,
+    `Choose **Play C64 music** to open SID Player with the music collection and SID Radio. Choose **Try Demo Mode** to explore the app with a simulated C64. The **DEMO** badge identifies the simulated device.`,
     "",
     `Demo Mode includes Home, configuration, disks and drives, the playlist, Remote Input, the HVSC collection, and Live View with a simulated picture and sound. The music plays on your ${appDeviceName(variant)}'s SID engine.`,
     "",

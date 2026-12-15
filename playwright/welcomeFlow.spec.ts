@@ -196,12 +196,12 @@ test.describe("first-run welcome", () => {
     }
     for (const height of heights) expect(height).toBeGreaterThanOrEqual(MIN_TARGET_PX);
     expect(Math.max(...heights) - Math.min(...heights), "the three choices have equal height").toBeLessThanOrEqual(1);
-    await expect(cards[0]).toContainText("I have an Ultimate device");
-    await expect(cards[0]).toContainText("C64 Ultimate, Ultimate 64 or Ultimate-II+ cartridge");
-    await expect(cards[1]).toContainText("Play C64 music on this phone");
-    await expect(cards[1]).toContainText("No C64 needed");
-    await expect(cards[2]).toContainText("Look around with a simulated C64");
-    await expect(cards[2]).toContainText("Demo Mode, nothing to set up");
+    await expect(cards[0]).toContainText("Connect a C64");
+    await expect(cards[0]).toContainText("C64 Ultimate, Ultimate 64 or Ultimate-II+");
+    await expect(cards[1]).toContainText("Play C64 music");
+    await expect(cards[1]).toContainText("no C64 needed");
+    await expect(cards[2]).toContainText("Try Demo Mode");
+    await expect(cards[2]).toContainText("Explore a simulated C64");
     await expect(page.getByTestId("welcome-searching")).toHaveCount(0);
 
     // Nothing competes with the welcome while it is open, however long the search takes to end.
@@ -211,7 +211,7 @@ test.describe("first-run welcome", () => {
     await expect(overlay(page)).toBeVisible();
   });
 
-  test("Look around with a simulated C64 pins Demo Mode, and Next starts the tour with no gap", async ({ page }) => {
+  test("Try Demo Mode pins Demo Mode, and Next starts the tour with no gap", async ({ page }) => {
     await startFirstLaunch(page, server);
     await openChoices(page);
 
@@ -233,7 +233,7 @@ test.describe("first-run welcome", () => {
     expect(state.completedAt).toBeGreaterThan(0);
   });
 
-  test("Play C64 music on this phone enters SID Player on the Play page", async ({ page }) => {
+  test("Play C64 music enters SID Player on the Play page", async ({ page }) => {
     await startFirstLaunch(page, server);
     await openChoices(page);
 

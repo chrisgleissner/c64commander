@@ -80,7 +80,7 @@ Enable the network services used by C64 Commander.
 
    <img src="docs/img/app/launch/welcome/01-intro.png" alt="Welcome to C64 Commander, setup step 1 of 3" width="280"/>
    <img src="docs/img/app/launch/welcome/02-choices.png" alt="The welcome guide’s three ways to start" width="280"/>
-2. If the guide shows **Found your C64**, choose **Use it**. Otherwise select **I have an Ultimate device** and follow the connection steps. Enter the device's network password if prompted.
+2. If the guide shows **Found your C64**, choose **Use it**. Otherwise select **Connect a C64** and follow the connection steps. Enter the device's network password if prompted.
 3. The guide checks for your C64 while you set it up. Choose **Try again** to check now or **Enter address** to supply the name or address shown in the C64's network settings.
 4. After connecting, choose **Next** to start the tour. A green badge in the top right confirms that your C64 is answering.
 
@@ -92,7 +92,7 @@ C64 Commander reconnects to saved devices on later launches. Use **Settings > De
 
 ### No C64 Ultimate yet? The app still runs
 
-In the welcome guide, choose **Play C64 music on this phone or tablet** for [SID Player](#sid-player), or **Look around with a simulated C64** for Demo Mode. In Demo Mode, Home, configuration, disks, playback, the HVSC collection, Remote Input and Live View use the simulator.
+In the welcome guide, choose **Play C64 music** for [SID Player](#sid-player), or **Try Demo Mode** to explore with a simulated C64. In Demo Mode, Home, configuration, disks, playback, the HVSC collection, Remote Input and Live View use the simulator.
 
 Choose **Skip** to open Home offline and skip the tour. You can connect real hardware later from **Settings > Device > Connection**.
 

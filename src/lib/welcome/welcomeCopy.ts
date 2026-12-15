@@ -22,10 +22,10 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       searching: "Looking for a C64…",
       found: { title: "Found your C64", use: "Use it", connecting: "Connecting", password: "Your C64's password" },
       c64: keypad
-        ? { title: "I have a C64 Ultimate", line: "Connect it over your Wi-Fi" }
-        : { title: "I have an Ultimate device", line: "C64 Ultimate, Ultimate 64 or Ultimate-II+ cartridge" },
-      sidPlayer: { title: `Play C64 music on this ${phone}`, line: "No C64 needed" },
-      demo: { title: "Look around with a simulated C64", line: "Demo Mode, nothing to set up" },
+        ? { title: "Connect a C64", line: "C64 Ultimate" }
+        : { title: "Connect a C64", line: "C64 Ultimate, Ultimate 64 or Ultimate-II+" },
+      sidPlayer: { title: "Play C64 music", line: `On this ${phone} · no C64 needed` },
+      demo: { title: "Try Demo Mode", line: "Explore a simulated C64" },
     },
     connect: {
       title: "Connect your C64",

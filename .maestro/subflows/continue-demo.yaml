@@ -4,15 +4,15 @@ env:
 tags:
   - subflow
 ---
-# On a fresh install the welcome opens first and answers for itself: Next past the greeting, the card
-# that starts Demo Mode, then Next to the tour. A card is one button whose text is its title and its
-# line together, so the title is matched with a trailing wildcard. Skip would leave the app offline.
+# On a fresh install the welcome opens first. Move past the greeting, choose the Demo path by its
+# stable test id, then continue to the tour. Skip would leave the app offline.
 - runFlow:
     when:
       visible: "Welcome to .*"
     commands:
       - tapOn: "Next"
-      - tapOn: "Look around with a simulated C64.*"
+      - tapOn:
+          id: "welcome-choice-demo"
       - tapOn: "Next"
 # Later launches without a device make the plain Demo Mode offer.
 - runFlow:

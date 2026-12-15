@@ -238,9 +238,9 @@ const phoneKeysBlock = (sidPlayer: boolean): GuideBlock => ({
     },
     { key: "Middle key", phoneKeys: ["ok"], action: "OK: opens or presses the selected control" },
     {
-      key: "Green and red keys",
+      key: "Call and end keys",
       phoneKeys: ["call", "end"],
-      action: "The phone's own call and power keys; this app does not use them",
+      action: "The keys with phone symbols; this app does not use them",
     },
     {
       key: "F1 and F3",
