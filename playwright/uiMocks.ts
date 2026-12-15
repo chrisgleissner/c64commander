@@ -45,11 +45,13 @@ type HvscFixture = {
  */
 export async function markTourTaken(page: Page) {
   await page.addInitScript(
-    ({ tour, welcome }: { tour: string; welcome: string }) => {
-      localStorage.setItem(TOUR_STATE_KEY, tour);
-      localStorage.setItem(WELCOME_STATE_KEY, welcome);
+    (entries) => {
+      for (const [key, value] of entries) localStorage.setItem(key, value);
     },
-    { tour: TOUR_TAKEN_STATE, welcome: WELCOME_DONE_STATE },
+    [
+      [TOUR_STATE_KEY, TOUR_TAKEN_STATE],
+      [WELCOME_STATE_KEY, WELCOME_DONE_STATE],
+    ],
   );
 }
 

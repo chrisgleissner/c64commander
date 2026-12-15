@@ -286,14 +286,18 @@ test.describe("Web platform auth + proxy @web-platform", () => {
     // The container starts with empty storage, so without this the first-run tour routes to Home
     // and covers the page. That is the tour behaving correctly; it is not what this test is about.
     await markTourTaken(page);
+    // Discovery can finish after navigation and make the Play controls inaccessible.
+    // Handle the prompt whenever it appears while waiting for or clicking Add items.
+    await page.addLocatorHandler(page.getByTestId("startup-device-discovery-dismiss"), async () => {
+      await dismissStartupDiscoveryDialog(page);
+    });
     await page.goto("/play");
-    await dismissStartupDiscoveryDialog(page);
     const addButton = page.getByRole("button", {
       name: /Add items|Add more items/i,
     });
     await expect(addButton).toBeVisible({ timeout: 30000 });
     await addButton.click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByTestId("import-selection-interstitial")).toBeVisible();
   });
 
   test("edge path: unreachable upstream returns deterministic proxy error", async ({ request }) => {
