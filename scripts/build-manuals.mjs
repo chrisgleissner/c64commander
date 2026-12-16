@@ -166,28 +166,6 @@ const profileImage = (profile, imagePath) => `../../img/app/${imagePath.replace(
 
 const image = (alt, profile, imagePath) => `![${alt}](${profileImage(profile, imagePath)})`;
 
-/**
- * The setup a factory C64 Ultimate needs before any app can reach it, boxed on the first content page
- * because it is the one step a reader cannot skip. Worded exactly like the app's setup card.
- */
-const beforeYouStartBox = (variant) => [
-  "> **Before you start.** A new C64 keeps its remote control switched off. Switch it on once:",
-  ">",
-  "> 1. On your C64, hold C= and press RESTORE.",
-  "> 2. Choose NETWORK SERVICES & TIMEZONE and set Web Remote Control Service to Enabled.",
-  '> 3. Leave the menu and choose Yes when asked "Save changes to Flash?".',
-  ">",
-  ...(isC64uRemoteVariant(variant)
-    ? []
-    : [
-        "> On an Ultimate 64, press its button briefly, then F2, and choose Network Settings. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose Network Settings.",
-        ">",
-      ]),
-  `> Connect your ${appDeviceName(variant)} to the same Wi-Fi as your C64.`,
-  ">",
-  "> If Live View is what you want, plug your C64 into your router with a network cable.",
-];
-
 const sidPlayerChapter = (variant, profile) => {
   const phone = appDeviceName(variant);
   return [
@@ -995,8 +973,6 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "## Welcome",
     "",
-    ...beforeYouStartBox(variant),
-    "",
     `${appName} puts your C64 at your fingertips: its music, its games, its disks and its settings, over your own home network.`,
     "",
     "- **It plays.** SID music, games, demos and disk images, from your own files, from the machine itself, or from the great free archives.",
@@ -1011,19 +987,23 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     `Three things work together: ${appDeviceSubject(variant)}, ${targetDeviceShortName(variant)}, and the network between them.`,
     "",
-    `First, put the two on the same Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64. Then, on your C64, hold **C=** and press **RESTORE**, and open **NETWORK SERVICES & TIMEZONE**.`,
+    "First, connect both to the same local network, using Ethernet or Wi-Fi. Mobile data, a guest network or a VPN cannot reach your C64.",
+    "",
+    "Open the network settings for your machine.",
+    "",
+    "- **C64 Ultimate** — Hold **C=** and press **RESTORE**, then press **F1** and open **Network Services & Timezone**.",
+    ...(isC64uRemoteVariant(variant)
+      ? []
+      : [
+          "- **Ultimate 64, Elite and Elite II** — Briefly press the power button, then press **F2** and open **Network Settings**.",
+          "- **Ultimate-II+(L)** — Press the middle button on the rear of the cartridge, then press **F2** and open **Network Settings**.",
+        ]),
     "",
     docsImage("C64 Ultimate Network Services & Timezone menu", "setup/enable_services.png"),
     "",
-    "Turn on the services the app uses:",
+    'Enable **Web Remote Control Service** in the network settings. Then exit configuration and confirm **Yes** when asked **"Save changes to Flash?"**.',
     "",
-    "- **Web Remote Control Service** carries almost everything: the controls, the status, the settings. The app cannot work without it.",
-    "- **FTP File Service** carries the files, so the app can browse the machine, build playlists and mount disks.",
-    "- **Telnet Remote Menu Service** carries a few extra actions that reach into the device menu. Turn it on if you want them.",
-    "",
-    'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Choose No, and everything works until your C64 is switched off; the next day the app cannot reach it.',
-    "",
-    `Only Web Remote Control Service has to be switched on by hand. Once the app is connected, it offers to turn on file and menu access, and saves them so they stay on.`,
+    "When connecting, the app can ask for your consent to enable **FTP File Service** for browsing and transferring files, or **Telnet Remote Menu Service** for menu-backed actions.",
     "",
     "Live View, the picture and sound of your C64 on your " +
       appDeviceName(variant) +
@@ -1031,7 +1011,9 @@ export const renderManualMarkdown = ({ variant, features }) => {
       appDeviceName(variant) +
       " can stay on Wi-Fi.",
     "",
-    `Now jot down the IP address shown under **Wired Network Setup** or **WI-FI Network Setup**. You will need it if the app cannot find ${targetDeviceShortName(variant)} by itself.`,
+    isC64uRemoteVariant(variant)
+      ? "If the app cannot find your C64 Ultimate, look up its address under **Wi-Fi Network Setup** or **Wired Network Setup**."
+      : "If the app cannot find the device, look up the address on a C64 Ultimate under **Wi-Fi Network Setup** or **Wired Network Setup**. On an Ultimate 64/Elite/Elite II or Ultimate-II+(L), use the address shown in the Ultimate menu.",
     "",
     "## First Connection",
     "",
@@ -1041,7 +1023,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
       ? "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps."
       : "If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.",
     "",
-    "The guide keeps checking and moves on when your C64 answers. Choose **Try again** to check now, or **Enter address** to enter the name or address from your C64's network settings.",
+    "The guide keeps checking while this step is open and moves on when your C64 answers. **Try again** remains available in the footer to check now; choose **Enter address** to enter the name or address from your C64's network settings.",
     "",
     isC64uRemoteVariant(variant)
       ? "Enter a hostname such as `c64u` or use the address from the C64's network settings. If the device asks for a password, use its network password."
@@ -2302,14 +2284,9 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "### The app can't find my C64",
     "",
-    '- A new C64 keeps Web Remote Control Service switched off. Turn it on as **Before You Start** describes, and choose Yes at "Save changes to Flash?".',
-    isC64uRemoteVariant(variant)
-      ? "- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself."
-      : "- If it worked before, check that your C64 is switched on. If your router gave it a new address, the app finds it by itself on Android; elsewhere, enter the new address.",
-    '- If it is on and still not found, Web Remote Control Service is probably off again. Turn it on and choose Yes at "Save changes to Flash?", so it stays on.',
-    `- Check that your ${appDeviceName(variant)} is on the same Wi-Fi as your C64, not mobile data, a guest network or a VPN.`,
-    "- Enter the address shown on your C64 by hand.",
-    "- Leave the app open: it connects by itself as soon as your C64 answers.",
+    "- Check that your C64 is on and that both devices are on the same local network. Avoid guest Wi-Fi.",
+    "- Check that Web Remote Control Service is enabled and saved to Flash. See **Before You Start** for your machine's menu.",
+    "- If the address changed, use **Discover devices** or enter the new address manually.",
     "",
     "### Password required",
     "",

@@ -12,7 +12,7 @@ import { ConnectionHelpCard, type ConnectionHelpCardProps } from "@/components/c
 import { variant } from "@/generated/variant";
 import { useConnectionHelp, type ConnectionHelpOptions } from "@/hooks/useConnectionHelp";
 import type { ConnectionFacts, SituationId } from "@/lib/connection/connectionHelp";
-import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
+import { isRepairAction, runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
 import {
   getConnectionHelpCopy,
   servicesOffFrom,
@@ -94,6 +94,12 @@ export function ConnectedHelpCard({
     () => getConnectionHelpState().setupWatching,
     () => getConnectionHelpState().setupWatching,
   );
+  const repairing =
+    useSyncExternalStore(
+      subscribeConnectionHelpState,
+      () => getConnectionHelpState().repairing,
+      () => getConnectionHelpState().repairing,
+    ) && isRepairAction(copy.primary?.id);
   const navigation = useContext(UNSAFE_NavigationContext);
   const navigate = useCallback((path: string) => navigation?.navigator.push(path), [navigation]);
   const onAction = useCallback(
@@ -118,7 +124,8 @@ export function ConnectedHelpCard({
       copy={withoutActions(copy, omit)}
       onAction={onAction}
       {...cardProps}
-      waiting={waiting}
+      repairing={repairing}
+      waiting={repairing ? "Turning on access and checking that it works…" : waiting}
     />
   );
 }

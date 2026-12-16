@@ -203,6 +203,7 @@ internal class AudioPipeline(
   @Volatile private var started = false
   /** How deep the depth the stream started with reaches — see [CushionDrift.authority]. */
   private var startupCeilingFrames = CushionDrift.CEILING_UNKNOWN
+  private val trackControlLock = Any()
   @Volatile private var paused = false
   @Volatile private var cutRequested = false
 
@@ -319,7 +320,7 @@ internal class AudioPipeline(
    * JS sink then rebases onto the played position while its scheduler still counts that audio as in
    * flight — a gate that never reopens, so the transport clock froze on resume and never moved.
    */
-  fun pause() {
+  fun pause(): Unit = synchronized(trackControlLock) {
     if (paused) return
     paused = true
     try {
@@ -330,7 +331,7 @@ internal class AudioPipeline(
   }
 
   /** Continue a [pause] from the sample it stopped on. */
-  fun resume() {
+  fun resume(): Unit = synchronized(trackControlLock) {
     if (!paused) return
     paused = false
     try {
@@ -562,7 +563,9 @@ internal class AudioPipeline(
 
   /** Drop what the track holds and restart it once two chunks of the next audio are in; see [cutAudioTrack]. */
   private fun cutSpeakerBuffer() {
-    cutAudioTrack(track, clock, 2 * writeFramesPerChunk, sdkInt)
+    synchronized(trackControlLock) {
+      cutAudioTrack(track, clock, 2 * writeFramesPerChunk, sdkInt) { running && !paused }
+    }
     totalFramesWritten = 0
     trackReadings.restart()
   }
@@ -621,6 +624,7 @@ internal class AudioPipeline(
       if (cutRequested) {
         cutRequested = false
         cutSpeakerBuffer()
+        if (paused || !running) return
       }
       val depth = (writeFrames - readFrames).coerceAtLeast(0)
       if (depth > hardMaxFrames) {

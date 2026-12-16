@@ -888,17 +888,43 @@ const pullPipelineCapture = async (localPath) => {
   await device.call("droid_device.pull_file", { targetId: device.targetId, remotePath: captured.path, localPath });
 };
 
-/**
- * Record one track change and grade the join.
- *
- * The recording has to span the change with both tunes audible either side of it, so the skip is
- * fired from here while `arecord` is already running rather than before it.
- */
+// The local player begins the automatic join a few seconds before this fixture ends.
+const CROSSFADE_FIXTURE_SECONDS = 20;
+const CROSSFADE_CAPTURE_START_SECONDS = 12;
+const DURATION_INPUT = '[data-testid="duration-input"]';
+
+const readDefaultDuration = () =>
+  js(`JSON.stringify({duration:document.querySelector(${JSON.stringify(DURATION_INPUT)})?.value})`);
+
+const setDefaultDuration = async (duration) => {
+  const result = await js(`(()=>{const input=document.querySelector(${JSON.stringify(DURATION_INPUT)});
+if(!input)return JSON.stringify({ok:false});
+const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;
+set.call(input,${JSON.stringify(duration)});
+input.dispatchEvent(new Event("input",{bubbles:true}));
+input.dispatchEvent(new FocusEvent("focusout",{bubbles:true}));
+return JSON.stringify({ok:true});})()`);
+  if (!result.ok) throw new Error("the Default duration field is not on the Play page");
+};
+
+/** Record the playlist advancing automatically. Next intentionally cuts straight to the new tune. */
 const gradeCrossfade = async () => {
   // Both tunes play locally here, so the mirror would only add the Ultimate's own copy.
   await setMirror({ video: false, audio: false });
   const titles = await readPlaylist();
   const index = titles.indexOf(TONE_TUNES[0].title);
+  if (titles[index + 1] !== TONE_TUNES[1].title) throw new Error("Tone-High must immediately follow Tone-Low");
+  const { duration } = await readDefaultDuration();
+  if (!duration) throw new Error("the Default duration field is not on the Play page");
+  await setDefaultDuration(`0:${CROSSFADE_FIXTURE_SECONDS}`);
+  try {
+    return await gradeAutomaticJoin(index);
+  } finally {
+    await setDefaultDuration(duration);
+  }
+};
+
+const gradeAutomaticJoin = async (index) => {
   const started = await js(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
 const q=(id)=>document.querySelector('[data-testid="'+id+'"]');
 ${PICK_OUTPUT}
@@ -924,11 +950,18 @@ return JSON.stringify({stale:Number.isFinite(stale)?stale:0});})()`);
   // once masked a skip that did nothing at all: the first tune played on at full level, and the grader
   // reported the unchanging low tone as "only 1.0x its own noise; quieten the room". The samples
   // cannot be masked, and the stage no longer needs to be loud.
-  await sleep(1500);
+  const deadline = Date.now() + CROSSFADE_FIXTURE_SECONDS * 1000;
+  let seconds = null;
+  while (Date.now() < deadline) {
+    ({ seconds } = await js(READ_ELAPSED));
+    if (seconds !== null && seconds >= CROSSFADE_CAPTURE_START_SECONDS) break;
+    await sleep(250);
+  }
+  if (seconds === null || seconds < CROSSFADE_CAPTURE_START_SECONDS) {
+    throw new Error("the first tune did not reach the capture window");
+  }
   await startPipelineCapture(CROSSFADE_SECONDS);
-  await sleep((CROSSFADE_SECONDS * 1000) / 2);
-  await js(`(()=>{document.querySelector('[data-testid="playlist-next"]')?.click();return 1})()`);
-  await sleep((CROSSFADE_SECONDS * 1000) / 2);
+  await sleep(CROSSFADE_SECONDS * 1000);
   const wav = evidence.recordingPath(await evidence.stageDir("crossfade"), "app-pcm.wav", "crossfade.wav");
   await pullPipelineCapture(wav);
   await js(`(()=>{document.querySelector('[data-testid="playlist-pause"]')?.click();return 1})()`);

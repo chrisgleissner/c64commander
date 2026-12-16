@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacitorHttp } from "@capacitor/core";
 import { loadSwitchConnectionConfig, runProbeInfo } from "@/lib/connection/probeInfo";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
 vi.mock("@capacitor/core", () => ({
   CapacitorHttp: { request: vi.fn() },
@@ -25,6 +26,7 @@ describe("runProbeInfo reports how the REST probe ended", () => {
   beforeEach(() => {
     vi.mocked(CapacitorHttp.request).mockReset();
     (globalThis as { __C64U_NATIVE_OVERRIDE__?: boolean }).__C64U_NATIVE_OVERRIDE__ = true;
+    resetConnectionHelpStateForTests();
   });
 
   afterEach(() => {
@@ -59,6 +61,21 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     expect((await probe("192.0.2.63")).result.restOutcome).toBe("not-ultimate");
   });
 
+  it("marks a 403 response as an authentication failure", async () => {
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+      data: { error: "Forbidden" },
+      url: "http://192.0.2.66/v1/info",
+    } as never);
+
+    const outcome = await probe("192.0.2.66");
+
+    expect(outcome.kind).toBe("auth");
+    expect(outcome.result.authRequired).toBe(true);
+    expect(outcome.result.restOutcome).toBe("auth");
+  });
+
   it("gives restOutcome ok for an Ultimate identity", async () => {
     vi.mocked(CapacitorHttp.request).mockResolvedValue({
       status: 200,
@@ -68,5 +85,16 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     } as never);
 
     expect((await probe("192.0.2.64")).result.restOutcome).toBe("ok");
+  });
+
+  it("does not record a probe when the setup watch asks for a side-effect-free check", async () => {
+    vi.mocked(CapacitorHttp.request).mockRejectedValue(new Error("Failed to connect to /192.0.2.65:80"));
+
+    await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.65" }), {
+      timeoutMs: 1500,
+      recordOutcome: false,
+    });
+
+    expect(getConnectionHelpState().probes["192.0.2.65"]).toBeUndefined();
   });
 });

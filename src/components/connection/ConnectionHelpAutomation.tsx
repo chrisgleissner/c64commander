@@ -82,7 +82,9 @@ export function ConnectionHelpAutomation() {
 
   // The welcome runs its own watch while its connect screen is open.
   const watching = useSetupWatch(
-    welcomeActive || connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE" ? null : situation,
+    sidPlayer || welcomeActive || connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE"
+      ? null
+      : situation,
     connectionHelp.facts.attemptedHost ?? null,
   );
   useEffect(() => recordSetupWatching(watching), [watching]);

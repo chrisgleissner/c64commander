@@ -63,16 +63,17 @@ Open `http://<host-ip>:8064` in a browser. If you configure a network password u
 
 ### Step 2: Enable Network Services on the C64 Ultimate
 
-Enable the network services used by C64 Commander.
+Connect your phone, tablet, or web host and Ultimate-family device to the same local network, using Ethernet or Wi-Fi.
 
 ![Network services & timezone menu](docs/img/setup/enable_services.png)
 
-1. On the C64 Ultimate, press **C=** and **RESTORE** together to open the menu, then select **Network Services & Timezone**.
-2. Enable the required services:
-   - **Web Remote Control Service**: required for control and status.
-   - **FTP File Service**: required for browsing and transferring files.
-   - **Telnet Remote Menu Service**: required for actions such as power cycling.
-3. Connect both devices to the same local network. Note the Ultimate's IP address under **Wired Network Setup** or **Wi-Fi Network Setup** in case manual setup is needed.
+1. Open network settings on your device:
+   - **C64 Ultimate**: hold **C=** and press **RESTORE**, then press **F1** and choose **Network Services & Timezone**.
+   - **Ultimate 64/Elite/Elite II**: briefly press the power button, then press **F2** and choose **Network Settings**.
+   - **Ultimate-II+(L)**: press the middle button on the rear of the cartridge, then press **F2** and choose **Network Settings**.
+2. Enable **Web Remote Control Service** in the network settings. Exit configuration and confirm **Yes** when asked to save changes to Flash. C64 Commander supports the C64 Ultimate, Ultimate 64/Elite/Elite II, and Ultimate-II+(L); C64U Remote supports the C64 Ultimate only.
+3. When connecting, the app can ask for your consent to enable **FTP File Service** for browsing and transferring files, or **Telnet Remote Menu Service** for menu-backed actions.
+4. If manual connection is needed, find a C64 Ultimate's address under **Wi-Fi Network Setup** or **Wired Network Setup**. For an Ultimate 64/Elite/Elite II or Ultimate-II+(L), use the address shown in the Ultimate menu.
 
 ### Step 3: Connect to Your Device
 
@@ -81,7 +82,7 @@ Enable the network services used by C64 Commander.
    <img src="docs/img/app/launch/welcome/01-intro.png" alt="Welcome to C64 Commander, setup step 1 of 3" width="280"/>
    <img src="docs/img/app/launch/welcome/02-choices.png" alt="The welcome guide’s three ways to start" width="280"/>
 2. If the guide shows **Found your C64**, choose **Use it**. Otherwise select **Connect a C64** and follow the connection steps. Enter the device's network password if prompted.
-3. The guide checks for your C64 while you set it up. Choose **Try again** to check now or **Enter address** to supply the name or address shown in the C64's network settings.
+3. The guide keeps checking while this step is open. **Try again** remains available in the footer to check now; choose **Enter address** to supply the name or address shown in the C64's network settings.
 4. After connecting, choose **Next** to start the tour. A green badge in the top right confirms that your C64 is answering.
 
 ![Connected C64U badge](docs/img/app/home/02-connection-status-popover.png)

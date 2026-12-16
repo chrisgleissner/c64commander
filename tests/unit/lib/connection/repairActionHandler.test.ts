@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   repairServices: vi.fn(),
   takeDeviceSnapshot: vi.fn(async () => undefined),
   toast: vi.fn(),
+  sheet: {} as object,
   openConnectionHelp: vi.fn(),
   closeConnectionHelp: vi.fn(),
   setRepairConsent: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/lib/connection/deviceServiceRepair", () => ({ repairServices: mocks.r
 vi.mock("@/lib/connection/deviceServiceSnapshot", () => ({ takeDeviceSnapshot: mocks.takeDeviceSnapshot }));
 vi.mock("@/hooks/use-toast", () => ({ toast: mocks.toast }));
 vi.mock("@/lib/connection/connectionHelpSheet", () => ({
+  getConnectionHelpSheet: () => mocks.sheet,
   openConnectionHelp: mocks.openConnectionHelp,
   closeConnectionHelp: mocks.closeConnectionHelp,
 }));
@@ -94,6 +96,7 @@ describe("handleRepairAction", () => {
       mocks.addLog,
     ].forEach((mock) => mock.mockClear());
     mocks.latestResult = null;
+    mocks.sheet = {};
   });
 
   it("records consent, repairs with one save, says it is done and reads the services again", async () => {
@@ -140,6 +143,7 @@ describe("handleRepairAction", () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,
       failedStep: { service: null, step: "save" },
+      verified: ["ftp"],
       error: new Error("flash busy"),
     });
     await handleRepairAction("turn-on-files", "file-access-off", target());
@@ -150,6 +154,7 @@ describe("handleRepairAction", () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,
       failedStep: { service: "ftp", step: "port-check" },
+      verified: [],
       error: new Error("still refused"),
     });
     await handleRepairAction("turn-on-files", "file-access-off", target());
@@ -200,6 +205,7 @@ describe("handleRepairAction", () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,
       failedStep: { service: "telnet", step: "read-back" },
+      verified: [],
       error: new Error("reads Disabled"),
     });
     await handleRepairAction("set-up", "finish-setup", target());
@@ -213,6 +219,7 @@ describe("handleRepairAction", () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,
       failedStep: { service: null, step: "save" },
+      verified: ["ftp"],
       error: new Error("flash busy"),
     });
     await handleRepairAction("turn-on-files", "file-access-off", target());
@@ -238,12 +245,83 @@ describe("handleRepairAction", () => {
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 
+  it("does not report a repair result for the old device if the selected host changes", async () => {
+    const api = { getDeviceHost: vi.fn().mockReturnValueOnce("c64u").mockReturnValue("u2") };
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
+
+    await handleRepairAction("turn-on-files", "file-access-off", { ...target(), api: api as never });
+
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
+    expect(mocks.setRepairConsent).not.toHaveBeenCalled();
+    expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("keeps newer guidance open when a repair without a known device ID succeeds", async () => {
+    mocks.repairServices.mockImplementationOnce(async () => {
+      mocks.sheet = {};
+      return { ok: true, saved: true };
+    });
+
+    await handleRepairAction("turn-on-files", "file-access-off", { ...target(), uniqueId: null });
+
+    expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.setRepairConsent).not.toHaveBeenCalled();
+    expect(mocks.announceServicesRepaired).toHaveBeenCalledWith(["ftp"]);
+  });
+
+  it("uses the requested service for a failure without a service name", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: false, failedStep: { step: "write", service: null }, verified: [] });
+
+    await handleRepairAction("turn-on-menu", "menu-access-off", target());
+
+    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-repair-failed");
+  });
+
+  it("reports verified file access when menu access fails, and refreshes open file views", async () => {
+    mocks.repairServices.mockResolvedValue({
+      ok: false,
+      failedStep: { service: "telnet", step: "port-check" },
+      verified: ["ftp"],
+      error: new Error("still refused"),
+    });
+
+    await handleRepairAction("set-up", "finish-setup", target());
+
+    expect(mocks.toast).toHaveBeenCalledWith({
+      title: REPAIR_FAILED,
+      description: "File access works for now. The app has yet to save the settings to Flash.",
+      variant: "destructive",
+    });
+    expect(mocks.announceServicesRepaired).toHaveBeenCalledWith(["ftp"]);
+    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-repair-failed");
+  });
+
+  it("does not reopen help the user dismissed while the repair was in progress", async () => {
+    mocks.repairServices.mockImplementationOnce(async () => {
+      mocks.sheet = {};
+      return { ok: false, failedStep: { service: "ftp", step: "port-check" }, verified: [] };
+    });
+    await handleRepairAction("turn-on-files", "file-access-off", target());
+
+    expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "The setting is on, but the service did not answer the check." }),
+    );
+  });
+
+  it("skips the repair and save when both services are already enabled", async () => {
+    recordNetworkServices("c64u", { ftp: true, telnet: true });
+    await handleRepairAction("set-up", "finish-setup", target());
+
+    expect(mocks.repairServices).not.toHaveBeenCalled();
+  });
+
   it("lets an unexpected repair rejection reach the caller and shows no success, failure or device-changed message", async () => {
     mocks.repairServices.mockRejectedValue(new Error("repair crashed"));
 
     await expect(handleRepairAction("set-up", "finish-setup", target())).rejects.toThrow("repair crashed");
 
-    expect(mocks.setRepairConsent).toHaveBeenCalledWith("5D0464", "accepted");
+    expect(mocks.setRepairConsent).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();
     expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();

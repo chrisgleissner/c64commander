@@ -117,7 +117,7 @@ describe("deriveConnectionHelp", () => {
   it("words the copy for the keypad edition", () => {
     recordProbeOutcome("c64u", "timeout", null);
     expect(derive({ connectionHelp: getConnectionHelpState() }, "c64u-remote").copy.steps[0]).toBe(
-      "On your C64, hold C= and press RESTORE.",
+      "Hold C= and press RESTORE, then press F1 and open NETWORK SERVICES & TIMEZONE.",
     );
   });
 });

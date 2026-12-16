@@ -22,6 +22,7 @@ export type ConnectionHelpCardProps = {
   onAction: (actionId: ConnectionHelpActionId) => void;
   /** A line under the buttons while something runs in the background, such as the setup watch. */
   waiting?: string;
+  repairing?: boolean;
   /** Keeps test ids unique when two cards are on one page. */
   testIdPrefix?: string;
   /** Diagnostics shows the healthy state; everywhere else the card is absent when nothing is wrong. */
@@ -48,6 +49,7 @@ export function ConnectionHelpCard({
   copy,
   onAction,
   waiting,
+  repairing = false,
   testIdPrefix,
   showAllGood = false,
   showTitle = true,
@@ -61,6 +63,7 @@ export function ConnectionHelpCard({
     <Button
       type="button"
       variant={variant}
+      disabled={repairing}
       onClick={() => onAction(action.id)}
       data-testid={testId(name)}
       className="h-auto max-w-full whitespace-normal py-2 text-center"
@@ -86,7 +89,7 @@ export function ConnectionHelpCard({
       {copy.steps.length > 0 ? (
         <ol className={cn("list-decimal pl-6", compact ? "space-y-1" : "space-y-2")}>
           {copy.steps.map((step, index) => (
-            <li key={step} data-testid={testId(`connection-help-step-${index + 1}`)}>
+            <li key={step} className="whitespace-pre-line" data-testid={testId(`connection-help-step-${index + 1}`)}>
               {renderEmphasis(step)}
             </li>
           ))}

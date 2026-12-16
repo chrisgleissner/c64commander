@@ -31,16 +31,16 @@ const findCandidates = async (publish: boolean) =>
 
 export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
 
-/** The welcome searches even with no saved C64, because what the search finds is shown there as cards to use. */
-const relocateAfterPublishedSearch = async () => {
-  const candidates = await findCandidates(true);
-  return relocateSelectedDevice(async () => candidates);
-};
-
 const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
-  probe: (deviceHost) => probeDeviceReachability({ deviceHost }),
+  probe: (deviceHost) => probeDeviceReachability({ deviceHost, recordOutcome: false }),
   discover: async () => (await findCandidates(publish)).length,
-  relocate: publish ? relocateAfterPublishedSearch : () => relocateSelectedDevice(() => findCandidates(false)),
+  relocate: async (isCurrent) => {
+    if (!publish) return relocateSelectedDevice(() => findCandidates(false), isCurrent);
+    // Publish candidates even without a saved target. Capture the selected device before the scan resolves.
+    const search = findCandidates(true);
+    const [relocated] = await Promise.all([relocateSelectedDevice(() => search, isCurrent), search]);
+    return relocated;
+  },
   isBusy: () => getConnectionSnapshot().state === "DISCOVERING",
   isForeground: () => getLifecycleState() !== "background",
   canDiscover: getPlatform() === "android",
@@ -49,7 +49,7 @@ const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
 /** A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. */
 const connectFoundDevice = async () => {
   const { state } = getConnectionSnapshot();
-  if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED") return;
+  if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED" || state === "DISCOVERING") return;
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   await discoverConnection("manual");
 };
@@ -70,15 +70,19 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
         logSetupJourney("info", "Connection setup", { step: "setup-watch-expired" });
         if (restartOnExpiry) setEpoch((current) => current + 1);
       },
-      onFound: () => {
-        if (publishDiscovery && stopped) return;
+      onFound: ({ authRequired }) => {
         setWatching(false);
-        connectFoundDevice().catch((error) => {
-          addLog("warn", "Setup watch found the C64 but could not connect", {
-            error: (error as Error)?.message ?? String(error),
-            stack: (error as Error)?.stack,
+        if (publishDiscovery && !host) return;
+        connectFoundDevice()
+          .catch((error) => {
+            addLog("warn", "Setup watch found the C64 but could not connect", {
+              error: (error as Error)?.message ?? String(error),
+              stack: (error as Error)?.stack,
+            });
+          })
+          .finally(() => {
+            if (!stopped && restartOnExpiry && !authRequired) setEpoch((current) => current + 1);
           });
-        });
       },
     });
     setWatching(watch.active);

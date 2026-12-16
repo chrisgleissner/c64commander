@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { toast } from "@/hooks/use-toast";
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { notifyAuthRequired } from "@/lib/auth/authChallenge";
@@ -44,7 +45,7 @@ export const registerRepairActionHandler = (handler: RepairActionHandler): (() =
   };
 };
 
-const isRepairAction = (actionId: ConnectionHelpActionId): actionId is RepairActionId =>
+export const isRepairAction = (actionId: ConnectionHelpActionId | undefined): actionId is RepairActionId =>
   actionId === "set-up" || actionId === "turn-on-files" || actionId === "turn-on-menu";
 
 const logStep = (step: string, details: Record<string, unknown>) =>
@@ -115,6 +116,9 @@ export const runConnectionHelpAction = async (
     await dispatchAction(actionId, context);
   } catch (error) {
     const cause = error instanceof Error ? error : new Error(String(error));
+    if (isRepairAction(actionId)) {
+      toast({ title: "The repair could not finish. Try again.", variant: "destructive" });
+    }
     logSetupJourney(
       "error",
       "Connection setup: the card action failed",

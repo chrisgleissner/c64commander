@@ -1671,7 +1671,8 @@ controls) and notes, then:
 - Secondary action — button — `<prefix>-connection-help-secondary` — usually Not now
   or Enter address; absent on some situations
 - A status line under the buttons (`<prefix>-connection-help-waiting`, not a control)
-  while the app watches for the C64 in the background
+  while the app watches for the C64 or checks access after a repair starts. The
+  repair card buttons are disabled during that check. The sheet can still be closed.
 
 Placements, with `<prefix>`:
 

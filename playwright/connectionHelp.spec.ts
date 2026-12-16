@@ -114,6 +114,15 @@ test.describe(`Connection help, offline (${variant.appId})`, () => {
         if (!offline.knownGoodBefore) {
           const startupCard = connectionHelpCard(page, "startup");
           await expectSituation(startupCard, offline.situation);
+          if (offline.situation === "c64-not-answering") {
+            const title = startupCard.getByRole("heading", { name: "Can't reach the C64" });
+            await expect(title).toBeVisible();
+            const lineCount = await title.evaluate((element) => {
+              const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+              return element.getBoundingClientRect().height / lineHeight;
+            });
+            expect(lineCount).toBeLessThanOrEqual(1.1);
+          }
           await expectNoForbiddenWords(startupCard, `startup card for ${offline.name}`);
           await expect(startupCard.getByTestId("startup-connection-help-primary")).toHaveText(
             connectionHelpCopy(offline.situation).primary?.label ?? "",
@@ -385,6 +394,8 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
         const savesBefore = flashSaves(server);
         const clickedAt = await page.evaluate(() => new Date().toISOString());
         await card.getByTestId("connection-help-primary").click();
+        await expect(card.getByRole("status")).toHaveText("Turning on access and checking that it works…");
+        await expect(card.getByTestId("connection-help-primary")).toBeDisabled();
 
         await expect
           .poll(() => server.requests.some((r) => r.method === "PUT" && /FTP%20File%20Service.*Enabled/.test(r.url)))

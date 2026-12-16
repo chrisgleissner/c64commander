@@ -87,7 +87,7 @@ describe("useSetupWatch", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
 
-    expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
+    expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u", recordOutcome: false });
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     expect(result.current).toBe(false);
   });
@@ -149,7 +149,7 @@ describe("useSetupWatch", () => {
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 2));
 
       expect(probeMock).toHaveBeenCalledTimes(2);
-      expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
+      expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u", recordOutcome: false });
     });
 
     it("runs no timer while the step is closed", () => {
@@ -181,6 +181,28 @@ describe("useSetupWatch", () => {
       expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     });
 
+    it("keeps watching if a reachable device fails to connect", async () => {
+      probeMock.mockResolvedValueOnce({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      discoverConnectionMock.mockRejectedValueOnce(new Error("connect broke"));
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(probeMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets the user handle a password challenge without starting another connection attempt", async () => {
+      probeMock.mockResolvedValue({ ok: false, deviceInfo: null, error: "Password required", restOutcome: "auth" });
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 3));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(probeMock).toHaveBeenCalledTimes(1);
+    });
+
     it("publishes what its network search finds, so the welcome can show it", async () => {
       renderHook(() => useWelcomeConnectWatch(true, "c64u"));
 
@@ -196,6 +218,17 @@ describe("useSetupWatch", () => {
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
       expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
+    });
+
+    it("publishes candidates without connecting or relocating when no C64 is selected", async () => {
+      discoveryMock.mockResolvedValueOnce({ candidates: [{ uniqueId: "5D0464", address: "192.168.1.150" }] });
+      renderHook(() => useWelcomeConnectWatch(true, null));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
+      expect(relocateMock).not.toHaveBeenCalled();
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
     });
 
     it("keeps its search silent for a setup card, as before", async () => {

@@ -48,6 +48,7 @@ import {
   recordManualHost,
   recordNetworkServices,
   recordProbeOutcome,
+  recordRepairing,
   recordStreamStartResult,
   recordStreamStopped,
   resetConnectionHelpStateForTests,
@@ -101,13 +102,28 @@ describe("ConnectionHelpSheet", () => {
     act(() => openConnectionHelp("c64-not-answering"));
 
     expect(screen.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "c64-not-answering");
-    expect(screen.getByTestId("connection-help-sheet-title")).toHaveTextContent("Your C64 isn't answering yet");
+    expect(screen.getByTestId("connection-help-sheet-title")).toHaveTextContent("Can't reach the C64");
   });
 
   it("shows that everything works when nothing is wrong", () => {
     render(<ConnectionHelpSheet />);
     act(() => openConnectionHelp());
     expect(screen.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "all-good");
+  });
+
+  it("shows repair progress only on guidance with a repair action", () => {
+    render(<ConnectionHelpSheet />);
+    act(() => openConnectionHelp("finish-setup"));
+    const progress = "Turning on access and checking that it works…";
+    expect(screen.queryByText(progress)).toBeNull();
+
+    act(() => recordRepairing(true));
+    expect(screen.getByText(progress)).toBeVisible();
+    expect(screen.getByTestId("connection-help-primary")).toBeDisabled();
+
+    act(() => openConnectionHelp("c64-not-answering"));
+    expect(screen.queryByText(progress)).toBeNull();
+    expect(screen.getByTestId("connection-help-primary")).toBeEnabled();
   });
 
   it("closes from its close button", () => {

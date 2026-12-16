@@ -400,9 +400,7 @@ test.describe("first-run welcome", () => {
     await expect(page.getByTestId("welcome-connect-watching")).toHaveCount(0);
     await expect(page.getByTestId("welcome-connect-result")).toHaveCount(0);
     await expect(
-      overlay(page).getByText(
-        /Your C64 isn['’]t answering yet|Checking every few seconds|Still no answer\. Checked just now\./,
-      ),
+      overlay(page).getByText(/Can't reach the C64|Checking every few seconds|Still no answer\. Checked just now\./),
     ).toHaveCount(0);
     await expectTypeScale(page, "connect with a found C64");
     await expectTargetsAtLeast44(page, "connect with a found C64");

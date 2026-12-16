@@ -33,7 +33,7 @@ describe("ConnectionHelpCard", () => {
     expect(list.tagName).toBe("OL");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(copy.steps.length);
-    expect(items.map((item) => item.textContent)).toEqual(copy.steps);
+    expect(items.map((item) => item.textContent)).toEqual(copy.steps.map((step) => step.replaceAll("**", "")));
     items.forEach((_, index) => {
       expect(screen.getByTestId(`connection-help-step-${index + 1}`)).toBe(items[index]);
     });
@@ -52,6 +52,16 @@ describe("ConnectionHelpCard", () => {
     expect(strong).toBeInTheDocument();
     expect(strong.closest("li")?.textContent).toContain('choose Yes when asked "Save changes to Flash?"');
     expect(screen.getByTestId("connection-help-card").textContent).not.toContain("**");
+  });
+
+  it("shows progress and prevents submitting the repair twice", () => {
+    const onAction = renderCard("finish-setup", { repairing: true, waiting: "Turning on access…" });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Turning on access…");
+    const primary = screen.getByTestId("connection-help-primary");
+    expect(primary).toBeDisabled();
+    fireEvent.click(primary);
+    expect(onAction).not.toHaveBeenCalled();
   });
 
   it("calls onAction with the primary and the secondary action ids", () => {

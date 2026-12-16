@@ -382,12 +382,12 @@ describe("repairServices", () => {
     ]);
   });
 
-  it("aborts with device-changed when the unique id reported before the save differs", async () => {
+  it("aborts before writing when the target reports a different unique id", async () => {
     const { api } = createFakeApi({ infoUniqueId: "BBBB" });
     const result = await repairServices(api, { enable: ["telnet"], persist: true, uniqueId: "AAAA", ...retryNow });
 
     expect(result).toMatchObject({ ok: false, failedStep: { service: null, step: "device-changed" } });
-    expect(recordedCalls()).toEqual([`write ${TELNET_ITEM}=Enabled`, `read ${TELNET_ITEM}`, "telnet connect", "info"]);
+    expect(recordedCalls()).toEqual(["info"]);
   });
 
   it("checks the unique id and then saves when it matches", async () => {
@@ -441,6 +441,18 @@ describe("repairServices", () => {
     expect(second).not.toBe(first);
     await first;
     await expect(second).resolves.toEqual({ ok: true, saved: true });
+  });
+
+  it("drops a queued repair if the app switches devices before it starts", async () => {
+    const { api, state } = createFakeApi();
+    const options = { persist: false, uniqueId: null, ...retryNow };
+    const first = repairServices(api, { enable: ["ftp"], ...options });
+    const queued = repairServices(api, { enable: ["telnet"], ...options });
+    state.host = "192.168.7.99";
+
+    await first;
+    await expect(queued).resolves.toMatchObject({ ok: false, failedStep: { step: "device-changed" } });
+    expect(recordedCalls()).not.toContain(`write ${TELNET_ITEM}=Enabled`);
   });
 
   it("allows a new repair once the previous one finished", async () => {

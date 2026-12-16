@@ -13,6 +13,9 @@ const openWifiSettings = vi.fn(async () => true);
 const notifyAuthRequired = vi.fn();
 const addLog = vi.fn();
 const requestSectionOpen = vi.fn();
+const toast = vi.fn();
+
+vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => toast(...args) }));
 
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => discoverConnection(...(args as [])),
@@ -90,6 +93,19 @@ describe("runConnectionHelpAction", () => {
 
     expect(retry).toHaveBeenCalledTimes(1);
     expect(discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("tells the user when a repair action throws", async () => {
+    unregister = registerRepairActionHandler(async () => {
+      throw new Error("repair failed");
+    });
+
+    await runConnectionHelpAction("set-up", { situation: "finish-setup" });
+
+    expect(toast).toHaveBeenCalledWith({
+      title: "The repair could not finish. Try again.",
+      variant: "destructive",
+    });
   });
 
   it("opens the Wi-Fi settings", async () => {

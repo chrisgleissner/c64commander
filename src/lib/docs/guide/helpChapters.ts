@@ -7,6 +7,7 @@
  */
 
 import { Activity, CircleDot, Keyboard, MonitorSmartphone, Wifi, WifiOff } from "lucide-react";
+import { deviceAddressSteps, setupSteps } from "@/lib/connection/connectionHelpCopy";
 import { appDeviceName, isKeypadEdition, targetDeviceDescription, targetDeviceShortName } from "@/lib/docs/deviceNames";
 import { backKeyName, menuKeyName } from "@/lib/docs/guide/keyNames";
 import type { GuideBlock, GuideChapter, GuideContext } from "@/lib/docs/guide/types";
@@ -37,6 +38,19 @@ const sidPlayerGettingStarted = (variantId: string): GuideChapter => ({
 export const gettingStartedChapter = ({ variantId, flags, appMode }: GuideContext): GuideChapter =>
   appMode === "sid-player" ? sidPlayerGettingStarted(variantId) : fullGettingStartedChapter({ variantId, flags });
 
+const guideSetupBlocks = (variant: string): GuideBlock[] => {
+  const context = { variant, platform: "web" } as const;
+  const [menu, ...serviceSteps] = setupSteps(context);
+  return [
+    ...menu.split("\n").map((text): GuideBlock => ({ kind: "text", text })),
+    {
+      kind: "steps",
+      heading: "Enable remote control",
+      items: [...serviceSteps, ...deviceAddressSteps(context)],
+    },
+  ];
+};
+
 const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideChapter => ({
   id: "getting-started",
   title: "Get started",
@@ -47,29 +61,15 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
       kind: "text",
       text: `The app controls ${targetDeviceDescription(variantId)} over your home network. Your ${appDeviceName(variantId)} and your C64 must be on the same network.`,
     },
-    {
-      kind: "steps",
-      heading: "On your C64",
-      items: [
-        "Hold **C=** and press **RESTORE** to open the menu, then choose **NETWORK SERVICES & TIMEZONE**.",
-        ...(isKeypadEdition(variantId)
-          ? []
-          : [
-              "On an Ultimate 64, press its button briefly, then F2, and choose **Network Settings**. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose **Network Settings**.",
-            ]),
-        "Set **Web Remote Control Service** to **Enabled**. A new C64 has it switched off, and the app cannot work without it.",
-        'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Otherwise your C64 forgets the setting when it is switched off.',
-        "Note the address shown under **WI-FI NETWORK SETUP** or **WIRED NETWORK SETUP**, in case the app cannot find your C64 by itself.",
-      ],
-    },
+    ...guideSetupBlocks(variantId),
     {
       kind: "steps",
       heading: "In the app",
       items: [
-        `Connect your ${appDeviceName(variantId)} to the same Wi-Fi as your C64, not a guest network, and switch off mobile data or a VPN if the app cannot find it.`,
-        "Start the app. It looks for your C64 on the network.",
-        "In **Choose your C64**, choose **Use** to connect, or **Save** to keep a machine for later.",
-        "If it shows **No C64 found**, type its name, such as `c64u`, or its address in **Your C64's name or address**, then choose **Connect**.",
+        `Connect your ${appDeviceName(variantId)} to the same local network as your C64. Avoid guest Wi-Fi.`,
+        "Start the app and choose **Next** in the welcome guide. The app looks for your C64.",
+        "If **Found your C64** appears, choose **Use it**. Otherwise choose **Connect a C64**.",
+        "If the app cannot find your C64, choose **Enter address**, type its name or address, and choose **Connect**.",
         "Enter the network password if the machine asks for one.",
         "The badge at the top right turns into a green dot once your C64 answers.",
         "The app then offers to turn on file and menu access, and saves them so they stay on when your C64 is switched off.",
@@ -157,14 +157,11 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
       text: "When your C64 stops answering, a notice says **C64 Ultimate not reachable**, and the app reconnects by itself when the machine is back. Choose **Show me how** to see what to do; the steps match what the app found.",
     },
     {
-      kind: "text",
-      text: 'If the app worked yesterday and not today, your C64 probably forgot **Web Remote Control Service** when it was switched off. Switch it on again and choose **Yes** at **"Save changes to Flash?"**.',
-    },
-    {
       kind: "steps",
       items: [
-        `Check that your ${appDeviceName(variantId)} uses the same Wi-Fi as your C64. Mobile data, a guest network or a VPN cannot reach it.`,
-        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**; choose **Turn on file access** at the top of Diagnostics and the app switches it on for you.",
+        `Check that your ${appDeviceName(variantId)} is on the same local network as your C64. Guest Wi-Fi can block access.`,
+        "Check that **Web Remote Control Service** is enabled and saved to Flash. **Get started** has the steps for your machine.",
+        "If file browsing fails, choose **Turn on file access** in Diagnostics to enable **FTP File Service**.",
         "Tap the badge. While the app is offline, that also tries to connect again.",
         "If a host name does not work, enter the IP address in Settings → **Connection** and choose **Save & Connect**.",
         "If the app asks for a **Network password**, enter the one set on the machine.",

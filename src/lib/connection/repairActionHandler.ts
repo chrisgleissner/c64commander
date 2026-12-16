@@ -19,7 +19,7 @@ import {
   REPAIR_SUCCESS_FILES,
   REPAIR_SUCCESS_MENU,
 } from "@/lib/connection/connectionHelpActionMessages";
-import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
+import { closeConnectionHelp, getConnectionHelpSheet, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { takeDeviceSnapshot } from "@/lib/connection/deviceServiceSnapshot";
 import { repairServices, type RepairApi, type RepairService } from "@/lib/connection/deviceServiceRepair";
 import { getNetworkServices } from "@/lib/connection/connectionHelpState";
@@ -77,28 +77,44 @@ const recheckIfLastCheckFailed = (enabled: readonly RepairService[]) => {
 export const handleRepairAction = async (actionId: RepairActionId, situation: SituationId, target: RepairTarget) => {
   const host = target.api.getDeviceHost();
   const enable = servicesToEnable(actionId, situation, host);
-  if (target.uniqueId) setRepairConsent(target.uniqueId, "accepted");
-  const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
-  if (result.ok) {
+  const sheet = getConnectionHelpSheet();
+  if (enable.length === 0) {
     closeConnectionHelp();
-    toast(successToast(enable, result.saved));
-    announceServicesRepaired(enable);
-    recheckIfLastCheckFailed(enable);
-    await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
+    toast({ title: "File and menu access are already on.", alwaysVisible: true });
     return;
   }
-  if (result.failedStep.step === "device-changed") {
+  const result = await repairServices(target.api, { enable, persist: true, uniqueId: target.uniqueId });
+  if (target.api.getDeviceHost() !== host || (!result.ok && result.failedStep.step === "device-changed")) {
     toast({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
     return;
   }
-  if (result.failedStep.step === "save") {
-    closeConnectionHelp();
-    toast({ ...successToast(enable, false), description: REPAIR_SAVE_FAILED });
+  if (target.uniqueId) setRepairConsent(target.uniqueId, "accepted");
+  const sameSheet = getConnectionHelpSheet() === sheet;
+  if (result.ok || result.failedStep.step === "save") {
+    if (sameSheet) closeConnectionHelp();
+    toast(
+      result.ok
+        ? successToast(enable, result.saved)
+        : { ...successToast(enable, false), description: REPAIR_SAVE_FAILED },
+    );
     announceServicesRepaired(enable);
+    if (result.ok) recheckIfLastCheckFailed(enable);
     await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
     return;
   }
-  const service = result.failedStep.service ?? enable[0] ?? "ftp";
-  toast({ title: REPAIR_FAILED, variant: "destructive" });
-  openConnectionHelp(service === "telnet" ? "menu-access-repair-failed" : "file-access-repair-failed");
+  const { failedStep, verified } = result;
+  const service = failedStep.service ?? enable[0];
+  const otherAccess = verified.includes("ftp") ? "File access" : "Menu access";
+  const description =
+    verified.length > 0
+      ? `${otherAccess} works for now. The app has yet to save the settings to Flash.`
+      : failedStep.step === "port-check"
+        ? "The setting is on, but the service did not answer the check."
+        : undefined;
+  toast({ title: REPAIR_FAILED, ...(description ? { description } : {}), variant: "destructive" });
+  if (sameSheet) openConnectionHelp(service === "telnet" ? "menu-access-repair-failed" : "file-access-repair-failed");
+  if (verified.length > 0) {
+    announceServicesRepaired(verified);
+    await takeDeviceSnapshot(target.api, { host, product: target.product, firmware: target.firmware });
+  }
 };
