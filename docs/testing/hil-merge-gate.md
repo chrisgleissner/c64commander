@@ -112,10 +112,8 @@ playlist before the gate runs:
 node scripts/generate-test-sid.mjs --hz 550  --name "Tone-Low"  --waveform sawtooth --volume 15 --out /tmp/tone-low.sid
 node scripts/generate-test-sid.mjs --hz 900  --name "Tone-High" --waveform sawtooth --volume 15 --out /tmp/tone-high.sid
 # put both on the Ultimate (they live at /MUSICIANS/T/Tone_Test/ on this rig) and add them to the
-# app's playlist, in that order. The playlist must hold NO other track: the Listen-on control the
-# playback stages need is rendered only while a SID is the current item, so a PRG or disk left in
-# the playlist can be current and hide it. Nothing needs to be made current by hand — the gate
-# starts the first tune briefly and pauses it if the control is missing.
+# app's playlist, in that order. Tone-High must immediately follow Tone-Low. Use a playlist with only these two items
+# when preparing a fresh rig. The gate starts the first SID briefly if it needs to show Listen on.
 ```
 
 ### Four pieces of rig state that look like defects
@@ -310,6 +308,8 @@ The stages are ordered so that the first failure is the most likely cause. In pa
 link or the app — not in the stimulus, and not in the device. Both facts are in one run, which is
 the point of running them together.
 
+The crossfade stage temporarily sets a short default duration and lets Tone-Low advance naturally to Tone-High. It restores the prior duration afterwards. The Next button makes an immediate cut, so it exercises a different transition.
+
 ## Known results, and one conclusion that did not survive
 
 Measured on this rig (Pixel 4 on Wi-Fi, C64 Ultimate fw 1.2.0, host on Ethernet), 2026-08-04.
@@ -360,4 +360,3 @@ on the wire; the microphone showed notes at the floor of its range (-50 dB) lost
 note, or, once, the audio stopping at the phone. At volume 5, 20 of 20 consecutive runs passed (0 to 1 defective notes of 82).
 The gate default is therefore 5 of 25, still under the ceiling of 10. The grader also ignores a window whose loudest band is
 more than 15 dB above the ladder's own plateau (`mask_room_transients`), and the app restarts a lost audio stream.
-
