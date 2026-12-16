@@ -157,14 +157,11 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
       text: "When your C64 stops answering, a notice says **C64 Ultimate not reachable**, and the app reconnects by itself when the machine is back. Choose **Show me how** to see what to do; the steps match what the app found.",
     },
     {
-      kind: "text",
-      text: 'If the app worked yesterday and not today, your C64 probably forgot **Web Remote Control Service** when it was switched off. Switch it on again and choose **Yes** at **"Save changes to Flash?"**.',
-    },
-    {
       kind: "steps",
       items: [
-        `Check that your ${appDeviceName(variantId)} uses the same Wi-Fi as your C64. Mobile data, a guest network or a VPN cannot reach it.`,
-        "On the machine, check that **Web Remote Control Service** is on. File browsing also needs **FTP File Service**; choose **Turn on file access** at the top of Diagnostics and the app switches it on for you.",
+        `Check that your ${appDeviceName(variantId)} is on the same local network as your C64. Guest Wi-Fi can block access.`,
+        "Check that **Web Remote Control Service** is enabled and saved to Flash. **Get started** has the steps for your machine.",
+        "If file browsing fails, choose **Turn on file access** in Diagnostics to enable **FTP File Service**.",
         "Tap the badge. While the app is offline, that also tries to connect again.",
         "If a host name does not work, enter the IP address in Settings → **Connection** and choose **Save & Connect**.",
         "If the app asks for a **Network password**, enter the one set on the machine.",

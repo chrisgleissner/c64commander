@@ -214,13 +214,13 @@ describe("the Live View situations", () => {
   it.each([
     ["c64commander", "phone or tablet"],
     ["c64u-remote", "phone"],
-  ])("lists the likely causes of a stopped stream in order, for %s", (variant, phone) => {
+  ])("checks that the wired C64 and its controller share a local network, for %s", (variant, phone) => {
     const copy = copyFor("live-view-stream-stopped", variant);
     expect(copy.title).toBe("Live View stopped");
     expect(copy.steps).toHaveLength(3);
     expect(copy.steps[0]).toMatch(/network cable/);
-    expect(copy.steps[1]).toMatch(/same Wi-Fi/);
-    expect(copy.steps[1]).toMatch(/client isolation/);
+    expect(copy.steps[1]).toMatch(/same local network/);
+    expect(copy.steps[1]).toMatch(/Guest Wi-Fi/);
     expect(copy.steps[2]).toMatch(/screen/);
     expect(copy.steps.join(" ")).toContain(`your ${phone}`);
     expect(copy.primary?.id).toBe("retry");

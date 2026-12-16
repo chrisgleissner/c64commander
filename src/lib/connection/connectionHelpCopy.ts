@@ -276,7 +276,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         lead: "Picture or sound stopped arriving from your C64. The likely causes, most likely first:",
         steps: [
           "Check that the network cable is plugged into your C64 and your router.",
-          `Check that your ${phone} is on the same Wi-Fi as your C64. A new network or client isolation blocks it.`,
+          `Check that your ${phone} is on the same local network as your C64. Guest Wi-Fi can block access.`,
           `Keep the app open and your ${phone}'s screen on. Live View stops when the screen goes off.`,
         ],
         notes: [],
