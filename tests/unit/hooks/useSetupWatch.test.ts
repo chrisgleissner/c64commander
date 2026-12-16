@@ -87,7 +87,7 @@ describe("useSetupWatch", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
 
-    expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
+    expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u", recordOutcome: false });
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     expect(result.current).toBe(false);
   });
@@ -149,7 +149,7 @@ describe("useSetupWatch", () => {
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 2));
 
       expect(probeMock).toHaveBeenCalledTimes(2);
-      expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u" });
+      expect(probeMock).toHaveBeenCalledWith({ deviceHost: "c64u", recordOutcome: false });
     });
 
     it("runs no timer while the step is closed", () => {
@@ -179,6 +179,28 @@ describe("useSetupWatch", () => {
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
 
       expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
+    });
+
+    it("keeps watching if a reachable device fails to connect", async () => {
+      probeMock.mockResolvedValueOnce({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      discoverConnectionMock.mockRejectedValueOnce(new Error("connect broke"));
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(probeMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets the user handle a password challenge without starting another connection attempt", async () => {
+      probeMock.mockResolvedValue({ ok: false, deviceInfo: null, error: "Password required", restOutcome: "auth" });
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 3));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(probeMock).toHaveBeenCalledTimes(1);
     });
 
     it("publishes what its network search finds, so the welcome can show it", async () => {

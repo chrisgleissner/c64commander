@@ -28,7 +28,12 @@ export type RepairService = "ftp" | "telnet";
 export type RepairStepName = "write" | "read-back" | "port-check" | "save" | "device-changed";
 export type RepairResult =
   | { ok: true; saved: boolean }
-  | { ok: false; failedStep: { service: RepairService | null; step: RepairStepName }; error: unknown };
+  | {
+      ok: false;
+      failedStep: { service: RepairService | null; step: RepairStepName };
+      error: unknown;
+      verified: RepairService[];
+    };
 
 export type ServiceState = { ftp: boolean | null; telnet: boolean | null };
 
@@ -137,7 +142,8 @@ let running: RunningRepair | null = null;
 /** A second request for the same repair shares the running one; a different repair waits for it to finish. */
 export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
   const startHost = api.getDeviceHost();
-  const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
+  const startUniqueId =
+    options.uniqueId !== undefined ? options.uniqueId : (getConnectedDeviceIdentity().uniqueId ?? null);
   const key = JSON.stringify([startHost, startUniqueId, [...options.enable].sort(), options.persist]);
   if (running?.key === key) return running.result;
   const previous = running?.result;
@@ -252,6 +258,7 @@ const runRepair = async (
     throw lastError;
   };
 
+  const verified: RepairService[] = [];
   try {
     if (options.enable.length > 0 && (startUniqueId || hasDeviceChanged())) {
       await runStep(null, "write", verifyDevice);
@@ -267,6 +274,7 @@ const runRepair = async (
         if (value !== ENABLED) throw new Error(`The device did not keep ${item} enabled (reads ${String(value)})`);
       });
       await runStep(service, "port-check", () => checkPort(service));
+      verified.push(service);
     }
     const keepsOtherChanges = keptBeforeRepair ?? flashSaveWouldAlsoKeep();
     if (options.persist && keepsOtherChanges) {
@@ -283,7 +291,7 @@ const runRepair = async (
     return { ok: true, saved: options.persist };
   } catch (error) {
     if (error instanceof StepFailure) {
-      return { ok: false, failedStep: { service: error.service, step: error.step }, error: error.cause };
+      return { ok: false, failedStep: { service: error.service, step: error.step }, error: error.cause, verified };
     }
     throw error;
   }

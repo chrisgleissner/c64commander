@@ -221,7 +221,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       const service = id === "file-access-repair-failed" ? "ftp" : "telnet";
       return {
         title: service === "ftp" ? "Switch file access on at your C64" : "Switch menu access on at your C64",
-        lead: "Your C64 did not accept the change from the app. You can switch it on in your C64's menu:",
+        lead: "The app could not confirm access. Check the setting in your C64's menu, then try again:",
         steps: setupSteps(context, REPAIR_ITEMS[service]),
         notes: [],
         primary: action(service === "ftp" ? "turn-on-files" : "turn-on-menu", ACTION_LABELS.retry),

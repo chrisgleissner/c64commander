@@ -75,6 +75,17 @@ describe("relocateSelectedDevice", () => {
     expect(store.updateSavedDevice).not.toHaveBeenCalled();
   });
 
+  it("leaves a manually edited address alone when an earlier scan returns", async () => {
+    selectSaved();
+    const moved = await relocateSelectedDevice(async () => {
+      selectSaved({ host: "192.168.1.199" });
+      return [candidate({})];
+    });
+
+    expect(moved).toBe(false);
+    expect(store.updateSavedDevice).not.toHaveBeenCalled();
+  });
+
   it("does not search for a C64 whose identity it never learned", async () => {
     selectSaved({ lastKnownUniqueId: null });
     const discover = vi.fn(async () => [candidate({})]);

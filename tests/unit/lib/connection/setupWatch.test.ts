@@ -53,7 +53,7 @@ describe("startSetupWatch", () => {
 
     await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
 
-    expect(onFound).toHaveBeenCalledWith({ host: "c64u" });
+    expect(onFound).toHaveBeenCalledWith({ host: "c64u", authRequired: true });
   });
 
   it("probes the host exactly every 5 s", async () => {
@@ -136,7 +136,7 @@ describe("startSetupWatch", () => {
 
     await advance(SETUP_WATCH_PROBE_INTERVAL_MS * 2);
     expect(onFound).toHaveBeenCalledTimes(1);
-    expect(onFound).toHaveBeenCalledWith({ host: "c64u" });
+    expect(onFound).toHaveBeenCalledWith({ host: "c64u", authRequired: false });
     await advance(SETUP_WATCH_PROBE_INTERVAL_MS * 4);
     expect(probe).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
@@ -148,7 +148,7 @@ describe("startSetupWatch", () => {
     startSetupWatch({ host: null, onFound, deps: makeDeps({ discover }) });
 
     await advance(SETUP_WATCH_DISCOVERY_INTERVAL_MS);
-    expect(onFound).toHaveBeenCalledWith({ host: null });
+    expect(onFound).toHaveBeenCalledWith({ host: null, authRequired: false });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -199,7 +199,7 @@ describe("startSetupWatch for a C64 that may have moved", () => {
     startSetupWatch({ host: "c64u", onFound, deps });
 
     await vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS);
-    expect(onFound).toHaveBeenCalledWith({ host: "c64u" });
+    expect(onFound).toHaveBeenCalledWith({ host: "c64u", authRequired: false });
   });
 
   it("does not search where the platform cannot", async () => {
@@ -209,7 +209,26 @@ describe("startSetupWatch for a C64 that may have moved", () => {
     expect(relocate).not.toHaveBeenCalled();
     watch.stop();
   });
-  it("still reports the C64 found when the watch was stopped while that successful check ran", async () => {
+  it("keeps watching when a manual discovery starts during a probe", async () => {
+    const pending = deferred<typeof okProbe>();
+    const onFound = vi.fn();
+    const probe = vi.fn(() => pending.promise);
+    const isBusy = vi.fn(() => false);
+    const watch = startSetupWatch({ host: "c64u", onFound, deps: makeDeps({ probe, isBusy }) });
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+
+    isBusy.mockReturnValue(true);
+    pending.resolve(okProbe);
+    await advance(0);
+    expect(onFound).not.toHaveBeenCalled();
+
+    isBusy.mockReturnValue(false);
+    await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+    expect(onFound).toHaveBeenCalledTimes(1);
+    watch.stop();
+  });
+
+  it("ignores a successful check that finishes after the watch stops", async () => {
     const pending = deferred<typeof okProbe>();
     const onFound = vi.fn();
     const watch = startSetupWatch({ host: "c64u", onFound, deps: makeDeps({ probe: vi.fn(() => pending.promise) }) });
@@ -219,7 +238,8 @@ describe("startSetupWatch for a C64 that may have moved", () => {
     pending.resolve(okProbe);
     await advance(0);
 
-    expect(onFound).toHaveBeenCalledTimes(1);
+    expect(onFound).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("does not report a failed check that finishes after the watch was stopped", async () => {

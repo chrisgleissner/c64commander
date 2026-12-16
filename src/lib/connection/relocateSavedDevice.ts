@@ -18,7 +18,10 @@ export type DiscoverCandidates = () => Promise<readonly DeviceDiscoveryCandidate
  * answers at another address, moves its saved entry there. A router that hands out a new address
  * after a restart is the usual cause.
  */
-export const relocateSelectedDevice = async (discover: DiscoverCandidates): Promise<boolean> => {
+export const relocateSelectedDevice = async (
+  discover: DiscoverCandidates,
+  isCurrent = () => true,
+): Promise<boolean> => {
   const snapshot = getSavedDevicesSnapshot();
   const selected = snapshot.devices.find((device) => device.id === snapshot.selectedDeviceId);
   if (!selected) return false;
@@ -30,7 +33,18 @@ export const relocateSelectedDevice = async (discover: DiscoverCandidates): Prom
       isSameMachine(identity, { uniqueId: candidate.uniqueId, hostname: candidate.hostname }) &&
       candidate.address !== selected.host,
   );
-  if (!match) return false;
+  if (!match || !isCurrent()) return false;
+  const latest = getSavedDevicesSnapshot();
+  const current = latest.devices.find((device) => device.id === latest.selectedDeviceId);
+  if (
+    !current ||
+    current.id !== selected.id ||
+    current.host !== selected.host ||
+    current.httpPort !== selected.httpPort ||
+    !isSameMachine(identity, savedEntryMachineIdentity(latest, current.id))
+  ) {
+    return false;
+  }
   updateSavedDevice(selected.id, { host: match.address, httpPort: match.httpPort });
   // Moving clears the identity, because a new address may be another machine; this one answered
   // as the same machine, so it keeps it.

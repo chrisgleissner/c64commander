@@ -188,6 +188,14 @@ describe("ConnectionHelpAutomation", () => {
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 
+  it("keeps the connection watch idle in SID Player even when the C64 is offline", () => {
+    mocks.appMode = "sid-player";
+    mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+    mocks.situation = "c64-not-answering";
+    render(<ConnectionHelpAutomation />);
+    expect(mocks.useSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
+  });
+
   it("watches for the C64 only while it is not connected", () => {
     mocks.situation = "c64-remote-control-off";
     const { rerender } = render(<ConnectionHelpAutomation />);

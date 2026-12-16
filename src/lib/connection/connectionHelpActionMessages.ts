@@ -22,7 +22,7 @@ export const REPAIR_SUCCESS_FILES = "Done. File access is on, and your C64 keeps
 
 export const REPAIR_SUCCESS_MENU = "Done. Menu access is on, and your C64 keeps it.";
 
-export const REPAIR_FAILED = "That didn't work. Your C64 did not accept the change.";
+export const REPAIR_FAILED = "The app could not complete the repair.";
 
 export const REPAIR_SAVE_FAILED = "It could not be saved, so it stays on until your C64 is switched off.";
 

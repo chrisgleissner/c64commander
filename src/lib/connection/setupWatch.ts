@@ -22,13 +22,10 @@ export type SetupWatchDeps = {
   isForeground: () => boolean;
   canDiscover: boolean;
   /** Searches for the saved C64 at another address and moves its saved entry there; true when it did. */
-  relocate?: () => Promise<boolean>;
+  relocate?: (isCurrent: () => boolean) => Promise<boolean>;
 };
 
 export type SetupWatch = { stop: () => void; active: boolean };
-
-/** A password challenge means the C64 is back; the watch has no password, the connect that follows does. */
-const c64Answered = (probe: ProbeInfoResult): boolean => probe.ok || probe.restOutcome === "auth";
 
 /**
  * Watches for the C64 to come online while a setup card is open, so the user can switch the setting
@@ -37,7 +34,7 @@ const c64Answered = (probe: ProbeInfoResult): boolean => probe.ok || probe.restO
  */
 export const startSetupWatch = (options: {
   host: string | null;
-  onFound: (found: { host: string | null }) => void;
+  onFound: (found: { host: string | null; authRequired: boolean }) => void;
   onExpired?: () => void;
   deps: SetupWatchDeps;
 }): SetupWatch => {
@@ -59,16 +56,20 @@ export const startSetupWatch = (options: {
 
   if (!host && !deps.canDiscover) return { stop, active: false };
 
-  const lookOnce = async (): Promise<boolean> => {
-    if (!host) return (await deps.discover()) > 0;
+  const lookOnce = async (): Promise<"reachable" | "auth" | null> => {
+    if (!host) return (await deps.discover()) > 0 ? "reachable" : null;
     ticks += 1;
-    if (deps.relocate && deps.canDiscover && ticks % ticksPerSearch === 0) return deps.relocate();
-    return c64Answered(await deps.probe(host));
+    if (deps.relocate && deps.canDiscover && ticks % ticksPerSearch === 0) {
+      return (await deps.relocate(() => !stopped && deps.isForeground())) ? "reachable" : null;
+    }
+    const probe = await deps.probe(host);
+    if (probe.restOutcome === "auth") return "auth";
+    return probe.ok ? "reachable" : null;
   };
 
   const tick = async () => {
     tickTimer = null;
-    let found = false;
+    let found: Awaited<ReturnType<typeof lookOnce>> = null;
     try {
       if (!deps.isBusy() && deps.isForeground()) found = await lookOnce();
     } catch (error) {
@@ -78,11 +79,9 @@ export const startSetupWatch = (options: {
         stack: (error as Error)?.stack,
       });
     } finally {
-      // A C64 that answered is reported even when the watch was stopped meanwhile: the answer itself
-      // can change the card, and with it the watch, before this line runs.
-      if (found) {
+      if (!stopped && found && deps.isForeground() && !deps.isBusy()) {
         stop();
-        onFound({ host });
+        onFound({ host, authRequired: found === "auth" });
       } else if (!stopped) {
         tickTimer = setTimeout(() => void tick(), intervalMs);
       }

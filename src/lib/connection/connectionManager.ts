@@ -258,9 +258,11 @@ export async function probeDeviceReachability(options: {
   deviceHost: string;
   password?: string | null;
   timeoutMs?: number;
+  recordOutcome?: boolean;
 }): Promise<ProbeInfoResult> {
   const config = loadSwitchConnectionConfig({ deviceHost: options.deviceHost, password: options.password ?? null });
   return probeInfoWithConnectionConfig(config, {
+    recordOutcome: options.recordOutcome,
     timeoutMs: options.timeoutMs ?? Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
   });
 }

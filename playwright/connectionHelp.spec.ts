@@ -385,6 +385,8 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
         const savesBefore = flashSaves(server);
         const clickedAt = await page.evaluate(() => new Date().toISOString());
         await card.getByTestId("connection-help-primary").click();
+        await expect(card.getByRole("status")).toHaveText("Turning on access and checking that it works…");
+        await expect(card.getByTestId("connection-help-primary")).toBeDisabled();
 
         await expect
           .poll(() => server.requests.some((r) => r.method === "PUT" && /FTP%20File%20Service.*Enabled/.test(r.url)))
