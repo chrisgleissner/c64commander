@@ -220,13 +220,15 @@ describe("useSetupWatch", () => {
       expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
     });
 
-    it("publishes candidates without attempting relocation when no C64 is selected", async () => {
+    it("publishes candidates without connecting or relocating when no C64 is selected", async () => {
+      discoveryMock.mockResolvedValueOnce({ candidates: [{ uniqueId: "5D0464", address: "192.168.1.150" }] });
       renderHook(() => useWelcomeConnectWatch(true, null));
 
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
       expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
       expect(relocateMock).not.toHaveBeenCalled();
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
     });
 
     it("keeps its search silent for a setup card, as before", async () => {

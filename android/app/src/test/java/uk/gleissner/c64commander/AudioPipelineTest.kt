@@ -16,7 +16,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 
@@ -519,6 +522,38 @@ class AudioPipelineTest {
     } finally {
       pipeline.close()
     }
+  }
+
+  @Test
+  fun aPauseDuringTheCutRampKeepsTheTrackPaused() {
+    val clock = VirtualClock()
+    val speaker = FakeSpeaker(sampleRate, clock = clock)
+    val pipeline = AudioPipeline(sampleRate, 200, trackFactory = speaker.factory, clock = clock)
+    try {
+      val audio = ByteArray(sampleRate * bytesPerFrame)
+      pipeline.offer(audio, 0, audio.size)
+      pipeline.step()
+      pipeline.cutTrack()
+      clock.at(clock.elapsedNanos + 1_000_000L) { pipeline.pause() }
+
+      pipeline.step()
+
+      assertEquals(1, speaker.flushes)
+      verify(speaker.track, times(1)).play()
+    } finally {
+      pipeline.close()
+    }
+  }
+
+  @Test
+  fun aFailedCutStillRestartsTheTrack() {
+    val track = mock(AudioTrack::class.java)
+    doThrow(IllegalStateException("flush failed")).`when`(track).flush()
+
+    cutAudioTrack(track, VirtualClock(), packetFrames, Build.VERSION_CODES.S) { true }
+
+    verify(track).pause()
+    verify(track).play()
   }
 
   @Test
