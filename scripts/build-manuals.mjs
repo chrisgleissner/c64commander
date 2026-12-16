@@ -1001,9 +1001,9 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     docsImage("C64 Ultimate Network Services & Timezone menu", "setup/enable_services.png"),
     "",
-    "Enable **Web Remote Control Service** in the network settings. Then exit configuration and confirm **Yes** when asked to save changes to Flash.",
+    'Enable **Web Remote Control Service** in the network settings. Then exit configuration and confirm **Yes** when asked **"Save changes to Flash?"**.',
     "",
-    "When connecting, the app can ask for your consent to enable FTP File Service for browsing and transferring files, or Telnet Remote Menu Service for menu-backed actions.",
+    "When connecting, the app can ask for your consent to enable **FTP File Service** for browsing and transferring files, or **Telnet Remote Menu Service** for menu-backed actions.",
     "",
     "Live View, the picture and sound of your C64 on your " +
       appDeviceName(variant) +

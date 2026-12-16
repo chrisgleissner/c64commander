@@ -43,6 +43,11 @@ describe("manual generator", () => {
 
     expect(setupSection(remote)).toContain("Hold **C=** and press **RESTORE**, then press **F1**");
     expect(setupSection(remote)).toContain("Enable **Web Remote Control Service**");
+    for (const manual of [remote, commander]) {
+      expect(setupSection(manual)).toContain('confirm **Yes** when asked **"Save changes to Flash?"**');
+      expect(setupSection(manual)).toContain("enable **FTP File Service**");
+      expect(setupSection(manual)).toContain("or **Telnet Remote Menu Service**");
+    }
     expect(setupSection(remote)).not.toContain("**F2**");
     expect(setupSection(remote)).not.toContain("Ultimate-II+");
     expect(setupSection(commander)).toContain("Ultimate 64, Elite and Elite II");

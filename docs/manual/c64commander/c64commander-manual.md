@@ -55,9 +55,9 @@ Open the network settings for your machine.
 
 ![C64 Ultimate Network Services & Timezone menu](../../img/setup/enable_services.png)
 
-Enable **Web Remote Control Service** in the network settings. Then exit configuration and confirm **Yes** when asked to save changes to Flash.
+Enable **Web Remote Control Service** in the network settings. Then exit configuration and confirm **Yes** when asked **"Save changes to Flash?"**.
 
-When connecting, the app can ask for your consent to enable FTP File Service for browsing and transferring files, or Telnet Remote Menu Service for menu-backed actions.
+When connecting, the app can ask for your consent to enable **FTP File Service** for browsing and transferring files, or **Telnet Remote Menu Service** for menu-backed actions.
 
 Live View, the picture and sound of your C64 on your phone or tablet, leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your phone or tablet can stay on Wi-Fi.
 
