@@ -103,7 +103,7 @@ export const handleRepairAction = async (actionId: RepairActionId, situation: Si
     return;
   }
   const { failedStep, verified } = result;
-  const service = failedStep.service ?? enable[0] ?? "ftp";
+  const service = failedStep.service ?? enable[0];
   const otherAccess = verified.includes("ftp") ? "File access" : "Menu access";
   const description =
     verified.length > 0

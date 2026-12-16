@@ -48,6 +48,7 @@ import {
   recordManualHost,
   recordNetworkServices,
   recordProbeOutcome,
+  recordRepairing,
   recordStreamStartResult,
   recordStreamStopped,
   resetConnectionHelpStateForTests,
@@ -108,6 +109,21 @@ describe("ConnectionHelpSheet", () => {
     render(<ConnectionHelpSheet />);
     act(() => openConnectionHelp());
     expect(screen.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "all-good");
+  });
+
+  it("shows repair progress only on guidance with a repair action", () => {
+    render(<ConnectionHelpSheet />);
+    act(() => openConnectionHelp("finish-setup"));
+    const progress = "Turning on access and checking that it works…";
+    expect(screen.queryByText(progress)).toBeNull();
+
+    act(() => recordRepairing(true));
+    expect(screen.getByText(progress)).toBeVisible();
+    expect(screen.getByTestId("connection-help-primary")).toBeDisabled();
+
+    act(() => openConnectionHelp("c64-not-answering"));
+    expect(screen.queryByText(progress)).toBeNull();
+    expect(screen.getByTestId("connection-help-primary")).toBeEnabled();
   });
 
   it("closes from its close button", () => {

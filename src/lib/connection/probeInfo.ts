@@ -80,7 +80,7 @@ export type ProbeConnectionConfig = ReturnType<typeof loadSwitchConnectionConfig
  * shares one classification (HARD27-024); only the side effects differ.
  */
 export type ProbeOutcome = {
-  result: ProbeInfoResult;
+  result: ProbeInfoResult & { restOutcome: RestProbeOutcome };
   kind: "ok" | "payload" | "auth" | "http" | "transport";
 };
 
@@ -135,11 +135,7 @@ export const runProbeInfo = async (
 ): Promise<ProbeOutcome> => {
   const outcome = await probeInfoOutcome(config, options);
   if (options.recordOutcome !== false) {
-    recordProbeOutcome(
-      config.deviceHost,
-      outcome.result.restOutcome ?? "unknown",
-      outcome.result.deviceInfo?.product ?? null,
-    );
+    recordProbeOutcome(config.deviceHost, outcome.result.restOutcome, outcome.result.deviceInfo?.product ?? null);
   }
   return outcome;
 };

@@ -220,6 +220,15 @@ describe("useSetupWatch", () => {
       expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
     });
 
+    it("publishes candidates without attempting relocation when no C64 is selected", async () => {
+      renderHook(() => useWelcomeConnectWatch(true, null));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
+      expect(relocateMock).not.toHaveBeenCalled();
+    });
+
     it("keeps its search silent for a setup card, as before", async () => {
       renderHook(() => useSetupWatch("c64-not-answering", "c64u"));
 

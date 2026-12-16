@@ -245,6 +245,38 @@ describe("handleRepairAction", () => {
     expect(mocks.openConnectionHelp).not.toHaveBeenCalled();
   });
 
+  it("does not report a repair result for the old device if the selected host changes", async () => {
+    const api = { getDeviceHost: vi.fn().mockReturnValueOnce("c64u").mockReturnValue("u2") };
+    mocks.repairServices.mockResolvedValue({ ok: true, saved: true });
+
+    await handleRepairAction("turn-on-files", "file-access-off", { ...target(), api: api as never });
+
+    expect(mocks.toast).toHaveBeenCalledWith({ title: REPAIR_DEVICE_CHANGED, variant: "destructive" });
+    expect(mocks.setRepairConsent).not.toHaveBeenCalled();
+    expect(mocks.takeDeviceSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("keeps newer guidance open when a repair without a known device ID succeeds", async () => {
+    mocks.repairServices.mockImplementationOnce(async () => {
+      mocks.sheet = {};
+      return { ok: true, saved: true };
+    });
+
+    await handleRepairAction("turn-on-files", "file-access-off", { ...target(), uniqueId: null });
+
+    expect(mocks.closeConnectionHelp).not.toHaveBeenCalled();
+    expect(mocks.setRepairConsent).not.toHaveBeenCalled();
+    expect(mocks.announceServicesRepaired).toHaveBeenCalledWith(["ftp"]);
+  });
+
+  it("uses the requested service for a failure without a service name", async () => {
+    mocks.repairServices.mockResolvedValue({ ok: false, failedStep: { step: "write", service: null }, verified: [] });
+
+    await handleRepairAction("turn-on-menu", "menu-access-off", target());
+
+    expect(mocks.openConnectionHelp).toHaveBeenCalledWith("menu-access-repair-failed");
+  });
+
   it("reports verified file access when menu access fails, and refreshes open file views", async () => {
     mocks.repairServices.mockResolvedValue({
       ok: false,

@@ -61,6 +61,21 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     expect((await probe("192.0.2.63")).result.restOutcome).toBe("not-ultimate");
   });
 
+  it("marks a 403 response as an authentication failure", async () => {
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+      data: { error: "Forbidden" },
+      url: "http://192.0.2.66/v1/info",
+    } as never);
+
+    const outcome = await probe("192.0.2.66");
+
+    expect(outcome.kind).toBe("auth");
+    expect(outcome.result.authRequired).toBe(true);
+    expect(outcome.result.restOutcome).toBe("auth");
+  });
+
   it("gives restOutcome ok for an Ultimate identity", async () => {
     vi.mocked(CapacitorHttp.request).mockResolvedValue({
       status: 200,
