@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacitorHttp } from "@capacitor/core";
 import { loadSwitchConnectionConfig, runProbeInfo } from "@/lib/connection/probeInfo";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
 vi.mock("@capacitor/core", () => ({
   CapacitorHttp: { request: vi.fn() },
@@ -25,6 +26,7 @@ describe("runProbeInfo reports how the REST probe ended", () => {
   beforeEach(() => {
     vi.mocked(CapacitorHttp.request).mockReset();
     (globalThis as { __C64U_NATIVE_OVERRIDE__?: boolean }).__C64U_NATIVE_OVERRIDE__ = true;
+    resetConnectionHelpStateForTests();
   });
 
   afterEach(() => {
@@ -68,5 +70,16 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     } as never);
 
     expect((await probe("192.0.2.64")).result.restOutcome).toBe("ok");
+  });
+
+  it("does not record a probe when the setup watch asks for a side-effect-free check", async () => {
+    vi.mocked(CapacitorHttp.request).mockRejectedValue(new Error("Failed to connect to /192.0.2.65:80"));
+
+    await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.65" }), {
+      timeoutMs: 1500,
+      recordOutcome: false,
+    });
+
+    expect(getConnectionHelpState().probes["192.0.2.65"]).toBeUndefined();
   });
 });

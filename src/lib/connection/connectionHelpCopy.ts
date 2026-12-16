@@ -177,7 +177,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       };
     case "c64-not-answering":
       return {
-        title: "Your C64 isn't answering yet",
+        title: "Can't reach the C64",
         lead: "Check that remote control is enabled:",
         steps: setup,
         notes: [

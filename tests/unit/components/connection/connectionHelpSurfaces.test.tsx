@@ -101,7 +101,7 @@ describe("ConnectionHelpSheet", () => {
     act(() => openConnectionHelp("c64-not-answering"));
 
     expect(screen.getByTestId("connection-help-card")).toHaveAttribute("data-situation", "c64-not-answering");
-    expect(screen.getByTestId("connection-help-sheet-title")).toHaveTextContent("Your C64 isn't answering yet");
+    expect(screen.getByTestId("connection-help-sheet-title")).toHaveTextContent("Can't reach the C64");
   });
 
   it("shows that everything works when nothing is wrong", () => {
