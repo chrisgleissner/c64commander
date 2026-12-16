@@ -71,7 +71,7 @@ const GuideBlockView = ({ block, testId }: { block: GuideBlock; testId: string }
                 <span className="w-6 shrink-0 text-right font-semibold text-primary" aria-hidden>
                   {index + 1}.
                 </span>
-                <span className="min-w-0 flex-1 whitespace-pre-line">{renderGuideText(item)}</span>
+                <span className="min-w-0 flex-1">{renderGuideText(item)}</span>
               </li>
             ))}
           </ol>

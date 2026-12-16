@@ -38,6 +38,19 @@ const sidPlayerGettingStarted = (variantId: string): GuideChapter => ({
 export const gettingStartedChapter = ({ variantId, flags, appMode }: GuideContext): GuideChapter =>
   appMode === "sid-player" ? sidPlayerGettingStarted(variantId) : fullGettingStartedChapter({ variantId, flags });
 
+const guideSetupBlocks = (variant: string): GuideBlock[] => {
+  const context = { variant, platform: "web" } as const;
+  const [menu, ...serviceSteps] = setupSteps(context);
+  return [
+    ...menu.split("\n").map((text): GuideBlock => ({ kind: "text", text })),
+    {
+      kind: "steps",
+      heading: "Enable remote control",
+      items: [...serviceSteps, ...deviceAddressSteps(context)],
+    },
+  ];
+};
+
 const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideChapter => ({
   id: "getting-started",
   title: "Get started",
@@ -48,14 +61,7 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
       kind: "text",
       text: `The app controls ${targetDeviceDescription(variantId)} over your home network. Your ${appDeviceName(variantId)} and your C64 must be on the same network.`,
     },
-    {
-      kind: "steps",
-      heading: "On your C64",
-      items: [
-        ...setupSteps({ variant: variantId, platform: "web" }),
-        ...deviceAddressSteps({ variant: variantId, platform: "web" }),
-      ],
-    },
+    ...guideSetupBlocks(variantId),
     {
       kind: "steps",
       heading: "In the app",
