@@ -7,6 +7,7 @@
  */
 
 import { Activity, CircleDot, Keyboard, MonitorSmartphone, Wifi, WifiOff } from "lucide-react";
+import { deviceAddressSteps, setupSteps } from "@/lib/connection/connectionHelpCopy";
 import { appDeviceName, isKeypadEdition, targetDeviceDescription, targetDeviceShortName } from "@/lib/docs/deviceNames";
 import { backKeyName, menuKeyName } from "@/lib/docs/guide/keyNames";
 import type { GuideBlock, GuideChapter, GuideContext } from "@/lib/docs/guide/types";
@@ -51,25 +52,18 @@ const fullGettingStartedChapter = ({ variantId, flags }: GuideContext): GuideCha
       kind: "steps",
       heading: "On your C64",
       items: [
-        "Hold **C=** and press **RESTORE** to open the menu, then choose **NETWORK SERVICES & TIMEZONE**.",
-        ...(isKeypadEdition(variantId)
-          ? []
-          : [
-              "On an Ultimate 64, press its button briefly, then F2, and choose **Network Settings**. On an Ultimate-II+, press the right-most button on the back of the cartridge, then F2, and choose **Network Settings**.",
-            ]),
-        "Set **Web Remote Control Service** to **Enabled**. A new C64 has it switched off, and the app cannot work without it.",
-        'Leave the menu and choose **Yes** when asked **"Save changes to Flash?"**. Otherwise your C64 forgets the setting when it is switched off.',
-        "Note the address shown under **WI-FI NETWORK SETUP** or **WIRED NETWORK SETUP**, in case the app cannot find your C64 by itself.",
+        ...setupSteps({ variant: variantId, platform: "web" }),
+        ...deviceAddressSteps({ variant: variantId, platform: "web" }),
       ],
     },
     {
       kind: "steps",
       heading: "In the app",
       items: [
-        `Connect your ${appDeviceName(variantId)} to the same Wi-Fi as your C64, not a guest network, and switch off mobile data or a VPN if the app cannot find it.`,
-        "Start the app. It looks for your C64 on the network.",
-        "In **Choose your C64**, choose **Use** to connect, or **Save** to keep a machine for later.",
-        "If it shows **No C64 found**, type its name, such as `c64u`, or its address in **Your C64's name or address**, then choose **Connect**.",
+        `Connect your ${appDeviceName(variantId)} to the same local network as your C64. Avoid guest Wi-Fi.`,
+        "Start the app and choose **Next** in the welcome guide. The app looks for your C64.",
+        "If **Found your C64** appears, choose **Use it**. Otherwise choose **Connect a C64**.",
+        "If the app cannot find your C64, choose **Enter address**, type its name or address, and choose **Connect**.",
         "Enter the network password if the machine asks for one.",
         "The badge at the top right turns into a green dot once your C64 answers.",
         "The app then offers to turn on file and menu access, and saves them so they stay on when your C64 is switched off.",

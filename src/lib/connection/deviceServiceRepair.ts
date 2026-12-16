@@ -134,18 +134,17 @@ type RunningRepair = { key: string; result: Promise<RepairResult> };
 
 let running: RunningRepair | null = null;
 
-const repairKey = (api: RepairApi, options: RepairOptions) =>
-  `${api.getDeviceHost()}|${[...options.enable].sort().join(",")}|${options.persist}`;
-
 /** A second request for the same repair shares the running one; a different repair waits for it to finish. */
 export const repairServices = (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
-  const key = repairKey(api, options);
+  const startHost = api.getDeviceHost();
+  const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
+  const key = JSON.stringify([startHost, startUniqueId, [...options.enable].sort(), options.persist]);
   if (running?.key === key) return running.result;
   const previous = running?.result;
   const run = async () => {
     const releaseArmedSave = holdArmedConfigSave();
     try {
-      return await runRepair(api, options);
+      return await runRepair(api, options, startHost, startUniqueId);
     } finally {
       releaseArmedSave();
     }
@@ -160,10 +159,13 @@ export const repairServices = (api: RepairApi, options: RepairOptions): Promise<
   return result;
 };
 
-const runRepair = async (api: RepairApi, options: RepairOptions): Promise<RepairResult> => {
-  const startHost = api.getDeviceHost();
+const runRepair = async (
+  api: RepairApi,
+  options: RepairOptions,
+  startHost: string,
+  startUniqueId: string | null,
+): Promise<RepairResult> => {
   const keptBeforeRepair = flashSaveWouldAlsoKeep();
-  const startUniqueId = options.uniqueId !== undefined ? options.uniqueId : getConnectedDeviceIdentity().uniqueId;
   const password = api.getPassword();
   const retryDelayMs = options.portCheckRetryDelayMs ?? DEFAULT_PORT_CHECK_RETRY_DELAY_MS;
   const startDelayMs = options.portCheckStartDelayMs ?? DEFAULT_PORT_CHECK_START_DELAY_MS;
@@ -176,6 +178,15 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
   };
   const assertSameDevice = () => {
     if (hasDeviceChanged()) throw new DeviceChangedError();
+  };
+
+  const verifyDevice = async () => {
+    assertSameDevice();
+    if (startUniqueId) {
+      const info = await boundApi.getInfo(FRESH_USER_READ);
+      if (info.unique_id && info.unique_id !== startUniqueId) throw new DeviceChangedError();
+      assertSameDevice();
+    }
   };
 
   const logStep = (service: RepairService | null, phase: RepairStepName | "save", ok: boolean, error?: unknown) => {
@@ -242,6 +253,9 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
   };
 
   try {
+    if (options.enable.length > 0 && (startUniqueId || hasDeviceChanged())) {
+      await runStep(null, "write", verifyDevice);
+    }
     for (const service of new Set(options.enable)) {
       const item = SERVICE_ITEMS[service];
       await runStep(service, "write", async () => {
@@ -261,11 +275,7 @@ const runRepair = async (api: RepairApi, options: RepairOptions): Promise<Repair
     }
     if (options.persist) {
       await runStep(null, "save", async () => {
-        assertSameDevice();
-        if (startUniqueId) {
-          const info = await boundApi.getInfo(USER_REQUEST);
-          if (info?.unique_id && info.unique_id !== startUniqueId) throw new DeviceChangedError();
-        }
+        await verifyDevice();
         await boundApi.saveConfig(USER_REQUEST);
         notePersistedToFlash();
       });

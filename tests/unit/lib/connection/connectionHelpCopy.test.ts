@@ -101,7 +101,9 @@ describe("connection help copy", () => {
       expect(copy.steps.length, `${label} step count`).toBeLessThanOrEqual(3);
       expect(copy.title.length, `${label} title length`).toBeLessThanOrEqual(MAX_TITLE_LENGTH);
       for (const step of copy.steps) {
-        expect(step.replaceAll("**", "").length, `${label} step: ${step}`).toBeLessThanOrEqual(120);
+        for (const line of step.split("\n")) {
+          expect(line.replaceAll("**", "").length, `${label} step: ${line}`).toBeLessThanOrEqual(120);
+        }
       }
     }
   });
@@ -166,13 +168,28 @@ describe("the card after a repair the C64 did not accept", () => {
     ["menu-access-repair-failed", "Telnet Remote Menu Service", "turn-on-menu"],
   ] as const)("%s shows the menu steps for %s and retries the repair", (situation, item, retry) => {
     const copy = getConnectionHelpCopy(situation, { variant: "c64commander", platform: "android", family: "c64u" });
-    expect(copy.steps.join(" ")).toContain(`set ${item} to Enabled`);
+    expect(copy.steps.join(" ")).toContain(`Set ${item} to Enabled`);
     expect(copy.steps).toHaveLength(3);
     expect(copy.primary).toEqual({ id: retry, label: "Try again" });
   });
 });
 
 describe("the setup steps opened from the first-launch hint", () => {
+  it("shows all three configuration paths before discovery identifies the machine", () => {
+    const copy = getConnectionHelpCopy("first-setup", { variant: "c64commander", platform: "android" });
+    expect(copy.steps[0]).toMatch(/C64 Ultimate:.*F1.*NETWORK SERVICES & TIMEZONE/);
+    expect(copy.steps[0]).toMatch(/Ultimate 64 .*Elite I\/II.*power button.*F2.*Network Settings/);
+    expect(copy.steps[0]).toMatch(/Ultimate-II\+.*middle rear button.*F2.*Network Settings/);
+  });
+
+  it("uses the cartridge menu for a known cartridge and the C64 Ultimate menu in Remote", () => {
+    const context = { platform: "android", family: "u2" } as const;
+    const commander = getConnectionHelpCopy("c64-forgot-settings", { ...context, variant: "c64commander" });
+    const remote = getConnectionHelpCopy("c64-forgot-settings", { ...context, variant: "c64u-remote" });
+    expect(commander.steps[0]).toMatch(/middle rear button.*F2.*Network Settings/);
+    expect(remote.steps[0]).toMatch(/RESTORE.*F1.*NETWORK SERVICES & TIMEZONE/);
+  });
+
   it("does not claim the C64 is not answering while the first search still runs, and starts no second search", () => {
     const copy = getConnectionHelpCopy("first-setup", { variant: "c64commander", platform: "android" });
     expect(copy.title).toBe("Set up your C64 for the app");

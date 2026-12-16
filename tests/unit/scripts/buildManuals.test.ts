@@ -31,14 +31,23 @@ describe("manual generator", () => {
     expect(lightFirst.startsWith("**Light**, the default,")).toBe(true);
   });
 
-  it("opens the first content section of each edition with the Web Remote Control setup", async () => {
+  it("keeps network setup out of Welcome and gives each edition its supported setup path", async () => {
     const contexts = await contextByVariant();
-    for (const context of Object.values(contexts)) {
-      const manual = renderManualMarkdown(context);
-      const firstSection = manual.split("\n## Welcome\n")[1]?.split("\n## ")[0] ?? "";
-      expect(firstSection).toContain("Web Remote Control Service");
-      expect(firstSection).toContain("Save changes to Flash");
-    }
+    const remote = renderManualMarkdown(contexts["c64u-remote"]);
+    const commander = renderManualMarkdown(contexts.c64commander);
+    const welcomeSection = (manual: string) => manual.split("\n## Welcome\n")[1]?.split("\n## ")[0] ?? "";
+    const setupSection = (manual: string) => manual.split("\n## Before You Start\n")[1]?.split("\n## ")[0] ?? "";
+
+    expect(welcomeSection(remote)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
+    expect(welcomeSection(commander)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
+
+    expect(setupSection(remote)).toContain("Hold **C=** and press **RESTORE**, then press **F1**");
+    expect(setupSection(remote)).toContain("Enable **Web Remote Control Service**");
+    expect(setupSection(remote)).not.toContain("**F2**");
+    expect(setupSection(remote)).not.toContain("Ultimate-II+");
+    expect(setupSection(commander)).toContain("Ultimate 64, Elite and Elite II");
+    expect(setupSection(commander)).toContain("Ultimate-II+(L)");
+    expect(setupSection(commander)).toContain("middle button on the rear of the cartridge");
   });
 
   it("makes the app not finding the C64 the first troubleshooting entry", async () => {

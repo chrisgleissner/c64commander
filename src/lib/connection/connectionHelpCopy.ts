@@ -65,46 +65,39 @@ type MenuFamily = "c64u" | "u64" | "u2" | "unknown";
 const menuFamily = (context: ConnectionHelpCopyContext): MenuFamily =>
   isKeypadEdition(context.variant) ? "c64u" : (context.family ?? "unknown");
 
-const menuSteps = (family: MenuFamily, item: NetworkServiceItem): string[] => {
-  switch (family) {
-    case "u64":
-      return [
-        "Press the button on your Ultimate 64 briefly, then press F2.",
-        `Choose Network Settings and set ${item} to Enabled.`,
-      ];
-    case "u2":
-      return [
-        "Press the right-most button on the back of the cartridge, then press F2.",
-        `Choose Network Settings and set ${item} to Enabled.`,
-      ];
-    default:
-      return [
-        "On your C64, hold C= and press RESTORE.",
-        `Choose NETWORK SERVICES & TIMEZONE and set ${item} to Enabled.`,
-      ];
-  }
-};
-
-const SAVE_STEP = 'Leave the menu and choose Yes when asked "Save changes to Flash?".';
-const SAVE_STEP_EMPHASIZED = 'Leave the menu and choose **Yes** when asked "Save changes to Flash?".';
-const OTHER_FAMILY_NOTE = "Using an Ultimate 64 or Ultimate-II+? Open its menu, press F2 and choose Network Settings.";
-
-const familyNotes = (family: MenuFamily) => (family === "unknown" ? [OTHER_FAMILY_NOTE] : []);
+const C64U_MENU = "Hold C= and press RESTORE, then press F1 and open NETWORK SERVICES & TIMEZONE.";
+const U64_MENU = "Briefly press the power button, then press F2 and open Network Settings.";
+const U2_MENU = "Press the middle rear button, then press F2 and open Network Settings.";
+const SAVE_STEP = 'Exit configuration and choose **Yes** when asked "Save changes to Flash?".';
 
 export const setupSteps = (
   context: ConnectionHelpCopyContext,
   item: NetworkServiceItem = "Web Remote Control Service",
-) => ({
-  steps: [...menuSteps(menuFamily(context), item), SAVE_STEP],
-  notes: familyNotes(menuFamily(context)),
-});
+): string[] => {
+  const family = menuFamily(context);
+  const menu = {
+    c64u: C64U_MENU,
+    u64: U64_MENU,
+    u2: U2_MENU,
+    unknown: [
+      "Open the settings for your model.",
+      `C64 Ultimate: ${C64U_MENU}`,
+      `Ultimate 64 (including Elite I/II): ${U64_MENU}`,
+      `Ultimate-II+(L): ${U2_MENU}`,
+    ].join("\n"),
+  }[family];
+  return [menu, `Set ${item} to Enabled.`, SAVE_STEP];
+};
 
 const appName = (variant: string) => (isKeypadEdition(variant) ? "C64U Remote" : "C64 Commander");
 
-const addressStep = (family: MenuFamily) =>
-  family === "u64" || family === "u2"
-    ? "On your C64, open Network Settings to see its address."
-    : "On your C64, open WI-FI NETWORK SETUP or WIRED NETWORK SETUP to see its address.";
+export const deviceAddressSteps = (context: ConnectionHelpCopyContext): string[] => {
+  const family = menuFamily(context);
+  const c64u = "On a C64 Ultimate, check WI-FI NETWORK SETUP or WIRED NETWORK SETUP for its address.";
+  const other = "On an Ultimate 64 or Ultimate-II+(L), check the address shown in the Ultimate menu.";
+  if (family === "unknown") return [c64u, other];
+  return family === "c64u" ? [c64u] : ["Check the address shown in the Ultimate menu."];
+};
 
 const setupOffer = (off: ConnectionHelpCopyContext["servicesOff"]) => {
   if (off?.ftp && !off.telnet) {
@@ -127,15 +120,14 @@ const setupOffer = (off: ConnectionHelpCopyContext["servicesOff"]) => {
 
 export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCopyContext): ConnectionHelpCopy => {
   const phone = appDeviceName(context.variant);
-  const family = menuFamily(context);
   const setup = setupSteps(context);
   switch (id) {
     case "phone-off-network":
       return {
         title: `Your ${phone} is not on Wi-Fi`,
-        lead: "Your C64 can only be reached over your home Wi-Fi.",
+        lead: "Your C64 must be reachable on your local network.",
         steps: [
-          `Connect your ${phone} to the same Wi-Fi as your C64, not a guest network.`,
+          `Connect your ${phone} to the same local network as your C64. Avoid guest Wi-Fi.`,
           "If a VPN is on, switch it off while you use the app.",
         ],
         notes: [],
@@ -147,8 +139,8 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       return {
         title: "Switch remote control on again",
         lead: "Your C64 answered before, but its remote control is off now. Switch it on and save it, so it stays on:",
-        steps: [...menuSteps(family, "Web Remote Control Service"), SAVE_STEP_EMPHASIZED],
-        notes: familyNotes(family),
+        steps: setup,
+        notes: [],
         primary: action("retry"),
       };
     case "c64-off-or-moved":
@@ -160,7 +152,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
             : "Check these two things:",
         steps: [
           "Make sure your C64 is switched on.",
-          `Make sure your ${phone} uses the same Wi-Fi as your C64, not a guest network.`,
+          `Make sure your ${phone} uses the same local network as your C64.`,
         ],
         notes: [],
         primary: action("retry"),
@@ -170,28 +162,29 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       return {
         title: "Your C64 is there, but remote control is off",
         lead: "Switch it on once, and the app does the rest.",
-        ...setup,
+        steps: setup,
+        notes: [],
         primary: action("retry"),
       };
     case "first-setup":
       return {
         title: "Set up your C64 for the app",
-        lead: "A new C64 keeps its remote control switched off. Switch it on once, and the app finds it by itself:",
-        steps: setup.steps,
-        notes: [...setup.notes, `Your C64 and your ${phone} need to use the same Wi-Fi, not a guest network.`],
+        lead: "To connect for the first time, make sure remote control is enabled:",
+        steps: setup,
+        notes: [`Your C64 and your ${phone} need to be on the same local network.`],
         primary: action("ok"),
         secondary: action("enter-address"),
       };
     case "c64-not-answering":
       return {
         title: "Your C64 isn't answering yet",
-        lead: "A new C64 keeps its remote control switched off. Switch it on once:",
-        steps: setup.steps,
+        lead: "Check that remote control is enabled:",
+        steps: setup,
         notes: [
-          ...setup.notes,
           "Still no answer? Make sure your C64 is switched on and has finished starting.",
-          `Also check that your C64 and your ${phone} use the same Wi-Fi, not a guest network.`,
-          `${addressStep(family)} Then choose Enter address.`,
+          `Also check that your C64 and your ${phone} are on the same local network.`,
+          ...deviceAddressSteps(context),
+          "Then choose Enter address.",
           ...(context.platform === "ios"
             ? [`On iPhone: Settings → Privacy & Security → Local Network → turn on ${appName(context.variant)}.`]
             : []),
@@ -203,7 +196,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       return {
         title: "That address is a different device",
         lead: `Something answered at ${context.address ?? "that address"}, but it is not a C64.`,
-        steps: [addressStep(family), "Enter that address here."],
+        steps: [...deviceAddressSteps(context), "Enter that address here."],
         notes: [],
         primary: action("enter-address"),
       };
@@ -229,7 +222,8 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       return {
         title: service === "ftp" ? "Switch file access on at your C64" : "Switch menu access on at your C64",
         lead: "Your C64 did not accept the change from the app. You can switch it on in your C64's menu:",
-        ...setupSteps(context, REPAIR_ITEMS[service]),
+        steps: setupSteps(context, REPAIR_ITEMS[service]),
+        notes: [],
         primary: action(service === "ftp" ? "turn-on-files" : "turn-on-menu", ACTION_LABELS.retry),
         secondary: action("not-now"),
       };

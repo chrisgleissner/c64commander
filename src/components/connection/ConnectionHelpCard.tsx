@@ -86,7 +86,7 @@ export function ConnectionHelpCard({
       {copy.steps.length > 0 ? (
         <ol className={cn("list-decimal pl-6", compact ? "space-y-1" : "space-y-2")}>
           {copy.steps.map((step, index) => (
-            <li key={step} data-testid={testId(`connection-help-step-${index + 1}`)}>
+            <li key={step} className="whitespace-pre-line" data-testid={testId(`connection-help-step-${index + 1}`)}>
               {renderEmphasis(step)}
             </li>
           ))}

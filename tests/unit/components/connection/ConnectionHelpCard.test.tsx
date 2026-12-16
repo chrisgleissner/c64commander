@@ -33,7 +33,7 @@ describe("ConnectionHelpCard", () => {
     expect(list.tagName).toBe("OL");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(copy.steps.length);
-    expect(items.map((item) => item.textContent)).toEqual(copy.steps);
+    expect(items.map((item) => item.textContent)).toEqual(copy.steps.map((step) => step.replaceAll("**", "")));
     items.forEach((_, index) => {
       expect(screen.getByTestId(`connection-help-step-${index + 1}`)).toBe(items[index]);
     });
