@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 import { C64U_OPEN_MENU_LINES } from "@/lib/connection/connectionHelpCopy";
-import { homeNetworkHelp, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
+import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
+import { asksWhetherOnHomeNetwork, homeNetworkHelp, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 
 const ANSWERS: HomeNetworkAnswer[] = ["cable", "wifi", "unsure"];
 const KEYPAD = "c64u-remote";
@@ -76,5 +77,34 @@ describe("the steps for getting a C64 onto the home network", () => {
     expect(help.otherModels).toBe(
       "On an Ultimate 64 or Ultimate-II+(L), plug in a network cable and check the address shown in the Ultimate menu.",
     );
+  });
+});
+
+describe("when the home network question is asked", () => {
+  it.each([
+    "c64-remote-control-off",
+    "c64-forgot-settings",
+    "address-not-a-c64",
+    "password-needed",
+    "phone-off-network",
+  ] as const)("is not asked once the diagnosis is %s", (situation) => {
+    expect(asksWhetherOnHomeNetwork(situation)).toBe(false);
+  });
+
+  it.each(["c64-not-answering", "c64-off-or-moved", "first-setup", "all-good"] as const)(
+    "is asked while the diagnosis is %s",
+    (situation) => {
+      expect(asksWhetherOnHomeNetwork(situation)).toBe(true);
+    },
+  );
+
+  it("decides every situation the help can diagnose", () => {
+    expect(SITUATION_IDS.filter((id) => !asksWhetherOnHomeNetwork(id)).sort()).toEqual([
+      "address-not-a-c64",
+      "c64-forgot-settings",
+      "c64-remote-control-off",
+      "password-needed",
+      "phone-off-network",
+    ]);
   });
 });

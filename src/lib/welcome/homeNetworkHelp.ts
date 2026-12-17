@@ -7,7 +7,21 @@
  */
 
 import { C64U_OPEN_MENU_LINES } from "@/lib/connection/connectionHelpCopy";
+import type { SituationId } from "@/lib/connection/connectionHelp";
 import { isKeypadEdition } from "@/lib/docs/deviceNames";
+
+/** Situations in which the C64, or something at its address, has answered, or the help already blames the phone. */
+const SITUATIONS_THAT_SETTLE_THE_NETWORK: ReadonlySet<SituationId> = new Set([
+  "c64-remote-control-off",
+  "c64-forgot-settings",
+  "address-not-a-c64",
+  "password-needed",
+  "phone-off-network",
+]);
+
+/** Asking whether the C64 is on the home network only helps while nothing has answered and the phone is not the cause. */
+export const asksWhetherOnHomeNetwork = (situation: SituationId): boolean =>
+  !SITUATIONS_THAT_SETTLE_THE_NETWORK.has(situation);
 
 export type HomeNetworkAnswer = "cable" | "wifi" | "unsure";
 

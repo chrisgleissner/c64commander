@@ -35,8 +35,12 @@ const mocks = vi.hoisted(() => ({
   saveHost: vi.fn(async () => ({ status: "saved", host: "c64u.local", deviceId: "d", switchRequired: false })),
   recordChoice: vi.fn(),
   card: vi.fn(),
+  situation: "c64-not-answering",
 }));
 
+vi.mock("@/hooks/useConnectionHelp", () => ({
+  useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
+}));
 vi.mock("@/hooks/useConnectionState", () => ({ useConnectionProbeState: () => mocks.connection }));
 vi.mock("@/hooks/useWelcomeFoundDevices", () => ({ useWelcomeFoundDevices: () => mocks.found }));
 vi.mock("@/hooks/useWelcomeConnectCheck", () => ({ useWelcomeConnectCheck: () => mocks.check }));
@@ -104,6 +108,7 @@ describe("WelcomeFlow", () => {
     mocks.mode = "first-run";
     mocks.startDiscovery.mockClear();
     mocks.check.message = null;
+    mocks.situation = "c64-not-answering";
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -206,6 +211,71 @@ describe("WelcomeFlow", () => {
 
     fireEvent.click(screen.getByTestId("welcome-network-unsure"));
     expect(screen.getByTestId("welcome-network-steps")).toHaveTextContent("A cable is the simplest way");
+  });
+
+  it.each(["c64-not-answering", "c64-off-or-moved", "all-good", "first-setup"])(
+    "asks whether the C64 is on the home network when the diagnosis is %s",
+    (situation) => {
+      mocks.situation = situation;
+      toChoices();
+      fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+
+      expect(screen.getByTestId("welcome-network-question")).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["c64-remote-control-off", "the C64 refused the connection"],
+    ["c64-forgot-settings", "the C64 refused a known address"],
+    ["address-not-a-c64", "something other than a C64 answered"],
+    ["password-needed", "the C64 asked for a password"],
+    ["phone-off-network", "the help already blames the phone"],
+  ])("hides the question and its steps when the diagnosis is %s: %s", (situation) => {
+    const view = render(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+    next();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("welcome-network-wifi"));
+    expect(screen.getByTestId("welcome-network-steps")).toBeInTheDocument();
+
+    mocks.situation = situation;
+    view.rerender(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("welcome-network-question")).toBeNull();
+    expect(screen.queryByTestId("welcome-network-steps")).toBeNull();
+  });
+
+  it("keeps the answer when the diagnosis changes to one that hides the question and back", () => {
+    const view = render(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+    next();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("welcome-network-cable"));
+    const rerender = () =>
+      view.rerender(
+        <MemoryRouter>
+          <WelcomeFlow />
+        </MemoryRouter>,
+      );
+
+    mocks.situation = "c64-remote-control-off";
+    rerender();
+    expect(screen.queryByTestId("welcome-network-question")).toBeNull();
+
+    mocks.situation = "c64-not-answering";
+    rerender();
+    expect(screen.getByTestId("welcome-network-cable")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("welcome-network-steps")).toHaveTextContent("WIRED NETWORK SETUP");
   });
 
   it("does not watch before the connect step", () => {

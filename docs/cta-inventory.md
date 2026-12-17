@@ -1751,7 +1751,9 @@ each at least 44 px and `aria-pressed` for the chosen one. Choosing one shows it
 (`welcome-network-steps`; each step `welcome-network-step` is a reading stop that the keypad ring
 stops on and scrolls into view, with no OK action), then the remote control steps of the help card. The
 answer is kept while the automatic check runs and when a found C64 hides the question and it
-returns. The question is absent while a found C64 is offered.
+returns. The question is absent while a found C64 is offered, and while the help card diagnoses that the
+C64 or something at its address answered (remote control off, not a C64, password needed) or that the
+phone is off the home network; it returns, with the answer kept, when the diagnosis changes back.
 
 Opened by hand (`openWelcome({ mode: "manual" })`), the overlay starts on Connect your C64
 (`data-welcome-step="connect"`) without a step counter. Its leaving button is **Close**
