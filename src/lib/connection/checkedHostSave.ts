@@ -109,18 +109,21 @@ const findDeviceOfMachine = (answer: DeviceInfo): SavedDevice | null => {
   );
 };
 
-/** The saved entry that already stands for this machine, moved to the address it answered at. */
+/**
+ * The saved entry a typed address belongs to. An entry that already has the address wins unless it is known to be
+ * another machine, and nothing is moved. Otherwise the entry of this machine is moved to the address.
+ */
 const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | null => {
   const atAddress = findDeviceAt(host);
+  if (atAddress && !isDifferentKnownMachine(atAddress, answer)) return atAddress.id;
   const ofMachine = answer ? findDeviceOfMachine(answer) : null;
-  const known = ofMachine ?? atAddress;
-  if (!known) return null;
-  if (known === ofMachine && known !== atAddress && answer) {
+  if (ofMachine && answer) {
     const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
-    updateSavedDevice(known.id, { host: bareHost, httpPort });
-    updateSavedDevice(known.id, identityOf(answer));
+    updateSavedDevice(ofMachine.id, { host: bareHost, httpPort });
+    updateSavedDevice(ofMachine.id, identityOf(answer));
+    return ofMachine.id;
   }
-  return known.id;
+  return atAddress?.id ?? null;
 };
 
 const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {

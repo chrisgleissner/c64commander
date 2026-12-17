@@ -299,6 +299,45 @@ describe("checking a typed address before saving it", () => {
       expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
     });
 
+    it("uses the entry that already has the typed address when another entry stands for the same machine", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      const machine = {
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+      } as const;
+      const draft = { name: "", httpPort: 80, ftpPort: 21, telnetPort: 23, hasPassword: false, ...machine };
+      store.addSavedDevice({ ...draft, id: "ethernet", host: "192.0.2.30" });
+      store.addSavedDevice({ ...draft, id: "wifi", host: "192.0.2.31" });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.31", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toEqual({ status: "saved", host: "192.0.2.31", deviceId: "wifi", switchRequired: true });
+      expect(store.getSavedDeviceById("ethernet")?.host).toBe("192.0.2.30");
+      expect(store.getSavedDeviceById("wifi")?.host).toBe("192.0.2.31");
+    });
+
+    it("moves the entry of the machine to the typed address when no entry has that address", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      const machine = {
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+      } as const;
+      store.addSavedDevice({
+        ...{ name: "", httpPort: 80, ftpPort: 21, telnetPort: 23, hasPassword: false, ...machine },
+        id: "ethernet",
+        host: "192.0.2.30",
+      });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.31", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toMatchObject({ status: "saved", deviceId: "ethernet", switchRequired: true });
+      expect(store.getSavedDeviceById("ethernet")?.host).toBe("192.0.2.31");
+    });
+
     it("saves a C64 that asks for a password as a new device without identity", async () => {
       const { save, store } = await load();
       seedConnectedDevice(store);
