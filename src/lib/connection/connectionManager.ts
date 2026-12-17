@@ -237,8 +237,10 @@ const isAuthRequiredProbeFailure = (): boolean => snapshot.lastProbeError === AU
 
 let lastProbedDeviceInfo: DeviceInfo | null = null;
 export async function probeOnce(options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<boolean> {
+  const selectedBefore = getSelectedSavedDevice()?.id;
   const config = await loadPersistedConnectionConfig();
   const outcome = await runProbeInfo(config, options);
+  if (getSelectedSavedDevice()?.id !== selectedBefore) return false;
   lastProbedDeviceInfo = outcome.result.deviceInfo;
   if (outcome.kind === "auth") {
     reportAuthRequiredProbe(config);
@@ -366,10 +368,7 @@ const emit = () => {
 
 const rememberSelectedSavedDeviceIdentity = (deviceInfo: DeviceInfo | null | undefined) => {
   const product = resolveCanonicalProductFamilyCode(deviceInfo?.product ?? null);
-  if (!product) {
-    stampSelectedSavedDeviceConnected();
-    return;
-  }
+  if (!product) return;
 
   const selectedDevice = getSelectedSavedDevice();
   if (!selectedDevice) return;

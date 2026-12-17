@@ -245,4 +245,67 @@ describe("which connections count as having connected", () => {
     expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("spare");
     expect(store.getSavedDeviceById("spare")?.lastSuccessfulConnectionAt).toEqual(expect.any(String));
   });
+
+  it("does not count the newly selected device when the previous device's reply with an unknown product arrives during a switch", async () => {
+    vi.stubGlobal("fetch", answering({ "192.0.2.1": { product: "Some Future Ultimate", unique_id: "OLD001" } }));
+    const { manager, store } = await load();
+    const oldDeviceId = store.getSelectedSavedDevice()!.id;
+    store.updateSavedDevice(oldDeviceId, { host: "192.0.2.1" });
+    await manager.discoverConnection("manual");
+    expect(manager.getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    store.addSavedDevice({
+      id: "next",
+      name: "Next",
+      host: "192.0.2.80",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: null,
+      lastKnownUniqueId: null,
+      hasPassword: false,
+    });
+
+    store.selectSavedDevice("next");
+    manager.setSavedDeviceSwitchProbeWindow(true);
+    manager.noteReachable("192.0.2.1", "rest", { product: "Some Future Ultimate", unique_id: "OLD001" } as never);
+
+    expect(store.getSavedDeviceById("next")?.lastSuccessfulConnectionAt ?? null).toBeNull();
+  });
+
+  it("does not count a device that never answered when the selection changes while the probe of another one runs", async () => {
+    let answerOldDevice: () => void = () => undefined;
+    const oldDeviceAnswers = new Promise<void>((resolve) => (answerOldDevice = resolve));
+    const reply = answering({ "192.0.2.1": { product: "C64 Ultimate", unique_id: "OLD001" } });
+    const probed = vi.fn();
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).host === "192.0.2.1") {
+        probed();
+        await oldDeviceAnswers;
+      }
+      return reply(input, init);
+    });
+    const { manager, store } = await load();
+    store.updateSavedDevice(store.getSelectedSavedDevice()!.id, { host: "192.0.2.1" });
+    store.addSavedDevice({
+      id: "other",
+      name: "Other",
+      host: "192.0.2.90",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: null,
+      lastKnownUniqueId: null,
+      hasPassword: false,
+    });
+
+    const attempt = manager.discoverConnection("manual");
+    await vi.waitFor(() => expect(probed).toHaveBeenCalled());
+    store.selectSavedDevice("other");
+    answerOldDevice();
+    await attempt;
+
+    expect(store.getSavedDeviceById("other")?.lastSuccessfulConnectionAt ?? null).toBeNull();
+  });
 });
