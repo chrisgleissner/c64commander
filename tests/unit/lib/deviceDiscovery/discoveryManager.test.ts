@@ -141,6 +141,44 @@ describe("device discovery manager", () => {
     expect(discover).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a visible search take over a silent scan that is running, and publishes its result", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    expect(getDeviceDiscoveryState().phase).toBe("scanning");
+    finish({
+      candidates: [
+        { address: "192.0.2.13", httpPort: 80, source: ["lan-scan"], product: "C64 Ultimate", uniqueId: "AAAAAA" },
+      ],
+      scannedHosts: 254,
+      elapsedMs: 1,
+      unsupported: false,
+    });
+    const [silentResult, visibleResult] = await Promise.all([silent, visible]);
+
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(visibleResult.candidates).toHaveLength(1);
+    expect(silentResult.candidates).toHaveLength(1);
+    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", trigger: "manual" });
+    expect(getDeviceDiscoveryState().candidates).toHaveLength(1);
+  });
+
+  it("shows a failed silent scan that a visible search took over as a failed search", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    discover.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
+    const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    fail(new Error("scan broke"));
+    await Promise.all([silent, visible]);
+
+    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "error", error: "scan broke" });
+  });
+
   it("lets two silent searches share one scan", async () => {
     let finish: (value: unknown) => void = () => undefined;
     discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));

@@ -127,6 +127,23 @@ describe("checking a typed address before saving it", () => {
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
   });
 
+  it("ends a check at once when it is canceled during a probe that never answers, and lets the next check start", async () => {
+    const { save } = await load();
+    const controller = new AbortController();
+    mocks.probe.mockImplementationOnce(() => new Promise(() => undefined));
+
+    const cancelled = save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { signal: controller.signal });
+    await vi.waitFor(() => expect(mocks.probe).toHaveBeenCalledTimes(1));
+    expect(mocks.probe.mock.calls[0][0]).toMatchObject({ signal: controller.signal });
+    controller.abort();
+
+    const first = await Promise.race([cancelled, new Promise<string>((resolve) => setTimeout(resolve, 500, "late"))]);
+    expect(first).toEqual({ status: "cancelled", host: "192.0.2.99" });
+
+    mocks.probe.mockResolvedValueOnce(failed("timeout"));
+    await expect(save.checkAndSaveHost("192.0.2.98", "192.0.2.10")).resolves.toMatchObject({ status: "no-answer" });
+  });
+
   it("does not probe an address whose check was canceled while it waited behind another check", async () => {
     const { save, store } = await load();
     seedConnectedDevice(store);
