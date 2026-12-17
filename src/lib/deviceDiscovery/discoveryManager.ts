@@ -533,10 +533,19 @@ export const persistDiscoveredDevice = (
   const httpPort =
     existingDevice && host === existingDevice.host ? existingDevice.httpPort : candidate.httpPort || DEFAULT_HTTP_PORT;
 
+  // A password-protected C64 reports no unique id until the right password is used. A field the candidate lacks
+  // keeps its stored value while the entry is known to be this machine: same address, or matched by id or identity.
+  const identifiedEntry =
+    existingDevice !== null &&
+    (host === existingDevice.host ||
+      existingDevice.id === candidate.alreadySavedDeviceId ||
+      Boolean(candidate.uniqueId && matchesMachineIdentity(existingDevice)));
+  const keepStored = <Value>(reported: Value | null, stored: Value | null | undefined) =>
+    reported ?? (identifiedEntry ? (stored ?? null) : null);
   const identity = {
-    lastKnownProduct: product,
-    lastKnownHostname: candidate.hostname,
-    lastKnownUniqueId: candidate.uniqueId,
+    lastKnownProduct: keepStored(product, existingDevice?.lastKnownProduct),
+    lastKnownHostname: keepStored(candidate.hostname, existingDevice?.lastKnownHostname),
+    lastKnownUniqueId: keepStored(candidate.uniqueId, existingDevice?.lastKnownUniqueId),
   };
   if (existingDevice) {
     updateSavedDevice(existingDevice.id, {
@@ -547,7 +556,9 @@ export const persistDiscoveredDevice = (
     // A new address clears the stored identity, so it is written after the address.
     updateSavedDevice(existingDevice.id, {
       ...identity,
-      ...(existingDevice.typeSource === "USER" ? {} : { type: product ?? "" }),
+      ...(existingDevice.typeSource === "USER" || !identity.lastKnownProduct
+        ? {}
+        : { type: identity.lastKnownProduct }),
     });
   } else {
     addSavedDevice({

@@ -115,4 +115,63 @@ describe("saving a device that a search found", () => {
 
     expect(store.getSavedDeviceById("saved-1")).toMatchObject({ type: "My own type", typeSource: "USER" });
   });
+
+  describe("a password-protected C64 that reports no unique id, hostname or product", () => {
+    const silent = { uniqueId: null, hostname: null, requiresPassword: true };
+
+    it("keeps the stored identity when it is found at the address the entry already has", async () => {
+      const { store, persistDiscoveredDevice } = await load();
+      store.addSavedDevice({ ...savedEntry, hasPassword: true });
+
+      persistDiscoveredDevice(candidate({ ...silent, address: "192.0.2.10" }), { select: false });
+
+      expect(store.getSavedDeviceById("saved-1")).toMatchObject({
+        host: "192.0.2.10",
+        lastKnownHostname: "c64u-5d4e12",
+        lastKnownUniqueId: "5D4E12",
+        lastKnownProduct: "C64U",
+      });
+    });
+
+    it("keeps the stored identity when the entry is matched by its saved device id at a new address", async () => {
+      const { store, persistDiscoveredDevice } = await load();
+      store.addSavedDevice({ ...savedEntry, hasPassword: true });
+
+      persistDiscoveredDevice(candidate({ ...silent, address: "192.0.2.77", alreadySavedDeviceId: "saved-1" }), {
+        select: false,
+      });
+
+      expect(store.getSavedDeviceById("saved-1")).toMatchObject({
+        host: "192.0.2.77",
+        lastKnownHostname: "c64u-5d4e12",
+        lastKnownUniqueId: "5D4E12",
+        lastKnownProduct: "C64U",
+      });
+    });
+
+    it("keeps the stored product when the candidate reports none and the address is unchanged", async () => {
+      const { store, persistDiscoveredDevice } = await load();
+      store.addSavedDevice(savedEntry);
+
+      persistDiscoveredDevice(candidate({ product: "", address: "192.0.2.10" }), { select: false });
+
+      expect(store.getSavedDeviceById("saved-1")).toMatchObject({ lastKnownProduct: "C64U", type: "C64U" });
+    });
+
+    it("clears the stored unique id when the address changed and only a name matched the entry", async () => {
+      const { store, persistDiscoveredDevice } = await load();
+      store.addSavedDevice({ ...savedEntry, lastKnownHostname: "c64u-5d4e12" });
+
+      persistDiscoveredDevice(
+        candidate({ uniqueId: null, hostname: "c64u-5d4e12", requiresPassword: true, address: "192.0.2.77" }),
+        { select: false },
+      );
+
+      expect(store.getSavedDeviceById("saved-1")).toMatchObject({
+        host: "192.0.2.77",
+        lastKnownHostname: "c64u-5d4e12",
+        lastKnownUniqueId: null,
+      });
+    });
+  });
 });
