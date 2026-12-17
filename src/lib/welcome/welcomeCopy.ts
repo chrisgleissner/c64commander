@@ -29,6 +29,7 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
     },
     connect: {
       title: "Connect your C64",
+      titleOnUpdate: "Let's connect your C64",
       watching: "Checking every few seconds. We’ll continue when your C64 answers.",
       checking: "Checking…",
       stillNoAnswer: "Still no answer. Checked just now.",
@@ -51,7 +52,7 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       title: "This is a simulated C64",
       body: "Nothing you do here reaches a real machine. To connect a real C64 later, open Settings and choose Connection.",
     },
-    footer: { skip: "Skip", back: "Back", next: "Next" },
+    footer: { skip: "Skip", back: "Back", next: "Next", done: "Done" },
   };
 };
 

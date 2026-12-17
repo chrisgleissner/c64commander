@@ -12,6 +12,9 @@ export const WELCOME_STATE_KEY = "c64u_welcome_state:v1";
 
 export type WelcomeChoice = "c64" | "sid-player" | "demo";
 
+/** A new installation, or an updated one that never connected and already knows the app. */
+export type WelcomeMode = "first-run" | "update";
+
 const WELCOME_CHOICES: readonly WelcomeChoice[] = ["c64", "sid-player", "demo"];
 
 export interface WelcomeState {

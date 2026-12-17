@@ -18,7 +18,7 @@ import { clearHistoryBaseline } from "@/lib/navigation/navigateBack";
 import { requestTourStart } from "@/lib/tour/tourState";
 import { tourStepsFor } from "@/lib/tour/steps";
 import { completeWelcome, recordWelcomeChoice, skipWelcome } from "@/lib/welcome/welcomeSession";
-import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
+import type { WelcomeChoice, WelcomeMode } from "@/lib/welcome/welcomeState";
 
 export const chooseSidPlayer = async (): Promise<void> => {
   recordWelcomeChoice("sid-player");
@@ -39,10 +39,12 @@ export const undoChoice = async (choice: WelcomeChoice | null): Promise<void> =>
 /** The tour's first step only greets, which the welcome has just done, so the tour opens on its second. */
 export const tourStepAfterGreeting = (appMode: AppMode): string | undefined => tourStepsFor(appMode)[1]?.id;
 
-export const finishWelcome = (): void => {
-  const appMode: AppMode = loadStartupMode() === "sid-player" ? "sid-player" : "full";
+/** A new installation continues into the tour. An updated one has taken the tour already and ends here. */
+export const finishWelcome = (mode: WelcomeMode = "first-run"): void => {
   acknowledgeDeviceDiscoveryResults();
   completeWelcome();
+  if (mode !== "first-run") return;
+  const appMode: AppMode = loadStartupMode() === "sid-player" ? "sid-player" : "full";
   requestTourStart({ fromStepId: tourStepAfterGreeting(appMode) });
 };
 

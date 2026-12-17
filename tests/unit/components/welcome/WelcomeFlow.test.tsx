@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     finishWelcome: vi.fn(),
     leaveWelcome: vi.fn(async () => undefined),
   },
+  mode: "first-run" as "first-run" | "update",
   saveHost: vi.fn(() => "c64u.local"),
   recordChoice: vi.fn(),
   card: vi.fn(),
@@ -42,7 +43,10 @@ vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
   },
 }));
 vi.mock("@/lib/welcome/welcomeActions", () => mocks.actions);
-vi.mock("@/lib/welcome/welcomeSession", () => ({ recordWelcomeChoice: mocks.recordChoice }));
+vi.mock("@/lib/welcome/welcomeSession", () => ({
+  recordWelcomeChoice: mocks.recordChoice,
+  getWelcomeMode: () => mocks.mode,
+}));
 vi.mock("@/lib/connection/hostEdit", () => ({
   getConfiguredHost: () => "c64u",
   saveConfiguredHostAndRetry: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => string)(...args),
@@ -84,6 +88,7 @@ describe("WelcomeFlow", () => {
     mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
     mocks.found = { devices: [], searching: false };
     mocks.check.phase = "idle";
+    mocks.mode = "first-run";
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -282,6 +287,7 @@ describe("WelcomeFlow", () => {
     await waitFor(() => expect(stepOf()).toBe("demo"));
     next();
     expect(mocks.actions.finishWelcome).toHaveBeenCalledTimes(1);
+    expect(mocks.actions.finishWelcome).toHaveBeenCalledWith("first-run");
   });
 
   it("Skip leaves the welcome from any step", () => {
@@ -333,5 +339,59 @@ describe("WelcomeFlow", () => {
     fireEvent.click(screen.getByTestId("welcome-use-discovered-device-connected"));
     expect(stepOf()).toBe("connected");
     expect(mocks.connectCandidate).not.toHaveBeenCalled();
+  });
+
+  describe("on an updated installation that never connected", () => {
+    beforeEach(() => {
+      mocks.mode = "update";
+    });
+
+    it("opens on the connect step with its own title, and no greeting or question", () => {
+      renderFlow();
+      expect(stepOf()).toBe("connect");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Let's connect your C64");
+      expect(screen.queryByTestId("welcome-choice-c64")).toBeNull();
+      expect(screen.getByTestId("welcome-progress")).toHaveAttribute("data-step", "1");
+      expect(screen.getByTestId("welcome-progress")).toHaveAttribute("data-step-count", "2");
+      expect(mocks.watch).toHaveBeenLastCalledWith(true, "c64u");
+    });
+
+    it("has nothing to go back to: Back is off, and Escape and the soft key do nothing", () => {
+      renderFlow();
+      expect(screen.getByTestId("welcome-back")).toBeDisabled();
+      expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "none");
+      fireEvent.keyDown(screen.getByTestId("welcome-overlay"), { key: "Escape" });
+      expect(stepOf()).toBe("connect");
+      expect(mocks.actions.undoChoice).not.toHaveBeenCalled();
+    });
+
+    it("Back and Escape close an open address form and stay on the connect step", () => {
+      renderFlow();
+      fireEvent.click(screen.getByTestId("card-enter-address"));
+      expect(screen.getByTestId("welcome-back")).toBeEnabled();
+      expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "back");
+
+      fireEvent.click(screen.getByTestId("welcome-back"));
+      expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+      expect(stepOf()).toBe("connect");
+      expect(screen.getByTestId("welcome-back")).toBeDisabled();
+
+      fireEvent.click(screen.getByTestId("card-enter-address"));
+      fireEvent.keyDown(screen.getByTestId("welcome-address-input"), { key: "Escape" });
+      expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+      expect(stepOf()).toBe("connect");
+    });
+
+    it("confirms the connection on its second step, and Done finishes without a tour", () => {
+      mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", hostname: "c64u" } };
+      renderFlow();
+      expect(stepOf()).toBe("connected");
+      expect(screen.getByTestId("welcome-progress")).toHaveAttribute("data-step", "2");
+      expect(screen.getByTestId("welcome-next")).toHaveTextContent("Done");
+      expect(screen.getByTestId("welcome-back")).toBeDisabled();
+
+      next();
+      expect(mocks.actions.finishWelcome).toHaveBeenCalledWith("update");
+    });
   });
 });

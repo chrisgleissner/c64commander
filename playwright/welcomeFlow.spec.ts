@@ -35,15 +35,15 @@ type Candidate = { address: string; httpPort: number; product: string; hostname:
 const startFirstLaunch = async (
   page: Page,
   server: MockServer,
-  { found = [] as Candidate[] }: { found?: Candidate[] } = {},
+  { found = [] as Candidate[], tourTaken = false }: { found?: Candidate[]; tourTaken?: boolean } = {},
 ) => {
   await seedUiMocks(page, server.baseUrl);
   await page.addInitScript(
-    (seed: { candidates: Candidate[] }) => {
+    (seed: { candidates: Candidate[]; tourTaken: boolean }) => {
       if (sessionStorage.getItem("__welcomeClearedOnce") !== "1") {
         sessionStorage.setItem("__welcomeClearedOnce", "1");
         localStorage.removeItem("c64u_welcome_state:v1");
-        localStorage.removeItem("c64u_tour_state:v1");
+        if (!seed.tourTaken) localStorage.removeItem("c64u_tour_state:v1");
         localStorage.setItem("c64u_e2e_first_launch", "1");
       }
       const win = window as Window & {
@@ -76,7 +76,7 @@ const startFirstLaunch = async (
       localStorage.setItem("c64u_automatic_demo_mode_enabled", "1");
       localStorage.setItem("c64u_feature_flag:demo_mode_enabled", "1");
     },
-    { candidates: found },
+    { candidates: found, tourTaken },
   );
 };
 
@@ -508,6 +508,50 @@ test.describe("first-run welcome", () => {
     await page.waitForTimeout(2_500);
     await expect(overlay(page)).toHaveCount(0);
     await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+  });
+
+  test.describe("on an installation that updated with its tour taken and never connected", () => {
+    const openUpdate = async (page: Page) => {
+      await startFirstLaunch(page, server, { tourTaken: true });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(overlay(page)).toBeVisible({ timeout: 30_000 });
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    };
+    const tourRecord = (page: Page) =>
+      page.evaluate(() => JSON.parse(localStorage.getItem("c64u_tour_state:v1") ?? "null"));
+
+    test("opens at the connect step with its own title and no way back", async ({ page }) => {
+      await openUpdate(page);
+      await expect(title(page)).toHaveText("Let's connect your C64");
+      await expect(page.getByTestId("welcome-progress")).toContainText("Setup. Step 1 of 2");
+      await expect(page.getByTestId("welcome-back")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    });
+
+    test("Skip leaves the tour record alone and the wizard does not return", async ({ page }) => {
+      await openUpdate(page);
+      const before = await tourRecord(page);
+      await page.getByTestId("welcome-skip").click();
+      await expect(overlay(page)).toHaveCount(0);
+      expect(await tourRecord(page)).toEqual(before);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(2_500);
+      await expect(overlay(page)).toHaveCount(0);
+      await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+    });
+
+    test("connecting ends on Home with Done and does not start the tour", async ({ page }) => {
+      await openUpdate(page);
+      server.setReachable(true);
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connected", { timeout: 40_000 });
+      await expect(page.getByTestId("welcome-next")).toHaveText("Done");
+      await page.getByTestId("welcome-next").click();
+      await expect(overlay(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/$/);
+      await page.waitForTimeout(2_500);
+      await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+    });
   });
 
   test("an installation that has answered before never sees it", async ({ page }) => {

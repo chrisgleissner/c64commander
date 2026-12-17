@@ -150,17 +150,17 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("A: updated, tour skipped, never connected", async ({ page }) => {
     await launch(page, { stored: TOUR_SKIPPED });
-    await expectScreen(page, "dialog: Demo Mode");
+    await expectScreen(page, "wizard: connect");
   });
 
   test("A2: updated, tour finished, never connected", async ({ page }) => {
     await launch(page, { stored: TOUR_COMPLETED });
-    await expectScreen(page, "dialog: Demo Mode");
+    await expectScreen(page, "wizard: connect");
   });
 
   test("A3: updated, tour skipped, never connected, automatic Demo Mode off", async ({ page }) => {
     await launch(page, { stored: TOUR_SKIPPED, automaticDemo: false });
-    await expectScreen(page, "dialog: No C64 found");
+    await expectScreen(page, "wizard: connect");
   });
 
   test("B: updated, no tour record, never connected", async ({ page }) => {
@@ -214,12 +214,15 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("G: updated, never connected, one C64 found", async ({ page }) => {
     await launch(page, { stored: TOUR_SKIPPED, c64: "found" });
-    await expectScreen(page, "dialog: Choose your C64");
+    await expectScreen(page, "wizard: connect");
   });
 
   test("H: Demo Mode accepted, then a C64 appears", async ({ page }) => {
     test.setTimeout(150_000);
-    await launch(page, { stored: TOUR_SKIPPED, c64: { appearsAfterMs: 8_000 } });
+    await launch(page, {
+      stored: { ...TOUR_SKIPPED, [WELCOME_STATE_KEY]: welcome({ skippedAt: ANSWERED_AT }) },
+      c64: { appearsAfterMs: 8_000 },
+    });
     await page.getByTestId("demo-interstitial-continue").click();
     await page.waitForTimeout(75_000);
     expect(await readScreen(page), "the C64 is not noticed").toBe("page: DEMO_ACTIVE");
@@ -227,12 +230,16 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("H2: offline on Home, then a C64 appears", async ({ page }) => {
     test.setTimeout(150_000);
-    await launch(page, { stored: TOUR_SKIPPED, automaticDemo: false, c64: { appearsAfterMs: 8_000 } });
+    await launch(page, {
+      stored: { ...TOUR_SKIPPED, [WELCOME_STATE_KEY]: welcome({ skippedAt: ANSWERED_AT }) },
+      automaticDemo: false,
+      c64: { appearsAfterMs: 8_000 },
+    });
     await expectScreen(page, "dialog: Choose your C64", 75_000);
   });
 
   test("I: updated, never connected, on mobile data", async ({ page }) => {
     await launch(page, { stored: TOUR_SKIPPED, transport: "cellular" });
-    await expectScreen(page, "dialog: Demo Mode");
+    await expectScreen(page, "wizard: connect");
   });
 });

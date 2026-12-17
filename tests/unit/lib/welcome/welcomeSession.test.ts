@@ -12,10 +12,11 @@ const memory = vi.hoisted(() => ({ neverConnected: true }));
 vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => memory.neverConnected }));
 
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { EMPTY_TOUR_STATE, TOUR_STATE_KEY, loadTourState } from "@/lib/tour/tourState";
+import { EMPTY_TOUR_STATE, TOUR_STATE_KEY, loadTourState, saveTourState } from "@/lib/tour/tourState";
 import {
   beginWelcomeIfDue,
   completeWelcome,
+  getWelcomeMode,
   isWelcomeActive,
   isWelcomeDue,
   recordWelcomeChoice,
@@ -23,6 +24,7 @@ import {
   skipWelcome,
   subscribeWelcome,
   welcomeChoiceWithholdsDemoOffer,
+  welcomeModeFor,
 } from "@/lib/welcome/welcomeSession";
 import { EMPTY_WELCOME_STATE, WELCOME_STATE_KEY, loadWelcomeState, saveWelcomeState } from "@/lib/welcome/welcomeState";
 
@@ -30,7 +32,6 @@ const newInstall = {
   state: EMPTY_WELCOME_STATE,
   startupMode: "default" as const,
   neverConnected: true,
-  tour: EMPTY_TOUR_STATE,
 };
 
 describe("isWelcomeDue", () => {
@@ -44,10 +45,21 @@ describe("isWelcomeDue", () => {
     ["the start-up mode is Demo Mode", { startupMode: "demo" as const }],
     ["the start-up mode is SID Player", { startupMode: "sid-player" as const }],
     ["a device was reached before", { neverConnected: false }],
-    ["the tour was completed", { tour: { ...EMPTY_TOUR_STATE, completedAt: 1 } }],
-    ["the tour was skipped", { tour: { ...EMPTY_TOUR_STATE, skippedAt: 1 } }],
-  ])("is not due when %s, so an upgrade never sees the welcome", (_name, override) => {
+  ])("is not due when %s", (_name, override) => {
     expect(isWelcomeDue({ ...newInstall, ...override })).toBe(false);
+  });
+});
+
+describe("welcomeModeFor", () => {
+  it("is the full welcome when no tour was ever answered", () => {
+    expect(welcomeModeFor(EMPTY_TOUR_STATE)).toBe("first-run");
+  });
+
+  it.each([
+    ["completed", { completedAt: 1 }],
+    ["skipped", { skippedAt: 1 }],
+  ])("goes straight to the C64 when the tour was %s", (_name, answer) => {
+    expect(welcomeModeFor({ ...EMPTY_TOUR_STATE, ...answer })).toBe("update");
   });
 });
 
@@ -69,8 +81,38 @@ describe("the welcome session", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it("stays closed on an installation that predates the welcome", () => {
+  it("opens once, in update mode, for an installation whose tour was finished and that never connected", () => {
     localStorage.setItem(TOUR_STATE_KEY, JSON.stringify({ ...EMPTY_TOUR_STATE, completedAt: 5 }));
+
+    expect(beginWelcomeIfDue()).toBe(true);
+    expect(isWelcomeActive()).toBe(true);
+    expect(getWelcomeMode()).toBe("update");
+  });
+
+  it("opens in update mode when the tour was skipped, and in first-run mode when it has no record", () => {
+    saveTourState({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
+    beginWelcomeIfDue();
+    expect(getWelcomeMode()).toBe("update");
+
+    localStorage.clear();
+    resetWelcomeSessionForTests();
+    beginWelcomeIfDue();
+    expect(getWelcomeMode()).toBe("first-run");
+  });
+
+  it("never opens again after an update's welcome was skipped, and leaves the tour record as it was", () => {
+    saveTourState({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+    beginWelcomeIfDue();
+    skipWelcome(777);
+    resetWelcomeSessionForTests();
+
+    expect(beginWelcomeIfDue()).toBe(false);
+    expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+  });
+
+  it("stays closed for an installation that connected, whatever its tour says", () => {
+    memory.neverConnected = false;
+    saveTourState({ ...EMPTY_TOUR_STATE, completedAt: 5 });
 
     expect(beginWelcomeIfDue()).toBe(false);
     expect(isWelcomeActive()).toBe(false);

@@ -32,27 +32,34 @@ import {
   type WelcomeFoundDevice,
 } from "@/lib/welcome/welcomeDevice";
 import {
-  WELCOME_STEP_COUNT,
   backActionOf,
   choiceOfStep,
+  firstStepOf,
+  isSinglePath,
   resolveStep,
   stepBefore,
+  stepCountOf,
   stepForChoice,
   stepNumber,
   type WelcomeStep,
 } from "@/lib/welcome/welcomeFlow";
-import { recordWelcomeChoice } from "@/lib/welcome/welcomeSession";
+import { getWelcomeMode, recordWelcomeChoice } from "@/lib/welcome/welcomeSession";
 import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
 
 const PLAY_PATH = "/play";
 const HOME_PATH = "/";
 
-/** The first-run welcome: a greeting, one question, and the screen for the answer, before the tour. */
+/**
+ * The welcome: on a new installation a greeting, one question and the screen for the answer, before the tour.
+ * On an updated installation that never connected, only the connect screen and its confirmation.
+ */
 export default function WelcomeFlow() {
   const navigate = useNavigate();
+  const [mode] = useState(getWelcomeMode);
+  const singlePath = isSinglePath(mode);
   const connection = useConnectionProbeState();
   const copy = useMemo(() => welcomeCopy(variant.appId, variant.displayName), []);
-  const [step, setStep] = useState<WelcomeStep>("intro");
+  const [step, setStep] = useState<WelcomeStep>(() => firstStepOf(mode));
   const [selected, setSelected] = useState<WelcomeChoice | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
   const applying = useRef(false);
@@ -119,7 +126,12 @@ export default function WelcomeFlow() {
   };
 
   const goBack = async () => {
-    if (step === "intro" || applying.current) return;
+    if (applying.current) return;
+    if (singlePath) {
+      setAddressOpen(false);
+      return;
+    }
+    if (step === "intro") return;
     const leaving = choiceOfStep(shown);
     setAddressOpen(false);
     setStep(stepBefore(step));
@@ -164,7 +176,10 @@ export default function WelcomeFlow() {
       if (selected) void choose(selected);
     } else if (choosingDevice) openAddress();
     else if (shown === "connect") void check.tryAgain();
-    else finishWelcome();
+    else {
+      finishWelcome(mode);
+      if (mode === "update") navigate(HOME_PATH, { replace: true });
+    }
   };
 
   const title =
@@ -173,7 +188,9 @@ export default function WelcomeFlow() {
       : shown === "choose"
         ? copy.choose.title
         : shown === "connect"
-          ? copy.connect.title
+          ? singlePath
+            ? copy.connect.titleOnUpdate
+            : copy.connect.title
           : shown === "connected"
             ? copy.connected.title(deviceNameOf(info))
             : shown === "sid-player"
@@ -184,9 +201,9 @@ export default function WelcomeFlow() {
     <WelcomePanel
       step={shown}
       title={title}
-      stepNumber={stepNumber(shown)}
-      stepCount={WELCOME_STEP_COUNT}
-      backAction={backActionOf(shown)}
+      stepNumber={stepNumber(shown, mode)}
+      stepCount={stepCountOf(mode)}
+      backAction={backActionOf(shown, mode, addressOpen)}
       onEscape={() => void goBack()}
       footerStatus={
         shown === "connect" && !choosingDevice ? (
@@ -202,9 +219,15 @@ export default function WelcomeFlow() {
       footer={{
         onSkip,
         onBack: () => void goBack(),
-        backDisabled: shown === "intro",
+        backDisabled: singlePath ? !addressOpen : shown === "intro",
         primaryLabel:
-          shown === "connect" ? (choosingDevice ? copy.connect.enterAddress : copy.connect.retry) : copy.footer.next,
+          shown === "connect"
+            ? choosingDevice
+              ? copy.connect.enterAddress
+              : copy.connect.retry
+            : singlePath
+              ? copy.footer.done
+              : copy.footer.next,
         primaryVariant: choosingDevice ? "outline" : "default",
         onPrimary,
         primaryDisabled: (shown === "choose" && selected === null) || (choosingDevice && addressOpen),

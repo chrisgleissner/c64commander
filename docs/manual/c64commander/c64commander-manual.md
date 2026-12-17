@@ -73,6 +73,8 @@ The guide keeps checking while this step is open and moves on when your C64 answ
 
 Enter a hostname such as `c64u`, `u64`, or `u2` or use the address from the C64's network settings. If the device asks for a password, use its network password.
 
+If you updated the app and have never connected a C64, the guide opens once on **Let's connect your C64**, without the greeting and the start question. Choose **Done** when your C64 answers, or **Skip** to leave it.
+
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
 ### Starting Without a C64

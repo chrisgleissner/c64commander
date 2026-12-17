@@ -1697,8 +1697,8 @@ one app-level sheet that every "Show me how" opens. It holds the unprefixed card
 app opens it by itself once per C64 and session to offer setup after the first
 connection.
 
-**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for eligible new
-installs. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
+**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for new
+installs and for updated installs that never connected. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
 `welcome-back`, `welcome-next` — each at least 44 px. On Connect your C64, the primary button reads Try again while
 the app is looking for a device and Enter address while a found device awaits
 selection. The header's `welcome-progress` reports the current step. On the
@@ -1715,6 +1715,13 @@ Status, body copy and Live View requirements are informational, not controls. Wh
 C64 answers, the overlay advances to Connected, then Next hands over to the tour. Skip
 ends the welcome and leaves the app offline; it does not enter Demo Mode or start the
 tour. Back behavior is defined by the current step.
+
+On an updated install that never connected and already took or skipped the tour, the
+overlay opens once on **Let's connect your C64** (`data-welcome-step="connect"`) with a two-step
+counter and no greeting or choices. Back is disabled there, and Escape and the left soft
+key do nothing, except that while the address form is open they close it. Connected
+shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
+leaves the tour record unchanged.
 
 **Other entries into connection help**
 

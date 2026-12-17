@@ -38,7 +38,7 @@ vi.mock("@/lib/tour/tourState", async (importOriginal) => ({
 }));
 
 import { loadStartupMode, saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { loadTourState } from "@/lib/tour/tourState";
+import { EMPTY_TOUR_STATE, loadTourState, saveTourState } from "@/lib/tour/tourState";
 import { tourStepsFor } from "@/lib/tour/steps";
 import {
   chooseDemo,
@@ -98,6 +98,13 @@ describe("welcome actions", () => {
     expect(mocks.requestTourStart).toHaveBeenCalledWith({ fromStepId: tourStepsFor("full")[1].id });
   });
 
+  it("finishing an updated installation's welcome completes it and starts no tour", () => {
+    finishWelcome("update");
+    expect(loadWelcomeState().completedAt).not.toBeNull();
+    expect(mocks.acknowledge).toHaveBeenCalledTimes(1);
+    expect(mocks.requestTourStart).not.toHaveBeenCalled();
+  });
+
   it("finishing in SID Player starts the tour from the SID Player steps", () => {
     saveStartupModeByUser("sid-player");
     finishWelcome();
@@ -110,6 +117,12 @@ describe("welcome actions", () => {
     expect(loadTourState().skippedAt).not.toBeNull();
     expect(mocks.requestTourStart).not.toHaveBeenCalled();
     expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
+  });
+
+  it("skipping after an update leaves the finished tour record as it was", async () => {
+    saveTourState({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+    await leaveWelcome();
+    expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, completedAt: 5 });
   });
 
   it.each([
