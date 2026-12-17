@@ -253,3 +253,40 @@ describe("connection help copy for a Wi-Fi without internet", () => {
     );
   });
 });
+
+describe("connection help copy for the Wi-Fi settings screen", () => {
+  const phoneOffNetwork = (context: Partial<Parameters<typeof getConnectionHelpCopy>[1]>) =>
+    getConnectionHelpCopy("phone-off-network", { variant: "c64commander", platform: "android", ...context });
+
+  it("offers the settings button on Android when the settings are available or not yet known", () => {
+    for (const wifiSettingsAvailable of [true, undefined]) {
+      const copy = phoneOffNetwork({ wifiSettingsAvailable });
+
+      expect(copy.primary?.id, String(wifiSettingsAvailable)).toBe("open-wifi-settings");
+      expect(copy.secondary?.id).toBe("retry");
+      expect(copy.notes).toEqual([]);
+    }
+  });
+
+  it("shows one sentence instead of the button when the settings are not available", () => {
+    const copy = phoneOffNetwork({ wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+    expect(copy.primary?.id).toBe("retry");
+    expect(copy.secondary).toBeUndefined();
+  });
+
+  it("names the same sentence in the keypad edition, which is not told apart by edition", () => {
+    const copy = phoneOffNetwork({ variant: "c64u-remote", wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+
+  it("does not say it outside Android, where there was no button either", () => {
+    const copy = phoneOffNetwork({ platform: "ios", wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual([]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+});

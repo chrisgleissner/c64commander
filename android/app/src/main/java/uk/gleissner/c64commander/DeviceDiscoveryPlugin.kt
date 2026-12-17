@@ -17,6 +17,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import com.getcapacitor.JSArray
@@ -157,6 +158,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   internal var onlineReader: () -> Boolean = { hasRoutableNetworkInterface() }
   internal var transportReader: () -> String = { readNetworkTransport() }
   internal var wifiWithoutInternetReader: () -> Boolean = { readWifiWithoutInternet() }
+  internal var wifiSettingsAllowedReader: () -> Boolean = { readWifiSettingsAllowed() }
   internal var networkStatusPublisher: (NetworkStatusSnapshot) -> Unit = { status ->
     notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).also { status.writeTo(it) })
   }
@@ -218,7 +220,8 @@ class DeviceDiscoveryPlugin : Plugin() {
   }
 
   internal fun publishNetworkStatusIfChanged() {
-    val status = NetworkStatusSnapshot(onlineReader(), transportReader(), wifiWithoutInternetReader())
+    val status =
+      NetworkStatusSnapshot(onlineReader(), transportReader(), wifiWithoutInternetReader(), wifiSettingsAllowedReader())
     if (status == lastPublished) return
     lastPublished = status
     lastPublishedOnline = status.online
@@ -232,7 +235,12 @@ class DeviceDiscoveryPlugin : Plugin() {
   fun getNetworkStatus(call: PluginCall) {
     val payload = JSObject()
     payload.put("supported", true)
-    NetworkStatusSnapshot(hasRoutableNetworkInterface(), readNetworkTransport(), readWifiWithoutInternet())
+    NetworkStatusSnapshot(
+        hasRoutableNetworkInterface(),
+        readNetworkTransport(),
+        readWifiWithoutInternet(),
+        wifiSettingsAllowedReader(),
+      )
       .writeTo(payload)
     call.resolve(payload)
   }
@@ -292,9 +300,35 @@ class DeviceDiscoveryPlugin : Plugin() {
       false
     }
 
-  internal data class NetworkStatusSnapshot(val online: Boolean, val transport: String, val wifiWithoutInternet: Boolean) {
+  // A device policy can forbid changing Wi-Fi; its settings screen then only says so. Reported allowed on
+  // failure, because the screen failing to open is handled where it is opened.
+  private fun readWifiSettingsAllowed(): Boolean =
+    try {
+      val users = context?.getSystemService(Context.USER_SERVICE) as? UserManager
+      users == null || !users.hasUserRestriction(UserManager.DISALLOW_CONFIG_WIFI)
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read whether changing Wi-Fi is restricted; reporting that it is allowed",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      true
+    }
+
+  internal data class NetworkStatusSnapshot(
+    val online: Boolean,
+    val transport: String,
+    val wifiWithoutInternet: Boolean,
+    val wifiSettingsAllowed: Boolean,
+  ) {
     fun writeTo(payload: JSObject) {
-      payload.put("online", online).put("transport", transport).put("wifiWithoutInternet", wifiWithoutInternet)
+      payload
+        .put("online", online)
+        .put("transport", transport)
+        .put("wifiWithoutInternet", wifiWithoutInternet)
+        .put("wifiSettingsAllowed", wifiSettingsAllowed)
     }
   }
 

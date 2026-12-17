@@ -63,6 +63,8 @@ export type NativeNetworkStatus = {
   transport?: NativeNetworkTransport;
   /** A Wi-Fi or Ethernet network is up without internet access while the phone's default network is another one. */
   wifiWithoutInternet?: boolean;
+  /** False where a device policy forbids changing Wi-Fi, so that its settings screen is a dead end. */
+  wifiSettingsAllowed?: boolean;
 };
 
 /** One C64 that answered, sent while the search is still running; `discover` still returns the complete result. */

@@ -35,6 +35,8 @@ let onlineSinceMs: number | null = null;
 const listeners = new Set<EdgeListener>();
 const transportListeners = new Set<TransportListener>();
 const phoneNetworkListeners = new Set<() => void>();
+const wifiSettingsListeners = new Set<() => void>();
+let wifiSettingsFailedToOpen = false;
 
 /** How long a returning network is given to reach the device before a failed request counts. */
 export const NETWORK_SETTLE_MS = 10_000;
@@ -50,6 +52,28 @@ const phoneNetworkOf = (status: NativeNetworkStatus | null): PhoneNetwork => {
 
 /** The network the help names: the transport, or one of the two states of a Wi-Fi without internet. */
 export const getPhoneNetwork = (): PhoneNetwork => phoneNetworkOf(lastStatus);
+
+/** False when a device policy forbids changing Wi-Fi, or when the settings screen has failed to open. */
+export const getWifiSettingsAvailable = (): boolean =>
+  lastStatus?.wifiSettingsAllowed !== false && !wifiSettingsFailedToOpen;
+
+const notifyWifiSettingsIfChanged = (before: boolean) => {
+  if (getWifiSettingsAvailable() !== before) wifiSettingsListeners.forEach((listener) => listener());
+};
+
+/** The settings screen could not be started, so the help stops offering a button that does nothing. */
+export const noteWifiSettingsFailedToOpen = () => {
+  const before = getWifiSettingsAvailable();
+  wifiSettingsFailedToOpen = true;
+  notifyWifiSettingsIfChanged(before);
+};
+
+export const subscribeWifiSettings = (listener: () => void) => {
+  wifiSettingsListeners.add(listener);
+  return () => {
+    wifiSettingsListeners.delete(listener);
+  };
+};
 
 const isOffline = (status: NativeNetworkStatus | null) => status?.supported === true && status.online === false;
 
@@ -67,6 +91,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   const known = lastStatus !== null;
   const previousTransport = getPhoneNetworkTransport();
   const previousPhoneNetwork = getPhoneNetwork();
+  const wifiSettingsBefore = getWifiSettingsAvailable();
   const transport = status.transport ?? "unknown";
   const wifiWithoutInternet = status.wifiWithoutInternet === true;
   lastStatus = {
@@ -74,6 +99,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     supported: status.supported === true,
     transport,
     wifiWithoutInternet,
+    wifiSettingsAllowed: status.wifiSettingsAllowed !== false,
   };
   const phoneNetwork = getPhoneNetwork();
   if (!known || phoneNetwork !== previousPhoneNetwork || transport !== previousTransport)
@@ -85,6 +111,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
       }),
     );
   if (phoneNetwork !== previousPhoneNetwork) phoneNetworkListeners.forEach((listener) => listener());
+  notifyWifiSettingsIfChanged(wifiSettingsBefore);
   const nowOffline = isOffline(lastStatus);
   if (known && wasOffline !== nowOffline) {
     const edge: NetworkEdge = nowOffline ? "offline" : "online";
@@ -126,4 +153,6 @@ export const resetNetworkStatusWatchForTests = () => {
   listeners.clear();
   transportListeners.clear();
   phoneNetworkListeners.clear();
+  wifiSettingsListeners.clear();
+  wifiSettingsFailedToOpen = false;
 };

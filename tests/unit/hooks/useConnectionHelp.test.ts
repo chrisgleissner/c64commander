@@ -27,6 +27,7 @@ const derive = (overrides: Partial<Parameters<typeof deriveConnectionHelp>[0]> =
       selectedHost: "c64u",
       platform: "android",
       phoneNetwork: "wifi",
+      wifiSettingsAvailable: true,
       options: {},
       ...overrides,
     },

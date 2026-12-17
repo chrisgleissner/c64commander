@@ -7,11 +7,21 @@
  */
 
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/native/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/native/platform")>()),
+  getPlatform: () => "android",
+}));
+
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { recordProbeOutcome, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
-import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
+import {
+  noteWifiSettingsFailedToOpen,
+  recordNetworkStatus,
+  resetNetworkStatusWatchForTests,
+} from "@/lib/connection/networkStatusWatch";
 
 const report = (transport: "wifi" | "cellular" | "unknown", wifiWithoutInternet = false) =>
   act(() => recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet }));
@@ -56,5 +66,29 @@ describe("useConnectionHelp network type", () => {
 
     report("wifi", false);
     expect(result.current.copy.notes[0]).not.toContain("no internet");
+  });
+
+  it("shows the sentence instead of the settings button when a device policy forbids changing Wi-Fi", () => {
+    const send = (wifiSettingsAllowed: boolean) =>
+      act(() => recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed }));
+    send(true);
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.copy.primary?.id).toBe("open-wifi-settings");
+
+    send(false);
+    expect(result.current.copy.primary?.id).toBe("retry");
+    expect(result.current.copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+
+    send(true);
+    expect(result.current.copy.primary?.id).toBe("open-wifi-settings");
+  });
+
+  it("shows the sentence once the settings screen failed to open", () => {
+    report("cellular");
+    const { result } = renderHook(() => useConnectionHelp());
+
+    act(() => noteWifiSettingsFailedToOpen());
+
+    expect(result.current.copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
   });
 });

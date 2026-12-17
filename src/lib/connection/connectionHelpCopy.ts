@@ -42,6 +42,8 @@ export type ConnectionHelpCopyContext = {
   platform: "android" | "ios" | "web";
   address?: string;
   phoneNetwork?: PhoneNetwork;
+  /** False where the Wi-Fi settings screen is no use: a device policy forbids changing Wi-Fi, or it did not open. */
+  wifiSettingsAvailable?: boolean;
 };
 
 const ACTION_LABELS: Record<ConnectionHelpActionId, string> = {
@@ -90,6 +92,8 @@ export const setupSteps = (
   return [menu, `Set ${item} to Enabled.`, SAVE_STEP];
 };
 
+const OWN_WIFI_SETTINGS = "Open your phone's own settings and choose Wi-Fi.";
+
 const appName = (variant: string) => (isKeypadEdition(variant) ? "C64U Remote" : "C64 Commander");
 
 export const deviceAddressSteps = (context: ConnectionHelpCopyContext): string[] => {
@@ -131,10 +135,12 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
           `Connect your ${phone} to the same local network as your C64. Avoid guest Wi-Fi.`,
           "If a VPN is on, switch it off while you use the app.",
         ],
-        notes: [],
-        ...(context.platform === "android"
-          ? { primary: action("open-wifi-settings"), secondary: action("retry") }
-          : { primary: action("retry") }),
+        ...(context.platform === "android" && context.wifiSettingsAvailable !== false
+          ? { notes: [], primary: action("open-wifi-settings"), secondary: action("retry") }
+          : {
+              notes: context.platform === "android" ? [OWN_WIFI_SETTINGS] : [],
+              primary: action("retry"),
+            }),
       };
     case "wifi-not-used":
       return {

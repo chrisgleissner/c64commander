@@ -15,6 +15,9 @@ import {
   getLastNetworkStatus,
   getPhoneNetwork,
   getPhoneNetworkTransport,
+  getWifiSettingsAvailable,
+  noteWifiSettingsFailedToOpen,
+  subscribeWifiSettings,
   recordNetworkStatus,
   resetNetworkStatusWatchForTests,
   subscribeNetworkEdges,
@@ -44,6 +47,7 @@ describe("networkStatusWatch phone network transport", () => {
       supported: true,
       transport: "ethernet",
       wifiWithoutInternet: false,
+      wifiSettingsAllowed: true,
     });
   });
 
@@ -221,5 +225,63 @@ describe("networkStatusWatch Wi-Fi without internet", () => {
       { step: "phone-network", transport: "cellular", wifiWithoutInternet: true },
       { step: "phone-network", transport: "cellular" },
     ]);
+  });
+});
+
+describe("networkStatusWatch Wi-Fi settings availability", () => {
+  beforeEach(() => {
+    resetNetworkStatusWatchForTests();
+    addLog.mockClear();
+  });
+
+  it("is available until the platform says that a device policy forbids changing Wi-Fi", () => {
+    expect(getWifiSettingsAvailable()).toBe(true);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+    expect(getWifiSettingsAvailable()).toBe(true);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: false });
+    expect(getWifiSettingsAvailable()).toBe(false);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: true });
+    expect(getWifiSettingsAvailable()).toBe(true);
+  });
+
+  it("is unavailable once the settings screen has failed to open", () => {
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: true });
+
+    noteWifiSettingsFailedToOpen();
+
+    expect(getWifiSettingsAvailable()).toBe(false);
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: true });
+    expect(getWifiSettingsAvailable()).toBe(false);
+  });
+
+  it("tells subscribers about each change of availability and about nothing else", () => {
+    const listener = vi.fn();
+    subscribeWifiSettings(listener);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+    expect(listener).not.toHaveBeenCalled();
+
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: false });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    noteWifiSettingsFailedToOpen();
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: true });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells subscribers when the screen fails to open while the policy allows it", () => {
+    const listener = vi.fn();
+    subscribeWifiSettings(listener);
+
+    noteWifiSettingsFailedToOpen();
+    noteWifiSettingsFailedToOpen();
+
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });
