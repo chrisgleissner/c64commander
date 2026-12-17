@@ -216,6 +216,9 @@ describe("DocsPage", () => {
       (entry) => entry.id === "connection-problems",
     );
     expect(chapter?.blocks.filter((block) => block.kind === "connect")).toHaveLength(1);
+    expect(chapter?.blocks.at(-1)?.kind, "after every reading stop, so Down reads the chapter to its end first").toBe(
+      "connect",
+    );
   });
 
   it("shows the Connect your C64 button in the open Fix connection problems chapter", () => {
