@@ -8,11 +8,12 @@
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
 import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -129,6 +130,11 @@ export function DeviceDiscoveryInterstitial() {
     // cannot yank away a choice the user is in the middle of making.
     (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
   const open = shouldOffer && dismissedKey !== discoveryKey;
+  // The dialog is centered, so a list that grows moves every row above the new one. A dialog opened while the
+  // search runs therefore keeps one list height until it closes, and later answers fill the space below.
+  const listHeightHeldFor = useRef<string | null>(null);
+  if (open && deviceDiscovery.phase === "scanning") listHeightHeldFor.current = discoveryKey;
+  const holdListHeight = listHeightHeldFor.current === discoveryKey;
   // A typed address is only the subject of connection help while the dialog it was typed into is open.
   useEffect(() => {
     if (!open) recordManualHost(null);
@@ -383,9 +389,7 @@ export function DeviceDiscoveryInterstitial() {
   // the title names the action rather than reporting a count.
   const dialogTitle = hasCandidates ? "Choose your C64" : "No C64 found";
   const dialogDescription = hasCandidates
-    ? deviceDiscovery.phase === "scanning"
-      ? "Still searching. Choose one now, or wait to see more."
-      : "Choose one to control now, save one for later, or enter an address manually in Settings."
+    ? "Choose one to control now, save one for later, or enter an address manually in Settings."
     : "Enter your C64 Ultimate host or IP address.";
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
@@ -413,7 +417,13 @@ export function DeviceDiscoveryInterstitial() {
         </DialogHeader>
 
         {hasCandidates ? (
-          <div className="max-h-[min(26rem,60vh)] space-y-2 overflow-y-auto px-4 py-3 sm:px-6">
+          <div
+            className={cn(
+              "max-h-[min(26rem,60vh)] space-y-2 overflow-y-auto px-4 py-3 sm:px-6",
+              holdListHeight && "h-[min(26rem,60vh)]",
+            )}
+            data-testid="startup-device-discovery-list"
+          >
             {candidates.map((candidate) => {
               const saved = Boolean(candidate.alreadySavedDeviceId) || savedCandidateIds.has(candidate.id);
               const busy = busyCandidateId === candidate.id;
@@ -461,6 +471,11 @@ export function DeviceDiscoveryInterstitial() {
                 </div>
               );
             })}
+            {deviceDiscovery.phase === "scanning" ? (
+              <p className="text-sm text-muted-foreground" data-testid="startup-device-discovery-searching">
+                Still searching. More C64s are added below.
+              </p>
+            ) : null}
           </div>
         ) : (
           <form

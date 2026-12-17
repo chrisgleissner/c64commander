@@ -195,7 +195,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       renderDialog();
 
       expect(screen.getByText("Choose your C64")).toBeInTheDocument();
-      expect(screen.getByText("Still searching. Choose one now, or wait to see more.")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-device-discovery-searching")).toBeInTheDocument();
       expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).toBeInTheDocument();
     });
 
@@ -234,6 +234,35 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(screen.getByTestId("startup-discovered-device-id:38c1ba")).toBe(firstRow);
     });
 
+    it("keeps the list height of a search that ends and of a C64 that answers later, so no row moves", () => {
+      running();
+      const view = renderDialog();
+      const list = () => screen.getByTestId("startup-device-discovery-list");
+      expect(list().classList.contains("h-[min(26rem,60vh)]")).toBe(true);
+
+      running([candidate(), second()]);
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+      expect(list().classList.contains("h-[min(26rem,60vh)]")).toBe(true);
+
+      discoveryState = { ...discoveryState, phase: "complete", completedAt: "2026-06-21T00:00:08.000Z" };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+      expect(list().classList.contains("h-[min(26rem,60vh)]")).toBe(true);
+    });
+
+    it("sizes the list to its rows when the search had already ended before the picker opened", () => {
+      renderDialog();
+
+      expect(screen.getByTestId("startup-device-discovery-list").classList.contains("h-[min(26rem,60vh)]")).toBe(false);
+    });
+
     it("stays one dialog when the search ends, and keeps the wording that fits a finished search", () => {
       running();
       const view = renderDialog();
@@ -246,7 +275,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       );
 
       expect(screen.getAllByText("Choose your C64")).toHaveLength(1);
-      expect(screen.queryByText("Still searching. Choose one now, or wait to see more.")).toBeNull();
+      expect(screen.queryByTestId("startup-device-discovery-searching")).toBeNull();
     });
 
     it("stays closed once dismissed, whether another C64 answers or the search ends", () => {
