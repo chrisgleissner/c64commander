@@ -72,7 +72,7 @@ const readInjectedNetworkStatus = (): NativeNetworkStatus | null => {
   if (win.__c64uTestProbeEnabled !== true) return null;
   const injected = win.__c64uMockNetworkStatus;
   if (!injected) return null;
-  return { online: injected.online !== false, supported: injected.supported === true };
+  return { online: injected.online !== false, supported: injected.supported === true, transport: injected.transport };
 };
 
 const NETWORK_STATUS_METHOD = "DeviceDiscovery.getNetworkStatus";

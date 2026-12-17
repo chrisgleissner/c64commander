@@ -17,6 +17,8 @@ import {
   recordNetworkStatus,
   resetNetworkStatusWatchForTests,
   subscribeNetworkEdges,
+  subscribeNetworkTransport,
+  type NetworkTransportChange,
 } from "@/lib/connection/networkStatusWatch";
 
 const phoneNetworkLogs = () => addLog.mock.calls.filter(([, message]) => message === "Connection setup");
@@ -80,5 +82,75 @@ describe("networkStatusWatch phone network transport", () => {
     recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
 
     expect(edges).toEqual(["offline", "online"]);
+  });
+
+  describe("changes of the network type", () => {
+    const record = (transport: "wifi" | "cellular" | "unknown" | "none", online = true, supported = true) =>
+      recordNetworkStatus({ online, supported, transport });
+
+    const watch = () => {
+      const changes: NetworkTransportChange[] = [];
+      subscribeNetworkTransport((change) => changes.push(change));
+      return changes;
+    };
+
+    it("reports a switch from mobile data to Wi-Fi that leaves the phone online throughout", () => {
+      record("cellular");
+      const changes = watch();
+
+      record("wifi");
+
+      expect(changes).toEqual([{ from: "cellular", to: "wifi", wasOnline: true, isOnline: true }]);
+    });
+
+    it("reports a switch from Wi-Fi to mobile data", () => {
+      record("wifi");
+      const changes = watch();
+
+      record("cellular");
+
+      expect(changes).toEqual([{ from: "wifi", to: "cellular", wasOnline: true, isOnline: true }]);
+    });
+
+    it("does not report the first status or a repeat of the same type", () => {
+      const changes = watch();
+
+      record("wifi");
+      record("wifi");
+
+      expect(changes).toEqual([]);
+    });
+
+    it("reports a type that becomes unknown as unknown, never as another type", () => {
+      record("wifi");
+      const changes = watch();
+
+      record("unknown");
+
+      expect(changes).toEqual([{ from: "wifi", to: "unknown", wasOnline: true, isOnline: true }]);
+    });
+
+    it("carries the online flags of a switch that also crosses an offline edge", () => {
+      record("wifi");
+      const changes = watch();
+
+      record("none", false);
+      record("cellular");
+
+      expect(changes.map(({ wasOnline, isOnline }) => [wasOnline, isOnline])).toEqual([
+        [true, false],
+        [false, true],
+      ]);
+    });
+
+    it("stops reporting to a listener that unsubscribed", () => {
+      record("wifi");
+      const listener = vi.fn();
+      subscribeNetworkTransport(listener)();
+
+      record("cellular");
+
+      expect(listener).not.toHaveBeenCalled();
+    });
   });
 });

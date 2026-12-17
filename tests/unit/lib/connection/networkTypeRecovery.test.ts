@@ -1,0 +1,239 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  state: "OFFLINE_NO_DEMO" as string,
+  discoverConnection: vi.fn(async () => undefined),
+  revalidate: vi.fn(async () => undefined),
+  addLog: vi.fn(),
+}));
+
+vi.mock("@/lib/connection/connectionManager", () => ({
+  discoverConnection: mocks.discoverConnection,
+  getConnectionSnapshot: () => ({ state: mocks.state }),
+}));
+vi.mock("@/lib/connection/networkTransitions", () => ({ revalidateConnectionOnResume: mocks.revalidate }));
+vi.mock("@/lib/logging", () => ({
+  addLog: mocks.addLog,
+  buildErrorLogDetails: (error: Error) => ({ error: error.message }),
+}));
+
+import {
+  installNetworkTypeRecovery,
+  isNetworkTypeSwitch,
+  NETWORK_TYPE_QUIET_MS,
+  subscribeNetworkTypeSettled,
+} from "@/lib/connection/networkTypeRecovery";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
+
+type Transport = "wifi" | "ethernet" | "cellular" | "vpn" | "unknown" | "none";
+
+const report = (transport: Transport, online = true) => recordNetworkStatus({ online, supported: true, transport });
+const settle = () => vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+
+describe("network type recovery", () => {
+  let mayRun: ReturnType<typeof vi.fn>;
+  let uninstall: () => void;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetNetworkStatusWatchForTests();
+    mocks.state = "OFFLINE_NO_DEMO";
+    mocks.discoverConnection.mockClear();
+    mocks.revalidate.mockClear();
+    mocks.addLog.mockClear();
+    mayRun = vi.fn(() => true);
+    uninstall = installNetworkTypeRecovery({ mayRun });
+  });
+
+  afterEach(() => {
+    uninstall();
+    vi.useRealTimers();
+  });
+
+  it("starts one search when the phone moves from mobile data to Wi-Fi without leaving the app", async () => {
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("resume");
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it("searches when the phone arrives on Ethernet", async () => {
+    report("cellular");
+    report("ethernet");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("resume");
+  });
+
+  it("checks a connected C64 once when the phone moves from Wi-Fi to mobile data, and does not search", async () => {
+    mocks.state = "REAL_CONNECTED";
+    report("wifi");
+    report("cellular");
+    await settle();
+
+    expect(mocks.revalidate).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not search when the phone arrives on mobile data", async () => {
+    report("wifi");
+    report("cellular");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it("probes the stored address of an automatic Demo Mode once on arrival at Wi-Fi", async () => {
+    mocks.state = "DEMO_ACTIVE";
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("background");
+  });
+
+  it("turns repeated reports of one switch into a single check", async () => {
+    report("cellular");
+    report("wifi");
+    await vi.advanceTimersByTimeAsync(400);
+    report("cellular");
+    await vi.advanceTimersByTimeAsync(400);
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("never starts a second check while one is running and runs a switch that arrived meanwhile once afterwards", async () => {
+    let finish: () => void = () => undefined;
+    mocks.discoverConnection.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    report("cellular");
+    report("wifi");
+    await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+
+    report("cellular");
+    report("ethernet");
+    await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+
+    finish();
+    await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a network whose type is unknown instead of treating it as mobile data", async () => {
+    mocks.state = "REAL_CONNECTED";
+    report("wifi");
+    report("unknown");
+    await settle();
+    report("wifi");
+    await settle();
+
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("leaves a network that comes back to the existing edge handling", async () => {
+    report("none", false);
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while the app may not run automatic work", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("does nothing once the recovery has been removed", async () => {
+    uninstall();
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("tells listeners once per settled switch whether the phone arrived on a home network", async () => {
+    const listener = vi.fn();
+    const stop = subscribeNetworkTypeSettled(listener);
+    report("cellular");
+    report("wifi");
+    report("wifi");
+    await settle();
+    report("cellular");
+    await settle();
+    stop();
+    report("wifi");
+    await settle();
+
+    expect(listener.mock.calls.map(([settled]) => settled)).toEqual([
+      { to: "wifi", atHomeNetwork: true },
+      { to: "cellular", atHomeNetwork: false },
+    ]);
+  });
+
+  it("logs a failing check and carries on with the next switch", async () => {
+    mocks.discoverConnection.mockRejectedValueOnce(new Error("scan failed"));
+    report("cellular");
+    report("wifi");
+    await settle();
+    report("cellular");
+    report("ethernet");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+    expect(mocks.addLog).toHaveBeenCalledWith(
+      "warn",
+      "Checking the connection after a network type change failed",
+      expect.objectContaining({ to: "wifi", error: "scan failed" }),
+    );
+  });
+});
+
+describe("isNetworkTypeSwitch", () => {
+  const change = (from: Transport, to: Transport, wasOnline = true, isOnline = true) => ({
+    from,
+    to,
+    wasOnline,
+    isOnline,
+  });
+
+  it.each([
+    ["wifi", "cellular"],
+    ["cellular", "wifi"],
+    ["wifi", "ethernet"],
+    ["wifi", "vpn"],
+  ] as const)("counts %s to %s", (from, to) => expect(isNetworkTypeSwitch(change(from, to))).toBe(true));
+
+  it.each([
+    ["unknown", "wifi"],
+    ["wifi", "unknown"],
+    ["none", "wifi"],
+    ["wifi", "wifi"],
+  ] as const)("does not count %s to %s", (from, to) => expect(isNetworkTypeSwitch(change(from, to))).toBe(false));
+
+  it("does not count a change that starts or ends offline", () => {
+    expect(isNetworkTypeSwitch(change("cellular", "wifi", false, true))).toBe(false);
+    expect(isNetworkTypeSwitch(change("wifi", "cellular", true, false))).toBe(false);
+  });
+});

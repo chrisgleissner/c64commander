@@ -157,7 +157,7 @@ describe("readNativeNetworkStatus", () => {
 describe("the native network-status test seam", () => {
   type SeamWindow = Window & {
     __c64uTestProbeEnabled?: boolean;
-    __c64uMockNetworkStatus?: { online?: boolean; supported?: boolean };
+    __c64uMockNetworkStatus?: { online?: boolean; supported?: boolean; transport?: string };
   };
 
   const seamWindow = () => globalThis.window as SeamWindow;
@@ -190,6 +190,15 @@ describe("the native network-status test seam", () => {
     await expect(readNativeNetworkStatus()).resolves.toEqual({ online: true, supported: true });
     expect(getNetworkStatus).not.toHaveBeenCalled();
     await expect(isDeviceConfirmedOffline()).resolves.toBe(false);
+  });
+
+  it("records the injected network type, so a read after a type change does not turn it into unknown", async () => {
+    seamWindow().__c64uTestProbeEnabled = true;
+    seamWindow().__c64uMockNetworkStatus = { online: true, supported: true, transport: "cellular" };
+
+    await readNativeNetworkStatus();
+
+    expect(getPhoneNetworkTransport()).toBe("cellular");
   });
 
   it("can also assert no network, which is the offline auto-offer case", async () => {
