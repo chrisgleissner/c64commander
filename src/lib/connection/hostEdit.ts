@@ -6,15 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import {
-  buildBaseUrlFromDeviceHost,
-  getC64APIConfigSnapshot,
-  normalizeDeviceHost,
-  resolveDeviceHostFromStorage,
-  updateC64APIConfig,
-} from "@/lib/c64api";
-import type { DiscoveryTrigger } from "@/lib/connection/connectionManager";
-import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
+import { normalizeDeviceHost, resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { addLog } from "@/lib/logging";
 
 export const normalizeConfiguredHost = (input: string, fallbackHost: string) =>
@@ -31,21 +23,4 @@ export const getConfiguredHost = () => {
     });
     return "c64u";
   }
-};
-
-export const saveConfiguredHostAndRetry = (
-  input: string,
-  fallbackHost: string,
-  options: { dismissInterstitial?: boolean; trigger?: DiscoveryTrigger } = {},
-) => {
-  const host = normalizeConfiguredHost(input, fallbackHost);
-  const currentPassword = getC64APIConfigSnapshot().password;
-  updateC64APIConfig(buildBaseUrlFromDeviceHost(host), currentPassword, host);
-  // From the Demo Mode offer, choosing a host is turning the simulated device down.
-  if (options.dismissInterstitial) {
-    void declineDemoMode({ retry: options.trigger ?? "settings" });
-  } else {
-    void discoverConnection(options.trigger ?? "settings");
-  }
-  return host;
 };

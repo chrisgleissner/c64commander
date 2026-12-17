@@ -22,7 +22,7 @@ import { Label } from "@/components/ui/label";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { declineDemoMode, pinDemoModeByUserChoice } from "@/lib/connection/connectionManager";
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
-import { saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
+import { checkAndSaveHost } from "@/lib/connection/checkedHostSave";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 
 /**
@@ -56,6 +56,7 @@ export function DemoModeInterstitial() {
   const { profile } = useDisplayProfile();
   const [deviceHostInput, setDeviceHostInput] = useState("");
   const [hostError, setHostError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     if (demoInterstitialVisible) {
@@ -76,15 +77,21 @@ export function DemoModeInterstitial() {
   const noNetworkMessage = compact ? NO_NETWORK_MESSAGE_COMPACT : NO_NETWORK_MESSAGE;
   const message = noNetwork ? noNetworkMessage : `${NOT_FOUND_PREFIX} ${attemptedHost}${notFoundSuffix}`;
 
-  const handleSaveAndRetry = () => {
+  const handleSaveAndRetry = async () => {
+    setChecking(true);
     try {
-      saveConfiguredHostAndRetry(deviceHostInput, attemptedHost, {
+      const outcome = await checkAndSaveHost(deviceHostInput, attemptedHost, {
         dismissInterstitial: true,
         trigger: "settings",
       });
-      setHostError(null);
+      if (outcome.status === "no-answer") setHostError(`Nothing answered at ${outcome.host}.`);
+      else if (outcome.status === "not-a-c64")
+        setHostError(`Something answered at ${outcome.host}, but it is not a C64.`);
+      else setHostError(null);
     } catch (error) {
       setHostError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -152,7 +159,12 @@ export function DemoModeInterstitial() {
               Continue in Demo Mode
             </Button>
             {noNetwork ? null : (
-              <Button variant="secondary" data-testid="demo-interstitial-save-retry" onClick={handleSaveAndRetry}>
+              <Button
+                variant="secondary"
+                data-testid="demo-interstitial-save-retry"
+                disabled={checking}
+                onClick={() => void handleSaveAndRetry()}
+              >
                 Save & retry
               </Button>
             )}

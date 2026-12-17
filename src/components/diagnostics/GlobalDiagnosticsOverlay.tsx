@@ -29,7 +29,8 @@ import {
 } from "@/lib/diagnostics/diagnosticsOverlay";
 import { setDiagnosticsOverlayActive, withDiagnosticsTraceOverride } from "@/lib/diagnostics/diagnosticsOverlayState";
 import { discoverConnection } from "@/lib/connection/connectionManager";
-import { getConfiguredHost, saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
+import { saveAnsweredHost } from "@/lib/connection/checkedHostSave";
+import { getConfiguredHost } from "@/lib/connection/hostEdit";
 import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
 import { runDiagnosticsReconciler, runPlaybackReconciler, runRepair } from "@/lib/diagnostics/diagnosticsReconciler";
 import { clearLatencySamples, getAllLatencySamples } from "@/lib/diagnostics/latencyTracker";
@@ -589,7 +590,9 @@ export const GlobalDiagnosticsOverlay = () => {
             });
             throw new Error(message);
           }
-          saveConfiguredHostAndRetry(result.normalizedHost, result.normalizedHost, { trigger: "settings" });
+          saveAnsweredHost(buildDeviceHostWithHttpPort(result.normalizedHost, port), result.body, {
+            trigger: "settings",
+          });
           recordRecentTarget(result.normalizedHost);
           recordRecoveryEvidence({
             kind: "switch-device",

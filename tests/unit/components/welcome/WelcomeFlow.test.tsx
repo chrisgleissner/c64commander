@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
     finishWelcome: vi.fn(),
     leaveWelcome: vi.fn(async () => undefined),
   },
-  saveHost: vi.fn(() => "c64u.local"),
+  saveHost: vi.fn(async () => ({ status: "saved", host: "c64u.local", deviceId: "d", switchRequired: false })),
   recordChoice: vi.fn(),
   card: vi.fn(),
 }));
@@ -43,9 +43,9 @@ vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
 }));
 vi.mock("@/lib/welcome/welcomeActions", () => mocks.actions);
 vi.mock("@/lib/welcome/welcomeSession", () => ({ recordWelcomeChoice: mocks.recordChoice }));
-vi.mock("@/lib/connection/hostEdit", () => ({
-  getConfiguredHost: () => "c64u",
-  saveConfiguredHostAndRetry: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => string)(...args),
+vi.mock("@/lib/connection/hostEdit", () => ({ getConfiguredHost: () => "c64u" }));
+vi.mock("@/lib/connection/checkedHostSave", () => ({
+  checkAndSaveHost: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => unknown)(...args),
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ acknowledgeDeviceDiscoveryResults: vi.fn() }));
 vi.mock("@/components/connection/lazyConnectionHelp", () => ({

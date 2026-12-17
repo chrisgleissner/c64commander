@@ -123,8 +123,10 @@ const { getConfiguredHostMock } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/connection/hostEdit", () => ({
   getConfiguredHost: getConfiguredHostMock,
-  saveConfiguredHostAndRetry: vi.fn(),
 }));
+
+const { saveAnsweredHostMock } = vi.hoisted(() => ({ saveAnsweredHostMock: vi.fn() }));
+vi.mock("@/lib/connection/checkedHostSave", () => ({ saveAnsweredHost: saveAnsweredHostMock }));
 
 const { runHealthCheckMock } = vi.hoisted(() => ({ runHealthCheckMock: vi.fn(async () => null) }));
 vi.mock("@/lib/diagnostics/healthCheckEngine", () => ({
@@ -203,6 +205,32 @@ describe("GlobalDiagnosticsOverlay handleRetryConnectionAsync (HARD18-027)", () 
       }),
     );
     expect(discoverConnectionMock).not.toHaveBeenCalled();
+
+    getInfoSpy.mockRestore();
+  });
+
+  it("switches to a device that answered by saving its address with its port, without asking it again", async () => {
+    const info = { product: "C64 Ultimate", hostname: "c64u-5d4e12", unique_id: "5D4E12" };
+    const getInfoSpy = vi.spyOn(C64API.prototype, "getInfo").mockResolvedValue(info as never);
+
+    await renderOverlay();
+    const result = await capturedConnectionCallbacks.current!.onSwitchDevice("192.0.2.9", 8080);
+
+    expect(result).toEqual({ success: true, message: "Switched to 192.0.2.9" });
+    expect(getInfoSpy).toHaveBeenCalledTimes(1);
+    expect(saveAnsweredHostMock).toHaveBeenCalledWith("192.0.2.9:8080", info, { trigger: "settings" });
+
+    getInfoSpy.mockRestore();
+  });
+
+  it("does not save the address of a device that did not answer", async () => {
+    const getInfoSpy = vi.spyOn(C64API.prototype, "getInfo").mockRejectedValue(new Error("HTTP 503"));
+
+    await renderOverlay();
+    const result = await capturedConnectionCallbacks.current!.onSwitchDevice("192.0.2.9", 80);
+
+    expect(result.success).toBe(false);
+    expect(saveAnsweredHostMock).not.toHaveBeenCalled();
 
     getInfoSpy.mockRestore();
   });

@@ -18,8 +18,9 @@ import { useConnectionProbeState } from "@/hooks/useConnectionState";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
+import { checkAndSaveHost } from "@/lib/connection/checkedHostSave";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
-import { getConfiguredHost, saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
+import { getConfiguredHost } from "@/lib/connection/hostEdit";
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { addErrorLog } from "@/lib/logging";
@@ -140,7 +141,7 @@ export default function WelcomeFlow() {
 
   const connectAddress = (input: string) => {
     acknowledgeDeviceDiscoveryResults();
-    void check.run(() => saveConfiguredHostAndRetry(input, getConfiguredHost(), { trigger: "manual" }));
+    void check.run(() => checkAndSaveHost(input, getConfiguredHost(), { trigger: "manual" }));
   };
 
   const onSkip = () => {
