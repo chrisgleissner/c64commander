@@ -56,6 +56,12 @@ describe("the steps for getting a C64 onto the home network", () => {
     expect(steps[openList]).toContain("enter its password if asked");
   });
 
+  it("tells somebody whose C64 shows Link Down to choose Enable, in case Wi-Fi is switched off, before Connect to last AP", () => {
+    const step = homeNetworkHelp("wifi", KEYPAD).steps.find((text) => text.includes("Link Down"));
+    expect(step).toContain("choose Enable in case Wi-Fi was switched off");
+    expect(step!.indexOf("choose Enable")).toBeLessThan(step!.indexOf("Connect to last AP"));
+  });
+
   it("recommends a cable to somebody who is not sure, and offers Wi-Fi only after it", () => {
     const help = homeNetworkHelp("unsure", KEYPAD);
     expect(help.lead).toBe("A cable is the simplest way to connect, and Live View needs one.");

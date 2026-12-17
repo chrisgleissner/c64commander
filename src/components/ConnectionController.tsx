@@ -31,6 +31,7 @@ import { installSimulatedDeviceContentCleanup } from "@/lib/connection/simulated
 import { isNetworkKnownOffline, subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
 import { installNetworkTypeRecovery, subscribeNetworkTypeSettled } from "@/lib/connection/networkTypeRecovery";
 import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
+import { isWelcomeActive } from "@/lib/welcome/welcomeSession";
 
 const allowBackgroundRediscovery = () => {
   if (import.meta.env.VITE_ENABLE_TEST_PROBES !== "1") return true;
@@ -56,7 +57,7 @@ const hasAutomaticDiscoveryResultsAwaitingSelection = () => {
 };
 
 const mayRunDemoModeSearch = () =>
-  allowBackgroundRediscovery() && isAppVisibleForRediscovery() && !isNetworkKnownOffline();
+  allowBackgroundRediscovery() && isAppVisibleForRediscovery() && !isNetworkKnownOffline() && !isWelcomeActive();
 
 /**
  * HARD16-002: a foreground return after a long background counts as a resume —

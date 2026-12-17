@@ -128,6 +128,36 @@ describe("device discovery manager", () => {
     expect(getDeviceDiscoveryState()).toMatchObject({ phase: "idle", candidates: [], trigger: null });
   });
 
+  it("lets a silent search join the scan that is running instead of scanning the network a second time", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const { startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const published = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
+    finish({ candidates: [], scannedHosts: 254, elapsedMs: 1, unsupported: false });
+    await Promise.all([published, silent]);
+
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets two silent searches share one scan", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const { startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const first = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
+    const second = startDeviceDiscovery({ trigger: "settings", includeLanScan: true, silent: true });
+    finish({ candidates: [], scannedHosts: 254, elapsedMs: 1, unsupported: false });
+    await Promise.all([first, second]);
+
+    expect(discover).toHaveBeenCalledTimes(1);
+
+    discover.mockResolvedValueOnce({ candidates: [], scannedHosts: 254, elapsedMs: 1, unsupported: false });
+    await startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
+    expect(discover).toHaveBeenCalledTimes(2);
+  });
+
   it("acknowledges a completed discovery result and clears the flag on the next scan (HARD19-028)", async () => {
     discover.mockResolvedValue({
       candidates: [

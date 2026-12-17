@@ -53,8 +53,9 @@ const STEPS: Record<HomeNetworkAnswer, Pick<HomeNetworkHelp, "lead" | "steps">> 
       openMenuAndChoose("WI-FI NETWORK SETUP"),
       "Look under Status. If it says Link Up and shows an address other than 0.0.0.0, your C64 is already on Wi-Fi. " +
         "Leave the list of networks alone then, because opening it disconnects your C64.",
-      "If Status says Link Down, choose Connect to last AP. If that does not help, choose Select AP from list, " +
-        "wait while it scans, choose your home network and enter its password if asked.",
+      "If Status says Link Down, choose Enable in case Wi-Fi was switched off, then choose Connect to last AP. " +
+        "If that does not help, choose Select AP from list, wait while it scans, choose your home network " +
+        "and enter its password if asked.",
       "Look under Status again. It should say Link Up and show an address other than 0.0.0.0.",
     ],
   },

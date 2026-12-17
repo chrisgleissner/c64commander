@@ -17,8 +17,10 @@ const mocks = vi.hoisted(() => ({
     phase: "idle",
     message: null as string | null,
     tryAgain: vi.fn(async () => undefined),
-    run: vi.fn(async (start: () => unknown) => start()),
+    run: vi.fn(async (start: (signal: AbortSignal) => unknown) => start(new AbortController().signal)),
+    cancel: vi.fn(),
   },
+  acknowledge: vi.fn(),
   watch: vi.fn(),
   connectCandidate: vi.fn(async () => true),
   onConnected: { current: (() => undefined) as () => void },
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     undoChoice: vi.fn(async () => undefined),
     finishWelcome: vi.fn(),
     leaveWelcome: vi.fn(async () => undefined),
+    leaveSidPlayer: vi.fn(async () => undefined),
     leaveStartupModeForConnectedC64: vi.fn(),
   },
   startDiscovery: vi.fn(async () => ({ candidates: [] })),
@@ -36,8 +39,13 @@ const mocks = vi.hoisted(() => ({
   recordChoice: vi.fn(),
   card: vi.fn(),
   situation: "c64-not-answering",
+  appMode: "full" as "full" | "sid-player",
 }));
 
+vi.mock("@/lib/appMode/appModeStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/appMode/appModeStore")>()),
+  useAppMode: () => mocks.appMode,
+}));
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
@@ -66,7 +74,7 @@ vi.mock("@/hooks/useCheckedHostSave", () => ({
       (mocks.saveHost as (...a: unknown[]) => unknown)(...args),
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
-  acknowledgeDeviceDiscoveryResults: vi.fn(),
+  acknowledgeDeviceDiscoveryResults: () => mocks.acknowledge(),
   startDeviceDiscovery: (...args: unknown[]) => (mocks.startDiscovery as (...a: unknown[]) => unknown)(...args),
 }));
 vi.mock("@/components/connection/lazyConnectionHelp", () => ({
@@ -84,6 +92,7 @@ vi.mock("@/components/connection/lazyConnectionHelp", () => ({
   },
 }));
 
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import WelcomeFlow from "@/components/welcome/WelcomeFlow";
 
 const renderFlow = () =>
@@ -109,9 +118,13 @@ describe("WelcomeFlow", () => {
     mocks.startDiscovery.mockClear();
     mocks.check.message = null;
     mocks.situation = "c64-not-answering";
+    mocks.appMode = "full";
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
+    mocks.check.cancel.mockClear();
+    mocks.acknowledge.mockClear();
+    resetConnectionHelpStateForTests();
     mocks.watch.mockClear();
     mocks.connectCandidate.mockClear();
     mocks.saveHost.mockClear();
@@ -353,13 +366,21 @@ describe("WelcomeFlow", () => {
     fireEvent.click(screen.getByTestId("welcome-address-connect"));
 
     expect(mocks.check.run).toHaveBeenCalledTimes(1);
-    expect(mocks.saveHost).toHaveBeenCalledWith("my-c64.local", "c64u", { trigger: "manual" });
+    expect(mocks.saveHost).toHaveBeenCalledWith("my-c64.local", "c64u", {
+      trigger: "manual",
+      signal: expect.any(AbortSignal),
+    });
     expect(stepOf()).toBe("connect");
   });
 
   it.each([
     [{ status: "no-answer", host: "192.0.2.99" }, "Nothing answered at 192.0.2.99."],
     [{ status: "not-a-c64", host: "192.0.2.98" }, "Something answered at 192.0.2.98, but it is not a C64."],
+    [
+      { status: "refused", host: "192.0.2.97" },
+      "192.0.2.97 refused the connection. If that is your C64, remote control is probably off.",
+    ],
+    [{ status: "busy", host: "192.0.2.96" }, "The C64 at 192.0.2.96 is busy. Try again in a moment."],
   ])("hands the check the words for an address that was not saved: %j", async (outcome, words) => {
     mocks.saveHost.mockResolvedValueOnce(outcome as never);
     toChoices();
@@ -369,6 +390,61 @@ describe("WelcomeFlow", () => {
     fireEvent.click(screen.getByTestId("welcome-address-connect"));
 
     await expect(mocks.check.run.mock.results[0].value).resolves.toBe(words);
+  });
+
+  const typeAddress = (address: string) => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("card-enter-address"));
+    fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: address } });
+    fireEvent.click(screen.getByTestId("welcome-address-connect"));
+  };
+
+  it.each(["no-answer", "refused", "not-a-c64", "busy"])(
+    "makes a typed address that ended as %s the address the help is about, without clearing the found C64s",
+    async (status) => {
+      mocks.saveHost.mockResolvedValueOnce({ status, host: "192.0.2.99" } as never);
+      typeAddress("192.0.2.99");
+
+      await mocks.check.run.mock.results[0].value;
+
+      expect(getConnectionHelpState().manualHost).toBe("192.0.2.99");
+      expect(mocks.acknowledge).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears the help address and the found C64s once a typed address was saved", async () => {
+    mocks.saveHost.mockResolvedValueOnce({ status: "refused", host: "192.0.2.99" } as never);
+    typeAddress("192.0.2.99");
+    await mocks.check.run.mock.results[0].value;
+
+    mocks.saveHost.mockResolvedValueOnce({ status: "saved", host: "c64u.local", deviceId: "d", switchRequired: false });
+    fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "c64u.local" } });
+    fireEvent.click(screen.getByTestId("welcome-address-connect"));
+    await mocks.check.run.mock.results[1].value;
+
+    expect(getConnectionHelpState().manualHost).toBeNull();
+    expect(mocks.acknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports nothing for an address whose check was canceled", async () => {
+    mocks.saveHost.mockResolvedValueOnce({ status: "cancelled", host: "192.0.2.99" } as never);
+    typeAddress("192.0.2.99");
+
+    await expect(mocks.check.run.mock.results[0].value).resolves.toBeNull();
+    expect(getConnectionHelpState().manualHost).toBeNull();
+    expect(mocks.acknowledge).not.toHaveBeenCalled();
+  });
+
+  it("cancels the check of a typed address on Back and on Skip", async () => {
+    typeAddress("192.0.2.99");
+
+    fireEvent.click(screen.getByTestId("welcome-back"));
+    await act(async () => undefined);
+    expect(mocks.check.cancel).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("welcome-skip"));
+    expect(mocks.check.cancel).toHaveBeenCalledTimes(2);
   });
 
   it("hands the check no words when the typed address was saved", async () => {
@@ -667,7 +743,11 @@ describe("WelcomeFlow", () => {
       fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "second-c64.local" } });
       fireEvent.click(screen.getByTestId("welcome-address-connect"));
 
-      expect(mocks.saveHost).toHaveBeenCalledWith("second-c64.local", "c64u", { trigger: "manual", asNewDevice: true });
+      expect(mocks.saveHost).toHaveBeenCalledWith("second-c64.local", "c64u", {
+        trigger: "manual",
+        asNewDevice: true,
+        signal: expect.any(AbortSignal),
+      });
       await expect(mocks.check.run.mock.results[0].value).resolves.toBeNull();
     });
 
@@ -696,6 +776,61 @@ describe("WelcomeFlow", () => {
       expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
     });
 
+    describe("while SID Player is on", () => {
+      beforeEach(() => {
+        mocks.appMode = "sid-player";
+        mocks.found = {
+          devices: [
+            {
+              id: "id:found",
+              title: "C64 Ultimate · found",
+              requiresPassword: false,
+              candidate: { id: "id:found", requiresPassword: false },
+            },
+          ],
+          searching: false,
+        };
+      });
+
+      it("says that SID Player is on and that connecting leaves it, and runs no check, search or connection", () => {
+        renderFlow();
+
+        expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("SID Player is on");
+        expect(screen.getByTestId("welcome-sid-player-gate")).toHaveTextContent("turns SID Player off");
+        expect(screen.getByTestId("welcome-next")).toHaveTextContent("Leave SID Player");
+        expect(screen.queryByTestId("card-enter-address")).toBeNull();
+        expect(screen.queryByTestId("welcome-found-device-id:found")).toBeNull();
+        expect(screen.queryByTestId("welcome-connect-result")).toBeNull();
+        expect(mocks.watch.mock.calls.every(([open]) => open === false)).toBe(true);
+        expect(mocks.startDiscovery).not.toHaveBeenCalled();
+        expect(mocks.connectCandidate).not.toHaveBeenCalled();
+        expect(mocks.check.run).not.toHaveBeenCalled();
+        expect(mocks.check.tryAgain).not.toHaveBeenCalled();
+      });
+
+      it("leaves SID Player with its one button, and then shows the connect step with the check running", async () => {
+        const view = renderFlow();
+
+        fireEvent.click(screen.getByTestId("welcome-next"));
+        await act(async () => undefined);
+        expect(mocks.actions.leaveSidPlayer).toHaveBeenCalledTimes(1);
+
+        mocks.appMode = "full";
+        rerender(view);
+        expect(screen.queryByTestId("welcome-sid-player-gate")).toBeNull();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("keeps SID Player when the wizard is closed", () => {
+        renderFlow();
+
+        fireEvent.click(screen.getByTestId("welcome-skip"));
+
+        expect(mocks.actions.leaveSidPlayer).not.toHaveBeenCalled();
+        expect(mocks.actions.leaveWelcome).toHaveBeenCalledWith("manual");
+      });
+    });
+
     it("lists only the C64s the search found, never the one already connected, and can search again", () => {
       mocks.connection = CONNECTED;
       const candidate = { id: "id:other", requiresPassword: false };
@@ -714,6 +849,24 @@ describe("WelcomeFlow", () => {
       mocks.startDiscovery.mockClear();
       fireEvent.click(screen.getByTestId("welcome-search-again"));
       expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not offer the connected C64 itself as another one when the search found it by its name", () => {
+      mocks.connection = CONNECTED;
+      const itself = { id: "id:itself", requiresPassword: false, address: "192.0.2.77", hostname: "c64u" };
+      const other = { id: "id:other", requiresPassword: false, address: "192.0.2.78", hostname: "other" };
+      mocks.found = {
+        devices: [
+          { id: "id:itself", title: "C64 Ultimate · c64u", requiresPassword: false, candidate: itself },
+          { id: "id:other", title: "C64 Ultimate · other", requiresPassword: false, candidate: other },
+        ],
+        searching: false,
+      };
+      renderFlow();
+      next();
+
+      expect(screen.queryByTestId("welcome-found-device-id:itself")).toBeNull();
+      expect(screen.getByTestId("welcome-found-device-id:other")).toBeInTheDocument();
     });
 
     it("says nothing was found when the search ends empty, and while it runs says it is looking", () => {

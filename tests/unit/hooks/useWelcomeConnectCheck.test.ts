@@ -73,4 +73,40 @@ describe("useWelcomeConnectCheck", () => {
     expect(result.current.phase).toBe("no-answer");
     expect(result.current.message).toBe("Nothing answered at 192.0.2.99.");
   });
+
+  it("shows nothing from a check that was canceled while it ran", async () => {
+    const { result } = renderHook(() => useWelcomeConnectCheck());
+    let finish: (reason: string) => void = () => undefined;
+    let running: Promise<void> = Promise.resolve();
+
+    act(() => {
+      running = result.current.run(() => new Promise<string>((resolve) => (finish = resolve)));
+    });
+    expect(result.current.phase).toBe("checking");
+    act(() => result.current.cancel());
+    await act(async () => {
+      finish("Nothing answered at 192.0.2.99.");
+      await running;
+    });
+
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.message).toBeNull();
+  });
+
+  it("aborts the signal of the check in progress when cancelled, replaced or unmounted", async () => {
+    const signals: AbortSignal[] = [];
+    const never = (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<string>(() => undefined);
+    };
+    const { result, unmount } = renderHook(() => useWelcomeConnectCheck());
+
+    act(() => void result.current.run(never));
+    act(() => result.current.cancel());
+    act(() => void result.current.run(never));
+    act(() => void result.current.run(never));
+    unmount();
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
+  });
 });

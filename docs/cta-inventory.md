@@ -1767,10 +1767,16 @@ one is not listed), **Search again** (`welcome-search-again`, shown when no sear
 the primary button **Enter address** that opens the same address form, and Back
 (`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
 returns to `current` with the new one. An address typed there is checked first and saved as a new
-device, never over the connected one; "Nothing answered" and "not a C64" show in the status line
-(`welcome-connect-result`) and change nothing. A C64 that connects while the wizard is open ends a
+device, never over the connected one; Nothing answered, a refused connection, a busy C64 and "not a C64" show in the status line
+(`welcome-connect-result`) and change nothing; the typed address becomes the one the help card is about. The connected
+C64 is never listed as another one, at any of its addresses. A C64 that connects while the wizard is open ends a
 Demo Mode or SID Player start-up mode. Close also ends a search the wizard started, so no result or failure
-of it is left to open a picker or the Demo Mode offer.
+of it is left to open a picker or the Demo Mode offer. Close, Back and a new address also cancel a check of a
+typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
+overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
+button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
+changes nothing. No search, check or address form is available before that. Connect your C64 in Diagnostics
+closes the Diagnostics sheet first.
 
 **Other entries into connection help**
 

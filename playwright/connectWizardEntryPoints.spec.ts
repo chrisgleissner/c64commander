@@ -186,7 +186,7 @@ test.describe("Connect your C64 while nothing is connected", () => {
     });
   }
 
-  test("tapping the status badge opens Diagnostics, which offers it", async ({ page }) => {
+  const openDiagnosticsEntry = async (page: Page) => {
     await page.setViewportSize(PHONE);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(badge(page)).toHaveAttribute("data-connection-state", "OFFLINE_NO_DEMO", { timeout: 30_000 });
@@ -197,10 +197,39 @@ test.describe("Connect your C64 while nothing is connected", () => {
     const entry = page.getByTestId("diagnostics-connect-c64");
     await expect(entry).toHaveText("Connect your C64");
     await expectWholeAndBigEnough(page, "diagnostics-connect-c64", "Diagnostics");
+    return entry;
+  };
+
+  test("tapping the status badge opens Diagnostics, which offers it and closes before the wizard opens, so a wizard button can be tapped", async ({
+    page,
+  }) => {
+    const entry = await openDiagnosticsEntry(page);
+
+    await entry.click();
+    await expect(overlay(page)).toBeVisible();
+    await expect(page.getByTestId("diagnostics-sheet")).toHaveCount(0);
+
+    await page.getByTestId("welcome-next").click();
+    await expect(page.getByTestId("welcome-connect-result")).toBeVisible();
+    await page.getByTestId("welcome-skip").click();
+    await expect(overlay(page)).toHaveCount(0);
+  });
+
+  test("Diagnostics offers it to the keys alone: the wizard takes the focus and its buttons answer Enter and Escape", async ({
+    page,
+  }) => {
+    const entry = await openDiagnosticsEntry(page);
 
     await entry.focus();
     await page.keyboard.press("Enter");
     await expect(overlay(page)).toBeVisible();
+    await expect(page.getByTestId("diagnostics-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("welcome-next")).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("welcome-connect-result")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
   });
 });
 
