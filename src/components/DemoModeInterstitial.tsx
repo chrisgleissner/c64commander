@@ -20,7 +20,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConnectionState } from "@/hooks/useConnectionState";
-import { declineDemoMode, pinDemoModeByUserChoice } from "@/lib/connection/connectionManager";
+import { declineDemoMode } from "@/lib/connection/connectionManager";
+import { acceptAutomaticDemoOffer } from "@/lib/connection/demoOfferAcceptance";
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { checkAndSaveHost } from "@/lib/connection/checkedHostSave";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
@@ -153,7 +154,7 @@ export function DemoModeInterstitial() {
               variant="default"
               data-testid="demo-interstitial-continue"
               onClick={() => {
-                void pinDemoModeByUserChoice();
+                void acceptAutomaticDemoOffer();
               }}
             >
               Continue in Demo Mode

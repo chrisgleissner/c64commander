@@ -57,6 +57,7 @@ vi.mock("@/lib/c64api", () => ({
 let profileName = "medium";
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: profileName }) }));
 
+import { DEMO_MODE_OFFER_ACCEPTED_SESSION_KEY } from "@/lib/connection/demoOfferAcceptance";
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
 import { resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 
@@ -208,6 +209,15 @@ describe("DemoModeInterstitial", () => {
     fireEvent.click(screen.getByTestId("demo-interstitial-continue"));
 
     expect(pinDemoModeByUserChoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("records that Demo Mode was reached by accepting the automatic offer", () => {
+    render(<DemoModeInterstitial />);
+
+    fireEvent.click(screen.getByTestId("demo-interstitial-continue"));
+
+    expect(pinDemoModeByUserChoice).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(DEMO_MODE_OFFER_ACCEPTED_SESSION_KEY)).toBe("1");
   });
 
   it("with no network, Try again re-runs discovery", () => {

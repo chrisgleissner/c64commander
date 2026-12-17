@@ -25,6 +25,8 @@ const snapshot = () => ({
   demoInterstitialVisible: false,
 });
 
+vi.mock("@/hooks/useDemoModeSearch", () => ({ useDemoModeSearch: vi.fn() }));
+
 vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => snapshot() }));
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => discoverConnectionMock(...args),
