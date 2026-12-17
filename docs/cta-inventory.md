@@ -1743,6 +1743,23 @@ write path.
 
 ---
 
+### 5.2.3 Switch to another C64 (`machine-switch-offer-dialog`)
+
+Opens by itself when the selected C64 does not answer at startup, on resume or after a
+manual check, and another saved C64 does answer with a different unique id. It does not
+open while the welcome is on screen, in SID Player, while a search runs, or while
+playback or Live View is running, because switching stops both; it opens when they
+stop. It closes without a choice when the selected C64 connects or the selection
+changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
+
+- Stay — button — `machine-switch-offer-stay` — focused when the dialog opens; keeps the
+  selected C64 unchanged and the question is not asked again for that machine until the
+  app is restarted. Escape and closing the dialog in any other way do the same
+- Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
+  connects to it
+
+---
+
 ### 5.3 Add items (`add-items-sheet`)
 
 Opened from Play → **Add items to playlist** (`add-items-to-playlist`, §4.2) and from

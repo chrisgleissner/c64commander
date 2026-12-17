@@ -167,6 +167,11 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import {
+  declineMachineSwitchOffer,
+  getMachineSwitchOffer,
+  resetMachineSwitchOfferForTests,
+} from "@/lib/connection/machineSwitchOffer";
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -216,6 +221,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetMachineSwitchOfferForTests();
   // Dispose the dangling startup window/probe timers set up by discoverConnection.
   vi.clearAllTimers();
   vi.useRealTimers();
@@ -320,6 +326,74 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(prepareForDeviceRetargetMock).toHaveBeenCalledWith("selected", "attic", { sameDevice: false });
   });
 
+  describe("a saved device that is a different C64", () => {
+    const desk = {
+      id: "selected",
+      host: "198.51.100.20",
+      httpPort: 80,
+      hasPassword: false,
+      lastKnownUniqueId: "DESK01",
+      lastKnownHostname: "ultimate-desk",
+    };
+    const attic = { id: "attic", host: "203.0.113.40", httpPort: 80, hasPassword: false };
+    const atticAnswer = { product: "Ultimate-64", hostname: "ultimate-attic", unique_id: "ATTIC1" };
+
+    it("asks before switching and leaves the selected device alone", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(prepareForDeviceRetargetMock).not.toHaveBeenCalled();
+      expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+      expect(startDeviceDiscoveryMock).not.toHaveBeenCalled();
+    });
+
+    it("does not offer the same machine again after it was declined, and goes on to search the network", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      await discoverConnection("startup");
+      await flushAsync();
+      declineMachineSwitchOffer();
+
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(startDeviceDiscoveryMock).toHaveBeenCalled();
+    });
+
+    it("still switches when the answering device reports no unique id, as before", async () => {
+      getInfoMock.mockResolvedValueOnce(HEALTHY).mockResolvedValueOnce(HEALTHY);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+
+    it("still switches when the selected device has no recorded unique id, as before", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(
+        snapshotWith([{ ...desk, lastKnownUniqueId: null, lastKnownHostname: null }, attic]),
+      );
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+  });
+
   // HARD27-010: before this, the fallback never stopped or restarted the mirror, so Live View
   // stayed bound to the old device's expected source. It showed "The video stream stopped
   // arriving." — or, if the old device came back, kept rendering its picture while the app
@@ -418,7 +492,7 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       host: "u64",
       httpPort: 80,
       hasPassword: false,
-      lastKnownUniqueId: "uidA",
+      lastKnownUniqueId: null,
       lastKnownProduct: "c64u",
       ftpPort: 21,
       telnetPort: 23,
