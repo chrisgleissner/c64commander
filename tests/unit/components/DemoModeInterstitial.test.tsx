@@ -121,6 +121,7 @@ describe("DemoModeInterstitial", () => {
     expect(checkAndSaveHost).toHaveBeenCalledWith("192.0.2.100", "mydevice.local", {
       dismissInterstitial: true,
       trigger: "settings",
+      signal: expect.any(AbortSignal),
     });
     expect(updateC64APIConfig).not.toHaveBeenCalled();
     expect(screen.queryByTestId("demo-interstitial-host-error")).toBeNull();
@@ -170,6 +171,37 @@ describe("DemoModeInterstitial", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Save & retry/i })).toBeDisabled());
     finish({ status: "saved", host: "mydevice.local", deviceId: "d", switchRequired: false });
     await waitFor(() => expect(screen.getByRole("button", { name: /Save & retry/i })).not.toBeDisabled());
+  });
+
+  it("cancels the check of a typed address when the offer is closed, so a late answer saves nothing", async () => {
+    let signal: AbortSignal | undefined;
+    checkAndSaveHost.mockImplementation((_input, _fallback, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => undefined);
+    });
+    render(<DemoModeInterstitial />);
+    fireEvent.click(screen.getByRole("button", { name: /Save & retry/i }));
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal?.aborted).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("cancels the check of a typed address when the wizard is opened from the offer", async () => {
+    let signal: AbortSignal | undefined;
+    checkAndSaveHost.mockImplementation((_input, _fallback, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => undefined);
+    });
+    render(<DemoModeInterstitial />);
+    fireEvent.click(screen.getByRole("button", { name: /Save & retry/i }));
+    await waitFor(() => expect(signal).toBeDefined());
+
+    fireEvent.click(screen.getByTestId("demo-interstitial-connect"));
+
+    expect(signal?.aborted).toBe(true);
   });
 
   it("Retry connection declines Demo Mode and retries discovery without persisting hostname", () => {

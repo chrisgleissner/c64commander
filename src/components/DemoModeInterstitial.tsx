@@ -7,7 +7,7 @@
  */
 
 import { cn } from "@/lib/utils";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -82,8 +82,12 @@ export function DemoModeInterstitial() {
   const [hostError, setHostError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const checkHostSave = useCheckedHostSave();
+  const hostCheck = useRef<AbortController | null>(null);
+  const abortHostCheck = () => hostCheck.current?.abort();
+  useEffect(() => () => hostCheck.current?.abort(), []);
 
   useEffect(() => {
+    if (!demoInterstitialVisible) hostCheck.current?.abort();
     if (demoInterstitialVisible) {
       setDeviceHostInput(hostToPrefill(resolveDeviceHostFromStorage()));
       setHostError(null);
@@ -111,13 +115,17 @@ export function DemoModeInterstitial() {
   const message = noNetwork ? (compact ? NO_NETWORK_MESSAGE_COMPACT : noNetworkMessage(phone)) : unreachableMessage;
 
   const handleSaveAndRetry = async () => {
+    abortHostCheck();
+    const controller = new AbortController();
+    hostCheck.current = controller;
     setChecking(true);
     try {
       const outcome = await checkHostSave(deviceHostInput, attemptedHost, {
         dismissInterstitial: true,
         trigger: "settings",
+        signal: controller.signal,
       });
-      setHostError(describeHostSaveFailure(outcome));
+      if (!controller.signal.aborted) setHostError(describeHostSaveFailure(outcome));
     } catch (error) {
       setHostError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -131,7 +139,10 @@ export function DemoModeInterstitial() {
       // Closing the offer (×, Back, a tap outside) turns it down: the simulated device is already
       // standing in behind it, and leaving it there would accept an offer the user refused.
       onOpenChange={(open) => {
-        if (!open) void declineDemoMode();
+        if (!open) {
+          abortHostCheck();
+          void declineDemoMode();
+        }
       }}
     >
       {/* Compact: the default 24 px padding and 16 px gaps took 80 of the 283 px this offer gets. */}
@@ -166,7 +177,10 @@ export function DemoModeInterstitial() {
               variant="default"
               {...{ [OPEN_FOCUS_ATTR]: "" }}
               data-testid="demo-interstitial-connect"
-              onClick={() => openWelcome({ mode: "manual" })}
+              onClick={() => {
+                abortHostCheck();
+                openWelcome({ mode: "manual" });
+              }}
             >
               Connect your C64
             </Button>

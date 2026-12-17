@@ -40,6 +40,8 @@ export type HostSaveOptions = {
   /** The address was typed in the Demo Mode offer: saving it turns the simulated device down. */
   dismissInterstitial?: boolean;
   trigger?: DiscoveryTrigger;
+  /** Aborted when the person who typed the address no longer wants it: nothing is saved after that. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -49,17 +51,21 @@ export type HostSaveOptions = {
  */
 export type HostSaveOutcome =
   | { status: "saved" | "needs-password"; host: string; deviceId: string; switchRequired: boolean }
-  | { status: "no-answer" | "not-a-c64"; host: string };
+  | { status: "no-answer" | "refused" | "not-a-c64" | "busy" | "cancelled"; host: string };
 
 const HOST_CHECK_TIMEOUT_MS = 4_000;
 const HOST_CHECK_DEADLINE_MS = HOST_CHECK_TIMEOUT_MS + 2_000;
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
 
-const verdictOf = (probe: ProbeInfoResult): "c64" | "needs-password" | "not-a-c64" | "no-answer" => {
+const verdictOf = (
+  probe: ProbeInfoResult,
+): "c64" | "needs-password" | "not-a-c64" | "busy" | "refused" | "no-answer" => {
   if (probe.ok) return "c64";
   if (probe.authRequired || probe.restOutcome === "auth") return "needs-password";
-  if (probe.restOutcome === "not-ultimate" || probe.restOutcome === "http-error") return "not-a-c64";
+  if (probe.restOutcome === "not-ultimate") return "not-a-c64";
+  if (probe.restOutcome === "http-error") return "busy";
+  if (probe.restOutcome === "refused") return "refused";
   return "no-answer";
 };
 
@@ -216,14 +222,16 @@ export const checkAndSaveHost = (
 ): Promise<HostSaveOutcome> =>
   runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
+    if (options.signal?.aborted) return { status: "cancelled" as const, host };
     // A new device is another machine, so the selected device's password does not belong in the probe.
     const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
     const probe = await probeWithinDeadline(host, password);
+    if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
       return { status: "no-answer", host };
     }
     const verdict = verdictOf(probe);
-    if (verdict === "no-answer" || verdict === "not-a-c64") return { status: verdict, host };
+    if (verdict !== "c64" && verdict !== "needs-password") return { status: verdict, host };
     return saveAnsweredHost(host, verdict === "c64" ? probe.deviceInfo : null, options);
   });

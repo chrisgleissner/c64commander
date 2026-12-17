@@ -35,6 +35,7 @@ export function useCheckedHostSave() {
   return useCallback(
     async (input: string, fallbackHost: string, options: HostSaveOptions = {}): Promise<HostSaveOutcome> => {
       const outcome = await checkAndSaveHost(input, fallbackHost, options);
+      if (options.signal?.aborted) return outcome;
       await switchAfterSave(outcome, options);
       return outcome;
     },

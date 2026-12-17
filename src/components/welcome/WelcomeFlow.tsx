@@ -20,6 +20,7 @@ import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { recordManualHost } from "@/lib/connection/connectionHelpState";
 import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
@@ -177,6 +178,7 @@ export default function WelcomeFlow() {
 
   const onSkip = () => {
     if (applying.current) return;
+    check.cancel();
     if (mode === "manual") {
       void leaveWelcome(mode);
       return;
@@ -193,6 +195,7 @@ export default function WelcomeFlow() {
 
   const goBack = async () => {
     if (applying.current) return;
+    check.cancel();
     if (mode === "manual") {
       if (addressOpen) setAddressOpen(false);
       else if (searchingForAnother) setSearchingForAnother(false);
@@ -223,10 +226,20 @@ export default function WelcomeFlow() {
   };
 
   const connectAddress = (input: string, asNewDevice = false) => {
-    acknowledgeDeviceDiscoveryResults();
     const options: HostSaveOptions = asNewDevice ? { trigger: "manual", asNewDevice } : { trigger: "manual" };
-    void check.run(async () => describeHostSaveFailure(await checkHostSave(input, getConfiguredHost(), options)));
+    void check.run(async (signal) => {
+      const outcome = await checkHostSave(input, getConfiguredHost(), { ...options, signal });
+      if (outcome.status === "cancelled") return null;
+      const failure = describeHostSaveFailure(outcome);
+      recordManualHost(failure === null ? null : outcome.host);
+      if (failure === null) acknowledgeDeviceDiscoveryResults();
+      return failure;
+    });
   };
+  useEffect(() => () => recordManualHost(null), []);
+  useEffect(() => {
+    if (connected) recordManualHost(null);
+  }, [connected]);
 
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
