@@ -11,6 +11,7 @@ import { Wifi } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { HomeConnectionHelpCard } from "@/components/connection/HomeConnectionHelpCard";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { t } from "@/lib/i18n";
@@ -63,19 +64,20 @@ export const ConnectC64Card = () => {
           }
         />
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              navigate("/settings");
-              requestSectionOpen("settings", "connection");
-            }}
-            data-testid="home-connect-c64-setup"
-            variant={knownDevice ? "outline" : "default"}
-            className="min-h-11"
-          >
-            {knownDevice
-              ? t("home.connect.settings", "Connection settings")
-              : t("home.connect.setUp", "Set up a device")}
-          </Button>
+          <ConnectC64Button testId="home-connect-c64-wizard" variant={knownDevice ? "outline" : "default"} />
+          {knownDevice ? (
+            <Button
+              onClick={() => {
+                navigate("/settings");
+                requestSectionOpen("settings", "connection");
+              }}
+              data-testid="home-connect-c64-setup"
+              variant="outline"
+              className="min-h-11"
+            >
+              {t("home.connect.settings", "Connection settings")}
+            </Button>
+          ) : null}
           <Button
             onClick={() => requestModeDialog("enter")}
             data-testid="home-connect-c64-use-sid-player"

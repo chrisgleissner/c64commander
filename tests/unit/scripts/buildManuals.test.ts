@@ -31,6 +31,17 @@ describe("manual generator", () => {
     expect(lightFirst.startsWith("**Light**, the default,")).toBe(true);
   });
 
+  it("tells the reader of every edition where Connect your C64 is", async () => {
+    const contexts = await contextByVariant();
+    for (const [id, context] of Object.entries(contexts)) {
+      const manual = renderManualMarkdown(context);
+      const firstConnection = manual.split("\n## First Connection\n")[1]?.split("\n## ")[0] ?? "";
+      expect(firstConnection, id).toContain("**Connect your C64**");
+      expect(firstConnection, id).toContain("**Connect another C64**");
+      expect(firstConnection, id).toContain("also in Demo Mode");
+    }
+  });
+
   it("keeps network setup out of Welcome and gives each edition its supported setup path", async () => {
     const contexts = await contextByVariant();
     const remote = renderManualMarkdown(contexts["c64u-remote"]);
@@ -41,7 +52,9 @@ describe("manual generator", () => {
     expect(welcomeSection(remote)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
     expect(welcomeSection(commander)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
 
-    expect(setupSection(remote)).toContain("Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**");
+    expect(setupSection(remote)).toContain(
+      "Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**",
+    );
     expect(setupSection(remote)).toContain("Enable **Web Remote Control Service**");
     for (const manual of [remote, commander]) {
       expect(setupSection(manual)).toContain('confirm **Yes** when asked **"Save changes to Flash?"**');

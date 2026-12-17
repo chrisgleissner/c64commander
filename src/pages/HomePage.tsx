@@ -42,6 +42,7 @@ import { SystemInfo } from "./home/components/SystemInfo";
 import { HomeSearchField } from "./home/components/HomeSearchField";
 import { useListenActions } from "./home/components/useListenActions";
 import { ConnectC64Card } from "./home/components/ConnectC64Card";
+import { DemoConnectCard } from "./home/components/DemoConnectCard";
 import { HomeConnectionHelpCard } from "@/components/connection/HomeConnectionHelpCard";
 import { DeviceStepsOffer } from "@/components/tour/DeviceStepsOffer";
 import { MachineControls } from "./home/components/MachineControls";
@@ -1234,6 +1235,7 @@ function HomePageContent() {
 
           {/* After the tiles, as spec.md 6.1 orders it: its copy says "Everything above works without one". */}
           {offlineArrangement ? <ConnectC64Card /> : <HomeConnectionHelpCard />}
+          <DemoConnectCard />
 
           {/* Machine */}
           <MachineControls

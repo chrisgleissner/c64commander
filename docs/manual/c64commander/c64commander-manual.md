@@ -75,6 +75,8 @@ Enter a hostname such as `c64u`, `u64`, or `u2` or use the address from the C64'
 
 If you updated the app and have never connected a C64, the guide opens once on **Let's connect your C64**, without the greeting and the start question. Choose **Done** when your C64 answers, or **Skip** to leave it.
 
+You can open the guide again at any time with **Connect your C64**: first in Settings → **Connection**, on Home while nothing is connected (also in Demo Mode), in Diagnostics, under **Fix connection problems** in Docs, and in the app search. While a C64 is connected the button reads **Connect another C64**. Closing the guide this way changes nothing.
+
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
 ### Starting Without a C64

@@ -8,6 +8,7 @@
 
 import { ConnectedHelpCard, useConnectionHelpView } from "@/components/connection/ConnectedHelpCard";
 import { Button } from "@/components/ui/button";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
@@ -36,10 +37,19 @@ export function DiagnosticsConnectionHelpCard() {
   const sidPlayer = useAppMode() === "sid-player";
   const { situation, facts } = useConnectionHelpView();
   if (sidPlayer) return null;
+  const nothingConnected = connection.state !== "REAL_CONNECTED";
   if (situation !== "all-good") {
     return (
-      <div className="mb-3 shrink-0" data-testid="diagnostics-connection-help">
+      <div className="mb-3 shrink-0 space-y-2" data-testid="diagnostics-connection-help">
         <ConnectedHelpCard testIdPrefix="diagnostics" density="compact" />
+        {nothingConnected ? <ConnectC64Button testId="diagnostics-connect-c64" /> : null}
+      </div>
+    );
+  }
+  if (nothingConnected) {
+    return (
+      <div className="mb-3 shrink-0" data-testid="diagnostics-connection-help">
+        <ConnectC64Button testId="diagnostics-connect-c64" />
       </div>
     );
   }

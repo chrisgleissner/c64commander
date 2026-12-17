@@ -48,6 +48,7 @@ import { AboutLicenseNotice } from "@/pages/settings/AboutLicenseNotice";
 import { ArchiveOverrideField } from "@/pages/settings/ArchiveOverrideField";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { requestTourStart } from "@/lib/tour/tourState";
@@ -1426,6 +1427,7 @@ export default function SettingsPage() {
               defaultOpen
             >
               <div className="space-y-3">
+                <ConnectC64Button testId="settings-connect-c64" variant="default" className="w-full" />
                 <div className="space-y-2 rounded-lg border border-border/70 p-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap min-w-0">
                     <div className="min-w-[9rem] flex-1">

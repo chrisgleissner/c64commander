@@ -168,6 +168,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
         "Open Diagnostics and choose **Run health check** to see which service fails.",
       ],
     },
+    { kind: "connect" },
     {
       kind: "text",
       text: `If the web, FTP and Telnet services all refuse while the machine still answers a ping, switch ${targetDeviceShortName(variantId)} off and on again.`,

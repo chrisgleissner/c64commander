@@ -11,6 +11,7 @@ import { requestDeviceSwitcherOpen, requestQuickMenuOpen } from "@/lib/input/key
 import { remoteInputRequestBus, transportCommandBus } from "@/lib/input/latchedCommandBus";
 import { startGameMode } from "@/lib/remoteInput/gameModeLaunch";
 import { requestTourStart } from "@/lib/tour/tourState";
+import { openWelcome } from "@/lib/welcome/welcomeSession";
 import { requestSectionsBulk } from "@/lib/ui/collapsibleSectionStore";
 
 /**
@@ -67,6 +68,7 @@ export const SEARCH_HANDLERS: Readonly<Record<string, SearchHandler>> = {
   collapseAllSections: () => requestSectionsBulk(false),
 
   startTour: () => requestTourStart(),
+  openConnectWizard: () => openWelcome({ mode: "manual" }),
 
   startGameMode: (ctx) => {
     // The sheet is mounted by Home and Play only, so a request raised anywhere else needs a page

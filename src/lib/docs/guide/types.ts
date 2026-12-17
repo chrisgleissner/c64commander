@@ -35,7 +35,8 @@ export type GuideBlock =
       /** Show the keypad phone's keys, labeled as printed, above the list. */
       readonly phonePicture?: boolean;
     }
-  | { readonly kind: "tip"; readonly text: GuideText };
+  | { readonly kind: "tip"; readonly text: GuideText }
+  | { readonly kind: "connect" };
 
 export interface GuideChapter {
   /** Also the CollapsibleSection id in scope `docs`, so search entries can address it. */
