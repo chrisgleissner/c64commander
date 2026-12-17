@@ -32,12 +32,12 @@ import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Collections
-import java.util.concurrent.Callable
-import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
@@ -74,9 +74,16 @@ class DeviceDiscoveryPlugin : Plugin() {
     val addresses: Set<String> = setOf(address),
   )
 
+  internal data class ProbeResult(
+    val candidate: DiscoveryCandidate?,
+    // Only a timeout is worth a second attempt: a refused connection or an answer will not change.
+    val timedOut: Boolean,
+  )
+
   private data class ProbeOutcome(
     val target: DiscoveryTarget,
-    val candidate: DiscoveryCandidate?,
+    val result: ProbeResult,
+    val attempt: Int,
   )
 
   @PluginMethod
@@ -454,27 +461,46 @@ class DeviceDiscoveryPlugin : Plugin() {
     // that `shutdownNow()` sends, so a worker probing a dead host keeps running until its
     // own connect/read timeout elapses. Daemon threads can't keep the process alive or
     // accumulate as non-daemon stragglers across repeated scans (startup + rediscovery).
+    val workers = effectiveConcurrency(targets.size, timeoutMs, connectTimeoutMs, maxConcurrency)
     val probePool =
-      Executors.newFixedThreadPool(effectiveConcurrency(targets.size, timeoutMs, connectTimeoutMs, maxConcurrency)) { runnable ->
+      Executors.newFixedThreadPool(workers) { runnable ->
         Thread(runnable, "device-discovery-probe").apply { isDaemon = true }
       }
-    val completionService = ExecutorCompletionService<ProbeOutcome>(probePool)
+    val outcomes = LinkedBlockingQueue<ProbeOutcome>()
     val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
     var pending = 0
-    targets.forEach { target ->
-      completionService.submit(Callable { ProbeOutcome(target, probeTarget(target, connectTimeoutMs)) })
+
+    // The pool runs tasks in submission order, so a retry queued when its first attempt timed out runs after
+    // every first attempt that was already queued.
+    fun submit(target: DiscoveryTarget, attempt: Int) {
+      probePool.execute {
+        val result =
+          try {
+            probeOutcome(target, connectTimeoutMs)
+          } catch (error: Exception) {
+            AppLogger.warn(context, logTag, "Device discovery probe crashed for ${target.host}", "DeviceDiscoveryPlugin", error)
+            ProbeResult(candidate = null, timedOut = false)
+          }
+        outcomes.add(ProbeOutcome(target, result, attempt))
+      }
       pending += 1
     }
 
+    targets.forEach { target -> submit(target, attempt = 0) }
+
     val candidatesByKey = linkedMapOf<String, MutableList<DiscoveryCandidate>>()
+    var retried = 0
     try {
       while (pending > 0) {
         val remainingNanos = deadline - System.nanoTime()
         if (remainingNanos <= 0L) break
-        val future = completionService.poll(remainingNanos, TimeUnit.NANOSECONDS) ?: break
+        val outcome = outcomes.poll(remainingNanos, TimeUnit.NANOSECONDS) ?: break
         pending -= 1
-        val outcome = future.get()
-        val candidate = outcome.candidate ?: continue
+        if (outcome.result.timedOut && outcome.attempt == 0) {
+          submit(outcome.target, attempt = 1)
+          retried += 1
+        }
+        val candidate = outcome.result.candidate ?: continue
         candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
       }
     } catch (error: Exception) {
@@ -482,6 +508,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     } finally {
       probePool.shutdownNow()
     }
+    Log.d(logTag, "Device discovery probed ${targets.size} targets, retried $retried that timed out")
 
     return candidatesByKey.values.map { group -> mergeCandidateGroup(group) }
   }
@@ -502,7 +529,16 @@ class DeviceDiscoveryPlugin : Plugin() {
       .sortedWith(compareBy<DiscoveryCandidate>({ "hostname" !in it.sources }, { it.address }, { it.httpPort }))
       .reduce { left, right -> mergeCandidate(left, right) }
 
-  internal fun probeTarget(target: DiscoveryTarget, connectTimeoutMs: Int): DiscoveryCandidate? {
+  internal fun probeTarget(target: DiscoveryTarget, connectTimeoutMs: Int): DiscoveryCandidate? =
+    probeCandidate(target, connectTimeoutMs) {}
+
+  internal fun probeOutcome(target: DiscoveryTarget, connectTimeoutMs: Int): ProbeResult {
+    var timedOut = false
+    val candidate = probeCandidate(target, connectTimeoutMs) { timedOut = true }
+    return ProbeResult(candidate, timedOut)
+  }
+
+  private fun probeCandidate(target: DiscoveryTarget, connectTimeoutMs: Int, onTimeout: () -> Unit): DiscoveryCandidate? {
     // Captured outside the try body (and disconnected in `finally` below) so
     // an exception thrown while reading the response body - not just the
     // explicit success/4xx paths - still releases the socket/FD. A device
@@ -577,6 +613,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         requiresPassword = false,
       )
     } catch (error: Exception) {
+      if (error is SocketTimeoutException) onTimeout()
       if (isExpectedProbeMiss(error)) {
         // An ordinary LAN scan probes hundreds of IPs/hostnames that never answer —
         // refused connections, timeouts, and DNS failures are EXPECTED misses, not

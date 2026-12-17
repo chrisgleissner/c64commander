@@ -449,6 +449,128 @@ class DeviceDiscoveryPluginTest {
     assertTrue(candidates.isEmpty())
   }
 
+  // ---- retry of timed-out addresses ----------------------------------------
+
+  private class ScriptedConnection(
+    url: URL,
+    private val onConnect: () -> Unit,
+    private val answer: String?,
+  ) : HttpURLConnection(url) {
+    override fun connect() = onConnect()
+
+    override fun disconnect() {}
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode() = 200
+
+    override fun getInputStream() = (answer ?: "").byteInputStream(StandardCharsets.UTF_8)
+  }
+
+  private val infoAnswer = """{"product":"Ultimate 64","hostname":"u64","unique_id":"abc123"}"""
+
+  /** Records every attempt as `host#n` in order; [script] decides what each attempt on a host does. */
+  private fun scriptProbes(attempts: MutableList<String>, script: (host: String, attempt: Int) -> Unit) {
+    val perHost = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          val attempt = perHost.computeIfAbsent(url.host) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+          synchronized(attempts) { attempts.add("${url.host}#$attempt") }
+          script(url.host, attempt)
+        },
+        answer = infoAnswer,
+      )
+    }
+  }
+
+  @Test
+  fun anAddressThatTimedOutOnceIsTriedAgainAndFoundOnTheSecondAttempt() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { _, attempt -> if (attempt == 1) throw SocketTimeoutException("connect timed out") }
+
+    val candidates = plugin.runProbes(listOf(target("192.0.2.7", 80)), 3_000, 300, 2)
+
+    assertEquals(1, candidates.size)
+    assertEquals(listOf("192.0.2.7#1", "192.0.2.7#2"), attempts)
+  }
+
+  @Test
+  fun anAddressThatTimesOutTwiceIsNotTriedAThirdTime() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { _, _ -> throw SocketTimeoutException("connect timed out") }
+
+    val candidates = plugin.runProbes(listOf(target("192.0.2.7", 80)), 3_000, 300, 2)
+
+    assertTrue(candidates.isEmpty())
+    assertEquals(listOf("192.0.2.7#1", "192.0.2.7#2"), attempts)
+  }
+
+  @Test
+  fun aRefusedAddressIsNotRetried() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { _, _ -> throw ConnectException("Connection refused") }
+
+    plugin.runProbes(listOf(target("192.0.2.7", 80)), 3_000, 300, 2)
+
+    assertEquals(listOf("192.0.2.7#1"), attempts)
+  }
+
+  @Test
+  fun anAddressThatAnsweredIsNotProbedAgain() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { _, _ -> }
+
+    val candidates = plugin.runProbes(listOf(target("192.0.2.7", 80)), 3_000, 300, 2)
+
+    assertEquals(1, candidates.size)
+    assertEquals(listOf("192.0.2.7#1"), attempts)
+  }
+
+  @Test
+  fun retriesRunOnlyAfterEveryFirstAttempt() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { host, attempt -> if (host == "192.0.2.1" && attempt == 1) throw SocketTimeoutException("t") }
+
+    // One worker, so submission order is execution order.
+    plugin.runProbes(
+      listOf(target("192.0.2.1", 80), target("192.0.2.2", 80), target("192.0.2.3", 80)),
+      timeoutMs = 3_000,
+      connectTimeoutMs = 300,
+      maxConcurrency = 1,
+    )
+
+    assertEquals(listOf("192.0.2.1#1", "192.0.2.2#1", "192.0.2.3#1", "192.0.2.1#2"), attempts)
+  }
+
+  @Test
+  fun aSearchWhereNothingTimesOutSendsOneRequestPerAddress() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { host, _ -> if (host.endsWith(".9")) throw ConnectException("refused") }
+    val targets = (1..40).map { target("192.0.2.$it", 80) }
+
+    plugin.runProbes(targets, 3_000, 300, 8)
+
+    assertEquals(targets.size, attempts.size)
+  }
+
+  @Test
+  fun retriesStayInsideTheCallersDeadlineWhenEveryAddressIsSilent() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { _, _ ->
+      Thread.sleep(150)
+      throw SocketTimeoutException("silent")
+    }
+    val targets = (1..12).map { target("192.0.2.$it", 80) }
+    val startedAt = System.nanoTime()
+
+    plugin.runProbes(targets, timeoutMs = 1_000, connectTimeoutMs = 150, maxConcurrency = 4)
+
+    val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+    assertTrue("finished after $elapsedMs ms", elapsedMs < 1_000 + 400)
+  }
+
   // ---- buildTargets / parseKnownHosts -------------------------------------
 
   @Test
