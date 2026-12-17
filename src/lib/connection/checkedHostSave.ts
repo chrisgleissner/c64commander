@@ -165,11 +165,9 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
 };
 
 /**
- * Saves an address a C64 has already answered at, without asking it again. `answer` is what it reported, or
- * null when it only asked for a password. The selected device is updated in place, except when the address is
- * another machine and either `asNewDevice` is set or the selected device has connected before: that device is
- * left alone, and the machine is saved as its own entry (the one it already has, moved to this address, or a
- * new one). The caller then switches to the returned `deviceId`.
+ * Saves an address a C64 has already answered at. `answer` is null when it only asked for a password. A C64 that is
+ * another machine than the connected selected device, or any C64 with `asNewDevice`, is saved as its own entry and
+ * the caller switches to the returned `deviceId`; otherwise the selected device is updated in place.
  */
 export const saveAnsweredHost = (
   host: string,
