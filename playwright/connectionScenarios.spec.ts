@@ -55,6 +55,8 @@ type Installation = {
   automaticDemo?: boolean;
   transport?: "wifi" | "cellular";
   c64?: "absent" | "found" | { appearsAfterMs: number };
+  /** The C64 a search finds, when it has to be one that answers. */
+  foundC64?: object;
 };
 
 /** The one thing in front of the user: a wizard step, a dialog, or the page itself. */
@@ -63,7 +65,7 @@ const readScreen = (page: Page) =>
     const visible = (element: Element) => element.getClientRects().length > 0;
     const wizard = document.querySelector<HTMLElement>('[data-testid="welcome-overlay"]');
     if (wizard && visible(wizard)) return `wizard: ${wizard.dataset.welcomeStep}`;
-    const heading = [...document.querySelectorAll('[role="dialog"] h2')].find(visible);
+    const heading = [...document.querySelectorAll('[role="dialog"] h2, [role="alertdialog"] h2')].find(visible);
     if (heading) return `dialog: ${heading.textContent?.trim()}`;
     const badge = document.querySelector<HTMLElement>('[data-panel-position="1"] [data-testid="unified-health-badge"]');
     return `page: ${badge?.dataset.connectionState ?? "unknown"}`;
@@ -143,7 +145,7 @@ test.describe("what an installation shows when its C64 does not answer", () => {
           }, c64.appearsAfterMs);
         }
       },
-      { installation, found: FOUND_C64, answerKeys: [WELCOME_STATE_KEY, TOUR_STATE_KEY] },
+      { installation, found: installation.foundC64 ?? FOUND_C64, answerKeys: [WELCOME_STATE_KEY, TOUR_STATE_KEY] },
     );
     await page.goto("/", { waitUntil: "domcontentloaded" });
   };
@@ -229,14 +231,52 @@ test.describe("what an installation shows when its C64 does not answer", () => {
     expect(await readScreen(page), "Demo Mode stays until the user connects").toBe("page: DEMO_ACTIVE");
   });
 
-  test("H2: offline on Home, then a C64 appears", async ({ page }) => {
-    test.setTimeout(150_000);
-    await launch(page, {
-      stored: { ...TOUR_SKIPPED, [WELCOME_STATE_KEY]: welcome({ skippedAt: ANSWERED_AT }) },
-      automaticDemo: false,
-      c64: { appearsAfterMs: 8_000 },
+  test.describe("a C64 that answers appears for somebody who never connected", () => {
+    let found: Awaited<ReturnType<typeof createMockC64Server>>;
+
+    test.beforeEach(async () => {
+      found = await createMockC64Server({});
     });
-    await expectScreen(page, "dialog: Choose your C64", 75_000);
+
+    test.afterEach(async () => {
+      await found.close();
+    });
+
+    const launchWithFoundC64 = (page: Page) => {
+      const { port } = new URL(found.baseUrl);
+      return launch(page, {
+        stored: { ...TOUR_SKIPPED, [WELCOME_STATE_KEY]: welcome({ skippedAt: ANSWERED_AT }) },
+        automaticDemo: false,
+        c64: { appearsAfterMs: 8_000 },
+        foundC64: { ...FOUND_C64, address: "localhost", host: "localhost", httpPort: Number(port) },
+      });
+    };
+
+    test("H2: offline on Home, then a C64 appears, which is connected without a choice", async ({ page }) => {
+      test.setTimeout(150_000);
+      await launchWithFoundC64(page);
+
+      await expectScreen(page, "dialog: Connected to the C64 that was found", 75_000);
+      await expect(page.getByTestId("auto-connect-use-it")).toBeFocused();
+      await page.getByTestId("auto-connect-use-it").click();
+      await expect.poll(() => readScreen(page)).toBe("page: REAL_CONNECTED");
+    });
+
+    test("H2b: Not this one leaves nothing saved and the app offline", async ({ page }) => {
+      test.setTimeout(150_000);
+      await launchWithFoundC64(page);
+
+      await expectScreen(page, "dialog: Connected to the C64 that was found", 75_000);
+      await page.getByTestId("auto-connect-not-this-one").click();
+
+      await expect.poll(() => readScreen(page)).toBe("page: OFFLINE_NO_DEMO");
+      const savedHosts = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("c64u_saved_devices:v1") ?? "{}").devices?.map(
+          (device: { host: string }) => device.host,
+        ),
+      );
+      expect(savedHosts).not.toContain("localhost");
+    });
   });
 
   test("I: updated, never connected, on mobile data", async ({ page }) => {
