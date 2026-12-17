@@ -1511,6 +1511,18 @@ describe("connectionManager", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("probeDeviceReachability passes its abort signal on to the request", async () => {
+    const { probeDeviceReachability } = await import("../../../src/lib/connection/connectionManager");
+    const abort = new AbortController();
+    abort.abort();
+
+    const result = await probeDeviceReachability({ deviceHost: "127.0.0.1:9999", signal: abort.signal });
+
+    expect(result.ok).toBe(false);
+    const init = vi.mocked(fetch).mock.calls.at(-1)?.[1] as RequestInit | undefined;
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
   it("demo fallback uses stored device host when no mock server is active", async () => {
     const { discoverConnection, getConnectionSnapshot, initializeConnectionManager } =
       await import("../../../src/lib/connection/connectionManager");

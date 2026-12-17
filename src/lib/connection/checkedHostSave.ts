@@ -69,18 +69,26 @@ const verdictOf = (
   return "no-answer";
 };
 
-const probeWithinDeadline = async (deviceHost: string, password: string | null): Promise<ProbeInfoResult | null> => {
+const probeWithinDeadline = async (
+  deviceHost: string,
+  password: string | null,
+  signal?: AbortSignal,
+): Promise<ProbeInfoResult | null> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
+  let onAbort: (() => void) | undefined;
+  const ended = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), HOST_CHECK_DEADLINE_MS);
+    onAbort = () => resolve(null);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
   try {
     return await Promise.race([
-      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS }),
-      deadline,
+      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
+      ended,
     ]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
 };
 
@@ -226,7 +234,7 @@ export const checkAndSaveHost = (
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     // A new device is another machine, so the selected device's password does not belong in the probe.
     const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await probeWithinDeadline(host, password);
+    const probe = await probeWithinDeadline(host, password, options.signal);
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
