@@ -14,12 +14,15 @@ import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
+import { useAutoConnect } from "@/hooks/useAutoConnect";
+import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useConnectionProbeState } from "@/hooks/useConnectionState";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { soleCandidateToAutoConnect } from "@/lib/connection/autoConnectSingle";
 import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
@@ -86,10 +89,23 @@ export default function WelcomeFlow() {
   const connected = connection.state === "REAL_CONNECTED";
   const shown = resolveStep(step, connected, mode, searchingForAnother);
   const { devices: foundDevices, searching } = useWelcomeFoundDevices();
+  const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
+  const autoConnecting = useAutoConnectPending(foundCandidates) && shown === "connect";
   const devices = useMemo(
-    () => (shown === "another" ? foundDevices.filter((device) => device.candidate !== null) : foundDevices),
-    [foundDevices, shown],
+    () =>
+      autoConnecting
+        ? []
+        : shown === "another"
+          ? foundDevices.filter((device) => device.candidate !== null)
+          : foundDevices,
+    [autoConnecting, foundDevices, shown],
   );
+  const autoConnect = useAutoConnect();
+  const onlyCandidate = autoConnecting ? soleCandidateToAutoConnect(foundCandidates) : null;
+  const autoConnectReady = onlyCandidate !== null && connection.state === "OFFLINE_NO_DEMO";
+  useEffect(() => {
+    if (autoConnectReady) autoConnect(onlyCandidate);
+  }, [autoConnect, autoConnectReady, onlyCandidate]);
   const check = useWelcomeConnectCheck();
   const checkHostSave = useCheckedHostSave();
   const choosingDevice = shown === "connect" && devices.length > 0;

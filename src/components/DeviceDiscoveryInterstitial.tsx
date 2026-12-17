@@ -26,6 +26,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -108,6 +109,7 @@ export function DeviceDiscoveryInterstitial() {
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
+  const autoConnectPending = useAutoConnectPending(candidates);
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
@@ -117,6 +119,7 @@ export function DeviceDiscoveryInterstitial() {
   const shouldOffer =
     !sidPlayer &&
     !welcomeActive &&
+    !autoConnectPending &&
     !deviceDiscovery.acknowledged &&
     deviceDiscovery.phase === "complete" &&
     isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
