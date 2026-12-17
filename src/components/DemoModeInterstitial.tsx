@@ -22,14 +22,16 @@ import { Label } from "@/components/ui/label";
 import { OPEN_FOCUS_ATTR } from "@/components/ui/interstitialFocus";
 import { variant } from "@/generated/variant";
 import { useConnectionState } from "@/hooks/useConnectionState";
+import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
-import { declineDemoMode, pinDemoModeByUserChoice } from "@/lib/connection/connectionManager";
+import { declineDemoMode } from "@/lib/connection/connectionManager";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
+import { acceptAutomaticDemoOffer } from "@/lib/connection/demoOfferAcceptance";
+import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { openWelcome } from "@/lib/welcome/welcomeSession";
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { DEFAULT_DEVICE_HOST } from "@/lib/c64api/hostConfig";
-import { saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 
 /**
@@ -78,6 +80,8 @@ export function DemoModeInterstitial() {
   const welcomeActive = useWelcomeActive();
   const [deviceHostInput, setDeviceHostInput] = useState("");
   const [hostError, setHostError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkHostSave = useCheckedHostSave();
 
   useEffect(() => {
     if (demoInterstitialVisible) {
@@ -106,15 +110,18 @@ export function DemoModeInterstitial() {
     : `${NOT_FOUND_PREFIX} ${attemptedHost}${notFoundSuffix}`;
   const message = noNetwork ? (compact ? NO_NETWORK_MESSAGE_COMPACT : noNetworkMessage(phone)) : unreachableMessage;
 
-  const handleSaveAndRetry = () => {
+  const handleSaveAndRetry = async () => {
+    setChecking(true);
     try {
-      saveConfiguredHostAndRetry(deviceHostInput, attemptedHost, {
+      const outcome = await checkHostSave(deviceHostInput, attemptedHost, {
         dismissInterstitial: true,
         trigger: "settings",
       });
-      setHostError(null);
+      setHostError(describeHostSaveFailure(outcome));
     } catch (error) {
       setHostError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -167,7 +174,7 @@ export function DemoModeInterstitial() {
               variant="secondary"
               data-testid="demo-interstitial-continue"
               onClick={() => {
-                void pinDemoModeByUserChoice();
+                void acceptAutomaticDemoOffer();
               }}
             >
               Continue in Demo Mode
@@ -205,7 +212,12 @@ export function DemoModeInterstitial() {
               </p>
             ) : null}
             <div className="flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
-              <Button variant="secondary" data-testid="demo-interstitial-save-retry" onClick={handleSaveAndRetry}>
+              <Button
+                variant="secondary"
+                data-testid="demo-interstitial-save-retry"
+                disabled={checking}
+                onClick={() => void handleSaveAndRetry()}
+              >
                 Save & retry
               </Button>
               <Button

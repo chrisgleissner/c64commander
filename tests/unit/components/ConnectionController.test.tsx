@@ -36,6 +36,8 @@ const setDocumentVisibility = (hidden: boolean) => {
   });
 };
 
+vi.mock("@/hooks/useDemoModeSearch", () => ({ useDemoModeSearch: vi.fn() }));
+
 vi.mock("@/hooks/useConnectionState", () => ({
   useConnectionState: () => ({
     state: connectionState.value,

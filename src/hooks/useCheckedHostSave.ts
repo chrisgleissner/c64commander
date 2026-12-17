@@ -1,0 +1,43 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { useCallback } from "react";
+import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
+import { checkAndSaveHost, type HostSaveOptions, type HostSaveOutcome } from "@/lib/connection/checkedHostSave";
+import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
+
+/**
+ * Switches to the device a saved address belongs to when the save left the selected device alone
+ * (`switchRequired`), the way every other device switch does. Saving in place needs nothing more.
+ */
+export function useSwitchAfterHostSave() {
+  const switchSavedDevice = useSavedDeviceSwitching();
+  return useCallback(
+    async (outcome: HostSaveOutcome, options: HostSaveOptions = {}): Promise<void> => {
+      if ((outcome.status !== "saved" && outcome.status !== "needs-password") || !outcome.switchRequired) return;
+      if (options.dismissInterstitial) await declineDemoMode();
+      await switchSavedDevice(outcome.deviceId);
+      // The switch does not raise the password prompt; the normal connection attempt does.
+      if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
+    },
+    [switchSavedDevice],
+  );
+}
+
+/** Checks a typed address and saves it, then switches to the device it belongs to when that is another one. */
+export function useCheckedHostSave() {
+  const switchAfterSave = useSwitchAfterHostSave();
+  return useCallback(
+    async (input: string, fallbackHost: string, options: HostSaveOptions = {}): Promise<HostSaveOutcome> => {
+      const outcome = await checkAndSaveHost(input, fallbackHost, options);
+      await switchAfterSave(outcome, options);
+      return outcome;
+    },
+    [switchAfterSave],
+  );
+}

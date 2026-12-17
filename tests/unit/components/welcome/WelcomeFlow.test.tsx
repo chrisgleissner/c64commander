@@ -13,7 +13,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null as Record<string, string> | null },
   found: { devices: [] as unknown[], searching: false },
-  check: { phase: "idle", tryAgain: vi.fn(async () => undefined), run: vi.fn(async (start: () => unknown) => start()) },
+  check: {
+    phase: "idle",
+    message: null as string | null,
+    tryAgain: vi.fn(async () => undefined),
+    run: vi.fn(async (start: () => unknown) => start()),
+  },
   watch: vi.fn(),
   connectCandidate: vi.fn(async () => true),
   onConnected: { current: (() => undefined) as () => void },
@@ -27,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   },
   startDiscovery: vi.fn(async () => ({ candidates: [] })),
   mode: "first-run" as "first-run" | "update" | "manual",
-  saveHost: vi.fn(() => "c64u.local"),
+  saveHost: vi.fn(async () => ({ status: "saved", host: "c64u.local", deviceId: "d", switchRequired: false })),
   recordChoice: vi.fn(),
   card: vi.fn(),
 }));
@@ -49,9 +54,12 @@ vi.mock("@/lib/welcome/welcomeSession", () => ({
   recordWelcomeChoice: mocks.recordChoice,
   getWelcomeMode: () => mocks.mode,
 }));
-vi.mock("@/lib/connection/hostEdit", () => ({
-  getConfiguredHost: () => "c64u",
-  saveConfiguredHostAndRetry: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => string)(...args),
+vi.mock("@/lib/connection/hostEdit", () => ({ getConfiguredHost: () => "c64u" }));
+vi.mock("@/hooks/useCheckedHostSave", () => ({
+  useCheckedHostSave:
+    () =>
+    (...args: unknown[]) =>
+      (mocks.saveHost as (...a: unknown[]) => unknown)(...args),
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   acknowledgeDeviceDiscoveryResults: vi.fn(),
@@ -95,6 +103,7 @@ describe("WelcomeFlow", () => {
     mocks.check.phase = "idle";
     mocks.mode = "first-run";
     mocks.startDiscovery.mockClear();
+    mocks.check.message = null;
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -276,6 +285,39 @@ describe("WelcomeFlow", () => {
     expect(mocks.check.run).toHaveBeenCalledTimes(1);
     expect(mocks.saveHost).toHaveBeenCalledWith("my-c64.local", "c64u", { trigger: "manual" });
     expect(stepOf()).toBe("connect");
+  });
+
+  it.each([
+    [{ status: "no-answer", host: "192.0.2.99" }, "Nothing answered at 192.0.2.99."],
+    [{ status: "not-a-c64", host: "192.0.2.98" }, "Something answered at 192.0.2.98, but it is not a C64."],
+  ])("hands the check the words for an address that was not saved: %j", async (outcome, words) => {
+    mocks.saveHost.mockResolvedValueOnce(outcome as never);
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("card-enter-address"));
+    fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "192.0.2.99" } });
+    fireEvent.click(screen.getByTestId("welcome-address-connect"));
+
+    await expect(mocks.check.run.mock.results[0].value).resolves.toBe(words);
+  });
+
+  it("hands the check no words when the typed address was saved", async () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("card-enter-address"));
+    fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "c64u.local" } });
+    fireEvent.click(screen.getByTestId("welcome-address-connect"));
+
+    await expect(mocks.check.run.mock.results[0].value).resolves.toBeNull();
+  });
+
+  it("shows the words of the check in the result line instead of the general answer", () => {
+    mocks.check.phase = "no-answer";
+    mocks.check.message = "Nothing answered at 192.0.2.99.";
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+
+    expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
   });
 
   it("Escape closes the address field before it goes back a step", () => {

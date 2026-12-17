@@ -169,7 +169,7 @@ describe("device discovery manager", () => {
     expect(getDeviceDiscoveryState().acknowledged).toBe(false);
   });
 
-  it("persists a discovered device as a selected saved device with verified identity", async () => {
+  it("persists a discovered device as a selected saved device without recording a connection", async () => {
     const { getSavedDevicesSnapshot } = await import("@/lib/savedDevices/store");
     const { persistDiscoveredDevice } = await import("@/lib/deviceDiscovery/discoveryManager");
 
@@ -208,11 +208,9 @@ describe("device discovery manager", () => {
       hasPassword: false,
     });
     expect(snapshot.selectedDeviceId).toBe(persisted.deviceId);
-    expect(snapshot.verifiedByDeviceId[persisted.deviceId]).toEqual({
-      product: "C64U",
-      hostname: "c64u",
-      uniqueId: "5D4E12",
-    });
+    expect(saved?.lastSuccessfulConnectionAt).toBeNull();
+    expect(snapshot.verifiedByDeviceId[persisted.deviceId] ?? null).toBeNull();
+    expect(snapshot.summaries[persisted.deviceId]).toBeUndefined();
   });
 
   it("updates a known device's host by unique id instead of creating a duplicate when its IP changes", async () => {
@@ -308,7 +306,8 @@ describe("device discovery manager", () => {
       lastKnownHostname: "ultimate-ii",
       lastKnownUniqueId: "A1B2C3",
     });
-    expect(getSavedDevicesSnapshot().verifiedByDeviceId[persisted.deviceId]).toMatchObject({ product: "U2" });
+    expect(saved?.type).toBe("U2");
+    expect(saved?.lastSuccessfulConnectionAt).toBeNull();
   });
 
   it("keeps password-required candidates and marks saved devices only when a password is present", async () => {

@@ -19,6 +19,7 @@ export type ConnectCheckPhase = "idle" | "checking" | "no-answer";
  */
 export function useWelcomeConnectCheck() {
   const [phase, setPhase] = useState<ConnectCheckPhase>("idle");
+  const [message, setMessage] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -27,10 +28,13 @@ export function useWelcomeConnectCheck() {
     };
   }, []);
 
+  /** `start` may return what to say when the check ends without a connection, instead of the general answer. */
   const run = useCallback(async (start: () => unknown) => {
     setPhase("checking");
+    setMessage(null);
     try {
-      await start();
+      const reason = await start();
+      if (mounted.current && typeof reason === "string") setMessage(reason);
       await waitForConnectionAttempt();
     } catch (error) {
       addLog("warn", "Welcome could not check for the C64", {
@@ -43,5 +47,5 @@ export function useWelcomeConnectCheck() {
   }, []);
 
   const tryAgain = useCallback(() => run(() => discoverConnection("manual")), [run]);
-  return { phase, tryAgain, run };
+  return { phase, message, tryAgain, run };
 }

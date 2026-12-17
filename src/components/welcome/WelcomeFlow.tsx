@@ -19,8 +19,10 @@ import { useConnectionProbeState } from "@/hooks/useConnectionState";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
+import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
-import { getConfiguredHost, saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
+import { getConfiguredHost } from "@/lib/connection/hostEdit";
 import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { addErrorLog } from "@/lib/logging";
@@ -88,6 +90,7 @@ export default function WelcomeFlow() {
     [foundDevices, shown],
   );
   const check = useWelcomeConnectCheck();
+  const checkHostSave = useCheckedHostSave();
   const choosingDevice = shown === "connect" && devices.length > 0;
   const configuredHost = getConfiguredHost();
   useWelcomeConnectWatch(shown === "connect" && !choosingDevice, configuredHost);
@@ -220,7 +223,9 @@ export default function WelcomeFlow() {
 
   const connectAddress = (input: string) => {
     acknowledgeDeviceDiscoveryResults();
-    void check.run(() => saveConfiguredHostAndRetry(input, getConfiguredHost(), { trigger: "manual" }));
+    void check.run(async () =>
+      describeHostSaveFailure(await checkHostSave(input, getConfiguredHost(), { trigger: "manual" })),
+    );
   };
 
   const phone = appDeviceName(variant.appId);
@@ -279,11 +284,11 @@ export default function WelcomeFlow() {
       backAction={backActionOf(shown, mode, addressOpen)}
       onEscape={() => void goBack()}
       footerStatus={
-        shown === "connect" && !choosingDevice ? (
+        shown === "connect" && (!choosingDevice || check.message !== null) ? (
           <div role="status" data-testid="welcome-connect-status">
             {check.phase !== "idle" ? (
               <p className="rounded-md bg-muted px-2 py-1 text-sm" data-testid="welcome-connect-result">
-                {check.phase === "checking" ? copy.connect.checking : copy.connect.stillNoAnswer}
+                {check.phase === "checking" ? copy.connect.checking : (check.message ?? copy.connect.stillNoAnswer)}
               </p>
             ) : null}
           </div>

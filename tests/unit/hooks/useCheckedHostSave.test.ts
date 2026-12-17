@@ -1,0 +1,106 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  check: vi.fn(),
+  switchDevice: vi.fn(),
+  discoverConnection: vi.fn(),
+  declineDemoMode: vi.fn(),
+  order: [] as string[],
+}));
+
+vi.mock("@/lib/connection/checkedHostSave", () => ({ checkAndSaveHost: (...args: unknown[]) => mocks.check(...args) }));
+vi.mock("@/hooks/useSavedDeviceSwitching", () => ({ useSavedDeviceSwitching: () => mocks.switchDevice }));
+vi.mock("@/lib/connection/connectionManager", () => ({
+  discoverConnection: (...args: unknown[]) => mocks.discoverConnection(...args),
+  declineDemoMode: (...args: unknown[]) => mocks.declineDemoMode(...args),
+}));
+
+import { useCheckedHostSave, useSwitchAfterHostSave } from "@/hooks/useCheckedHostSave";
+
+const run = async (options = {}) => {
+  const { result } = renderHook(() => useCheckedHostSave());
+  return result.current("192.0.2.9", "c64u", options);
+};
+
+describe("useCheckedHostSave", () => {
+  beforeEach(() => {
+    Object.values(mocks).forEach((mock) => typeof mock === "function" && mock.mockReset());
+    mocks.order.length = 0;
+    mocks.switchDevice.mockImplementation(async () => mocks.order.push("switch"));
+    mocks.declineDemoMode.mockImplementation(async () => mocks.order.push("decline"));
+  });
+
+  it("switches to the saved or new device when the check says a switch is needed", async () => {
+    mocks.check.mockResolvedValue({ status: "saved", host: "192.0.2.9", deviceId: "new-1", switchRequired: true });
+
+    const outcome = await run({ asNewDevice: true });
+
+    expect(outcome.status).toBe("saved");
+    expect(mocks.check).toHaveBeenCalledWith("192.0.2.9", "c64u", { asNewDevice: true });
+    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1");
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("starts the normal connection attempt after the switch when the C64 wants a password", async () => {
+    mocks.check.mockResolvedValue({
+      status: "needs-password",
+      host: "192.0.2.9",
+      deviceId: "new-1",
+      switchRequired: true,
+    });
+
+    await run({ asNewDevice: true, trigger: "manual" });
+
+    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1");
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("manual");
+  });
+
+  it("turns the Demo Mode offer down before it switches", async () => {
+    mocks.check.mockResolvedValue({ status: "saved", host: "192.0.2.9", deviceId: "d", switchRequired: true });
+
+    await run({ dismissInterstitial: true });
+
+    expect(mocks.order).toEqual(["decline", "switch"]);
+  });
+
+  it.each([
+    [{ status: "saved", host: "192.0.2.9", deviceId: "d", switchRequired: false }],
+    [{ status: "no-answer", host: "192.0.2.9" }],
+    [{ status: "not-a-c64", host: "192.0.2.9" }],
+  ])("does not switch for %j", async (outcome) => {
+    mocks.check.mockResolvedValue(outcome);
+
+    await expect(run()).resolves.toEqual(outcome);
+
+    expect(mocks.switchDevice).not.toHaveBeenCalled();
+    expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  describe("useSwitchAfterHostSave", () => {
+    it("switches to the device of a save that left the selected device alone", async () => {
+      const { result } = renderHook(() => useSwitchAfterHostSave());
+
+      await result.current({ status: "saved", host: "192.0.2.9", deviceId: "second", switchRequired: true });
+
+      expect(mocks.switchDevice).toHaveBeenCalledWith("second");
+    });
+
+    it("does nothing for a save in place or an address that was not saved", async () => {
+      const { result } = renderHook(() => useSwitchAfterHostSave());
+
+      await result.current({ status: "saved", host: "192.0.2.9", deviceId: "d", switchRequired: false });
+      await result.current({ status: "no-answer", host: "192.0.2.9" });
+
+      expect(mocks.switchDevice).not.toHaveBeenCalled();
+    });
+  });
+});

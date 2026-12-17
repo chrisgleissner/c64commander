@@ -1,0 +1,188 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+
+const candidate = (id: string): DeviceDiscoveryCandidate => ({
+  id,
+  address: `192.168.1.${id.length}`,
+  host: null,
+  httpPort: 80,
+  source: ["lan-scan"],
+  product: "C64 Ultimate",
+  firmwareVersion: null,
+  fpgaVersion: null,
+  coreVersion: null,
+  hostname: id,
+  uniqueId: null,
+  requiresPassword: false,
+  alreadySavedDeviceId: null,
+  confidence: "verified",
+  lastSeenAt: "2026-01-01T00:00:00.000Z",
+});
+
+const MINUTE = 60_000;
+
+describe("createDemoModeSearch", () => {
+  let results: DeviceDiscoveryCandidate[][];
+  let deliberate: boolean;
+  let allowed: boolean;
+  const search = vi.fn();
+  const announce = vi.fn();
+
+  const create = () =>
+    createDemoModeSearch({
+      chosenDeliberately: () => deliberate,
+      mayRun: () => allowed,
+      search: () => search(),
+      announce,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sessionStorage.clear();
+    results = [];
+    deliberate = false;
+    allowed = true;
+    search.mockReset();
+    search.mockImplementation(async () => results.shift() ?? []);
+    announce.mockReset();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("makes no search before 30 s and one at 30 s", async () => {
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(search).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches again after 5 minutes when Demo Mode was only accepted, then after 10", async () => {
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(search).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits 30 minutes between searches when the user chose Demo Mode", async () => {
+    deliberate = true;
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await vi.advanceTimersByTimeAsync(30 * MINUTE - 1);
+    expect(search).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces a found C64 once and never again in the same session", async () => {
+    results = [[candidate("a")], [candidate("a")], [candidate("a"), candidate("b")]];
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce.mock.calls[0][0].map((found: DeviceDiscoveryCandidate) => found.id)).toEqual(["a"]);
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(announce).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce.mock.calls[1][0].map((found: DeviceDiscoveryCandidate) => found.id)).toEqual(["b"]);
+  });
+
+  it("does not announce a C64 again after the search is entered anew", async () => {
+    results = [[candidate("a")], [candidate("a")]];
+    const first = create();
+    first.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    first.leave();
+
+    const second = create();
+    second.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces nothing when nothing is found", async () => {
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("skips a search while it may not run and makes it at the next opportunity", async () => {
+    allowed = false;
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).not.toHaveBeenCalled();
+
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops searching when Demo Mode ends and starts over with 30 s when it begins again", async () => {
+    const demoSearch = create();
+    demoSearch.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    demoSearch.leave();
+
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    demoSearch.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the result of a search that finished after Demo Mode ended", async () => {
+    let finish: (found: DeviceDiscoveryCandidate[]) => void = () => undefined;
+    search.mockImplementationOnce(() => new Promise<DeviceDiscoveryCandidate[]>((resolve) => (finish = resolve)));
+    const demoSearch = create();
+    demoSearch.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    demoSearch.leave();
+    finish([candidate("a")]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("keeps searching after a search fails", async () => {
+    search.mockRejectedValueOnce(new Error("scan failed"));
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(announce).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not run two enters as two schedules", async () => {
+    const demoSearch = create();
+    demoSearch.enter();
+    demoSearch.enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+});

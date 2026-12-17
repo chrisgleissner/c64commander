@@ -96,6 +96,7 @@ import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
 
 export type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 export type ConnectionState = "UNKNOWN" | "DISCOVERING" | "REAL_CONNECTED" | "DEMO_ACTIVE" | "OFFLINE_NO_DEMO";
@@ -236,8 +237,10 @@ const isAuthRequiredProbeFailure = (): boolean => snapshot.lastProbeError === AU
 
 let lastProbedDeviceInfo: DeviceInfo | null = null;
 export async function probeOnce(options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<boolean> {
+  const selectedBefore = getSelectedSavedDevice()?.id;
   const config = await loadPersistedConnectionConfig();
   const outcome = await runProbeInfo(config, options);
+  if (getSelectedSavedDevice()?.id !== selectedBefore) return false;
   lastProbedDeviceInfo = outcome.result.deviceInfo;
   if (outcome.kind === "auth") {
     reportAuthRequiredProbe(config);
@@ -729,6 +732,7 @@ const transitionToRealConnected = async (
     stickyRealDeviceLock = true;
   }
   addLog("info", "Connection switched to real device", { trigger });
+  if (!isSimulatedDeviceTarget()) stampSelectedSavedDeviceConnected();
   if (leavingDemoMode) setSnapshot({ deviceInfo: probedDeviceInfo });
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();

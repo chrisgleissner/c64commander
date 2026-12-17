@@ -120,7 +120,7 @@ export const getBackgroundRediscoveryDelayMs = (baseIntervalMs: number, failureC
 };
 
 const OFFLINE_DISCOVERY_SWEEP_FIRST_GAP_MS = 5 * 60_000;
-const OFFLINE_DISCOVERY_SWEEP_MAX_GAP_MS = 30 * 60_000;
+export const OFFLINE_DISCOVERY_SWEEP_MAX_GAP_MS = 30 * 60_000;
 
 /** How long to wait after the `sweepsRun`-th saved-device sweep and LAN scan of one offline spell before the next. */
 export const getOfflineDiscoverySweepGapMs = (sweepsRun: number) =>
