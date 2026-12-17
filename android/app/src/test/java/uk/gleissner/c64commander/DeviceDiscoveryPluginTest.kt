@@ -650,6 +650,47 @@ class DeviceDiscoveryPluginTest {
     assertEquals("10.20.30.40", plugin.intToIpv4(asInt))
   }
 
+  private fun lanInterface(name: String, address: String, prefix: Int, kind: LanLinkKind) =
+    LanInterface(name, InetAddress.getByName(address) as Inet4Address, prefix, kind)
+
+  @Test
+  fun lanSearchSkipsMobileDataAndTheVpnTunnelAndSearchesTheWifiBehindTheVpn() {
+    plugin.lanInterfaceReader = {
+      listOf(
+        lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.OTHER),
+        lanInterface("tun0", "10.8.0.2", 24, LanLinkKind.OTHER),
+        lanInterface("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+      )
+    }
+
+    val hosts = plugin.lanHostEnumerator()
+
+    assertEquals(253, hosts.size)
+    assertTrue(hosts.all { it.startsWith("192.168.1.") })
+  }
+
+  @Test
+  fun lanSearchOfAPhoneOnMobileDataOnlySearchesNothing() {
+    plugin.lanInterfaceReader = { listOf(lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.OTHER)) }
+
+    assertTrue(plugin.lanHostEnumerator().isEmpty())
+  }
+
+  @Test
+  fun lanSearchListsTheEthernetNetworkBeforeTheWifiNetwork() {
+    plugin.lanInterfaceReader = {
+      listOf(
+        lanInterface("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+        lanInterface("eth0", "192.168.2.20", 24, LanLinkKind.ETHERNET),
+      )
+    }
+
+    val hosts = plugin.lanHostEnumerator()
+
+    assertEquals("192.168.2.1", hosts.first())
+    assertEquals("192.168.1.254", hosts.last())
+  }
+
   @Test
   fun enumerateIpv4SubnetExcludesNetworkBroadcastAndSelf() {
     val address = InetAddress.getByName("192.168.0.10") as Inet4Address

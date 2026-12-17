@@ -342,17 +342,29 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   private fun enumerateLanHosts(): List<String> {
     val hosts = linkedSetOf<String>()
+    LanScanPlan.chooseInterfaces(lanInterfaceReader()).forEach { lanInterface ->
+      hosts.addAll(enumerateIpv4Subnet(lanInterface.address, lanInterface.prefixLength))
+    }
+    return hosts.toList()
+  }
+
+  internal var lanInterfaceReader: () -> List<LanInterface> = { readLanInterfaces() }
+
+  private fun readLanInterfaces(): List<LanInterface> {
+    val interfaces = mutableListOf<LanInterface>()
+    val kindsByName = readLinkKindsByInterfaceName()
     try {
       Collections.list(NetworkInterface.getNetworkInterfaces()).forEach networkInterfaceLoop@{ networkInterface ->
         if (!networkInterface.isUp || networkInterface.isLoopback || networkInterface.isVirtual) {
           return@networkInterfaceLoop
         }
+        val kind = kindsByName[networkInterface.name] ?: LanScanPlan.kindOfInterfaceName(networkInterface.name)
         networkInterface.interfaceAddresses.forEach interfaceAddressLoop@{ interfaceAddress ->
           val address = interfaceAddress.address
           if (address !is Inet4Address || address.isLoopbackAddress || !address.isSiteLocalAddress) {
             return@interfaceAddressLoop
           }
-          hosts.addAll(enumerateIpv4Subnet(address, interfaceAddress.networkPrefixLength.toInt()))
+          interfaces.add(LanInterface(networkInterface.name, address, interfaceAddress.networkPrefixLength.toInt(), kind))
         }
       }
     } catch (error: Exception) {
@@ -364,8 +376,40 @@ class DeviceDiscoveryPlugin : Plugin() {
         error,
       )
     }
-    return hosts.toList()
+    return interfaces
   }
+
+  // Android knows which transport carries each interface; the interface name only says so for the ones it
+  // does not list, such as a hotspot. A failure here leaves the names to decide, which still skips mobile data.
+  private fun readLinkKindsByInterfaceName(): Map<String, LanLinkKind> =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      val kinds = mutableMapOf<String, LanLinkKind>()
+      @Suppress("DEPRECATION")
+      manager?.allNetworks?.forEach { network ->
+        val name = manager.getLinkProperties(network)?.interfaceName ?: return@forEach
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
+        kinds[name] =
+          LanScanPlan.kindOfTransport(
+            NetworkTransportFlags(
+              vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+              wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+              ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+              cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            ),
+          )
+      }
+      kinds
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read which network carries each interface; judging by interface name",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      emptyMap()
+    }
 
   internal fun enumerateIpv4Subnet(address: Inet4Address, prefixLength: Int): List<String> {
     val effectivePrefix = prefixLength.coerceIn(24, 30)
