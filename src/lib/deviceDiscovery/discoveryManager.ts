@@ -72,6 +72,7 @@ let state: DeviceDiscoveryState = Object.freeze({
   acknowledged: false,
 });
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
+let activeSilentDiscovery: Promise<DeviceDiscoveryResult> | null = null;
 let scanEpoch = 0;
 const listeners = new Set<() => void>();
 
@@ -121,6 +122,7 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
+  activeSilentDiscovery = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -337,6 +339,26 @@ const scanAndResolveCandidates = async (
   };
 };
 
+const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<DeviceDiscoveryResult> => {
+  try {
+    const { resolved } = await scanAndResolveCandidates(options);
+    addLog("info", "Silent device discovery completed", {
+      trigger: options.trigger,
+      candidates: resolved.candidates.length,
+      scannedHosts: resolved.scannedHosts,
+      unsupported: resolved.unsupported,
+    });
+    return resolved;
+  } catch (error) {
+    addLog(
+      "warn",
+      "Silent device discovery failed",
+      buildErrorLogDetails(error as Error, { trigger: options.trigger }),
+    );
+    return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
+  }
+};
+
 export async function startDeviceDiscovery(
   options: DiscoveryScanOptions & {
     /**
@@ -349,23 +371,14 @@ export async function startDeviceDiscovery(
   },
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
-    try {
-      const { resolved } = await scanAndResolveCandidates(options);
-      addLog("info", "Silent device discovery completed", {
-        trigger: options.trigger,
-        candidates: resolved.candidates.length,
-        scannedHosts: resolved.scannedHosts,
-        unsupported: resolved.unsupported,
-      });
-      return resolved;
-    } catch (error) {
-      addLog(
-        "warn",
-        "Silent device discovery failed",
-        buildErrorLogDetails(error as Error, { trigger: options.trigger }),
-      );
-      return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
-    }
+    // A silent search joins a scan already running, so the network is never scanned twice at once.
+    if (activeDiscovery) return activeDiscovery;
+    if (activeSilentDiscovery) return activeSilentDiscovery;
+    const silentRun = runSilentDiscovery(options).finally(() => {
+      activeSilentDiscovery = null;
+    });
+    activeSilentDiscovery = silentRun;
+    return silentRun;
   }
 
   if (activeDiscovery) return activeDiscovery;

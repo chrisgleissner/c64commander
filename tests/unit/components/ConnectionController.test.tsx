@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { ConnectionController } from "@/components/ConnectionController";
+import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
+import { closeWelcome, openWelcome, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 
 const connectionState = {
   value: "UNKNOWN" as "UNKNOWN" | "DISCOVERING" | "REAL_CONNECTED" | "DEMO_ACTIVE" | "OFFLINE_NO_DEMO",
@@ -127,6 +129,23 @@ describe("ConnectionController", () => {
     deviceDiscoveryState.acknowledged = false;
     discoverySubscribers.clear();
     setDocumentVisibility(false);
+  });
+
+  it("does not let the Demo Mode search run while the wizard is open", () => {
+    connectionState.value = "DEMO_ACTIVE";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectionController />
+      </QueryClientProvider>,
+    );
+    const { mayRun } = vi.mocked(useDemoModeSearch).mock.lastCall![1];
+
+    expect(mayRun()).toBe(true);
+    openWelcome({ mode: "manual" });
+    expect(mayRun()).toBe(false);
+    closeWelcome();
+    expect(mayRun()).toBe(true);
+    resetWelcomeSessionForTests();
   });
 
   it("installs the handover to the phone once its module has loaded, and removes it on unmount", async () => {
