@@ -206,7 +206,8 @@ test.describe("first-run welcome", () => {
 
     // Nothing competes with the welcome while it is open, however long the search takes to end.
     await page.waitForTimeout(3_000);
-    await expect(page.getByRole("dialog", { name: /Demo Mode|Choose your C64/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Choose your C64|Can't reach your C64/ })).toHaveCount(0);
+    await expect(page.getByTestId("demo-interstitial-connect")).toHaveCount(0);
     await expect(page.getByTestId("connection-help-setup-hint")).toHaveCount(0);
     await expect(overlay(page)).toBeVisible();
   });
@@ -494,7 +495,7 @@ test.describe("first-run welcome", () => {
     await expect(overlay(page)).toHaveCount(0);
     await page.waitForTimeout(2_500);
     await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: /Demo Mode/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ })).toHaveCount(0);
     await expect(connectionState(page)).toHaveAttribute("data-connection-state", "OFFLINE_NO_DEMO", {
       timeout: 20_000,
     });

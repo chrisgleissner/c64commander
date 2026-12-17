@@ -1051,7 +1051,12 @@ test.describe("Offline surfaces are usable on a 320x427 panel", () => {
     });
 
     await openCompact(page, "/");
-    await auditOne(page, "Demo Mode offer", page.getByRole("dialog", { name: /Demo Mode/ }), "confirmation");
+    await auditOne(
+      page,
+      "Demo Mode offer",
+      page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ }),
+      "confirmation",
+    );
   });
 
   test("the device discovery picker fits the panel", async ({ page }) => {

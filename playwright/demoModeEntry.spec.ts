@@ -132,7 +132,8 @@ const seedPriorConnection = async (page: Page, host: string) => {
   }, host);
 };
 
-const demoDialog = (page: Page) => page.getByRole("dialog", { name: /Demo Mode/ });
+const demoDialog = (page: Page) =>
+  page.getByRole("dialog").filter({ has: page.getByTestId("demo-interstitial-continue") });
 
 /**
  * Click a control that a concurrent re-render may detach mid-click.
@@ -616,6 +617,73 @@ test.describe("The Demo Mode offer on a small screen", () => {
       expect(messageBottom, `${viewport.name}: the message runs under the buttons`).toBeLessThanOrEqual(buttonsTop);
 
       await snap(page, testInfo, `offer-${viewport.name}`);
+    });
+  }
+
+  for (const viewport of [
+    { name: "keypad-phone-320x427", width: 320, height: 427 },
+    { name: "phone-393x727", width: 393, height: 727 },
+  ]) {
+    test(`first-time user on ${viewport.name}: Connect your C64 comes first, whole on screen, and the wizard returns to the offer`, async ({
+      page,
+    }: { page: Page }, testInfo: TestInfo) => {
+      await startStrictUiMonitoring(page, testInfo);
+      allowWarnings(testInfo, "The configured device is deliberately unreachable in this test.");
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.addInitScript(() => {
+        document.addEventListener("DOMContentLoaded", () => {
+          const style = document.createElement("style");
+          style.textContent =
+            ":root { --safe-area-inset-top: 30px !important; --safe-area-inset-bottom: 48px !important; } * { font-family: 'DejaVu Sans', sans-serif !important; }";
+          document.head.append(style);
+        });
+      });
+      device.setReachable(false);
+      await seedHandset(page, {
+        deviceHost: new URL(device.baseUrl).host,
+        deviceBaseUrl: device.baseUrl,
+        demoBaseUrl: demo.baseUrl,
+        networkStatus: { online: true, supported: true },
+      });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+
+      const dialog = demoDialog(page);
+      await expect(dialog).toBeVisible({ timeout: 20000 });
+      await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("Connect your C64");
+      const text = (await dialog.textContent()) ?? "";
+      expect(text, "the offer names no C64U").not.toMatch(/C64U/);
+      expect(text, "the offer shows no address the user never typed").not.toContain(new URL(device.baseUrl).host);
+
+      const connect = page.getByTestId("demo-interstitial-connect");
+      await expect(connect).toBeVisible();
+      const box = (await connect.boundingBox())!;
+      expect(box.y, "Connect your C64 starts on screen").toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, "Connect your C64 ends on screen").toBeLessThanOrEqual(viewport.height);
+      expect(box.height, "Connect your C64 is at least 44 px tall").toBeGreaterThanOrEqual(44);
+      await expect(connect).toBeFocused();
+      const order = await dialog.evaluate((surface) =>
+        [...surface.querySelectorAll<HTMLButtonElement>("button[data-testid^='demo-interstitial-']")].map(
+          (button) => button.dataset.testid,
+        ),
+      );
+      expect(order[0], "Connect your C64 is the first action").toBe("demo-interstitial-connect");
+      expect(order[1]).toBe("demo-interstitial-continue");
+
+      await page.keyboard.press("Enter");
+      const wizard = page.getByTestId("welcome-overlay");
+      await expect(wizard).toBeVisible();
+      await expect(wizard).toHaveAttribute("data-welcome-step", "connect");
+      await expect(dialog).toHaveCount(0);
+
+      await page.getByTestId("welcome-skip").click();
+      await expect(wizard).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(connect).toBeFocused();
+      await snap(page, testInfo, `first-time-offer-${viewport.name}`);
+
+      await clickCta(page, "demo-interstitial-continue");
+      await expect(dialog).toBeHidden({ timeout: 10000 });
+      await expectConnectionState(page, "DEMO_ACTIVE");
     });
   }
 });

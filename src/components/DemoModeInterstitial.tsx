@@ -19,9 +19,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OPEN_FOCUS_ATTR } from "@/components/ui/interstitialFocus";
+import { variant } from "@/generated/variant";
 import { useConnectionState } from "@/hooks/useConnectionState";
+import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { declineDemoMode, pinDemoModeByUserChoice } from "@/lib/connection/connectionManager";
+import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
+import { appDeviceName } from "@/lib/docs/deviceNames";
+import { openWelcome } from "@/lib/welcome/welcomeSession";
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
+import { DEFAULT_DEVICE_HOST } from "@/lib/c64api/hostConfig";
 import { saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 
@@ -32,13 +39,19 @@ import { useDisplayProfile } from "@/hooks/useDisplayProfile";
  * are rendered twice — once as the accessible description, once as visible body copy that bolds
  * the hostname. Splitting at the hostname is what lets both come from these constants instead of
  * being written out twice and drifting apart.
+ *
+ * An address is named only for somebody whose C64 connected before: for a first-time user it would be the
+ * built-in default, which they never typed.
  */
-const NOT_FOUND_PREFIX = "No C64U was found at";
-const NOT_FOUND_SUFFIX =
-  ". You can continue in Demo Mode using the built-in simulated device, or retry connecting to real hardware.";
-const NO_NETWORK_MESSAGE =
-  "This device has no network connection, so no C64U can be reached. You can continue in Demo Mode using the " +
-  "built-in simulated device, or connect to a network and try again.";
+const TITLE_NEVER_CONNECTED = "Connect your C64";
+const TITLE_CONNECTED_BEFORE = "Can't reach your C64";
+const NOT_FOUND_NEVER_CONNECTED =
+  "Your C64 did not answer. Connect it to use it here, or continue in Demo Mode with a simulated C64.";
+const NOT_FOUND_PREFIX = "Your C64 does not answer at";
+const NOT_FOUND_SUFFIX = ". Connect it again, or continue in Demo Mode with a simulated C64.";
+const noNetworkMessage = (phone: string) =>
+  `This ${phone} has no network connection, so your C64 cannot be reached. Connect to your home network and try ` +
+  "again, or continue in Demo Mode with a simulated C64.";
 
 /*
  * Shorter copy for the compact profile, saying the same thing.
@@ -49,17 +62,26 @@ const NO_NETWORK_MESSAGE =
  * the buttons, which stay put while the prose scrolls: two lines is what fits.
  */
 const NO_NETWORK_MESSAGE_COMPACT = "No network. Demo Mode can simulate a C64.";
-const NOT_FOUND_SUFFIX_COMPACT = ". Demo Mode runs the app against a simulated device on this phone.";
+const notFoundNeverConnectedCompact = (phone: string) =>
+  `Your C64 did not answer. Demo Mode runs a simulated C64 on this ${phone}.`;
+const notFoundSuffixCompact = (phone: string) => `. Demo Mode runs a simulated C64 on this ${phone}.`;
+
+const COMPACT_HEADER_STYLE = { paddingTop: "0.125rem", paddingBottom: "0.125rem" };
+
+/** A first-time user's address is the built-in default unless they typed another, and they never typed that one. */
+const hostToPrefill = (storedHost: string) =>
+  hasNeverConnectedDevice() && storedHost === DEFAULT_DEVICE_HOST ? "" : storedHost;
 
 export function DemoModeInterstitial() {
   const { demoInterstitialVisible, demoInterstitialReason } = useConnectionState();
   const { profile } = useDisplayProfile();
+  const welcomeActive = useWelcomeActive();
   const [deviceHostInput, setDeviceHostInput] = useState("");
   const [hostError, setHostError] = useState<string | null>(null);
 
   useEffect(() => {
     if (demoInterstitialVisible) {
-      setDeviceHostInput(resolveDeviceHostFromStorage());
+      setDeviceHostInput(hostToPrefill(resolveDeviceHostFromStorage()));
       setHostError(null);
     }
   }, [demoInterstitialVisible]);
@@ -67,14 +89,22 @@ export function DemoModeInterstitial() {
   if (!demoInterstitialVisible) return null;
 
   const attemptedHost = resolveDeviceHostFromStorage();
+  const phone = appDeviceName(variant.appId);
+  const neverConnected = hasNeverConnectedDevice();
   // With no network there is no host to reach and no scan to repeat, so the dialog drops the
   // hostname field and Save & retry: offering either would invite the user to answer a question
   // that cannot change the outcome until they turn a network back on.
   const noNetwork = demoInterstitialReason === "no-network";
   const compact = profile === "compact";
-  const notFoundSuffix = compact ? NOT_FOUND_SUFFIX_COMPACT : NOT_FOUND_SUFFIX;
-  const noNetworkMessage = compact ? NO_NETWORK_MESSAGE_COMPACT : NO_NETWORK_MESSAGE;
-  const message = noNetwork ? noNetworkMessage : `${NOT_FOUND_PREFIX} ${attemptedHost}${notFoundSuffix}`;
+  const title = neverConnected ? TITLE_NEVER_CONNECTED : TITLE_CONNECTED_BEFORE;
+  const namesHost = !noNetwork && !neverConnected;
+  const notFoundSuffix = compact ? notFoundSuffixCompact(phone) : NOT_FOUND_SUFFIX;
+  const unreachableMessage = neverConnected
+    ? compact
+      ? notFoundNeverConnectedCompact(phone)
+      : NOT_FOUND_NEVER_CONNECTED
+    : `${NOT_FOUND_PREFIX} ${attemptedHost}${notFoundSuffix}`;
+  const message = noNetwork ? (compact ? NO_NETWORK_MESSAGE_COMPACT : noNetworkMessage(phone)) : unreachableMessage;
 
   const handleSaveAndRetry = () => {
     try {
@@ -90,7 +120,7 @@ export function DemoModeInterstitial() {
 
   return (
     <Dialog
-      open={demoInterstitialVisible}
+      open={demoInterstitialVisible && !welcomeActive}
       // Closing the offer (×, Back, a tap outside) turns it down: the simulated device is already
       // standing in behind it, and leaving it there would accept an offer the user refused.
       onOpenChange={(open) => {
@@ -98,52 +128,43 @@ export function DemoModeInterstitial() {
       }}
     >
       {/* Compact: the default 24 px padding and 16 px gaps took 80 of the 283 px this offer gets. */}
-      <DialogContent className={cn(compact && "gap-2 p-4")}>
-        <DialogHeader>
-          <DialogTitle>Demo Mode</DialogTitle>
+      <DialogContent className={cn(compact && "gap-1 px-4 py-2")}>
+        <DialogHeader style={compact ? COMPACT_HEADER_STYLE : undefined}>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription data-testid="demo-interstitial-description">{message}</DialogDescription>
         </DialogHeader>
-        <div className="contents" data-testid="demo-interstitial-scroll">
-          <p className="px-4 pt-1 text-sm text-muted-foreground sm:px-6" data-testid="demo-interstitial-message">
-            {noNetwork ? (
-              noNetworkMessage
-            ) : (
-              <>
-                {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
-                {notFoundSuffix}
-              </>
-            )}
-          </p>
-          {noNetwork ? null : (
-            <div className="space-y-2 px-4 py-2 sm:px-6">
-              <Label htmlFor="demo-device-host">Your C64's name or address</Label>
-              <Input
-                id="demo-device-host"
-                data-testid="demo-interstitial-host-input"
-                data-t9-mode="hostname"
-                value={deviceHostInput}
-                onChange={(e) => {
-                  setDeviceHostInput(e.target.value);
-                  setHostError(null);
-                }}
-                placeholder={attemptedHost}
-              />
-              {hostError ? (
-                <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
-                  {hostError}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </div>
-        {/* No field to type into, so the buttons can stay put while prose that wraps further scrolls under them. */}
-        <DialogFooter
-          className={noNetwork ? "sticky bottom-0 z-10 border-t border-border bg-background pt-3" : undefined}
+        <p
+          className={cn("px-4 text-sm text-muted-foreground sm:px-6", compact ? "pt-0" : "pt-1")}
+          data-testid="demo-interstitial-message"
         >
-          {/* Primary first: stacked on a phone it is the one action sure to be on screen when the offer opens. */}
-          <div className="flex flex-col gap-2 w-full sm:flex-row-reverse sm:justify-start">
+          {namesHost ? (
+            <>
+              {NOT_FOUND_PREFIX} <strong data-testid="demo-interstitial-hostname">{attemptedHost}</strong>
+              {notFoundSuffix}
+            </>
+          ) : (
+            message
+          )}
+        </p>
+        {/* Connecting comes first, so it is the first action in the focus order and on screen as the offer opens. */}
+        <DialogFooter
+          className={
+            noNetwork
+              ? cn("sticky bottom-0 z-10 border-t border-border bg-background", compact ? "pt-1" : "pt-3")
+              : undefined
+          }
+        >
+          <div className={cn("flex w-full flex-col sm:flex-row-reverse sm:justify-start", compact ? "gap-1" : "gap-2")}>
             <Button
               variant="default"
+              {...{ [OPEN_FOCUS_ATTR]: "" }}
+              data-testid="demo-interstitial-connect"
+              onClick={() => openWelcome({ mode: "manual" })}
+            >
+              Connect your C64
+            </Button>
+            <Button
+              variant="secondary"
               data-testid="demo-interstitial-continue"
               onClick={() => {
                 void pinDemoModeByUserChoice();
@@ -151,22 +172,54 @@ export function DemoModeInterstitial() {
             >
               Continue in Demo Mode
             </Button>
-            {noNetwork ? null : (
+            {noNetwork ? (
+              <Button
+                variant="outline"
+                data-testid="demo-interstitial-retry"
+                onClick={() => {
+                  void declineDemoMode({ retry: "manual" });
+                }}
+              >
+                Try again
+              </Button>
+            ) : null}
+          </div>
+        </DialogFooter>
+        {noNetwork ? null : (
+          <div className="space-y-2 px-4 pb-2 sm:px-6">
+            <Label htmlFor="demo-device-host">Your C64's name or address</Label>
+            <Input
+              id="demo-device-host"
+              data-testid="demo-interstitial-host-input"
+              data-t9-mode="hostname"
+              value={deviceHostInput}
+              onChange={(e) => {
+                setDeviceHostInput(e.target.value);
+                setHostError(null);
+              }}
+              placeholder={namesHost ? attemptedHost : ""}
+            />
+            {hostError ? (
+              <p className="text-xs text-destructive" data-testid="demo-interstitial-host-error">
+                {hostError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
               <Button variant="secondary" data-testid="demo-interstitial-save-retry" onClick={handleSaveAndRetry}>
                 Save & retry
               </Button>
-            )}
-            <Button
-              variant="outline"
-              data-testid="demo-interstitial-retry"
-              onClick={() => {
-                void declineDemoMode({ retry: "manual" });
-              }}
-            >
-              {noNetwork ? "Try again" : "Retry connection"}
-            </Button>
+              <Button
+                variant="outline"
+                data-testid="demo-interstitial-retry"
+                onClick={() => {
+                  void declineDemoMode({ retry: "manual" });
+                }}
+              >
+                Retry connection
+              </Button>
+            </div>
           </div>
-        </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

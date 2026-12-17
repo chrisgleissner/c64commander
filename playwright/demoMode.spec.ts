@@ -56,7 +56,7 @@ const clickWithoutNavigationWait = async (page: Page, locator: Locator, attempts
 };
 
 const dismissDemoModeDialogIfVisible = async (page: Page) => {
-  const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+  const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
   if (!(await dialog.isVisible().catch(() => false))) return;
   const continueButton = dialog.getByRole("button", { name: /Continue in Demo Mode/i }).first();
   if (await continueButton.isVisible().catch(() => false)) {
@@ -345,7 +345,7 @@ test.describe("Automatic Demo Mode", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     const indicator = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
 
     // Wait for DEMO_ACTIVE state first – Playwright's locator polling reliably
     // detects attribute changes on existing elements but is slow to observe new
@@ -489,7 +489,7 @@ test.describe("Automatic Demo Mode", () => {
     // dialog is portal-rendered, so a probe can return false while it is still being
     // mounted - which would skip the dismissal and leave it covering the card this
     // test then asserts on.
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     const dismissed = await dialog
       .waitFor({ state: "visible", timeout: 5000 })
       .then(() => true)
@@ -532,7 +532,7 @@ test.describe("Automatic Demo Mode", () => {
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const indicator = page.locator('[data-panel-position="1"]').getByTestId("unified-health-badge");
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     await expect(indicator).toHaveAttribute("data-connection-state", "DEMO_ACTIVE", { timeout: 10000 });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
@@ -570,7 +570,7 @@ test.describe("Automatic Demo Mode", () => {
     });
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     const dialogVisible = await dialog.isVisible({ timeout: 5000 }).catch(() => false);
     if (dialogVisible) {
       await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();

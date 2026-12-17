@@ -233,7 +233,7 @@ test.describe("Deterministic Connectivity Simulation", () => {
     );
 
     await page.goto("/play", { waitUntil: "domcontentloaded" });
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     if (await dialog.isVisible().catch(() => false)) {
       await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
     }
@@ -293,7 +293,7 @@ test.describe("Deterministic Connectivity Simulation", () => {
     await expect(indicator).toHaveAttribute("data-connection-state", "REAL_CONNECTED", {
       timeout: REACHABLE_DEVICE_DISCOVERY_WINDOW_MS,
     });
-    await expect(page.getByRole("dialog", { name: /Demo Mode/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ })).toHaveCount(0);
     expect(demoServer.requests.some((req) => req.url.startsWith("/v1/info"))).toBe(false);
 
     await snap(page, testInfo, "real-connected-no-demo");
@@ -328,12 +328,12 @@ test.describe("Deterministic Connectivity Simulation", () => {
     );
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const dialogTitle = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialogTitle = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     await expect(dialogTitle).toBeVisible({ timeout: 30000 });
     await dialogTitle.getByRole("button", { name: /Continue in Demo Mode/ }).click();
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("dialog", { name: /Demo Mode/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ })).toHaveCount(0);
 
     await snap(page, testInfo, "demo-fallback-once");
   });
@@ -784,7 +784,7 @@ test.describe("Deterministic Connectivity Simulation", () => {
       }
 
       await triggerConnectionRecovery(page, indicator, host);
-      const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+      const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
       const dialogVisible = await dialog.isVisible().catch(() => false);
       if (dialogVisible) {
         const continueButton = dialog
@@ -826,7 +826,7 @@ test.describe("Deterministic Connectivity Simulation", () => {
     if (await saveAndConnectToDemo.isVisible().catch(() => false)) {
       await clickWithoutNavigationWait(page, saveAndConnectToDemo);
     }
-    const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+    const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     await dialog.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
     const dialogVisible = await dialog.isVisible().catch(() => false);
     if (dialogVisible) {
@@ -938,7 +938,7 @@ test.describe("Deterministic Connectivity Simulation", () => {
     );
 
     await page.goto("/settings", { waitUntil: "domcontentloaded" });
-    const demoDialog = page.getByRole("dialog", { name: "Demo Mode" });
+    const demoDialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
     await demoDialog.getByRole("button", { name: "Continue in Demo Mode" }).click();
     await expect(demoDialog).toBeHidden();
     const currentUsingInDemo = page.getByText("Currently using:");

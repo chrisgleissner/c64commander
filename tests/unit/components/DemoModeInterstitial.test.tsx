@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 
 let demoInterstitialVisible = true;
 let demoInterstitialReason: "discovery-failed" | "no-network" | null = "discovery-failed";
@@ -25,6 +25,8 @@ const getC64APIConfigSnapshot = vi.fn(() => ({
 }));
 
 const probeState = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+let neverConnected = false;
+vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => neverConnected }));
 
 vi.mock("@/hooks/useConnectionState", () => ({
   useConnectionState: () => ({ demoInterstitialVisible, demoInterstitialReason }),
@@ -53,10 +55,19 @@ let profileName = "medium";
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: profileName }) }));
 
 import { DemoModeInterstitial } from "@/components/DemoModeInterstitial";
+import { DEFAULT_DEVICE_HOST } from "@/lib/c64api/hostConfig";
 import { resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import {
+  closeWelcome,
+  getWelcomeMode,
+  isWelcomeActive,
+  resetWelcomeSessionForTests,
+} from "@/lib/welcome/welcomeSession";
 
 describe("DemoModeInterstitial", () => {
   beforeEach(() => {
+    resetWelcomeSessionForTests();
+    neverConnected = false;
     profileName = "medium";
     demoInterstitialVisible = true;
     demoInterstitialReason = "discovery-failed";
@@ -194,7 +205,7 @@ describe("DemoModeInterstitial", () => {
       render(<DemoModeInterstitial />);
       await flushLazyConnectionHelp();
 
-      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Demo Mode");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Can't reach your C64");
       expect(screen.getByTestId("demo-interstitial-continue")).toHaveTextContent("Continue in Demo Mode");
       expect(screen.getByTestId("demo-interstitial-retry")).toHaveTextContent("Retry connection");
       expect(screen.queryByTestId("demo-interstitial-use-sid-player")).toBeNull();
@@ -213,5 +224,105 @@ describe("DemoModeInterstitial", () => {
 
     expect(screen.queryByTestId("demo-interstitial-use-sid-player")).toBeNull();
     expect(screen.getByTestId("demo-interstitial-continue")).toHaveTextContent("Continue in Demo Mode");
+  });
+
+  describe("connecting comes before Demo Mode", () => {
+    const allText = () => document.body.textContent ?? "";
+
+    it("titles the offer Can't reach your C64 for somebody whose C64 connected before", () => {
+      render(<DemoModeInterstitial />);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Can't reach your C64");
+    });
+
+    it("titles the offer Connect your C64 for somebody who never reached a C64", () => {
+      neverConnected = true;
+      render(<DemoModeInterstitial />);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connect your C64");
+    });
+
+    it.each([
+      ["never connected", true, "discovery-failed", "medium"],
+      ["connected before", false, "discovery-failed", "medium"],
+      ["never connected, no network", true, "no-network", "medium"],
+      ["connected before, no network", false, "no-network", "medium"],
+      ["never connected, compact", true, "discovery-failed", "compact"],
+      ["connected before, compact", false, "discovery-failed", "compact"],
+    ] as const)("never says C64U (%s)", (_label, never, reason, profile) => {
+      neverConnected = never;
+      demoInterstitialReason = reason;
+      profileName = profile;
+      render(<DemoModeInterstitial />);
+      expect(allText()).not.toMatch(/C64U/);
+    });
+
+    it("names the address only for somebody whose C64 connected before", () => {
+      neverConnected = true;
+      const view = render(<DemoModeInterstitial />);
+      expect(screen.queryByTestId("demo-interstitial-hostname")).toBeNull();
+      expect(screen.getByTestId("demo-interstitial-message")).not.toHaveTextContent("mydevice.local");
+      view.unmount();
+
+      neverConnected = false;
+      render(<DemoModeInterstitial />);
+      expect(screen.getByTestId("demo-interstitial-hostname")).toHaveTextContent("mydevice.local");
+    });
+
+    it("leaves the address field empty for a first-time user whose address is the built-in default", () => {
+      neverConnected = true;
+      resolveDeviceHostFromStorage.mockReturnValue(DEFAULT_DEVICE_HOST);
+      render(<DemoModeInterstitial />);
+      const input = screen.getByTestId("demo-interstitial-host-input") as HTMLInputElement;
+      expect(input.value).toBe("");
+      expect(input.placeholder).toBe("");
+    });
+
+    it("keeps an address a first-time user typed in the field, without announcing it", () => {
+      neverConnected = true;
+      render(<DemoModeInterstitial />);
+      expect((screen.getByTestId("demo-interstitial-host-input") as HTMLInputElement).value).toBe("mydevice.local");
+      expect(screen.queryByTestId("demo-interstitial-hostname")).toBeNull();
+    });
+
+    it("with no network, says the phone has none and offers connecting, Demo Mode and Try again", () => {
+      demoInterstitialReason = "no-network";
+      neverConnected = true;
+      render(<DemoModeInterstitial />);
+      expect(screen.getByTestId("demo-interstitial-message")).toHaveTextContent(
+        /This (phone|phone or tablet) has no network/,
+      );
+      expect(
+        screen
+          .getAllByRole("button", { name: /Connect your C64|Continue in Demo Mode|Try again/ })
+          .map((b) => b.textContent),
+      ).toEqual(["Connect your C64", "Continue in Demo Mode", "Try again"]);
+    });
+
+    it("puts Connect your C64 first among the actions and opens the dialog on it", () => {
+      render(<DemoModeInterstitial />);
+      const buttons = screen.getAllByRole("button").filter((b) => b.dataset.testid?.startsWith("demo-interstitial-"));
+      expect(buttons.map((b) => b.dataset.testid)).toEqual([
+        "demo-interstitial-connect",
+        "demo-interstitial-continue",
+        "demo-interstitial-save-retry",
+        "demo-interstitial-retry",
+      ]);
+      expect(screen.getByTestId("demo-interstitial-connect")).toHaveAttribute("data-open-focus");
+      expect(screen.getByTestId("demo-interstitial-connect")).toHaveTextContent("Connect your C64");
+    });
+
+    it("Connect your C64 opens the wizard by hand, hides the offer meanwhile and brings it back on close", () => {
+      render(<DemoModeInterstitial />);
+      fireEvent.click(screen.getByTestId("demo-interstitial-connect"));
+
+      expect(isWelcomeActive()).toBe(true);
+      expect(getWelcomeMode()).toBe("manual");
+      expect(screen.queryByTestId("demo-interstitial-connect")).toBeNull();
+      expect(declineDemoMode).not.toHaveBeenCalled();
+      expect(pinDemoModeByUserChoice).not.toHaveBeenCalled();
+
+      act(() => closeWelcome());
+      expect(screen.getByTestId("demo-interstitial-connect")).toBeInTheDocument();
+      expect(declineDemoMode).not.toHaveBeenCalled();
+    });
   });
 });

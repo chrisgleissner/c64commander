@@ -1017,20 +1017,28 @@ who dismissed the offer or turned Automatic Demo Mode off; the other two are tha
 **Demo Mode dialog** (`demo-interstitial-*`, a modal decision interstitial shown at
 most once per session, on both automatic routes into Demo Mode — a failed probe, and a
 platform that reports no network at all — while the `demo_mode_enabled` flag and the
-Demo Mode setting are both on): explanation — text — `demo-interstitial-message` —
-display only ; attempted hostname — text — `demo-interstitial-hostname` — display only
-`[not shown with no network]` ; C64U hostname / IP — text input —
-`demo-interstitial-host-input` — R✅ I✅ `[not shown with no network]` ; host error —
-text — `demo-interstitial-host-error` — display only `[only after a rejected hostname]`
-; Retry connection / Try again — button — `demo-interstitial-retry` — R✅ I✅ (the label
-reads "Try again" with no network) ; Save & retry — button —
-`demo-interstitial-save-retry` — R✅ I✅ `[not shown with no network]` ; Continue in Demo
-Mode — button — `demo-interstitial-continue` — R✅ I✅.
+Demo Mode setting are both on). Its title is "Connect your C64" for somebody who never
+reached a C64 and "Can't reach your C64" for somebody who did. In DOM and focus order:
+explanation — text — `demo-interstitial-message` — display only ; Connect your C64 —
+button — `demo-interstitial-connect` — R✅ I✅ — the control the dialog opens on, it opens
+the wizard by hand (see the Welcome overlay) and hides the dialog while the wizard is open ; Continue in
+Demo Mode — button — `demo-interstitial-continue` — R✅ I✅ ; with no network, Try again —
+button — `demo-interstitial-retry` — R✅ I✅ ; then, with a network, the C64 name or address
+— text input — `demo-interstitial-host-input` — R✅ I✅ `[not shown with no network]`
+(empty for a first-time user whose stored address is the built-in default) ; host error —
+text — `demo-interstitial-host-error` — display only `[only after a rejected hostname]` ;
+Save & retry — button — `demo-interstitial-save-retry` — R✅ I✅ `[not shown with no
+network]` ; Retry connection — button — `demo-interstitial-retry` — R✅ I✅ `[not shown with
+no network]`. The attempted address `demo-interstitial-hostname` is named only for
+somebody whose C64 connected before.
 
-With no network the dialog drops the hostname field, its error line and Save & retry:
-neither editing a hostname nor re-saving one can make a device reachable until a network
-comes back, so the only decisions left are to continue or to try again. The route to
-real hardware also stays in **Settings → Device → Connection**.
+Closing the wizard without connecting shows this dialog again, as it was. A C64 that
+connects in the wizard ends the offer.
+
+With no network the dialog drops the hostname field, its error line, Save & retry and
+Retry connection: neither editing a hostname nor re-saving one can make a device
+reachable until a network comes back, so the decisions left are to connect, continue or
+try again. The route to real hardware also stays in **Settings → Device → Connection**.
 
 **Mode dialogs** (`mode-dialog-*`, `mode-sheet`; one host, opened from Settings, the Quick menu, Home's
 connect card and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —

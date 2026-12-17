@@ -170,7 +170,7 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("C: connected once, C64 now silent", async ({ page }) => {
     await launch(page, { stored: TOUR_COMPLETED, connectedBefore: true });
-    await expectScreen(page, "dialog: Demo Mode");
+    await expectScreen(page, "dialog: Can't reach your C64");
   });
 
   test("D: start-up mode is Demo Mode", async ({ page }) => {
@@ -187,7 +187,7 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("E2: wizard skipped on its first page", async ({ page }) => {
     await launch(page, { stored: { ...TOUR_SKIPPED, [WELCOME_STATE_KEY]: welcome({ skippedAt: ANSWERED_AT }) } });
-    await expectScreen(page, "dialog: Demo Mode");
+    await expectScreen(page, "dialog: Connect your C64");
   });
 
   test("F: fresh install, nothing found", async ({ page }) => {
