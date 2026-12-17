@@ -1,0 +1,108 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SEARCH_OVERLAY_ATTR } from "@/lib/input/guidance";
+import {
+  claimKeyForSearchOverlay,
+  isOutsideSearchOverlay,
+  returnFocusToSearchOverlay,
+} from "@/lib/input/searchOverlayOwnership";
+import { requestSearchClose, subscribeSearchClose } from "@/lib/search/overlayState";
+
+const mountPageButton = () => {
+  const button = document.createElement("button");
+  document.body.appendChild(button);
+  return button;
+};
+
+const mountOverlay = () => {
+  const overlay = document.createElement("div");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute(SEARCH_OVERLAY_ATTR, "true");
+  const field = document.createElement("input");
+  overlay.appendChild(field);
+  document.body.appendChild(overlay);
+  return { overlay, field };
+};
+
+const keyDownOn = (target: HTMLElement, key: string) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  Object.defineProperty(event, "target", { value: target });
+  return event;
+};
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("search overlay ownership", () => {
+  it("treats the page as outside only while the overlay is open", () => {
+    const page = mountPageButton();
+    expect(isOutsideSearchOverlay(page)).toBe(false);
+
+    const { field } = mountOverlay();
+
+    expect(isOutsideSearchOverlay(page)).toBe(true);
+    expect(isOutsideSearchOverlay(field)).toBe(false);
+    expect(isOutsideSearchOverlay(null)).toBe(true);
+  });
+
+  it("returns focus to the overlay's field", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+
+    expect(returnFocusToSearchOverlay()).toBe(true);
+
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("reports that it could not return focus when there is no overlay", () => {
+    expect(returnFocusToSearchOverlay()).toBe(false);
+  });
+
+  it("takes a direction key aimed at the page, brings focus back to the field and stops the key", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+    const event = keyDownOn(page, "ArrowDown");
+    const stop = vi.spyOn(event, "stopPropagation");
+
+    expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(stop).toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("closes the overlay on a Back key aimed at the page instead of leaving the page", () => {
+    const page = mountPageButton();
+    mountOverlay();
+    const closed = vi.fn();
+    const unsubscribe = subscribeSearchClose(closed);
+    const event = keyDownOn(page, "Escape");
+
+    expect(claimKeyForSearchOverlay(event, true)).toBe(true);
+
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+    unsubscribe();
+    requestSearchClose();
+  });
+
+  it("leaves a key alone that is aimed at the overlay or when no overlay is open", () => {
+    const page = mountPageButton();
+    expect(claimKeyForSearchOverlay(keyDownOn(page, "ArrowDown"), false)).toBe(false);
+
+    const { field } = mountOverlay();
+    const inside = keyDownOn(field, "ArrowDown");
+    expect(claimKeyForSearchOverlay(inside, false)).toBe(false);
+    expect(inside.defaultPrevented).toBe(false);
+  });
+});

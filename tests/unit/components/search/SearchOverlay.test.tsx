@@ -183,6 +183,27 @@ describe("SearchOverlay", () => {
       expect(document.activeElement).toBe(input);
     });
 
+    it("offers the field focus again in the next frames when the first attempt does not take it", async () => {
+      const realFocus = HTMLInputElement.prototype.focus;
+      let attempts = 0;
+      const spy = vi.spyOn(HTMLInputElement.prototype, "focus").mockImplementation(function (
+        this: HTMLInputElement,
+        options?: FocusOptions,
+      ) {
+        attempts += 1;
+        if (attempts > 2) realFocus.call(this, options);
+      });
+      try {
+        renderOverlay();
+        await open();
+
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("search-input")));
+        expect(attempts).toBe(3);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("advances aria-activedescendant on Down and returns it on Up", async () => {
       renderOverlay();
       await open();
@@ -576,6 +597,52 @@ describe("SearchOverlay", () => {
           </MemoryRouter>
         </QueryClientProvider>,
       );
+
+    it("brings focus back to the field when a direction key reaches the page beneath, and steers nothing", async () => {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <FocusNavigationProvider enabled>
+              <button type="button" data-testid="page-stop">
+                Page stop
+              </button>
+              <SearchOverlayHost />
+            </FocusNavigationProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await open();
+      const input = screen.getByTestId("search-input");
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      const pageStop = screen.getByTestId("page-stop");
+      pageStop.focus();
+
+      fireEvent.keyDown(pageStop, { key: "ArrowDown", code: "ArrowDown" });
+
+      expect(document.activeElement).toBe(input);
+    });
+
+    it("closes the overlay on Back when the key reaches the page beneath", async () => {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <FocusNavigationProvider enabled>
+              <button type="button" data-testid="page-stop">
+                Page stop
+              </button>
+              <SearchOverlayHost />
+            </FocusNavigationProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await open();
+      const pageStop = screen.getByTestId("page-stop");
+      pageStop.focus();
+
+      fireEvent.keyDown(pageStop, { key: "Escape", code: "", keyCode: 0 });
+
+      await waitFor(() => expect(screen.queryByTestId("search-overlay")).toBeNull());
+    });
 
     it("moves on from the close button a tap left focus on, with Down and then Up", async () => {
       renderOverlayInApp();
