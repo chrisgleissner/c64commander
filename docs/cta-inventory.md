@@ -1838,13 +1838,18 @@ enumerated on hardware**.
 - Close notification — icon button (44x44) — `app-toast-close` — closes the notification
 - Retry (or another action, such as Save a local copy) — button — no testid, inside
   `app-toast-action` `[only on a notification raised with an action]`
+- Connect — button — `demo-found-connect`, inside `app-toast-action` — on the notice "Found your C64. Connect?",
+  raised while Demo Mode is active when a search finds a C64. It is shown with notifications set to errors only
+  and stays for 30 s. One C64 that needs no new password is connected to directly; several, or one whose password
+  is not saved, start the search that leaves Demo Mode and opens the picker or the password prompt. Each C64 is
+  announced once per session, and nothing connects until Connect is pressed.
 
 Keypad: notifications render outside the focus ring, so the ring does not move onto them. The
 device Back key (and the keymap's Back binding) presses `app-toast-close` on the newest open
 notification before doing anything else, unless a dialog or sheet is open, which takes Back
 first. Details is reached by keypad through `*`, which opens Diagnostics directly. A
 notification's action is reached through the Quick Menu (Menu key), which lists it as
-"Notification: <action>" (`keypad-quick-menu-toast-action`) while that notification is the newest open one.
+"Notification: <action>" (`keypad-quick-menu-toast-action`) while that notification is the newest open one. For the Demo Mode notice that entry reads "Notification: Connect".
 
 ---
 
