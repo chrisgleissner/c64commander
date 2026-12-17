@@ -72,7 +72,7 @@ let state: DeviceDiscoveryState = Object.freeze({
   acknowledged: false,
 });
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
-let activeSilentDiscovery: Promise<DeviceDiscoveryResult> | null = null;
+let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates>>> | null = null;
 let scanEpoch = 0;
 const listeners = new Set<() => void>();
 
@@ -122,7 +122,7 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
-  activeSilentDiscovery = null;
+  activeSilentScan = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -339,9 +339,21 @@ const scanAndResolveCandidates = async (
   };
 };
 
+type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
+
+const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
+  const scan = scanAndResolveCandidates(options);
+  activeSilentScan = scan;
+  const release = () => {
+    if (activeSilentScan === scan) activeSilentScan = null;
+  };
+  scan.then(release, release);
+  return scan;
+};
+
 const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<DeviceDiscoveryResult> => {
   try {
-    const { resolved } = await scanAndResolveCandidates(options);
+    const { resolved } = await (activeSilentScan ?? startSilentScan(options));
     addLog("info", "Silent device discovery completed", {
       trigger: options.trigger,
       candidates: resolved.candidates.length,
@@ -372,13 +384,7 @@ export async function startDeviceDiscovery(
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
     // A silent search joins a scan already running, so the network is never scanned twice at once.
-    if (activeDiscovery) return activeDiscovery;
-    if (activeSilentDiscovery) return activeSilentDiscovery;
-    const silentRun = runSilentDiscovery(options).finally(() => {
-      activeSilentDiscovery = null;
-    });
-    activeSilentDiscovery = silentRun;
-    return silentRun;
+    return activeDiscovery ?? runSilentDiscovery(options);
   }
 
   if (activeDiscovery) return activeDiscovery;
@@ -402,7 +408,8 @@ export async function startDeviceDiscovery(
   const epoch = scanEpoch;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
-      const { resolved, lastSeenAt } = await scanAndResolveCandidates(options);
+      // A visible search takes over a silent scan that is running instead of scanning the network again.
+      const { resolved, lastSeenAt } = await (activeSilentScan ?? scanAndResolveCandidates(options));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,

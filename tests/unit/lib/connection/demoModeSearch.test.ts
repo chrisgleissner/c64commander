@@ -67,6 +67,23 @@ describe("createDemoModeSearch", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
+  it("announces nothing when searching stopped being allowed while the search ran, and announces it with the next search", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")]];
+    search.mockImplementationOnce(async () => {
+      allowed = false;
+      return results.shift() ?? [];
+    });
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(announce).not.toHaveBeenCalled();
+
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
   it("searches again after 5 minutes when Demo Mode was only accepted, then after 10", async () => {
     create().enter();
     await vi.advanceTimersByTimeAsync(30_000);

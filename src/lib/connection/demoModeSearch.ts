@@ -71,7 +71,7 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
       const found = await deps.search();
       if (runEpoch !== epoch) return;
       searchesRun += 1;
-      announceNew(found);
+      if (deps.mayRun()) announceNew(found);
     } catch (error) {
       if (runEpoch !== epoch) return;
       searchesRun += 1;
