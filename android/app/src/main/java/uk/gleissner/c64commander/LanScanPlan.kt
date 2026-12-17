@@ -11,7 +11,11 @@ package uk.gleissner.c64commander
 import java.net.Inet4Address
 import java.util.Locale
 
-internal enum class LanLinkKind { ETHERNET, WIFI, OTHER }
+/**
+ * ETHERNET and WIFI are searched first, UNKNOWN (a hotspot, a tethering or container interface) after them, and
+ * EXCLUDED is known not to hold a C64: mobile data and VPN tunnels.
+ */
+internal enum class LanLinkKind { ETHERNET, WIFI, UNKNOWN, EXCLUDED }
 
 internal data class LanInterface(
   val name: String,
@@ -41,30 +45,45 @@ internal object LanScanPlan {
   const val EXTENDED_HOSTS_LIMIT = 3 * 256
 
   /**
+   * How many addresses the own blocks of all networks may hold: two /24 blocks, one for Ethernet and one for
+   * Wi-Fi. Networks are added best kind first, so an interface of unknown kind only takes what is left and can
+   * neither crowd out the Wi-Fi block nor make the worker pool grow beyond what two real networks need.
+   */
+  const val OWN_HOSTS_LIMIT = 2 * 253
+
+  private val EXCLUDED_NAME_PREFIXES = listOf("rmnet", "ccmni", "pdp", "tun", "ppp", "wg", "ipsec", "dummy")
+
+  /**
    * A VPN is the tunnel, not the network the C64 sits on, so it is skipped; the Wi-Fi or Ethernet network
-   * beneath it is a network of its own and is searched. Mobile data never holds a C64.
+   * beneath it is a network of its own and is searched. Mobile data never holds a C64. A transport that is
+   * neither, such as Bluetooth tethering, is not known to be wrong and is searched last.
    */
   fun kindOfTransport(flags: DeviceDiscoveryPlugin.NetworkTransportFlags): LanLinkKind =
     when {
-      flags.vpn -> LanLinkKind.OTHER
+      flags.vpn -> LanLinkKind.EXCLUDED
       flags.ethernet -> LanLinkKind.ETHERNET
       flags.wifi -> LanLinkKind.WIFI
-      else -> LanLinkKind.OTHER
+      flags.cellular -> LanLinkKind.EXCLUDED
+      else -> LanLinkKind.UNKNOWN
     }
 
-  /** For an interface Android reports no network for, such as a hotspot or a USB Ethernet adapter. */
+  /**
+   * For an interface Android reports no network for, such as a hotspot or a USB Ethernet adapter. Only the names
+   * of mobile data and tunnels are known to be wrong; any other name may be a network a C64 sits on.
+   */
   fun kindOfInterfaceName(name: String): LanLinkKind {
     val lower = name.lowercase(Locale.ROOT)
     return when {
+      EXCLUDED_NAME_PREFIXES.any { lower.startsWith(it) } -> LanLinkKind.EXCLUDED
       lower.startsWith("eth") || lower.startsWith("en") -> LanLinkKind.ETHERNET
       lower.startsWith("wlan") || lower.startsWith("swlan") || lower.startsWith("ap") -> LanLinkKind.WIFI
-      else -> LanLinkKind.OTHER
+      else -> LanLinkKind.UNKNOWN
     }
   }
 
-  /** Wired before wireless, so the network most likely to hold a fixed C64 is searched first. */
+  /** Wired before wireless, then interfaces of unknown kind, so the likeliest network is searched first. */
   fun chooseInterfaces(interfaces: List<LanInterface>): List<LanInterface> =
-    interfaces.filter { it.kind != LanLinkKind.OTHER }.sortedBy { it.kind.ordinal }
+    interfaces.filter { it.kind != LanLinkKind.EXCLUDED }.sortedBy { it.kind.ordinal }
 
   /** The usable addresses of the network, the network and broadcast addresses excluded. */
   private fun usableRange(address: Long, prefixLength: Int): LongRange {
@@ -114,14 +133,18 @@ internal object LanScanPlan {
   }
 
   /**
-   * The own block of each network first, as before. For a network larger than /24 the rest of its real range
+   * The own block of each network first, as before, up to [OWN_HOSTS_LIMIT] addresses in all. For a network larger than /24 the rest of its real range
    * follows, nearest block first, up to [EXTENDED_HOSTS_LIMIT] addresses in all. A network smaller than /24
    * contributes only its real range, and no address outside a network is ever planned.
    */
-  fun lanHosts(interfaces: List<LanInterface>, extendedLimit: Int = EXTENDED_HOSTS_LIMIT): LanHosts {
+  fun lanHosts(
+    interfaces: List<LanInterface>,
+    extendedLimit: Int = EXTENDED_HOSTS_LIMIT,
+    ownLimit: Int = OWN_HOSTS_LIMIT,
+  ): LanHosts {
     val plans = chooseInterfaces(interfaces).map { planInterface(it, extendedLimit) }
     val own = linkedSetOf<String>()
-    plans.forEach { plan -> plan.own.forEach { own.add(longToIpv4(it)) } }
+    plans.forEach { plan -> plan.own.forEach { if (own.size < ownLimit) own.add(longToIpv4(it)) } }
     val extended = linkedSetOf<String>()
     val longest = plans.maxOfOrNull { it.extended.size } ?: 0
     var index = 0

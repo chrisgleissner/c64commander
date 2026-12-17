@@ -24,15 +24,19 @@ class LanScanPlanTest {
   fun wifiAndEthernetNetworksAreSearchedAndMobileDataIsNot() {
     assertEquals(LanLinkKind.WIFI, LanScanPlan.kindOfTransport(flags(wifi = true)))
     assertEquals(LanLinkKind.ETHERNET, LanScanPlan.kindOfTransport(flags(ethernet = true)))
-    assertEquals(LanLinkKind.OTHER, LanScanPlan.kindOfTransport(flags(cellular = true)))
-    assertEquals(LanLinkKind.OTHER, LanScanPlan.kindOfTransport(flags()))
+    assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(cellular = true)))
+  }
+
+  @Test
+  fun aTransportThatIsNeitherKnownRightNorKnownWrongIsSearchedAfterTheOthers() {
+    assertEquals(LanLinkKind.UNKNOWN, LanScanPlan.kindOfTransport(flags()))
   }
 
   @Test
   fun aVpnTunnelIsNotSearchedEvenWhenAndroidListsTheNetworkUnderneathItWithIt() {
-    assertEquals(LanLinkKind.OTHER, LanScanPlan.kindOfTransport(flags(vpn = true)))
-    assertEquals(LanLinkKind.OTHER, LanScanPlan.kindOfTransport(flags(vpn = true, wifi = true)))
-    assertEquals(LanLinkKind.OTHER, LanScanPlan.kindOfTransport(flags(vpn = true, cellular = true)))
+    assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true)))
+    assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true, wifi = true)))
+    assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true, cellular = true)))
   }
 
   @Test
@@ -41,8 +45,19 @@ class LanScanPlanTest {
     listOf("eth0", "eth1", "enp3s0", "enx00e04c680001").forEach {
       assertEquals(it, LanLinkKind.ETHERNET, LanScanPlan.kindOfInterfaceName(it))
     }
-    listOf("rmnet_data0", "rmnet0", "ccmni1", "tun0", "ppp0", "p2p0", "dummy0", "v4-rmnet_data1", "clat4", "bt-pan").forEach {
-      assertEquals(it, LanLinkKind.OTHER, LanScanPlan.kindOfInterfaceName(it))
+  }
+
+  @Test
+  fun theNamesOfMobileDataAndTunnelsAreKnownToHoldNoC64() {
+    listOf("rmnet_data0", "rmnet0", "ccmni1", "pdp0", "tun0", "ppp0", "wg0", "ipsec0", "dummy0").forEach {
+      assertEquals(it, LanLinkKind.EXCLUDED, LanScanPlan.kindOfInterfaceName(it))
+    }
+  }
+
+  @Test
+  fun anyOtherNameMayBeANetworkAC64SitsOnAndIsNotDropped() {
+    listOf("softap0", "wigig0", "usb0", "rndis0", "ncm0", "bt-pan", "br0", "p2p0", "docker0", "lxcbr0").forEach {
+      assertEquals(it, LanLinkKind.UNKNOWN, LanScanPlan.kindOfInterfaceName(it))
     }
   }
 
@@ -51,8 +66,8 @@ class LanScanPlanTest {
     val chosen =
       LanScanPlan.chooseInterfaces(
         listOf(
-          lan("rmnet_data0", "10.64.12.7", 30, LanLinkKind.OTHER),
-          lan("tun0", "10.8.0.2", 24, LanLinkKind.OTHER),
+          lan("rmnet_data0", "10.64.12.7", 30, LanLinkKind.EXCLUDED),
+          lan("tun0", "10.8.0.2", 24, LanLinkKind.EXCLUDED),
           lan("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
         ),
       )
@@ -74,10 +89,66 @@ class LanScanPlanTest {
   }
 
   @Test
+  fun chooseInterfacesSearchesInterfacesOfUnknownKindAfterEthernetAndWifi() {
+    val chosen =
+      LanScanPlan.chooseInterfaces(
+        listOf(
+          lan("usb0", "192.168.42.2", 24, LanLinkKind.UNKNOWN),
+          lan("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+          lan("rmnet_data0", "10.64.12.7", 24, LanLinkKind.EXCLUDED),
+          lan("eth0", "192.168.2.20", 24, LanLinkKind.ETHERNET),
+        ),
+      )
+
+    assertEquals(listOf("eth0", "wlan0", "usb0"), chosen.map { it.name })
+  }
+
+  @Test
+  fun anInterfaceOfUnknownKindIsTheWholeSearchWhenItIsTheOnlyNetwork() {
+    val plan = LanScanPlan.lanHosts(listOf(lan("softap0", "192.168.43.1", 24, LanLinkKind.UNKNOWN)))
+
+    assertEquals(253, plan.own.size)
+    assertEquals("192.168.43.2", plan.own.first())
+  }
+
+  @Test
+  fun anExtraInterfaceFillsOnlyWhatTheWifiBlockLeavesOfTheOwnLimit() {
+    val plan =
+      LanScanPlan.lanHosts(
+        listOf(
+          lan("usb0", "192.168.42.2", 24, LanLinkKind.UNKNOWN),
+          lan("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+        ),
+      )
+
+    assertEquals(506, plan.own.size)
+    assertEquals("192.168.1.1", plan.own.first())
+    assertEquals("192.168.42.1", plan.own[253])
+  }
+
+  @Test
+  fun ownBlocksNeverExceedTheLimitAndTheEthernetAndWifiBlocksComeBeforeAnyExtraInterface() {
+    val plan =
+      LanScanPlan.lanHosts(
+        listOf(
+          lan("br0", "172.16.0.2", 24, LanLinkKind.UNKNOWN),
+          lan("usb0", "192.168.42.2", 24, LanLinkKind.UNKNOWN),
+          lan("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+          lan("eth0", "192.168.2.20", 24, LanLinkKind.ETHERNET),
+        ),
+      )
+
+    assertEquals(LanScanPlan.OWN_HOSTS_LIMIT, plan.own.size)
+    assertEquals(253, plan.own.count { it.startsWith("192.168.2.") })
+    assertEquals(253, plan.own.count { it.startsWith("192.168.1.") })
+    assertEquals(0, plan.own.count { it.startsWith("192.168.42.") || it.startsWith("172.16.0.") })
+  }
+
+  @Test
   fun chooseInterfacesFindsNothingToSearchWhenOnlyMobileDataIsUp() {
     assertEquals(
       emptyList<LanInterface>(),
-      LanScanPlan.chooseInterfaces(listOf(lan("rmnet_data0", "10.64.12.7", 30, LanLinkKind.OTHER))),
+      LanScanPlan.chooseInterfaces(listOf(lan("rmnet_data0", "10.64.12.7", 30, LanLinkKind.EXCLUDED))),
     )
   }
 

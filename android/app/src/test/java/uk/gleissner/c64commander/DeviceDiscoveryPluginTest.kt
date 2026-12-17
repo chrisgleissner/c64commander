@@ -768,7 +768,11 @@ class DeviceDiscoveryPluginTest {
   @Test
   fun theRetriesOfTheFirstTierRunBeforeTheFirstAttemptsOfTheNextTier() {
     val attempts = mutableListOf<String>()
-    scriptProbes(attempts) { host, attempt -> if (host == "192.0.2.1" && attempt == 1) throw SocketTimeoutException("t") }
+    // The second address answers slowly so the retry of the first is queued before the worker is free again.
+    scriptProbes(attempts) { host, attempt ->
+      if (host == "192.0.2.1" && attempt == 1) throw SocketTimeoutException("t")
+      if (host == "192.0.2.2") Thread.sleep(250)
+    }
 
     plugin.runProbes(
       listOf(
@@ -946,8 +950,8 @@ class DeviceDiscoveryPluginTest {
   fun lanSearchSkipsMobileDataAndTheVpnTunnelAndSearchesTheWifiBehindTheVpn() {
     plugin.lanInterfaceReader = {
       listOf(
-        lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.OTHER),
-        lanInterface("tun0", "10.8.0.2", 24, LanLinkKind.OTHER),
+        lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.EXCLUDED),
+        lanInterface("tun0", "10.8.0.2", 24, LanLinkKind.EXCLUDED),
         lanInterface("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
       )
     }
@@ -960,9 +964,36 @@ class DeviceDiscoveryPluginTest {
 
   @Test
   fun lanSearchOfAPhoneOnMobileDataOnlySearchesNothing() {
-    plugin.lanInterfaceReader = { listOf(lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.OTHER)) }
+    plugin.lanInterfaceReader = { listOf(lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.EXCLUDED)) }
 
     assertTrue(plugin.lanHostEnumerator().own.isEmpty())
+  }
+
+  @Test
+  fun lanSearchStillSearchesAPhoneWhoseOnlyNetworkAndroidListsNoTransportFor() {
+    plugin.lanInterfaceReader = { listOf(lanInterface("rndis0", "192.168.42.129", 24, LanLinkKind.UNKNOWN)) }
+
+    val hosts = plugin.lanHostEnumerator().own
+
+    assertEquals(253, hosts.size)
+    assertTrue(hosts.all { it.startsWith("192.168.42.") })
+  }
+
+  @Test
+  fun lanSearchOfWifiPlusAnExtraInterfaceListsTheWifiBlockFirstAndNoMoreThanTwoBlocks() {
+    plugin.lanInterfaceReader = {
+      listOf(
+        lanInterface("br0", "172.16.0.2", 24, LanLinkKind.UNKNOWN),
+        lanInterface("wlan0", "192.168.1.20", 24, LanLinkKind.WIFI),
+        lanInterface("eth0", "192.168.2.20", 24, LanLinkKind.ETHERNET),
+      )
+    }
+
+    val hosts = plugin.lanHostEnumerator().own
+
+    assertEquals(506, hosts.size)
+    assertEquals("192.168.2.1", hosts.first())
+    assertEquals(0, hosts.count { it.startsWith("172.16.0.") })
   }
 
   @Test
