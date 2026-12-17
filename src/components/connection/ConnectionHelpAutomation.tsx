@@ -11,7 +11,7 @@ import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { ConnectionCriticalGuardDialog } from "@/components/config/ConnectionCriticalGuardDialog";
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { useConnectionState } from "@/hooks/useConnectionState";
-import { useSetupWatch } from "@/hooks/useSetupWatch";
+import { useFirstSetupWatch, useSetupWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { toast } from "@/hooks/use-toast";
 import { SETUP_FOUND } from "@/lib/connection/connectionHelpActionMessages";
@@ -81,12 +81,15 @@ export function ConnectionHelpAutomation() {
   }, [sidPlayer, situation, uniqueId, welcomeActive]);
 
   // The welcome runs its own watch while its connect screen is open.
-  const watching = useSetupWatch(
+  const watchedSituation =
     sidPlayer || welcomeActive || connection.state === "REAL_CONNECTED" || connection.state === "DEMO_ACTIVE"
       ? null
-      : situation,
-    connectionHelp.facts.attemptedHost ?? null,
-  );
+      : situation;
+  const neverConnected = hasNeverConnectedDevice();
+  const watchedHost = connectionHelp.facts.attemptedHost ?? null;
+  const setupCardWatching = useSetupWatch(neverConnected ? null : watchedSituation, watchedHost);
+  const firstSetupWatching = useFirstSetupWatch(neverConnected ? watchedSituation : null, watchedHost);
+  const watching = setupCardWatching || firstSetupWatching;
   useEffect(() => recordSetupWatching(watching), [watching]);
 
   const watch = useRef<{ running: boolean; endedAt: number | null }>({ running: false, endedAt: null });

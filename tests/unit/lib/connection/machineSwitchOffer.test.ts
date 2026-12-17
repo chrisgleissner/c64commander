@@ -1,0 +1,155 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const snapshot = vi.hoisted(() => ({
+  value: { devices: [] as Array<Record<string, unknown>>, verifiedByDeviceId: {} },
+}));
+vi.mock("@/lib/savedDevices/store", () => ({ getSavedDevicesSnapshot: () => snapshot.value }));
+vi.mock("@/lib/logging", () => ({
+  addLog: vi.fn(),
+  buildErrorLogDetails: (error: Error) => ({ error: error.message }),
+}));
+
+import {
+  clearMachineSwitchOffer,
+  compareMachines,
+  declineMachineSwitchOffer,
+  dropPendingMachineSwitchOffer,
+  getMachineSwitchOffer,
+  pickFallbackDevice,
+  publishPendingMachineSwitchOffer,
+  resetMachineSwitchOfferForTests,
+  subscribeMachineSwitchOffer,
+} from "@/lib/connection/machineSwitchOffer";
+
+const entry = (id: string, uniqueId: string | null, hostname: string | null = null) => ({
+  device: { id },
+  identity: { uniqueId, hostname },
+});
+
+describe("compareMachines", () => {
+  it("names the same machine only when unique id and hostname both match", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "a1", hostname: "Desk" })).toBe("same");
+  });
+
+  it("names a different machine when both unique ids are known and unequal", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "B2", hostname: "attic" })).toBe(
+      "different",
+    );
+  });
+
+  it.each([
+    ["the selected device has no unique id", { uniqueId: null }, { uniqueId: "B2", hostname: "attic" }],
+    ["the answering device has no unique id", { uniqueId: "A1", hostname: "desk" }, { uniqueId: null }],
+    ["neither has a unique id", {}, {}],
+    [
+      "the ids are equal but the hostnames differ",
+      { uniqueId: "A1", hostname: "desk" },
+      { uniqueId: "A1", hostname: "attic" },
+    ],
+  ])("cannot tell when %s", (_name, selected, answered) => {
+    expect(compareMachines(selected, answered)).toBe("unknown");
+  });
+});
+
+describe("pickFallbackDevice", () => {
+  beforeEach(() => {
+    resetMachineSwitchOfferForTests();
+    snapshot.value = {
+      devices: [{ id: "selected", lastKnownUniqueId: "DESK01", lastKnownHostname: "desk" }],
+      verifiedByDeviceId: {},
+    };
+  });
+
+  it("takes the selected machine's other address before anything else", () => {
+    const sameMachine = entry("other-address", "DESK01", "desk");
+
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), sameMachine])).toBe(sameMachine);
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("takes a device of unknown identity as before, without asking", () => {
+    const unknown = entry("legacy", null);
+
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), unknown])).toBe(unknown);
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("takes any answering device when the selected one has no recorded identity", () => {
+    snapshot.value = { devices: [{ id: "selected" }], verifiedByDeviceId: {} };
+    const attic = entry("attic", "ATTIC1", "attic");
+
+    expect(pickFallbackDevice("selected", [attic])).toBe(attic);
+  });
+
+  it("holds back a device known to be different and publishes nothing until asked to", () => {
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
+    expect(getMachineSwitchOffer()).toBeNull();
+
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("forgets a held offer when asked, so an old sweep cannot be published later", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    dropPendingMachineSwitchOffer();
+
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
+  it("does not offer that machine again once the user declined it, for the rest of the session", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    declineMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [entry("attic-other-address", "attic1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("still offers another different machine after one was declined", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    declineMachineSwitchOffer();
+
+    pickFallbackDevice("selected", [entry("cellar", "CELLAR1", "cellar")]);
+
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+  });
+
+  it("withdraws a published offer when a sweep no longer finds a different machine answering", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [])).toBeNull();
+
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
+  it("announces an offer once to a listener, not again for the same device", () => {
+    const listener = vi.fn();
+    subscribeMachineSwitchOffer(listener);
+
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    clearMachineSwitchOffer();
+
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes an answering device as before when none is selected", () => {
+    const attic = entry("attic", "ATTIC1", "attic");
+
+    expect(pickFallbackDevice(null, [attic])).toBe(attic);
+  });
+});

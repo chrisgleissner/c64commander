@@ -167,6 +167,16 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import {
+  declineMachineSwitchOffer,
+  getMachineSwitchOffer,
+  offerMachineSwitch,
+  resetMachineSwitchOfferForTests,
+  subscribeMachineSwitchOffer,
+} from "@/lib/connection/machineSwitchOffer";
+
+const machineSwitchOfferFor = (deviceId: string) =>
+  offerMachineSwitch({ deviceId, fromDeviceId: "selected", uniqueId: "attic1" });
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -216,6 +226,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetMachineSwitchOfferForTests();
   // Dispose the dangling startup window/probe timers set up by discoverConnection.
   vi.clearAllTimers();
   vi.useRealTimers();
@@ -320,6 +331,126 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(prepareForDeviceRetargetMock).toHaveBeenCalledWith("selected", "attic", { sameDevice: false });
   });
 
+  describe("a saved device that is a different C64", () => {
+    const desk = {
+      id: "selected",
+      host: "198.51.100.20",
+      httpPort: 80,
+      hasPassword: false,
+      lastKnownUniqueId: "DESK01",
+      lastKnownHostname: "ultimate-desk",
+    };
+    const attic = { id: "attic", host: "203.0.113.40", httpPort: 80, hasPassword: false };
+    const atticAnswer = { product: "Ultimate-64", hostname: "ultimate-attic", unique_id: "ATTIC1" };
+
+    it("searches the network first, and asks only when the search did not find the selected device", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(1);
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(prepareForDeviceRetargetMock).not.toHaveBeenCalled();
+      expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("follows the selected device to its new address and drops the offer when the search finds it", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ host: "198.51.100.77" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockResolvedValueOnce(true);
+      machineSwitchOfferFor("attic");
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
+    it("searches on every sweep while the offer is pending, without announcing it twice", async () => {
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      const announced = vi.fn();
+      const stop = subscribeMachineSwitchOffer(announced);
+
+      for (let sweep = 0; sweep < 3; sweep += 1) {
+        getInfoMock.mockResolvedValueOnce(atticAnswer);
+        await discoverConnection("startup");
+        await flushAsync();
+      }
+      stop();
+
+      expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(3);
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(announced).toHaveBeenCalledTimes(1);
+    });
+
+    it("withdraws the offer when a later sweep no longer finds the other device answering", async () => {
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      await discoverConnection("startup");
+      await flushAsync();
+      expect(getMachineSwitchOffer()).not.toBeNull();
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+
+    it("does not offer the same machine again after it was declined, and goes on to search the network", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      await discoverConnection("startup");
+      await flushAsync();
+      declineMachineSwitchOffer();
+      startDeviceDiscoveryMock.mockClear();
+
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(startDeviceDiscoveryMock).toHaveBeenCalled();
+    });
+
+    it("still switches when the answering device reports no unique id, as before", async () => {
+      getInfoMock.mockResolvedValueOnce(HEALTHY).mockResolvedValueOnce(HEALTHY);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+
+    it("still switches when the selected device has no recorded unique id, as before", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(
+        snapshotWith([{ ...desk, lastKnownUniqueId: null, lastKnownHostname: null }, attic]),
+      );
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+  });
+
   // HARD27-010: before this, the fallback never stopped or restarted the mirror, so Live View
   // stayed bound to the old device's expected source. It showed "The video stream stopped
   // arriving." — or, if the old device came back, kept rendering its picture while the app
@@ -418,7 +549,7 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       host: "u64",
       httpPort: 80,
       hasPassword: false,
-      lastKnownUniqueId: "uidA",
+      lastKnownUniqueId: null,
       lastKnownProduct: "c64u",
       ftpPort: 21,
       telnetPort: 23,

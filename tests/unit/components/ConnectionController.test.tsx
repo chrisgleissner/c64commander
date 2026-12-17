@@ -2,6 +2,8 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
+import { NETWORK_TYPE_QUIET_MS } from "@/lib/connection/networkTypeRecovery";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import { ConnectionController } from "@/components/ConnectionController";
 
 const connectionState = {
@@ -109,6 +111,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
 
 describe("ConnectionController", () => {
   beforeEach(() => {
+    resetNetworkStatusWatchForTests();
     connectionState.value = "UNKNOWN";
     connectionState.lastProbeAtMs = null;
     connectionState.lastProbeSucceededAtMs = null;
@@ -844,6 +847,26 @@ describe("ConnectionController", () => {
       expect(gapsMs[0]).toBeGreaterThanOrEqual(5 * 60_000);
       gapsMs.slice(1).forEach((gap, index) => expect(gap).toBeGreaterThanOrEqual(gapsMs[index]!));
       expect(gapsMs.every((gap) => gap <= 31 * 60_000)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the offline sweeps over when the phone switches from mobile data to Wi-Fi", async () => {
+    vi.useFakeTimers();
+    try {
+      connectionState.value = "OFFLINE_NO_DEMO";
+      recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+      renderWithSweepStateChanges();
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      const resumeCalls = () => discoverConnectionMock.mock.calls.filter(([trigger]) => trigger === "resume").length;
+      expect(resumeCalls()).toBe(1);
+
+      recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(2);
+      await vi.advanceTimersByTimeAsync(3.5 * 60_000);
+      expect(resumeCalls()).toBe(3);
     } finally {
       vi.useRealTimers();
     }

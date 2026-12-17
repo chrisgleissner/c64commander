@@ -58,6 +58,39 @@ describe("createDemoModeSearch", () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it("searches at once when asked to, then restarts the gaps from the shortest", async () => {
+    const demo = create();
+    demo.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(2);
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(search).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not start a second search while one is running", async () => {
+    let finish: (found: DeviceDiscoveryCandidate[]) => void = () => undefined;
+    search.mockImplementationOnce(() => new Promise<DeviceDiscoveryCandidate[]>((resolve) => (finish = resolve)));
+    const demo = create();
+    demo.enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    demo.searchNow();
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    finish([]);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
   it("makes no search before 30 s and one at 30 s", async () => {
     create().enter();
 

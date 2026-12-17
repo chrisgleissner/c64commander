@@ -94,6 +94,7 @@ import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/
 import { isNativePlatform } from "@/lib/native/platform";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
+import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
@@ -703,6 +704,7 @@ const transitionToRealConnected = async (
   probedDeviceInfo: DeviceInfo | null = null,
 ) => {
   if (isSidPlayerActive()) return;
+  machineSwitch.clearMachineSwitchOffer();
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
   const leavingDemoMode = snapshot.state === "DEMO_ACTIVE";
   clearPinnedDemoMode();
@@ -782,9 +784,7 @@ const tryReachableSavedDeviceFallback = async (
 
   if (!isCurrentRun()) return false;
   const answered = probes.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  // The selected device's other address, when saved, is the same machine and wins over another device.
-  const isSameMachine = (entry: (typeof answered)[number]) => savedEntryIsMachine(selectedId, entry.identity);
-  const reachable = answered.find(isSameMachine) ?? answered[0];
+  const reachable = machineSwitch.pickFallbackDevice(selectedId, answered);
   if (!reachable) return false;
 
   addLog("info", "Startup found a reachable configured device; connecting without discovery", {
@@ -794,7 +794,7 @@ const tryReachableSavedDeviceFallback = async (
   // HARD19-012/HARD27-010: this fallback is a second device-switch path, so it runs the canonical
   // switch's cross-device hygiene BEFORE re-selecting, while the runtime API still targets the old
   // device; otherwise device A's paused state, health verdict and watchdogs leaked onto device B.
-  const sameDevice = isSameMachine(reachable);
+  const sameDevice = savedEntryIsMachine(selectedId, reachable.identity);
   const mirrorState = await prepareForDeviceRetarget(selectedId, reachable.device.id, { sameDevice });
   if (!isCurrentRun()) return false;
   // HARD16-001: select the reachable device BEFORE verifying (as executeSavedDeviceSwitch does):
@@ -829,6 +829,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   if (!shouldAttemptAutomaticDeviceDiscovery(trigger)) return false;
 
   // Prefer connecting to an already-configured reachable device over scanning the LAN.
+  machineSwitch.dropPendingMachineSwitchOffer();
   if (await tryReachableSavedDeviceFallback(trigger, isCurrentRun)) return true;
   if (!isCurrentRun()) return false;
 
@@ -852,7 +853,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
       scannedHosts: result.scannedHosts,
       unsupported: result.unsupported,
     });
-    return false;
+    return machineSwitch.publishPendingMachineSwitchOffer() && transitionToOfflineNoDemo(trigger).then(() => true);
   }
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");

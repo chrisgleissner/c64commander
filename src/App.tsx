@@ -26,6 +26,7 @@ import { AvMirrorGovernorDriver } from "@/components/streams/AvMirrorGovernorDri
 import { LocalSidModelDriver } from "@/components/playback/LocalSidModelDriver";
 import { LazyDemoModeInterstitial } from "@/components/lazyDemoModeInterstitial";
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
+import { LazyMachineSwitchOffer } from "@/components/connection/LazyMachineSwitchOffer";
 import { LazyConnectionHelpHost } from "@/components/connection/lazyConnectionHelp";
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
 import { RefreshControlProvider } from "@/hooks/useRefreshControl";
@@ -376,6 +377,7 @@ const AppRoutes = () => {
             <ConnectionController />
             <LazyDemoModeInterstitial />
             <DeviceDiscoveryInterstitial />
+            <LazyMachineSwitchOffer />
             <LazyConnectionHelpHost />
             <DeviceAuthChallengeDialog />
             <LightingStudioDialogHost />
