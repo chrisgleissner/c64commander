@@ -41,8 +41,10 @@ const getWakeLockApi = (): WakeLockApiLike | null => {
  * Re-acquiring on `visibilitychange` is required, not defensive: the platform revokes the sentinel
  * whenever the document is hidden and never returns it, so without this the screen stays awake on
  * the first visit to Live View and sleeps on every one after it.
+ *
+ * `maxHoldMs` bounds a hold whose end nobody may ever signal: after it, the lock is released and not taken again.
  */
-export const useScreenWakeLock = (active: boolean): void => {
+export const useScreenWakeLock = (active: boolean, maxHoldMs?: number): void => {
   useEffect(() => {
     if (!active) return;
     const api = getWakeLockApi();
@@ -102,14 +104,20 @@ export const useScreenWakeLock = (active: boolean): void => {
       void acquire();
     };
 
-    void acquire();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
+    const stop = () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       const held = sentinel;
       sentinel = null;
       if (held) void release(held, "on cleanup");
     };
-  }, [active]);
+
+    void acquire();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const expiry = maxHoldMs === undefined ? null : globalThis.setTimeout(stop, maxHoldMs);
+    return () => {
+      if (expiry !== null) globalThis.clearTimeout(expiry);
+      stop();
+    };
+  }, [active, maxHoldMs]);
 };

@@ -19,6 +19,7 @@ import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useConnectionProbeState } from "@/hooks/useConnectionState";
+import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
@@ -68,6 +69,7 @@ import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
 const identityOf = (info: { unique_id?: string; hostname?: string; product?: string } | null | undefined) =>
   info ? `${info.unique_id ?? ""}|${info.hostname ?? ""}|${info.product ?? ""}` : null;
 
+export const CONNECT_STEP_SCREEN_AWAKE_MAX_MS = 10 * 60 * 1000;
 const PLAY_PATH = "/play";
 const HOME_PATH = "/";
 
@@ -123,6 +125,7 @@ export default function WelcomeFlow() {
   const choosingDevice = shown === "connect" && !sidPlayerGate && devices.length > 0;
   const configuredHost = getConfiguredHost();
   useWelcomeConnectWatch(shown === "connect" && !sidPlayerGate && !choosingDevice, configuredHost);
+  useScreenWakeLock(shown === "connect" && !sidPlayerGate, CONNECT_STEP_SCREEN_AWAKE_MAX_MS);
 
   const goToConnect = useCallback(() => {
     recordWelcomeChoice("c64");

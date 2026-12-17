@@ -40,12 +40,22 @@ const mocks = vi.hoisted(() => ({
   card: vi.fn(),
   situation: "c64-not-answering",
   appMode: "full" as "full" | "sid-player",
+  autoPending: false,
+  sole: null as unknown,
+  autoConnect: vi.fn(),
+  wakeLock: vi.fn(),
 }));
 
 vi.mock("@/lib/appMode/appModeStore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/appMode/appModeStore")>()),
   useAppMode: () => mocks.appMode,
 }));
+vi.mock("@/hooks/useScreenWakeLock", () => ({
+  useScreenWakeLock: (active: boolean, maxHoldMs?: number) => mocks.wakeLock(active, maxHoldMs),
+}));
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => mocks.autoPending }));
+vi.mock("@/hooks/useAutoConnect", () => ({ useAutoConnect: () => mocks.autoConnect }));
+vi.mock("@/lib/connection/autoConnectSingle", () => ({ soleCandidateToAutoConnect: () => mocks.sole }));
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
@@ -119,6 +129,10 @@ describe("WelcomeFlow", () => {
     mocks.check.message = null;
     mocks.situation = "c64-not-answering";
     mocks.appMode = "full";
+    mocks.autoPending = false;
+    mocks.sole = null;
+    mocks.autoConnect.mockReset();
+    mocks.wakeLock.mockReset();
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -774,6 +788,31 @@ describe("WelcomeFlow", () => {
       next();
 
       expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
+    });
+
+    describe("keeping the screen on", () => {
+      const lastWake = () => mocks.wakeLock.mock.lastCall;
+
+      it("holds the screen awake, for at most ten minutes, while the connect step waits for a C64", () => {
+        renderFlow();
+
+        expect(lastWake()).toEqual([true, 10 * 60 * 1000]);
+      });
+
+      it("lets the screen sleep again when a C64 has connected", () => {
+        const view = renderFlow();
+        mocks.connection = CONNECTED;
+        rerender(view);
+
+        expect(lastWake()?.[0]).toBe(false);
+      });
+
+      it("does not hold the screen while SID Player is on", () => {
+        mocks.appMode = "sid-player";
+        renderFlow();
+
+        expect(mocks.wakeLock.mock.calls.every(([active]) => active === false)).toBe(true);
+      });
     });
 
     describe("while SID Player is on", () => {

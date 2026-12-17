@@ -46,6 +46,7 @@ let savedDevices: {
   devices: Array<{ id: string; host?: string; hasPassword: boolean; lastSuccessfulConnectionAt?: string | null }>;
 };
 
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => false }));
 vi.mock("@/hooks/useDeviceDiscovery", () => ({
   useDeviceDiscovery: () => discoveryState,
 }));
