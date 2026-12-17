@@ -112,11 +112,19 @@ describe("networkStatusWatch phone network transport", () => {
       expect(changes).toEqual([{ from: "wifi", to: "cellular", wasOnline: true, isOnline: true }]);
     });
 
-    it("does not report the first status or a repeat of the same type", () => {
+    it("reports the first known type as a change from unknown, so a card that read unknown learns the type", () => {
       const changes = watch();
 
-      record("wifi");
-      record("wifi");
+      record("cellular");
+      record("cellular");
+
+      expect(changes).toEqual([{ from: "unknown", to: "cellular", wasOnline: true, isOnline: true }]);
+    });
+
+    it("does not report a first status whose type is unknown", () => {
+      const changes = watch();
+
+      record("unknown");
 
       expect(changes).toEqual([]);
     });

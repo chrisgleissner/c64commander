@@ -43,4 +43,13 @@ describe("useConnectionHelp network type", () => {
     report("unknown");
     expect(result.current.diagnosis.id).toBe("c64-not-answering");
   });
+
+  it("learns the first network type that is recorded after it was rendered with none", () => {
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.diagnosis.id).toBe("c64-not-answering");
+
+    report("cellular");
+
+    expect(result.current.diagnosis.id).toBe("phone-off-network");
+  });
 });

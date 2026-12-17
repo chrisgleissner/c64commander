@@ -64,7 +64,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     onlineSinceMs = nowOffline ? null : Date.now();
     listeners.forEach((listener) => listener(edge));
   }
-  if (known && transport !== previousTransport) {
+  if (transport !== previousTransport) {
     const change = { from: previousTransport, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
     transportListeners.forEach((listener) => listener(change));
   }

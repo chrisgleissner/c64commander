@@ -202,13 +202,13 @@ test.describe("what an installation shows when its C64 does not answer", () => {
 
   test("F3: fresh install on mobile data, connecting a C64 was chosen", async ({ page }) => {
     await launch(page, { firstLaunch: true, transport: "cellular" });
+    await page.route(`${server.baseUrl}/**`, (route) => route.abort("timedout"));
     await page.getByTestId("welcome-next").click();
     await page.getByTestId("welcome-choice-c64").click();
     await expectScreen(page, "wizard: connect");
-    // The card does not follow the network type yet (§4.5), so it misses that the phone is not on Wi-Fi.
     await expect(page.getByTestId("welcome-connection-help-card")).toHaveAttribute(
       "data-situation",
-      "c64-not-answering",
+      "phone-off-network",
     );
   });
 
