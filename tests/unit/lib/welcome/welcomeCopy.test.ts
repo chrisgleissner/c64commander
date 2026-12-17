@@ -58,6 +58,9 @@ describe.each(["c64commander", "c64u-remote"])("welcome copy in the %s edition",
       copy.footer.back,
       copy.footer.next,
       copy.connect.retry,
+      copy.connect.network.cable,
+      copy.connect.network.wifi,
+      copy.connect.network.unsure,
     ];
     for (const title of titles) {
       const words = title.split(" ").slice(1);

@@ -38,6 +38,12 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       addressConnect: "Connect",
       addressInvalid: "That name or address does not look right.",
       retry: "Try again",
+      network: {
+        question: "Is your C64 connected to your home network?",
+        cable: "With a cable",
+        wifi: "With Wi-Fi",
+        unsure: "I'm not sure",
+      },
     },
     another: {
       title: "Connect another C64",

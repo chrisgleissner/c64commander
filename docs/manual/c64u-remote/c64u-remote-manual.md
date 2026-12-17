@@ -65,6 +65,8 @@ Open C64U Remote and choose **Next** in the welcome guide. It scans the local ne
 
 If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.
 
+When nothing is found, the guide first asks **Is your C64 connected to your home network?** Choose **With a cable**, **With Wi-Fi** or **I'm not sure**, and the steps for that answer appear. A cable is the simplest choice, and Live View needs one. The guide keeps checking while you follow them and keeps your answer.
+
 The guide keeps checking while this step is open and moves on when your C64 answers. **Try again** remains available in the footer to check now; choose **Enter address** to enter the name or address from your C64's network settings.
 
 Enter a hostname such as `c64u` or use the address from the C64's network settings. If the device asks for a password, use its network password.

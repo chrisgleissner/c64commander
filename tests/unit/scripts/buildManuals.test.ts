@@ -39,6 +39,7 @@ describe("manual generator", () => {
       expect(firstConnection, id).toContain("**Connect your C64**");
       expect(firstConnection, id).toContain("**Connect another C64**");
       expect(firstConnection, id).toContain("also in Demo Mode");
+      expect(firstConnection, id).toContain("**Is your C64 connected to your home network?**");
     }
   });
 

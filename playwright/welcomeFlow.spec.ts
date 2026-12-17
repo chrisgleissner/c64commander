@@ -669,6 +669,93 @@ test.describe("first-run welcome", () => {
     });
   });
 
+  test("the connect step asks first whether the C64 is on the home network and keeps the answer while it checks", async ({
+    page,
+  }) => {
+    await startFirstLaunch(page, server);
+    await openChoices(page);
+    await page.getByTestId("welcome-choice-c64").click();
+
+    const question = page.getByTestId("welcome-network-question");
+    await expect(question).toContainText("Is your C64 connected to your home network?", { timeout: 15_000 });
+    await expect(page.getByTestId("welcome-connection-help-card")).toBeVisible();
+    const order = await overlay(page).evaluate((root) => {
+      const position = (testId: string) =>
+        [...root.querySelectorAll("*")].indexOf(root.querySelector(`[data-testid="${testId}"]`)!);
+      return [
+        position("welcome-connect-watching"),
+        position("welcome-network-question"),
+        position("welcome-connection-help-card"),
+      ];
+    });
+    expect(order, "the question comes before the remote control steps").toEqual([...order].sort((a, b) => a - b));
+    await expect(page.getByTestId("welcome-network-steps")).toHaveCount(0);
+
+    for (const [answer, expected] of [
+      ["cable", "WIRED NETWORK SETUP"],
+      ["wifi", "WI-FI NETWORK SETUP"],
+      ["unsure", "A cable is the simplest way to connect"],
+    ] as const) {
+      await page.getByTestId(`welcome-network-${answer}`).click();
+      await expect(page.getByTestId(`welcome-network-${answer}`)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("welcome-network-steps")).toContainText(expected);
+      await expectTypeScale(page, `network ${answer}`);
+      await expectTargetsAtLeast44(page, `network ${answer}`);
+      const smallest = await page
+        .getByTestId("welcome-network-steps")
+        .evaluate((root) =>
+          Math.min(...[...root.querySelectorAll("li, p")].map((el) => parseFloat(getComputedStyle(el).fontSize))),
+        );
+      expect(smallest, `network ${answer}: step text size`).toBeGreaterThanOrEqual(16);
+    }
+
+    await page.getByTestId("welcome-network-wifi").click();
+    await page.waitForTimeout(4_000);
+    await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    await expect(page.getByTestId("welcome-connect-watching")).toBeVisible();
+    await expect(page.getByTestId("welcome-network-wifi")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("welcome-network-steps")).toContainText("Select AP from list");
+  });
+
+  test("the home network question works with the keypad alone on the compact screen", async ({ page }) => {
+    await enableKeypad(page);
+    await startFirstLaunch(page, server);
+    await page.setViewportSize({ width: COMPACT.width, height: COMPACT.height });
+    await openChoices(page);
+    await page.getByTestId("welcome-choice-c64").click();
+    await expect(page.getByTestId("welcome-network-question")).toBeVisible({ timeout: 15_000 });
+
+    const selectedTestId = () =>
+      page.evaluate((attribute) => {
+        const element = document.querySelector<HTMLElement>(`[${attribute}="true"]`);
+        return element ? { testId: element.dataset.testid ?? "", text: element.textContent ?? "" } : null;
+      }, KEY_SELECTED_ATTRIBUTE);
+    for (let press = 0; press < 12; press += 1) {
+      if ((await selectedTestId())?.testId === "welcome-network-cable") break;
+      await page.keyboard.press("ArrowDown");
+    }
+    expect((await selectedTestId())?.testId).toBe("welcome-network-cable");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("welcome-network-steps")).toContainText("WIRED NETWORK SETUP");
+
+    const scrollBox = (await page.getByTestId("welcome-scroll").boundingBox())!;
+    const read: string[] = [];
+    for (let press = 0; press < 8; press += 1) {
+      await page.keyboard.press("ArrowDown");
+      const current = await selectedTestId();
+      if (current?.testId === "welcome-network-step") {
+        read.push(current.text);
+        const box = (await page.locator(`[${KEY_SELECTED_ATTRIBUTE}="true"]`).boundingBox())!;
+        expect(box.y, "the step being read starts inside the panel").toBeGreaterThanOrEqual(scrollBox.y - 1);
+        expect(box.y + box.height, "the step being read ends inside the panel").toBeLessThanOrEqual(
+          scrollBox.y + scrollBox.height + 1,
+        );
+      }
+    }
+    expect(read.length, "the ring stops on every step").toBe(3);
+    expect(read.at(-1)).toContain("Link Up");
+  });
+
   test("works with the keypad alone, from the greeting to the tour", async ({ page }) => {
     await enableKeypad(page);
     await startFirstLaunch(page, server);

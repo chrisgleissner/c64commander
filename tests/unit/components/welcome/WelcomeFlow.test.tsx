@@ -149,6 +149,56 @@ describe("WelcomeFlow", () => {
     );
   });
 
+  it("asks first whether the C64 is on the home network, and shows no steps until one answer is chosen", () => {
+    toChoices();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+
+    const question = screen.getByTestId("welcome-network-question");
+    expect(question).toHaveTextContent("Is your C64 connected to your home network?");
+    expect(
+      ["cable", "wifi", "unsure"].map((answer) => screen.getByTestId(`welcome-network-${answer}`).textContent),
+    ).toEqual(["With a cable", "With Wi-Fi", "I'm not sure"]);
+    expect(screen.queryByTestId("welcome-network-steps")).toBeNull();
+    const card = screen.getByTestId("welcome-card");
+    expect(question.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the steps of the chosen answer and keeps it while the check runs and a C64 comes and goes", () => {
+    const view = render(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+    next();
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    fireEvent.click(screen.getByTestId("welcome-network-wifi"));
+    expect(screen.getByTestId("welcome-network-wifi")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("welcome-network-steps")).toHaveTextContent("WI-FI NETWORK SETUP");
+
+    const rerender = () =>
+      view.rerender(
+        <MemoryRouter>
+          <WelcomeFlow />
+        </MemoryRouter>,
+      );
+    mocks.check.phase = "checking";
+    mocks.found = {
+      devices: [{ id: "a", title: "C64 Ultimate", address: "192.0.2.9", requiresPassword: false } as unknown as never],
+      searching: false,
+    };
+    rerender();
+    expect(screen.queryByTestId("welcome-network-question")).toBeNull();
+
+    mocks.found = { devices: [], searching: false };
+    rerender();
+    expect(screen.getByTestId("welcome-network-wifi")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("welcome-network-steps")).toHaveTextContent("WI-FI NETWORK SETUP");
+    expect(screen.getByTestId("welcome-connect-watching")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("welcome-network-unsure"));
+    expect(screen.getByTestId("welcome-network-steps")).toHaveTextContent("A cable is the simplest way");
+  });
+
   it("does not watch before the connect step", () => {
     toChoices();
     expect(mocks.watch).toHaveBeenLastCalledWith(false, "c64u");

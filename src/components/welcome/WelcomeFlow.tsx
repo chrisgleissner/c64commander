@@ -32,6 +32,7 @@ import {
   leaveWelcome,
   undoChoice,
 } from "@/lib/welcome/welcomeActions";
+import type { HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
 import {
   deviceNameOf,
@@ -73,6 +74,7 @@ export default function WelcomeFlow() {
   const [step, setStep] = useState<WelcomeStep>(() => firstStepOf(mode));
   const [selected, setSelected] = useState<WelcomeChoice | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
+  const [networkAnswer, setNetworkAnswer] = useState<HomeNetworkAnswer | null>(null);
   const [searchingForAnother, setSearchingForAnother] = useState(false);
   const identityWhenSearchStarted = useRef<string | null>(null);
   const applying = useRef(false);
@@ -322,6 +324,9 @@ export default function WelcomeFlow() {
       {shown === "connect" ? (
         <WelcomeConnectStep
           copy={copy.connect}
+          variantId={variant.appId}
+          networkAnswer={networkAnswer}
+          onNetworkAnswer={setNetworkAnswer}
           foundCopy={copy.choose.found}
           found={devices}
           busyDeviceId={busyCandidateId}

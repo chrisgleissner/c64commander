@@ -1744,6 +1744,15 @@ key do nothing, except that while the address form is open they close it. Connec
 shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
 leaves the tour record unchanged.
 
+While nothing was found, Connect your C64 starts with the question "Is your C64 connected to your
+home network?" (`welcome-network-question`): three buttons in one group, `welcome-network-cable`
+("With a cable"), `welcome-network-wifi` ("With Wi-Fi") and `welcome-network-unsure` ("I'm not sure"),
+each at least 44 px and `aria-pressed` for the chosen one. Choosing one shows its steps below
+(`welcome-network-steps`; each step `welcome-network-step` is a reading stop that the keypad ring
+stops on and scrolls into view, with no OK action), then the remote control steps of the help card. The
+answer is kept while the automatic check runs and when a found C64 hides the question and it
+returns. The question is absent while a found C64 is offered.
+
 Opened by hand (`openWelcome({ mode: "manual" })`), the overlay starts on Connect your C64
 (`data-welcome-step="connect"`) without a step counter. Its leaving button is **Close**
 (`welcome-skip`); Close, Escape and the left soft key close it and change nothing: not the
