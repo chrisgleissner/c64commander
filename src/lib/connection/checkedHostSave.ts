@@ -85,14 +85,35 @@ const identityOf = (answer: DeviceInfo) => ({
 
 const addressOf = (host: string, httpPort: number) => `${host.toLowerCase()}:${httpPort}`;
 
-const findOtherDeviceAt = (host: string, selectedId: string): SavedDevice | null => {
+const findDeviceAt = (host: string): SavedDevice | null => {
   const wanted = splitSavedDeviceHostAndHttpPort(host);
   return (
     getSavedDevicesSnapshot().devices.find(
-      (device) =>
-        device.id !== selectedId && addressOf(device.host, device.httpPort) === addressOf(wanted.host, wanted.httpPort),
+      (device) => addressOf(device.host, device.httpPort) === addressOf(wanted.host, wanted.httpPort),
     ) ?? null
   );
+};
+
+const findDeviceOfMachine = (answer: DeviceInfo): SavedDevice | null => {
+  const snapshot = getSavedDevicesSnapshot();
+  const machine = deviceInfoMachineIdentity(answer);
+  return (
+    snapshot.devices.find((device) => isSameMachine(machine, savedEntryMachineIdentity(snapshot, device.id))) ?? null
+  );
+};
+
+/** The saved entry that already stands for this machine, moved to the address it answered at. */
+const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | null => {
+  const atAddress = findDeviceAt(host);
+  const ofMachine = answer ? findDeviceOfMachine(answer) : null;
+  const known = ofMachine ?? atAddress;
+  if (!known) return null;
+  if (known === ofMachine && known !== atAddress && answer) {
+    const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
+    updateSavedDevice(known.id, { host: bareHost, httpPort });
+    updateSavedDevice(known.id, identityOf(answer));
+  }
+  return known.id;
 };
 
 const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
@@ -127,8 +148,10 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
 
 /**
  * Saves an address a C64 has already answered at, without asking it again. `answer` is what it reported, or
- * null when it only asked for a password. The selected device is updated in place unless `asNewDevice` is set
- * and the address is another machine; the address of an already saved device is reused, never saved twice.
+ * null when it only asked for a password. The selected device is updated in place, except when the address is
+ * another machine and `asNewDevice` is set: the selected device is left alone, and the machine is saved as
+ * its own entry (the one it already has, moved to this address, or a new one). The caller then switches to the
+ * returned `deviceId`.
  */
 export const saveAnsweredHost = (
   host: string,
@@ -145,8 +168,8 @@ export const saveAnsweredHost = (
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
 
   if (options.asNewDevice && !selectedIsAtHost && !sameMachineAsSelected && !isUntouchedBootstrapDefault(selected)) {
-    const existing = findOtherDeviceAt(host, selected.id);
-    return { status, host, deviceId: existing?.id ?? addAsNewDevice(host, answer), switchRequired: true };
+    const deviceId = reuseSavedDevice(host, answer) ?? addAsNewDevice(host, answer);
+    if (deviceId !== selected.id) return { status, host, deviceId, switchRequired: true };
   }
   saveOverSelected(selected, host, answer, options);
   return { status, host, deviceId: selected.id, switchRequired: false };

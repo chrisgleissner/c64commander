@@ -41,6 +41,7 @@ const failed = (restOutcome: ProbeInfoResult["restOutcome"], authRequired = fals
   restOutcome,
 });
 
+const SAME_MACHINE = { product: "C64 Ultimate", hostname: "c64u-aaaaaa", unique_id: "AAAAAA" };
 const OLD = { host: "192.0.2.10", product: "C64 Ultimate", hostname: "c64u-aaaaaa", unique_id: "AAAAAA" };
 const CONNECTED_AT = "2026-12-01T10:00:00.000Z";
 
@@ -142,9 +143,10 @@ describe("checking a typed address before saving it", () => {
     ]);
   });
 
-  it("saves the address in place when a C64 answers, and starts connecting", async () => {
+  it("saves the address in place when the same machine answers there, and starts connecting", async () => {
     const { save, store } = await load();
     const id = seedConnectedDevice(store);
+    mocks.probe.mockResolvedValue(answered(SAME_MACHINE));
 
     const outcome = await save.checkAndSaveHost(" 192.0.2.99 ", "192.0.2.10", { trigger: "manual" });
 
@@ -152,9 +154,10 @@ describe("checking a typed address before saving it", () => {
     expect(store.getSelectedSavedDevice()).toMatchObject({
       id,
       host: "192.0.2.99",
-      lastKnownHostname: "c64u-bbbbbb",
-      lastKnownUniqueId: "BBBBBB",
+      lastKnownHostname: "c64u-aaaaaa",
+      lastKnownUniqueId: "AAAAAA",
       lastKnownProduct: "C64U",
+      lastSuccessfulConnectionAt: CONNECTED_AT,
     });
     expect(mocks.discoverConnection).toHaveBeenCalledWith("manual");
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
@@ -179,6 +182,7 @@ describe("checking a typed address before saving it", () => {
   it("tells the Demo Mode offer to retry with the saved address", async () => {
     const { save, store } = await load();
     seedConnectedDevice(store);
+    mocks.probe.mockResolvedValue(answered(SAME_MACHINE));
 
     await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { dismissInterstitial: true, trigger: "settings" });
 
@@ -297,16 +301,70 @@ describe("checking a typed address before saving it", () => {
     });
   });
 
+  describe("a machine that is already saved under another address", () => {
+    const seedAttic = (store: Awaited<ReturnType<typeof load>>["store"]) => {
+      store.addSavedDevice({
+        id: "attic",
+        name: "Attic",
+        host: "192.0.2.55",
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+        hasPassword: true,
+      });
+      store.updateSavedDevice("attic", { lastSuccessfulConnectionAt: CONNECTED_AT });
+    };
+
+    it("moves that entry to the new address instead of adding a duplicate", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      seedAttic(store);
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: "attic", switchRequired: true });
+      expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
+      expect(store.getSavedDeviceById("attic")).toMatchObject({
+        host: "192.0.2.99",
+        hasPassword: true,
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+        lastSuccessfulConnectionAt: CONNECTED_AT,
+      });
+    });
+
+    it("prefers the entry of the same machine over a different entry that has the typed address", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      seedAttic(store);
+      store.addSavedDevice({
+        id: "squatter",
+        name: "Squatter",
+        host: "192.0.2.99",
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-cccccc",
+        lastKnownUniqueId: "CCCCCC",
+        hasPassword: false,
+      });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toMatchObject({ deviceId: "attic", switchRequired: true });
+    });
+  });
+
   describe("without asking again", () => {
     it("saves an address that already answered without probing it", async () => {
       const { save, store } = await load();
       const id = seedConnectedDevice(store);
 
-      const outcome = save.saveAnsweredHost(
-        "192.0.2.99:8080",
-        { product: "C64 Ultimate", hostname: "c64u-bbbbbb", unique_id: "BBBBBB" } as never,
-        { trigger: "settings" },
-      );
+      const outcome = save.saveAnsweredHost("192.0.2.99:8080", SAME_MACHINE as never, { trigger: "settings" });
 
       expect(outcome).toEqual({ status: "saved", host: "192.0.2.99:8080", deviceId: id, switchRequired: false });
       expect(store.getSavedDeviceById(id)).toMatchObject({ host: "192.0.2.99", httpPort: 8080 });
