@@ -8,7 +8,12 @@
 
 import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
 
-export type PhoneNetwork = "wifi" | "ethernet" | "cellular" | "vpn" | "none" | "unknown";
+/**
+ * "wifi-no-internet": the phone's Wi-Fi or Ethernet has no internet and the app uses it anyway.
+ * "wifi-unused": the same network is up, but the app's traffic still goes over mobile data.
+ */
+export type PhoneNetwork =
+  "wifi" | "ethernet" | "cellular" | "vpn" | "none" | "unknown" | "wifi-no-internet" | "wifi-unused";
 export type DeviceFamily = "c64u" | "u64" | "u2" | "unknown";
 export type ServiceProbe = "ok" | "refused" | "timeout" | "untested";
 export type RepairConsent = "accepted" | "declined" | "not-asked";
@@ -35,6 +40,7 @@ export type ConnectionFacts = {
 
 export const SITUATION_IDS = [
   "phone-off-network",
+  "wifi-not-used",
   "c64-forgot-settings",
   "c64-off-or-moved",
   "c64-remote-control-off",
@@ -67,6 +73,9 @@ const deviceAnswered = (facts: ConnectionFacts) =>
   facts.restOutcome !== undefined && DEVICE_ANSWERED.has(facts.restOutcome);
 
 const diagnoseUnreachable = (facts: ConnectionFacts): ConnectionDiagnosis | null => {
+  if (facts.phoneNetwork === "wifi-unused" && !deviceAnswered(facts)) {
+    return diagnosis("wifi-not-used", ["c64-not-answering"]);
+  }
   if (facts.phoneNetwork && PHONE_OFF_HOME_NETWORK.has(facts.phoneNetwork) && !deviceAnswered(facts)) {
     return diagnosis("phone-off-network", facts.phoneNetwork === "none" ? [] : ["c64-not-answering"]);
   }

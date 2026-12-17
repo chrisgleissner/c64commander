@@ -13,8 +13,8 @@ import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { recordProbeOutcome, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
-const report = (transport: "wifi" | "cellular" | "unknown") =>
-  act(() => recordNetworkStatus({ online: true, supported: true, transport }));
+const report = (transport: "wifi" | "cellular" | "unknown", wifiWithoutInternet = false) =>
+  act(() => recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet }));
 
 describe("useConnectionHelp network type", () => {
   beforeEach(() => {
@@ -42,5 +42,19 @@ describe("useConnectionHelp network type", () => {
 
     report("unknown");
     expect(result.current.diagnosis.id).toBe("c64-not-answering");
+  });
+
+  it("names a Wi-Fi without internet that the app does not use, and drops it when mobile data stops being used", () => {
+    report("cellular", true);
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.diagnosis.id).toBe("wifi-not-used");
+    expect(result.current.copy.title).toBe("The app is not using your Wi-Fi");
+
+    report("wifi", true);
+    expect(result.current.diagnosis.id).toBe("c64-not-answering");
+    expect(result.current.copy.notes[0]).toBe("Your Wi-Fi has no internet. That does not matter for your C64.");
+
+    report("wifi", false);
+    expect(result.current.copy.notes[0]).not.toContain("no internet");
   });
 });

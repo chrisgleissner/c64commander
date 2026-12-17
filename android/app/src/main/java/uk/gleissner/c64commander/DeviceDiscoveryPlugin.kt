@@ -153,13 +153,12 @@ class DeviceDiscoveryPlugin : Plugin() {
     private set
   internal var lastPublishedTransport: String? = null
     private set
+  private var lastPublished: NetworkStatusSnapshot? = null
   internal var onlineReader: () -> Boolean = { hasRoutableNetworkInterface() }
   internal var transportReader: () -> String = { readNetworkTransport() }
-  internal var networkStatusPublisher: (Boolean, String) -> Unit = { online, transport ->
-    notifyListeners(
-      NETWORK_STATUS_EVENT,
-      JSObject().put("supported", true).put("online", online).put("transport", transport),
-    )
+  internal var wifiWithoutInternetReader: () -> Boolean = { readWifiWithoutInternet() }
+  internal var networkStatusPublisher: (NetworkStatusSnapshot) -> Unit = { status ->
+    notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).also { status.writeTo(it) })
   }
 
   override fun load() {
@@ -189,6 +188,9 @@ class DeviceDiscoveryPlugin : Plugin() {
 
         override fun onLost(network: Network) = scheduleNetworkStatusCheck()
 
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+          scheduleNetworkStatusCheck()
+
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
           scheduleNetworkStatusCheck()
       }
@@ -212,12 +214,12 @@ class DeviceDiscoveryPlugin : Plugin() {
   }
 
   internal fun publishNetworkStatusIfChanged() {
-    val online = onlineReader()
-    val transport = transportReader()
-    if (online == lastPublishedOnline && transport == lastPublishedTransport) return
-    lastPublishedOnline = online
-    lastPublishedTransport = transport
-    networkStatusPublisher(online, transport)
+    val status = NetworkStatusSnapshot(onlineReader(), transportReader(), wifiWithoutInternetReader())
+    if (status == lastPublished) return
+    lastPublished = status
+    lastPublishedOnline = status.online
+    lastPublishedTransport = status.transport
+    networkStatusPublisher(status)
   }
 
   // Answered inline rather than on `executor`: that executor is serialised behind a
@@ -226,8 +228,8 @@ class DeviceDiscoveryPlugin : Plugin() {
   fun getNetworkStatus(call: PluginCall) {
     val payload = JSObject()
     payload.put("supported", true)
-    payload.put("online", hasRoutableNetworkInterface())
-    payload.put("transport", readNetworkTransport())
+    NetworkStatusSnapshot(hasRoutableNetworkInterface(), readNetworkTransport(), readWifiWithoutInternet())
+      .writeTo(payload)
     call.resolve(payload)
   }
 
@@ -269,6 +271,28 @@ class DeviceDiscoveryPlugin : Plugin() {
       )
       TRANSPORT_UNKNOWN
     }
+
+  // Reported false on failure: the flag only words a hint and chooses no route.
+  private fun readWifiWithoutInternet(): Boolean =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      manager != null && LocalNetworks.wifiWithoutInternet(LocalNetworks.readDefault(manager), LocalNetworks.readAll(manager))
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read whether the Wi-Fi has no internet; reporting that it has",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      false
+    }
+
+  internal data class NetworkStatusSnapshot(val online: Boolean, val transport: String, val wifiWithoutInternet: Boolean) {
+    fun writeTo(payload: JSObject) {
+      payload.put("online", online).put("transport", transport).put("wifiWithoutInternet", wifiWithoutInternet)
+    }
+  }
 
   internal data class NetworkTransportFlags(
     val vpn: Boolean,

@@ -13,11 +13,13 @@ vi.mock("@/lib/logging", () => ({ addLog }));
 
 import {
   getLastNetworkStatus,
+  getPhoneNetwork,
   getPhoneNetworkTransport,
   recordNetworkStatus,
   resetNetworkStatusWatchForTests,
   subscribeNetworkEdges,
   subscribeNetworkTransport,
+  subscribePhoneNetwork,
   type NetworkTransportChange,
 } from "@/lib/connection/networkStatusWatch";
 
@@ -37,7 +39,12 @@ describe("networkStatusWatch phone network transport", () => {
     recordNetworkStatus({ online: true, supported: true, transport: "ethernet" });
 
     expect(getPhoneNetworkTransport()).toBe("ethernet");
-    expect(getLastNetworkStatus()).toEqual({ online: true, supported: true, transport: "ethernet" });
+    expect(getLastNetworkStatus()).toEqual({
+      online: true,
+      supported: true,
+      transport: "ethernet",
+      wifiWithoutInternet: false,
+    });
   });
 
   it("treats a status without a transport as unknown", () => {
@@ -152,5 +159,67 @@ describe("networkStatusWatch phone network transport", () => {
 
       expect(listener).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("networkStatusWatch Wi-Fi without internet", () => {
+  beforeEach(() => {
+    resetNetworkStatusWatchForTests();
+    addLog.mockClear();
+  });
+
+  const report = (transport: "wifi" | "cellular" | "ethernet" | "vpn", wifiWithoutInternet?: boolean) =>
+    recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet });
+
+  it("names the state where the app's traffic goes over mobile data although the Wi-Fi is up", () => {
+    report("cellular", true);
+
+    expect(getPhoneNetwork()).toBe("wifi-unused");
+    expect(getPhoneNetworkTransport()).toBe("cellular");
+  });
+
+  it("names the state where the app uses a Wi-Fi or Ethernet network that has no internet", () => {
+    report("wifi", true);
+    expect(getPhoneNetwork()).toBe("wifi-no-internet");
+
+    report("ethernet", true);
+    expect(getPhoneNetwork()).toBe("wifi-no-internet");
+  });
+
+  it("names a VPN as it is, whatever is said about the network beneath it", () => {
+    report("vpn", true);
+
+    expect(getPhoneNetwork()).toBe("vpn");
+  });
+
+  it("names the transport when the Wi-Fi has internet", () => {
+    report("cellular", false);
+    expect(getPhoneNetwork()).toBe("cellular");
+
+    report("wifi");
+    expect(getPhoneNetwork()).toBe("wifi");
+  });
+
+  it("tells subscribers when only the Wi-Fi's internet changes, and not about repeats", () => {
+    const listener = vi.fn();
+    report("cellular", false);
+    subscribePhoneNetwork(listener);
+
+    report("cellular", true);
+    report("cellular", true);
+    report("cellular", false);
+
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs the state once, with the flag only while it is set", () => {
+    report("cellular", true);
+    report("cellular", true);
+    report("cellular", false);
+
+    expect(phoneNetworkLogs().map(([, , details]) => details)).toEqual([
+      { step: "phone-network", transport: "cellular", wifiWithoutInternet: true },
+      { step: "phone-network", transport: "cellular" },
+    ]);
   });
 });

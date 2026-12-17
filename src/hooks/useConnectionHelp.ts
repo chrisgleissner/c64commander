@@ -28,7 +28,7 @@ import {
   type NetworkServices,
 } from "@/lib/connection/connectionHelpState";
 import { getRepairConsent, subscribeRepairConsent, type RepairConsent } from "@/lib/connection/repairConsent";
-import { getPhoneNetworkTransport, subscribeNetworkTransport } from "@/lib/connection/networkStatusWatch";
+import { getPhoneNetwork, subscribePhoneNetwork } from "@/lib/connection/networkStatusWatch";
 import type { ConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -98,6 +98,7 @@ export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: st
     platform: inputs.platform,
     family: product ? deviceFamilyFromProduct(product) : undefined,
     address: attemptedHost,
+    phoneNetwork: inputs.phoneNetwork,
     servicesOff: servicesOffFrom(facts.servicesFromConfig),
   });
   return { facts, diagnosis, copy };
@@ -109,11 +110,7 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
     getConnectionHelpState,
     getConnectionHelpState,
   );
-  const phoneNetwork = useSyncExternalStore(
-    subscribeNetworkTransport,
-    getPhoneNetworkTransport,
-    getPhoneNetworkTransport,
-  );
+  const phoneNetwork = useSyncExternalStore(subscribePhoneNetwork, getPhoneNetwork, getPhoneNetwork);
   const connection = useConnectionProbeState();
   const savedDevices = useSavedDevices();
   const uniqueId = connection.deviceInfo?.unique_id ?? null;

@@ -25,6 +25,30 @@ const ROWS: Row[] = [
     [],
   ],
   ["3 no network", { phoneNetwork: "none" }, "phone-off-network", []],
+  [
+    "3a Wi-Fi without internet that the app does not use, timeout",
+    { phoneNetwork: "wifi-unused", restOutcome: "timeout" },
+    "wifi-not-used",
+    ["c64-not-answering"],
+  ],
+  [
+    "3b Wi-Fi without internet that the app does not use, but REST ok",
+    { phoneNetwork: "wifi-unused", restOutcome: "ok" },
+    "all-good",
+    [],
+  ],
+  [
+    "3c Wi-Fi without internet that the app uses, timeout: the C64 is what does not answer",
+    { phoneNetwork: "wifi-no-internet", restOutcome: "timeout" },
+    "c64-not-answering",
+    [],
+  ],
+  [
+    "3d Wi-Fi without internet that the app uses, known good before: switched off or a new address",
+    { phoneNetwork: "wifi-no-internet", restOutcome: "timeout", knownGoodBefore: true },
+    "c64-off-or-moved",
+    ["phone-off-network"],
+  ],
   ["4 cellular but REST ok", { phoneNetwork: "cellular", restOutcome: "ok" }, "all-good", []],
   [
     "4a refused, known good before",

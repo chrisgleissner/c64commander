@@ -226,3 +226,30 @@ describe("the Live View situations", () => {
     expect(copy.primary?.id).toBe("retry");
   });
 });
+
+describe("connection help copy for a Wi-Fi without internet", () => {
+  const context = { variant: "c64commander", platform: "android" as const };
+
+  it("tells the user to switch mobile data off when the app does not use the Wi-Fi", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", context);
+
+    expect(copy.lead).toContain("Your Wi-Fi has no internet");
+    expect(copy.lead).toContain("mobile data");
+    expect(copy.steps).toEqual(["Switch mobile data off.", "Choose Try again."]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+
+  it("says that a Wi-Fi without internet does not matter when the app is using it and the C64 does not answer", () => {
+    const withNote = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi-no-internet" });
+    const without = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi" });
+
+    expect(withNote.notes[0]).toBe("Your Wi-Fi has no internet. That does not matter for your C64.");
+    expect(without.notes).toEqual(withNote.notes.slice(1));
+  });
+
+  it("names the keypad edition's device as a phone", () => {
+    expect(getConnectionHelpCopy("wifi-not-used", { ...context, variant: "c64u-remote" }).lead).toContain(
+      "phone's traffic",
+    );
+  });
+});

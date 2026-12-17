@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
+import type { DeviceFamily, PhoneNetwork, SituationId } from "@/lib/connection/connectionHelp";
 import { NEEDS_NEWER_FIRMWARE_LEAD, PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
 import type { RepairService } from "@/lib/connection/connectionHelpActionMessages";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
@@ -41,6 +41,7 @@ export type ConnectionHelpCopyContext = {
   family?: DeviceFamily;
   platform: "android" | "ios" | "web";
   address?: string;
+  phoneNetwork?: PhoneNetwork;
 };
 
 const ACTION_LABELS: Record<ConnectionHelpActionId, string> = {
@@ -135,6 +136,14 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
           ? { primary: action("open-wifi-settings"), secondary: action("retry") }
           : { primary: action("retry") }),
       };
+    case "wifi-not-used":
+      return {
+        title: "The app is not using your Wi-Fi",
+        lead: `Your Wi-Fi has no internet, so Android sends the ${phone}'s traffic over mobile data, which cannot reach your C64.`,
+        steps: ["Switch mobile data off.", "Choose Try again."],
+        notes: ["Your C64 needs no internet access, so this Wi-Fi is fine for it."],
+        primary: action("retry"),
+      };
     case "c64-forgot-settings":
       return {
         title: "Switch remote control on again",
@@ -181,6 +190,9 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         lead: "Check that remote control is enabled:",
         steps: setup,
         notes: [
+          ...(context.phoneNetwork === "wifi-no-internet"
+            ? ["Your Wi-Fi has no internet. That does not matter for your C64."]
+            : []),
           "Still no answer? Make sure your C64 is switched on and has finished starting.",
           `Also check that your C64 and your ${phone} are on the same local network.`,
           ...deviceAddressSteps(context),

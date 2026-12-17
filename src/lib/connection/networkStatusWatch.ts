@@ -8,6 +8,7 @@
 
 import { withDiagnosticsTraceOverrideSync } from "@/lib/diagnostics/diagnosticsOverlayState";
 import { addLog } from "@/lib/logging";
+import type { PhoneNetwork } from "@/lib/connection/connectionHelp";
 import type { NativeNetworkStatus, NativeNetworkTransport } from "@/lib/native/deviceDiscovery";
 
 /**
@@ -33,11 +34,22 @@ let lastStatus: NativeNetworkStatus | null = null;
 let onlineSinceMs: number | null = null;
 const listeners = new Set<EdgeListener>();
 const transportListeners = new Set<TransportListener>();
+const phoneNetworkListeners = new Set<() => void>();
 
 /** How long a returning network is given to reach the device before a failed request counts. */
 export const NETWORK_SETTLE_MS = 10_000;
 
 export const getPhoneNetworkTransport = (): NativeNetworkTransport => lastStatus?.transport ?? "unknown";
+
+const phoneNetworkOf = (status: NativeNetworkStatus | null): PhoneNetwork => {
+  const transport = status?.transport ?? "unknown";
+  if (!status?.wifiWithoutInternet) return transport;
+  if (transport === "cellular") return "wifi-unused";
+  return transport === "wifi" || transport === "ethernet" ? "wifi-no-internet" : transport;
+};
+
+/** The network the help names: the transport, or one of the two states of a Wi-Fi without internet. */
+export const getPhoneNetwork = (): PhoneNetwork => phoneNetworkOf(lastStatus);
 
 const isOffline = (status: NativeNetworkStatus | null) => status?.supported === true && status.online === false;
 
@@ -54,10 +66,25 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   const wasOffline = isOffline(lastStatus);
   const known = lastStatus !== null;
   const previousTransport = getPhoneNetworkTransport();
+  const previousPhoneNetwork = getPhoneNetwork();
   const transport = status.transport ?? "unknown";
-  lastStatus = { online: status.online !== false, supported: status.supported === true, transport };
-  if (!known || transport !== previousTransport)
-    withDiagnosticsTraceOverrideSync(() => addLog("info", "Connection setup", { step: "phone-network", transport }));
+  const wifiWithoutInternet = status.wifiWithoutInternet === true;
+  lastStatus = {
+    online: status.online !== false,
+    supported: status.supported === true,
+    transport,
+    wifiWithoutInternet,
+  };
+  const phoneNetwork = getPhoneNetwork();
+  if (!known || phoneNetwork !== previousPhoneNetwork || transport !== previousTransport)
+    withDiagnosticsTraceOverrideSync(() =>
+      addLog("info", "Connection setup", {
+        step: "phone-network",
+        transport,
+        ...(wifiWithoutInternet ? { wifiWithoutInternet } : {}),
+      }),
+    );
+  if (phoneNetwork !== previousPhoneNetwork) phoneNetworkListeners.forEach((listener) => listener());
   const nowOffline = isOffline(lastStatus);
   if (known && wasOffline !== nowOffline) {
     const edge: NetworkEdge = nowOffline ? "offline" : "online";
@@ -68,6 +95,14 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     const change = { from: previousTransport, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
     transportListeners.forEach((listener) => listener(change));
   }
+};
+
+/** Reports every change of what `getPhoneNetwork` returns. */
+export const subscribePhoneNetwork = (listener: () => void) => {
+  phoneNetworkListeners.add(listener);
+  return () => {
+    phoneNetworkListeners.delete(listener);
+  };
 };
 
 /** Reports every change of the network type, including changes that leave the phone online throughout. */
@@ -90,4 +125,5 @@ export const resetNetworkStatusWatchForTests = () => {
   onlineSinceMs = null;
   listeners.clear();
   transportListeners.clear();
+  phoneNetworkListeners.clear();
 };

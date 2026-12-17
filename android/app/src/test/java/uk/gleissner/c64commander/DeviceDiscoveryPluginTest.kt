@@ -1144,6 +1144,26 @@ class DeviceDiscoveryPluginTest {
     assertTrue(resolved!!.getBoolean("supported"))
     assertTrue(resolved.has("online"))
     assertTrue(resolved.has("transport"))
+    assertTrue(resolved.has("wifiWithoutInternet"))
+  }
+
+  @Test
+  fun `the Wi-Fi losing or regaining its internet publishes network status although transport and online stay`() {
+    var withoutInternet = false
+    val published = mutableListOf<Boolean>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "cellular" }
+    plugin.wifiWithoutInternetReader = { withoutInternet }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiWithoutInternet) }
+
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = true
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = false
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(false, true, false), published)
   }
 
   // Connectivity callbacks arrive several per change; the WebView is told only when the answer changes,
@@ -1154,7 +1174,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Boolean>()
     plugin.onlineReader = { online }
     plugin.transportReader = { "wifi" }
-    plugin.networkStatusPublisher = { online, _ -> published.add(online) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()
@@ -1190,7 +1211,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Pair<Boolean, String>>()
     plugin.onlineReader = { true }
     plugin.transportReader = { transport }
-    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online to status.transport) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()
