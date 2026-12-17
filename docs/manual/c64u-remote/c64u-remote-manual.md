@@ -47,7 +47,7 @@ First, connect both to the same local network, using Ethernet or Wi-Fi. Mobile d
 
 Open the network settings for your machine.
 
-- **C64 Ultimate** — Hold **C=** and press **RESTORE**, then press **F1** and open **Network Services & Timezone**.
+- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.
 
 ![C64 Ultimate Network Services & Timezone menu](../../img/setup/enable_services.png)
 

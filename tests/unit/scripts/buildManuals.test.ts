@@ -41,7 +41,7 @@ describe("manual generator", () => {
     expect(welcomeSection(remote)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
     expect(welcomeSection(commander)).not.toMatch(/Web Remote Control Service|NETWORK SERVICES|Save changes to Flash/i);
 
-    expect(setupSection(remote)).toContain("Hold **C=** and press **RESTORE**, then press **F1**");
+    expect(setupSection(remote)).toContain("Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**");
     expect(setupSection(remote)).toContain("Enable **Web Remote Control Service**");
     for (const manual of [remote, commander]) {
       expect(setupSection(manual)).toContain('confirm **Yes** when asked **"Save changes to Flash?"**');

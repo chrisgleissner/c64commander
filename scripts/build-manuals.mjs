@@ -991,7 +991,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Open the network settings for your machine.",
     "",
-    "- **C64 Ultimate** — Hold **C=** and press **RESTORE**, then press **F1** and open **Network Services & Timezone**.",
+    "- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.",
     ...(isC64uRemoteVariant(variant)
       ? []
       : [
