@@ -14,19 +14,29 @@ import type {
   NativeNetworkStatus,
 } from "@/lib/native/deviceDiscovery";
 
+/**
+ * Test seam (E2E specs only): an injected answer lets a browser drive the paths that depend on the phone's
+ * network, which otherwise only a real handset can reach. Production web builds never set this global. A spec
+ * that changes the global after launch dispatches MOCK_NETWORK_STATUS_EVENT to report the change.
+ */
+const MOCK_NETWORK_STATUS_EVENT = "c64u-mock-network-status";
+
+const readInjectedNetworkStatus = (): NativeNetworkStatus | null => {
+  const injected = (globalThis as { __c64uMockNetworkStatus?: Partial<NativeNetworkStatus> }).__c64uMockNetworkStatus;
+  if (!injected) return null;
+  return {
+    online: injected.online !== false,
+    supported: injected.supported === true,
+    transport: injected.transport ?? "unknown",
+  };
+};
+
 export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
   // A browser cannot read the interface table, and `navigator.onLine` reports
   // "an interface exists", not "a LAN is reachable" — too weak to route a user
   // into the simulated device on.
   async getNetworkStatus(): Promise<NativeNetworkStatus> {
-    // Test seam (E2E specs only), matching `discover` below: an injected answer lets a browser
-    // drive the no-network path, which otherwise only a real handset with its radios off can
-    // reach. Production web builds never set this global, so the real facade stays `unsupported`.
-    const injected = (globalThis as { __c64uMockNetworkStatus?: Partial<NativeNetworkStatus> }).__c64uMockNetworkStatus;
-    if (injected) {
-      return { online: injected.online !== false, supported: injected.supported === true, transport: "unknown" };
-    }
-    return { online: true, supported: false, transport: "unknown" };
+    return readInjectedNetworkStatus() ?? { online: true, supported: false, transport: "unknown" };
   }
 
   async openWifiSettings(): Promise<void> {}
@@ -44,14 +54,21 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
     const onOnline = () => listener({ online: true, supported: false, transport: "unknown" });
     // The current answer first, so the first event after it is recognised as a change.
     listener(
-      navigator.onLine
-        ? { online: true, supported: false, transport: "unknown" }
-        : { online: false, supported: true, transport: "unknown" },
+      readInjectedNetworkStatus() ??
+        (navigator.onLine
+          ? { online: true, supported: false, transport: "unknown" }
+          : { online: false, supported: true, transport: "unknown" }),
     );
+    const onMockStatus = () => {
+      const injected = readInjectedNetworkStatus();
+      if (injected) listener(injected);
+    };
+    window.addEventListener(MOCK_NETWORK_STATUS_EVENT, onMockStatus);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return {
       remove: async () => {
+        window.removeEventListener(MOCK_NETWORK_STATUS_EVENT, onMockStatus);
         window.removeEventListener("offline", onOffline);
         window.removeEventListener("online", onOnline);
       },
