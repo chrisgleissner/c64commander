@@ -8,8 +8,14 @@
 
 package uk.gleissner.c64commander
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
+import org.mockito.Mockito.`when`
+import org.mockito.Mockito.mock
 
 class LocalNetworksTest {
   private fun facts(
@@ -78,5 +84,40 @@ class LocalNetworksTest {
       )
 
     assertEquals(listOf(4, 2), candidates.map { it.network })
+  }
+
+  private fun managerWith(bound: Network?, active: Network?, boundHasCapabilities: Boolean = true):
+    ConnectivityManager {
+    val manager = mock(ConnectivityManager::class.java)
+    `when`(manager.boundNetworkForProcess).thenReturn(bound)
+    `when`(manager.activeNetwork).thenReturn(active)
+    if (bound != null && boundHasCapabilities) {
+      `when`(manager.getNetworkCapabilities(bound))
+        .thenReturn(mock(NetworkCapabilities::class.java))
+    }
+    return manager
+  }
+
+  @Test
+  fun theNetworkTheAppUsesIsTheBoundOneWhileTheAppIsBound() {
+    val bound = mock(Network::class.java)
+    val active = mock(Network::class.java)
+
+    assertSame(bound, LocalNetworks.networkTheAppUses(managerWith(bound, active)))
+  }
+
+  @Test
+  fun theNetworkTheAppUsesIsTheDefaultOneWhenNothingIsBound() {
+    val active = mock(Network::class.java)
+
+    assertSame(active, LocalNetworks.networkTheAppUses(managerWith(null, active)))
+  }
+
+  @Test
+  fun aBoundNetworkThatIsGoneIsNotReportedAsTheOneTheAppUses() {
+    val bound = mock(Network::class.java)
+    val active = mock(Network::class.java)
+
+    assertSame(active, LocalNetworks.networkTheAppUses(managerWith(bound, active, boundHasCapabilities = false)))
   }
 }

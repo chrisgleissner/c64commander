@@ -1,0 +1,188 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const capacitorRequest = vi.hoisted(() => vi.fn());
+vi.mock("@capacitor/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@capacitor/core")>()),
+  CapacitorHttp: { request: capacitorRequest },
+}));
+
+const platform = vi.hoisted(() => ({ current: "android" }));
+vi.mock("@/lib/native/platform", () => ({ getPlatform: () => platform.current }));
+
+const nativeRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/native/networkRouting", () => ({
+  NetworkRouting: { internetRequest: nativeRequest },
+}));
+
+import { internetFetch, internetRequest, setAppBoundToLocalNetwork } from "@/lib/network/internetRequest";
+
+const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+describe("internetRequest", () => {
+  beforeEach(() => {
+    platform.current = "android";
+    setAppBoundToLocalNetwork(false);
+    capacitorRequest.mockReset().mockResolvedValue({ status: 200, data: "plain", headers: {}, url: "u" });
+    nativeRequest.mockReset();
+  });
+
+  afterEach(() => setAppBoundToLocalNetwork(false));
+
+  it("is CapacitorHttp itself while the app is not bound", async () => {
+    const options = { url: "https://hvsc.example/index", headers: { Accept: "text/html" }, readTimeout: 5000 };
+
+    const response = await internetRequest(options);
+
+    expect(capacitorRequest).toHaveBeenCalledWith(options);
+    expect(nativeRequest).not.toHaveBeenCalled();
+    expect(response.data).toBe("plain");
+  });
+
+  it("asks the default network through the platform while the app is bound", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: { "content-type": "text/html" }, data: "<html>" });
+    setAppBoundToLocalNetwork(true);
+
+    const response = await internetRequest({
+      url: "https://hvsc.example/index",
+      headers: { Accept: "text/html" },
+      connectTimeout: 1000,
+      readTimeout: 2000,
+    });
+
+    expect(capacitorRequest).not.toHaveBeenCalled();
+    expect(nativeRequest).toHaveBeenCalledWith({
+      url: "https://hvsc.example/index",
+      method: "GET",
+      headers: { Accept: "text/html" },
+      connectTimeoutMs: 1000,
+      readTimeoutMs: 2000,
+      responseType: "text",
+    });
+    expect(response).toEqual({
+      status: 200,
+      headers: { "content-type": "text/html" },
+      url: "https://hvsc.example/index",
+      data: "<html>",
+    });
+  });
+
+  it("keeps the arraybuffer response type and the method while bound", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("bytes") });
+    setAppBoundToLocalNetwork(true);
+
+    await internetRequest({ url: "https://archive.example/a", method: "head", responseType: "arraybuffer" });
+
+    expect(nativeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "HEAD", responseType: "arraybuffer", connectTimeoutMs: 30000 }),
+    );
+  });
+
+  it("does not use the platform when bound on a platform that is not Android", async () => {
+    platform.current = "ios";
+    setAppBoundToLocalNetwork(true);
+
+    await internetRequest({ url: "https://hvsc.example/index" });
+
+    expect(capacitorRequest).toHaveBeenCalledTimes(1);
+    expect(nativeRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request body while bound instead of dropping it", async () => {
+    setAppBoundToLocalNetwork(true);
+
+    await expect(internetRequest({ url: "https://x.example/", method: "POST", data: { a: 1 } })).rejects.toThrow(
+      "Internet request with a body is not supported: https://x.example/",
+    );
+  });
+});
+
+describe("internetFetch", () => {
+  const fetchSpy = vi.fn();
+
+  beforeEach(() => {
+    platform.current = "android";
+    setAppBoundToLocalNetwork(false);
+    nativeRequest.mockReset();
+    fetchSpy.mockReset().mockResolvedValue(new Response("plain"));
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setAppBoundToLocalNetwork(false);
+  });
+
+  it("is fetch itself while the app is not bound", async () => {
+    const init = { cache: "no-store" as const };
+
+    const response = await internetFetch("https://hvsc.example/a", init);
+
+    expect(fetchSpy).toHaveBeenCalledWith("https://hvsc.example/a", init);
+    expect(await response.text()).toBe("plain");
+  });
+
+  it("returns a Response built from the platform's answer while the app is bound", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: { "content-type": "text/plain" }, data: base64("hello") });
+    setAppBoundToLocalNetwork(true);
+
+    const response = await internetFetch("https://hvsc.example/a", { headers: { Range: "bytes=1-" } });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(nativeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://hvsc.example/a", method: "GET", headers: { range: "bytes=1-" } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/plain");
+    expect(await response.text()).toBe("hello");
+  });
+
+  it("builds a Response without a body for a status that cannot carry one", async () => {
+    nativeRequest.mockResolvedValue({ status: 204, headers: {}, data: "" });
+    setAppBoundToLocalNetwork(true);
+
+    const response = await internetFetch("https://hvsc.example/a", { method: "HEAD" });
+
+    expect(response.status).toBe(204);
+    expect(response.body).toBeNull();
+  });
+
+  it("keeps the not-found status of the platform's answer", async () => {
+    nativeRequest.mockResolvedValue({ status: 404, headers: {}, data: base64("nope") });
+    setAppBoundToLocalNetwork(true);
+
+    const response = await internetFetch("https://hvsc.example/missing");
+
+    expect(response.ok).toBe(false);
+    expect(response.status).toBe(404);
+  });
+
+  it("rejects with an abort error as soon as the signal aborts, without waiting for the platform", async () => {
+    nativeRequest.mockReturnValue(new Promise(() => {}));
+    setAppBoundToLocalNetwork(true);
+    const controller = new AbortController();
+
+    const pending = internetFetch("https://hvsc.example/slow", { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("rejects at once for a signal that is already aborted", async () => {
+    setAppBoundToLocalNetwork(true);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(internetFetch("https://hvsc.example/a", { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(nativeRequest).not.toHaveBeenCalled();
+  });
+});

@@ -61,6 +61,10 @@ internal object LocalNetworks {
     )
   }
 
+  /** The network the app's own traffic leaves on: the one it is bound to, else the system default. */
+  fun networkTheAppUses(manager: ConnectivityManager): Network? =
+    manager.boundNetworkForProcess?.takeIf { manager.getNetworkCapabilities(it) != null } ?: manager.activeNetwork
+
   fun readDefault(manager: ConnectivityManager): NetworkFacts<Network>? =
     manager.activeNetwork?.let { read(manager, it) }
 }

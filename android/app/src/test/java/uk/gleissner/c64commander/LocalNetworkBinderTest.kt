@@ -1,0 +1,357 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LocalNetworkBinderTest {
+  private fun facts(
+    id: Int,
+    wifi: Boolean = false,
+    ethernet: Boolean = false,
+    cellular: Boolean = false,
+    vpn: Boolean = false,
+    validated: Boolean = true,
+    siteLocalIpv4: Boolean = true,
+  ) =
+    NetworkFacts(
+      id,
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular),
+      validated,
+      siteLocalIpv4,
+    )
+
+  private val mobile = facts(1, cellular = true, siteLocalIpv4 = false)
+  private val wifiWithoutInternet = facts(2, wifi = true, validated = false)
+  private val wifiWithInternet = facts(2, wifi = true)
+  private val ethernetWithoutInternet = facts(4, ethernet = true, validated = false)
+
+  /** The platform in miniature: the networks it lists, the default it picked and what the app is bound to. */
+  private class FakeSystem : NetworkSystem<Int> {
+    var default: NetworkFacts<Int>? = null
+    var all: List<NetworkFacts<Int>> = emptyList()
+    var bound: Int? = null
+    var refuseBinding = false
+    var throwOnBinding = false
+    var throwOnSnapshot = false
+    val calls = mutableListOf<Int?>()
+
+    override fun snapshot(): NetworkSnapshot<Int> {
+      if (throwOnSnapshot) throw IllegalStateException("snapshot unavailable")
+      return NetworkSnapshot(default, all, bound)
+    }
+
+    override fun bind(network: Int?): Boolean {
+      calls.add(network)
+      if (throwOnBinding) throw SecurityException("no permission")
+      if (refuseBinding) return false
+      bound = network
+      return true
+    }
+
+    fun set(default: NetworkFacts<Int>?, vararg networks: NetworkFacts<Int>) {
+      this.default = default
+      all = networks.toList()
+    }
+  }
+
+  private class Harness {
+    val system = FakeSystem()
+    val events = mutableListOf<String>()
+    val warnings = mutableListOf<String>()
+    val binder =
+      LocalNetworkBinder(
+        system = system,
+        announceBound = { events.add("announce:$it") },
+        onBindingChanged = { events.add("changed") },
+        warn = { message, _ -> warnings.add(message) },
+      )
+  }
+
+  private fun harness(setup: FakeSystem.() -> Unit = {}) = Harness().also { it.system.setup() }
+
+  @Test
+  fun mobileDataAsDefaultWithAnUnvalidatedWifiBindsToTheWifiWhileAC64IsWanted() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setWanted(true)
+
+    assertEquals(listOf<Int?>(2), h.system.calls)
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun theAppIsToldItIsBoundBeforeTheSystemBindsAndToldItIsUnboundOnlyAfterTheSystemReleased() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    val order = mutableListOf<String>()
+    val binder =
+      LocalNetworkBinder(
+        system = h.system,
+        announceBound = { order.add("announce:$it at bound=${h.system.bound}") },
+        onBindingChanged = {},
+        warn = { _, _ -> },
+      )
+
+    binder.setWanted(true)
+    h.system.set(wifiWithInternet, mobile, wifiWithInternet)
+    binder.reconcile()
+
+    assertEquals(listOf("announce:true at bound=null", "announce:false at bound=null"), order)
+  }
+
+  @Test
+  fun aWifiAsTheDefaultNetworkMakesNoBindCallAtAll() {
+    val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
+
+    h.binder.setWanted(true)
+    h.binder.reconcile()
+    h.binder.onResume()
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+    assertEquals(emptyList<String>(), h.events)
+  }
+
+  @Test
+  fun anUnvalidatedWifiThatIsTheDefaultNetworkIsNotBoundEither() {
+    val h = harness { set(wifiWithoutInternet, mobile, wifiWithoutInternet) }
+
+    h.binder.setWanted(true)
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun nothingIsBoundWhileNoC64IsWanted() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setWanted(false)
+    h.binder.reconcile()
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun noLongerWantingAC64ReleasesTheBinding() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+
+    h.binder.setWanted(false)
+
+    assertEquals(listOf<Int?>(2, null), h.system.calls)
+    assertNull(h.system.bound)
+    assertEquals(false, h.binder.announced)
+  }
+
+  @Test
+  fun theWifiGettingInternetAndBecomingTheDefaultReleasesTheBinding() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+
+    h.system.set(wifiWithInternet, mobile, wifiWithInternet)
+    h.binder.reconcile()
+
+    assertNull(h.system.bound)
+    assertEquals(listOf<Int?>(2, null), h.system.calls)
+  }
+
+  @Test
+  fun theBoundNetworkBeingLostReleasesTheBindingAtOnce() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+
+    h.system.set(mobile, mobile)
+    h.binder.reconcile()
+
+    assertNull(h.system.bound)
+    assertEquals(false, h.binder.announced)
+  }
+
+  @Test
+  fun aVpnAsTheDefaultNetworkNeverBindsAndReleasesAnExistingBinding() {
+    val vpn = facts(3, vpn = true, wifi = true)
+    val unbound = harness { set(vpn, mobile, vpn, wifiWithoutInternet) }
+    unbound.binder.setWanted(true)
+    assertEquals(emptyList<Int?>(), unbound.system.calls)
+
+    val bound = harness { set(mobile, mobile, wifiWithoutInternet) }
+    bound.binder.setWanted(true)
+    bound.system.set(vpn, mobile, vpn, wifiWithoutInternet)
+    bound.binder.reconcile()
+    assertNull(bound.system.bound)
+  }
+
+  @Test
+  fun aWifiWithoutAPrivateIpv4AddressIsNotBoundTo() {
+    val h = harness { set(mobile, mobile, facts(2, wifi = true, validated = false, siteLocalIpv4 = false)) }
+
+    h.binder.setWanted(true)
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun anEthernetNetworkIsPreferredToAWifi() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
+
+    h.binder.setWanted(true)
+
+    assertEquals(4, h.system.bound)
+  }
+
+  @Test
+  fun aBetterNetworkAppearingMovesTheBindingWithoutAReleaseInBetween() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+
+    assertEquals(listOf<Int?>(2, 4), h.system.calls)
+  }
+
+  @Test
+  fun anUnchangedSnapshotBindsOnceHoweverOftenItIsReconciled() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    repeat(5) { h.binder.setWanted(true) }
+    repeat(5) { h.binder.reconcile() }
+
+    assertEquals(listOf<Int?>(2), h.system.calls)
+  }
+
+  @Test
+  fun everyOrderOfTheCallbacksOfOneChangeEndsInTheSameBinding() {
+    val states =
+      listOf<Pair<NetworkFacts<Int>?, List<NetworkFacts<Int>>>>(
+        mobile to listOf(mobile),
+        mobile to listOf(mobile, wifiWithoutInternet),
+        wifiWithInternet to listOf(mobile, wifiWithInternet),
+      )
+    val orders = listOf(listOf(0, 1, 2), listOf(2, 1, 0), listOf(1, 0, 2), listOf(1, 2, 0), listOf(0, 2, 1), listOf(2, 0, 1))
+    for (order in orders) {
+      val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+      h.binder.setWanted(true)
+      for (index in order) {
+        h.system.set(states[index].first, *states[index].second.toTypedArray())
+        h.binder.reconcile()
+      }
+      val last = states[order.last()]
+      h.system.set(last.first, *last.second.toTypedArray())
+      h.binder.reconcile()
+      val expected = if (last.first == wifiWithInternet || last.second == listOf(mobile)) null else 2
+      assertEquals("order $order", expected, h.system.bound)
+      assertEquals("order $order", expected != null, h.binder.announced)
+    }
+  }
+
+  @Test
+  fun aBindingThatIsNotTheDesiredOneIsRepairedOnResume() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+    h.system.bound = 99
+
+    h.binder.onResume()
+
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun aBindingLeftBehindWhileNothingIsWantedIsReleasedOnResume() {
+    val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
+    h.system.bound = 2
+
+    h.binder.onResume()
+
+    assertNull(h.system.bound)
+  }
+
+  @Test
+  fun aRefusedBindIsAnnouncedAsNotBoundAndNotRetriedUntilTheNextResume() {
+    val h = harness {
+      set(mobile, mobile, wifiWithoutInternet)
+      refuseBinding = true
+    }
+
+    h.binder.setWanted(true)
+    h.binder.reconcile()
+    h.binder.reconcile()
+
+    assertEquals(listOf<Int?>(2), h.system.calls)
+    assertEquals(false, h.binder.announced)
+    assertEquals(listOf("announce:true", "announce:false"), h.events)
+
+    h.system.refuseBinding = false
+    h.binder.onResume()
+    assertEquals(2, h.system.bound)
+    assertEquals(true, h.binder.announced)
+  }
+
+  @Test
+  fun aBindThatThrowsIsLoggedAndTreatedAsRefused() {
+    val h = harness {
+      set(mobile, mobile, wifiWithoutInternet)
+      throwOnBinding = true
+    }
+
+    h.binder.setWanted(true)
+
+    assertEquals(false, h.binder.announced)
+    assertEquals(true, h.warnings.any { it.contains("failed") })
+  }
+
+  @Test
+  fun aSnapshotThatCannotBeReadLeavesTheBindingAndTheAnnouncementAlone() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+    h.system.throwOnSnapshot = true
+
+    h.binder.reconcile()
+
+    assertEquals(2, h.system.bound)
+    assertEquals(true, h.binder.announced)
+    assertEquals(1, h.warnings.size)
+  }
+
+  @Test
+  fun aReleaseThatIsRefusedKeepsTheAppToldItIsBound() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+    h.system.refuseBinding = true
+
+    h.binder.setWanted(false)
+
+    assertEquals(true, h.binder.announced)
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun releasingOnDestroyUnbindsAndAnnouncesAndStopsWantingAC64() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setWanted(true)
+
+    h.binder.release()
+    h.binder.reconcile()
+
+    assertNull(h.system.bound)
+    assertEquals(false, h.binder.announced)
+    assertEquals(listOf<Int?>(2, null), h.system.calls)
+  }
+
+  @Test
+  fun everyChangeOfTheBindingTellsTheStatusReader() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setWanted(true)
+    h.binder.setWanted(false)
+
+    assertEquals(listOf("announce:true", "changed", "changed", "announce:false"), h.events)
+  }
+}

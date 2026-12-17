@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { internetFetch } from "@/lib/network/internetRequest";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
 import type { HvscProgressEvent } from "./hvscTypes";
@@ -105,7 +106,7 @@ export const parseContentLength = (value: string | null) => {
 export const fetchContentLength = async (url: string) => {
   if (typeof fetch === "undefined") return null;
   try {
-    const response = await fetch(url, { method: "HEAD", cache: "no-store" });
+    const response = await internetFetch(url, { method: "HEAD", cache: "no-store" });
     if (!response.ok) return null;
     return parseContentLength(response.headers.get("content-length"));
   } catch (error) {
@@ -592,7 +593,7 @@ const downloadArchiveViaFilesystemPlugin = async (
     await deleteCachedArchive(archivePath);
     if (!isExistsError(error)) throw error;
     ensureNotCancelled();
-    const response = await fetch(downloadUrl, { cache: "no-store" });
+    const response = await internetFetch(downloadUrl, { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`Download failed: ${response.status} ${response.statusText}`);
     }
@@ -702,7 +703,7 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
       }
     } else {
       ensureNotCancelled();
-      const response = await fetch(downloadUrl, { cache: "no-store" });
+      const response = await internetFetch(downloadUrl, { cache: "no-store" });
       if (!response.ok) {
         throw new Error(`Download failed: ${response.status} ${response.statusText}`);
       }

@@ -161,12 +161,16 @@ class DeviceDiscoveryPlugin : Plugin() {
     notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).also { status.writeTo(it) })
   }
 
+  private val bindingChanged: () -> Unit = { scheduleNetworkStatusCheck() }
+
   override fun load() {
     super.load()
     registerNetworkCallback()
+    NetworkBindingEvents.subscribe(bindingChanged)
   }
 
   override fun handleOnDestroy() {
+    NetworkBindingEvents.unsubscribe(bindingChanged)
     networkCallback?.let { callback ->
       try {
         (context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
@@ -250,7 +254,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   private fun readNetworkTransport(): String =
     try {
       val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-      val capabilities = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+      val capabilities = manager?.let { LocalNetworks.networkTheAppUses(it) }?.let { manager.getNetworkCapabilities(it) }
       networkTransportOf(
         capabilities?.let {
           NetworkTransportFlags(

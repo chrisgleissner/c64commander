@@ -6,7 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { internetRequest } from "@/lib/network/internetRequest";
 import { addErrorLog, addLog, buildErrorLogDetails } from "@/lib/logging";
 import { buildPayloadPreviewFromBytes } from "@/lib/tracing/payloadPreview";
 import { reportFallback } from "@/lib/diagnostics/fallbackReporter";
@@ -231,7 +232,7 @@ export abstract class BaseArchiveClient implements ArchiveClient {
       if (signal?.aborted) {
         throw new DOMException("Aborted", "AbortError");
       }
-      const nativeRequestPromise = CapacitorHttp.request({
+      const nativeRequestPromise = internetRequest({
         url: request.url,
         method: request.method ?? "GET",
         headers: normalizeHeaderMap(request.headers),
@@ -239,7 +240,7 @@ export abstract class BaseArchiveClient implements ArchiveClient {
         readTimeout: timeoutMs,
         responseType,
       });
-      // CapacitorHttp.request() has no AbortSignal support - the native
+      // The native request has no AbortSignal support - the native
       // transfer keeps running in the background regardless of
       // cancellation. Race it against the signal so Cancel stops the
       // caller from WAITING immediately (instead of hanging until the up

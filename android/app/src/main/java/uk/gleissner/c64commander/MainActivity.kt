@@ -149,6 +149,7 @@ open class MainActivity : BridgeActivity() {
     registerPlugin(DiagnosticsBridgePlugin::class.java)
     registerPlugin(FolderPickerPlugin::class.java)
     registerPlugin(MockC64UPlugin::class.java)
+    registerPlugin(NetworkRoutingPlugin::class.java)
     registerPlugin(FeatureFlagsPlugin::class.java)
     registerPlugin(FtpClientPlugin::class.java)
     registerPlugin(HvscIngestionPlugin::class.java)

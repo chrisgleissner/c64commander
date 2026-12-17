@@ -18,6 +18,7 @@
  * percent of the archive it belongs to — and it is fetched once.
  */
 
+import { internetFetch } from "@/lib/network/internetRequest";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { loadHvscState } from "./hvscStateStore";
 import { getHvscBaseUrl } from "./hvscReleaseService";
@@ -49,7 +50,7 @@ const fetchStilBytes = async (release: number, signal?: AbortSignal): Promise<Ui
   try {
     for (const url of buildStilUrls(release)) {
       try {
-        const response = await fetch(url, { cache: "no-store", signal: deadline.signal });
+        const response = await internetFetch(url, { cache: "no-store", signal: deadline.signal });
         if (!response.ok) {
           addLog("debug", "STIL not available at URL", { url, status: response.status });
           continue;
