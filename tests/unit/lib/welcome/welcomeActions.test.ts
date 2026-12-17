@@ -44,11 +44,12 @@ import {
   chooseDemo,
   chooseSidPlayer,
   finishWelcome,
+  leaveStartupModeForConnectedC64,
   leaveWelcome,
   tourStepAfterGreeting,
   undoChoice,
 } from "@/lib/welcome/welcomeActions";
-import { resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
+import { isWelcomeActive, openWelcome, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { loadWelcomeState } from "@/lib/welcome/welcomeState";
 
 describe("welcome actions", () => {
@@ -142,5 +143,47 @@ describe("welcome actions", () => {
     mocks.state = state;
     await leaveWelcome();
     expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
+  });
+
+  describe("opened by hand", () => {
+    beforeEach(() => {
+      saveStartupModeByUser("demo");
+      saveTourState({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
+      mocks.state = "DEMO_ACTIVE";
+      openWelcome({ mode: "manual" });
+    });
+
+    it("Close changes nothing: not the connection, the start-up mode, the tour, the wizard record or the search", async () => {
+      await leaveWelcome("manual");
+
+      expect(isWelcomeActive()).toBe(false);
+      expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
+      expect(mocks.discard).not.toHaveBeenCalled();
+      expect(mocks.requestTourStart).not.toHaveBeenCalled();
+      expect(loadStartupMode()).toBe("demo");
+      expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
+      expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: null, choice: null });
+    });
+
+    it("finishing closes it without a tour and without recording that the wizard was answered", () => {
+      finishWelcome("manual");
+
+      expect(isWelcomeActive()).toBe(false);
+      expect(mocks.requestTourStart).not.toHaveBeenCalled();
+      expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: null, choice: null });
+      expect(loadStartupMode()).toBe("demo");
+    });
+
+    it.each(["demo", "sid-player"] as const)("a C64 that connects ends the %s start-up mode", (mode) => {
+      saveStartupModeByUser(mode);
+      leaveStartupModeForConnectedC64();
+      expect(loadStartupMode()).toBe("default");
+    });
+
+    it("leaves the default start-up mode as it is", () => {
+      saveStartupModeByUser("default");
+      leaveStartupModeForConnectedC64();
+      expect(loadStartupMode()).toBe("default");
+    });
   });
 });

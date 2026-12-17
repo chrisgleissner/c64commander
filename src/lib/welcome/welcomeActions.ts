@@ -17,7 +17,7 @@ import { acknowledgeDeviceDiscoveryResults, discardDeviceDiscovery } from "@/lib
 import { clearHistoryBaseline } from "@/lib/navigation/navigateBack";
 import { requestTourStart } from "@/lib/tour/tourState";
 import { tourStepsFor } from "@/lib/tour/steps";
-import { completeWelcome, recordWelcomeChoice, skipWelcome } from "@/lib/welcome/welcomeSession";
+import { closeWelcome, completeWelcome, recordWelcomeChoice, skipWelcome } from "@/lib/welcome/welcomeSession";
 import type { WelcomeChoice, WelcomeMode } from "@/lib/welcome/welcomeState";
 
 export const chooseSidPlayer = async (): Promise<void> => {
@@ -39,9 +39,16 @@ export const undoChoice = async (choice: WelcomeChoice | null): Promise<void> =>
 /** The tour's first step only greets, which the welcome has just done, so the tour opens on its second. */
 export const tourStepAfterGreeting = (appMode: AppMode): string | undefined => tourStepsFor(appMode)[1]?.id;
 
-/** A new installation continues into the tour. An updated one has taken the tour already and ends here. */
+/**
+ * A new installation continues into the tour. An updated one has taken the tour already and ends here. One the user
+ * opened by hand only closes, and leaves the page the user came from as it is.
+ */
 export const finishWelcome = (mode: WelcomeMode = "first-run"): void => {
   acknowledgeDeviceDiscoveryResults();
+  if (mode === "manual") {
+    closeWelcome();
+    return;
+  }
   completeWelcome();
   if (mode !== "first-run") return;
   const appMode: AppMode = loadStartupMode() === "sid-player" ? "sid-player" : "full";
@@ -49,10 +56,24 @@ export const finishWelcome = (mode: WelcomeMode = "first-run"): void => {
 };
 
 /**
+ * A C64 that connects from the wizard ends a start-up mode that would ignore it: Demo Mode would start again on the
+ * next launch, and SID Player would keep the C64's pages away.
+ */
+export const leaveStartupModeForConnectedC64 = (): void => {
+  if (loadStartupMode() === "default") return;
+  saveStartupModeByUser("default");
+  clearHistoryBaseline();
+};
+
+/**
  * Skip ends the welcome and leaves the app offline on Home. A search still running is ended too, because
  * with the welcome gone its failure would offer Demo Mode, which nobody chose.
  */
-export const leaveWelcome = async (): Promise<void> => {
+export const leaveWelcome = async (mode: WelcomeMode = "first-run"): Promise<void> => {
+  if (mode === "manual") {
+    closeWelcome();
+    return;
+  }
   const { state } = getConnectionSnapshot();
   discardDeviceDiscovery();
   if (loadStartupMode() !== "default") {

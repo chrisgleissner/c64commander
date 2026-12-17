@@ -41,7 +41,7 @@ export const welcomeModeFor = (tour: TourState): WelcomeMode =>
  * to "not due" while the welcome is still showing its last step.
  */
 let open = false;
-let mode: WelcomeMode = "first-run";
+let welcomeMode: WelcomeMode = "first-run";
 const listeners = new Set<() => void>();
 
 const setOpen = (next: boolean) => {
@@ -53,7 +53,7 @@ const setOpen = (next: boolean) => {
 /** Every surface that competes with the welcome asks this one function whether it may appear. */
 export const isWelcomeActive = (): boolean => open;
 
-export const getWelcomeMode = (): WelcomeMode => mode;
+export const getWelcomeMode = (): WelcomeMode => welcomeMode;
 
 export const subscribeWelcome = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -71,12 +71,26 @@ export const beginWelcomeIfDue = (): boolean => {
     neverConnected: hasNeverConnectedDevice(),
   });
   if (due) {
-    mode = welcomeModeFor(loadTourState());
-    addLog("info", "Welcome opened", { mode });
+    welcomeMode = welcomeModeFor(loadTourState());
+    addLog("info", "Welcome opened", { mode: welcomeMode });
     setOpen(true);
   }
   return due;
 };
+
+/**
+ * Opens the wizard on request, at the connect step. It records nothing and changes nothing until the user
+ * connects a C64, so it is safe wherever the user is. A wizard that is already open stays as it is.
+ */
+export const openWelcome = ({ mode }: { mode: "manual" }): void => {
+  if (open) return;
+  welcomeMode = mode;
+  addLog("info", "Welcome opened by hand");
+  setOpen(true);
+};
+
+/** Closes the wizard without writing anything: not the welcome record, the tour record or the start-up mode. */
+export const closeWelcome = (): void => setOpen(false);
 
 export const recordWelcomeChoice = (choice: WelcomeChoice): void => {
   saveWelcomeState({ ...loadWelcomeState(), choice });
@@ -101,6 +115,6 @@ export const welcomeChoiceWithholdsDemoOffer = (): boolean =>
 
 export const resetWelcomeSessionForTests = (): void => {
   open = false;
-  mode = "first-run";
+  welcomeMode = "first-run";
   listeners.clear();
 };

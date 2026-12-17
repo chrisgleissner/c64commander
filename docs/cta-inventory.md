@@ -1723,6 +1723,20 @@ key do nothing, except that while the address form is open they close it. Connec
 shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
 leaves the tour record unchanged.
 
+Opened by hand (`openWelcome({ mode: "manual" })`), the overlay starts on Connect your C64
+(`data-welcome-step="connect"`) without a step counter. Its leaving button is **Close**
+(`welcome-skip`); Close, Escape and the left soft key close it and change nothing: not the
+connection, the start-up mode, the tour record, the welcome record or the page underneath.
+There is no Back button on that first screen. While a C64 is connected it shows
+`data-welcome-step="current"` instead of Connected: the connected C64's name as the title,
+and the primary button **Connect another C64** (`welcome-next`). That opens
+`data-welcome-step="another"`: a search for other C64s with found-device cards (the connected
+one is not listed), **Search again** (`welcome-search-again`, shown when no search runs),
+the primary button **Enter address** that opens the same address form, and Back
+(`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
+returns to `current` with the new one. A C64 that connects while the wizard is open ends a
+Demo Mode or SID Player start-up mode.
+
 **Other entries into connection help**
 
 - Turn on file access, Turn on menu access, or Turn on file and menu access — button —

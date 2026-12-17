@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { WelcomeAnotherStep } from "@/components/welcome/WelcomeAnotherStep";
 import { WelcomeChooseStep } from "@/components/welcome/WelcomeChooseStep";
 import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
@@ -20,10 +21,17 @@ import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { getConfiguredHost, saveConfiguredHostAndRetry } from "@/lib/connection/hostEdit";
-import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
+import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { addErrorLog } from "@/lib/logging";
-import { chooseDemo, chooseSidPlayer, finishWelcome, leaveWelcome, undoChoice } from "@/lib/welcome/welcomeActions";
+import {
+  chooseDemo,
+  chooseSidPlayer,
+  finishWelcome,
+  leaveStartupModeForConnectedC64,
+  leaveWelcome,
+  undoChoice,
+} from "@/lib/welcome/welcomeActions";
 import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
 import {
   deviceNameOf,
@@ -46,6 +54,9 @@ import {
 import { getWelcomeMode, recordWelcomeChoice } from "@/lib/welcome/welcomeSession";
 import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
 
+const identityOf = (info: { unique_id?: string; hostname?: string; product?: string } | null | undefined) =>
+  info ? `${info.unique_id ?? ""}|${info.hostname ?? ""}|${info.product ?? ""}` : null;
+
 const PLAY_PATH = "/play";
 const HOME_PATH = "/";
 
@@ -62,11 +73,18 @@ export default function WelcomeFlow() {
   const [step, setStep] = useState<WelcomeStep>(() => firstStepOf(mode));
   const [selected, setSelected] = useState<WelcomeChoice | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
+  const [searchingForAnother, setSearchingForAnother] = useState(false);
+  const identityWhenSearchStarted = useRef<string | null>(null);
   const applying = useRef(false);
   const triedByName = useRef(new Set<string>());
 
-  const shown = resolveStep(step, connection.state === "REAL_CONNECTED");
-  const { devices, searching } = useWelcomeFoundDevices();
+  const connected = connection.state === "REAL_CONNECTED";
+  const shown = resolveStep(step, connected, mode, searchingForAnother);
+  const { devices: foundDevices, searching } = useWelcomeFoundDevices();
+  const devices = useMemo(
+    () => (shown === "another" ? foundDevices.filter((device) => device.candidate !== null) : foundDevices),
+    [foundDevices, shown],
+  );
   const check = useWelcomeConnectCheck();
   const choosingDevice = shown === "connect" && devices.length > 0;
   const configuredHost = getConfiguredHost();
@@ -80,9 +98,35 @@ export default function WelcomeFlow() {
   const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(
     useCallback(() => {
       acknowledgeDeviceDiscoveryResults();
+      setSearchingForAnother(false);
       if (step === "choose") goToConnect();
     }, [goToConnect, step]),
   );
+
+  const connectedIdentity = connected ? identityOf(connection.deviceInfo) : null;
+  useEffect(() => {
+    if (searchingForAnother && connectedIdentity !== identityWhenSearchStarted.current) setSearchingForAnother(false);
+  }, [connectedIdentity, searchingForAnother]);
+
+  const wasConnected = useRef(connected);
+  useEffect(() => {
+    if (mode === "manual" && connected && !wasConnected.current) leaveStartupModeForConnectedC64();
+    wasConnected.current = connected;
+  }, [connected, mode]);
+
+  const searchAgain = useCallback(() => {
+    startDeviceDiscovery({ trigger: "settings", includeLanScan: true, timeoutMs: 10_000 }).catch((error: unknown) => {
+      addErrorLog("Welcome could not search for another C64", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    });
+  }, []);
+  const startSearchingForAnother = () => {
+    identityWhenSearchStarted.current = connectedIdentity;
+    setSearchingForAnother(true);
+    searchAgain();
+  };
 
   useEffect(() => {
     if (!choosingDevice || addressOpen || busyCandidateId !== null) return;
@@ -125,8 +169,30 @@ export default function WelcomeFlow() {
     }
   };
 
+  const onSkip = () => {
+    if (applying.current) return;
+    if (mode === "manual") {
+      void leaveWelcome(mode);
+      return;
+    }
+    applying.current = true;
+    void leaveWelcome(mode).catch((error: unknown) => {
+      addErrorLog("Welcome could not switch to offline mode", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    });
+    navigate(HOME_PATH, { replace: true });
+  };
+
   const goBack = async () => {
     if (applying.current) return;
+    if (mode === "manual") {
+      if (addressOpen) setAddressOpen(false);
+      else if (searchingForAnother) setSearchingForAnother(false);
+      else onSkip();
+      return;
+    }
     if (singlePath) {
       setAddressOpen(false);
       return;
@@ -155,23 +221,13 @@ export default function WelcomeFlow() {
     void check.run(() => saveConfiguredHostAndRetry(input, getConfiguredHost(), { trigger: "manual" }));
   };
 
-  const onSkip = () => {
-    if (applying.current) return;
-    applying.current = true;
-    void leaveWelcome().catch((error: unknown) => {
-      addErrorLog("Welcome could not switch to offline mode", {
-        error: (error as Error)?.message ?? String(error),
-        stack: (error as Error)?.stack,
-      });
-    });
-    navigate(HOME_PATH, { replace: true });
-  };
-
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
   const onPrimary = () => {
-    if (shown === "intro") setStep("choose");
+    if (shown === "current") startSearchingForAnother();
+    else if (shown === "another") openAddress();
+    else if (shown === "intro") setStep("choose");
     else if (shown === "choose") {
       if (selected) void choose(selected);
     } else if (choosingDevice) openAddress();
@@ -182,20 +238,35 @@ export default function WelcomeFlow() {
     }
   };
 
+  const primaryLabel =
+    shown === "current"
+      ? copy.another.title
+      : shown === "another"
+        ? copy.connect.enterAddress
+        : shown === "connect"
+          ? choosingDevice
+            ? copy.connect.enterAddress
+            : copy.connect.retry
+          : singlePath
+            ? copy.footer.done
+            : copy.footer.next;
+
   const title =
     shown === "intro"
       ? copy.intro.title
       : shown === "choose"
         ? copy.choose.title
         : shown === "connect"
-          ? singlePath
+          ? mode === "update"
             ? copy.connect.titleOnUpdate
             : copy.connect.title
-          : shown === "connected"
+          : shown === "connected" || shown === "current"
             ? copy.connected.title(deviceNameOf(info))
-            : shown === "sid-player"
-              ? copy.sidPlayer.title
-              : copy.demo.title;
+            : shown === "another"
+              ? copy.another.title
+              : shown === "sid-player"
+                ? copy.sidPlayer.title
+                : copy.demo.title;
 
   return (
     <WelcomePanel
@@ -218,19 +289,15 @@ export default function WelcomeFlow() {
       }
       footer={{
         onSkip,
+        skipLabel: mode === "manual" ? copy.footer.close : copy.footer.skip,
         onBack: () => void goBack(),
-        backDisabled: singlePath ? !addressOpen : shown === "intro",
-        primaryLabel:
-          shown === "connect"
-            ? choosingDevice
-              ? copy.connect.enterAddress
-              : copy.connect.retry
-            : singlePath
-              ? copy.footer.done
-              : copy.footer.next,
+        backDisabled: mode === "update" ? !addressOpen : shown === "intro",
+        backHidden: mode === "manual" && shown !== "another" && !addressOpen,
+        primaryLabel,
         primaryVariant: choosingDevice ? "outline" : "default",
         onPrimary,
-        primaryDisabled: (shown === "choose" && selected === null) || (choosingDevice && addressOpen),
+        primaryDisabled:
+          (shown === "choose" && selected === null) || ((choosingDevice || shown === "another") && addressOpen),
       }}
     >
       {shown === "intro" ? (
@@ -266,7 +333,23 @@ export default function WelcomeFlow() {
           onUseFound={useFoundDevice}
         />
       ) : null}
-      {shown === "connected" ? (
+      {shown === "another" ? (
+        <WelcomeAnotherStep
+          copy={copy.another}
+          connectCopy={copy.connect}
+          foundCopy={copy.choose.found}
+          found={devices}
+          searching={searching}
+          busyDeviceId={busyCandidateId}
+          addressOpen={addressOpen}
+          addressInitialValue=""
+          onSearchAgain={searchAgain}
+          onCloseAddress={() => setAddressOpen(false)}
+          onConnectAddress={connectAddress}
+          onUseFound={useFoundDevice}
+        />
+      ) : null}
+      {shown === "connected" || shown === "current" ? (
         <WelcomeConnectedStep
           body={copy.connected.body}
           liveViewHeading={copy.connected.liveViewHeading}

@@ -15,10 +15,12 @@ import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { EMPTY_TOUR_STATE, TOUR_STATE_KEY, loadTourState, saveTourState } from "@/lib/tour/tourState";
 import {
   beginWelcomeIfDue,
+  closeWelcome,
   completeWelcome,
   getWelcomeMode,
   isWelcomeActive,
   isWelcomeDue,
+  openWelcome,
   recordWelcomeChoice,
   resetWelcomeSessionForTests,
   skipWelcome,
@@ -152,6 +154,66 @@ describe("the welcome session", () => {
     resetWelcomeSessionForTests();
 
     expect(beginWelcomeIfDue()).toBe(false);
+  });
+});
+
+describe("the wizard opened by hand", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    memory.neverConnected = false;
+    saveStartupModeByUser("demo");
+    resetWelcomeSessionForTests();
+  });
+
+  it("opens in manual mode on a connected install, whatever its start-up mode, and tells subscribers", () => {
+    const listener = vi.fn();
+    subscribeWelcome(listener);
+
+    openWelcome({ mode: "manual" });
+
+    expect(isWelcomeActive()).toBe(true);
+    expect(getWelcomeMode()).toBe("manual");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a wizard that is already open as it is", () => {
+    memory.neverConnected = true;
+    saveStartupModeByUser("default");
+    beginWelcomeIfDue();
+    const listener = vi.fn();
+    subscribeWelcome(listener);
+
+    openWelcome({ mode: "manual" });
+
+    expect(getWelcomeMode()).toBe("first-run");
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when it opens or closes: not the wizard record, the tour record or the start-up mode", () => {
+    saveTourState({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+    const before = { ...localStorage };
+
+    openWelcome({ mode: "manual" });
+    closeWelcome();
+
+    expect(isWelcomeActive()).toBe(false);
+    expect({ ...localStorage }).toEqual(before);
+    expect(loadWelcomeState()).toEqual(EMPTY_WELCOME_STATE);
+    expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+  });
+
+  it("can be opened again after it was closed, and a later launch is still decided by the stored answers", () => {
+    openWelcome({ mode: "manual" });
+    closeWelcome();
+    openWelcome({ mode: "manual" });
+    expect(isWelcomeActive()).toBe(true);
+
+    closeWelcome();
+    resetWelcomeSessionForTests();
+    memory.neverConnected = true;
+    saveStartupModeByUser("default");
+    expect(beginWelcomeIfDue()).toBe(true);
+    expect(getWelcomeMode()).toBe("first-run");
   });
 });
 

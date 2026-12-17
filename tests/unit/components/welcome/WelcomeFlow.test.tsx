@@ -23,8 +23,10 @@ const mocks = vi.hoisted(() => ({
     undoChoice: vi.fn(async () => undefined),
     finishWelcome: vi.fn(),
     leaveWelcome: vi.fn(async () => undefined),
+    leaveStartupModeForConnectedC64: vi.fn(),
   },
-  mode: "first-run" as "first-run" | "update",
+  startDiscovery: vi.fn(async () => ({ candidates: [] })),
+  mode: "first-run" as "first-run" | "update" | "manual",
   saveHost: vi.fn(() => "c64u.local"),
   recordChoice: vi.fn(),
   card: vi.fn(),
@@ -51,7 +53,10 @@ vi.mock("@/lib/connection/hostEdit", () => ({
   getConfiguredHost: () => "c64u",
   saveConfiguredHostAndRetry: (...args: unknown[]) => (mocks.saveHost as (...a: unknown[]) => string)(...args),
 }));
-vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ acknowledgeDeviceDiscoveryResults: vi.fn() }));
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  acknowledgeDeviceDiscoveryResults: vi.fn(),
+  startDeviceDiscovery: (...args: unknown[]) => (mocks.startDiscovery as (...a: unknown[]) => unknown)(...args),
+}));
 vi.mock("@/components/connection/lazyConnectionHelp", () => ({
   LazyConnectedHelpCard: (props: { testIdPrefix?: string; only?: string[]; enterAddress?: () => void }) => {
     mocks.card(props);
@@ -89,6 +94,7 @@ describe("WelcomeFlow", () => {
     mocks.found = { devices: [], searching: false };
     mocks.check.phase = "idle";
     mocks.mode = "first-run";
+    mocks.startDiscovery.mockClear();
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -392,6 +398,150 @@ describe("WelcomeFlow", () => {
 
       next();
       expect(mocks.actions.finishWelcome).toHaveBeenCalledWith("update");
+    });
+  });
+
+  describe("opened by hand", () => {
+    const CONNECTED = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", hostname: "c64u" } };
+    const rerender = (view: ReturnType<typeof renderFlow>) =>
+      view.rerender(
+        <MemoryRouter>
+          <WelcomeFlow />
+        </MemoryRouter>,
+      );
+
+    beforeEach(() => {
+      mocks.mode = "manual";
+    });
+
+    it("opens on the connect step when nothing is connected, with Close and no Back, counter or greeting", () => {
+      renderFlow();
+      expect(stepOf()).toBe("connect");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connect your C64");
+      expect(screen.getByTestId("welcome-skip")).toHaveTextContent("Close");
+      expect(screen.queryByTestId("welcome-back")).toBeNull();
+      expect(screen.queryByTestId("welcome-progress")).toBeNull();
+      expect(screen.getByTestId("welcome-overlay")).not.toHaveAttribute("data-back-action");
+    });
+
+    it("closes through Close and through the Back key, and leaves the welcome record to the action", () => {
+      const view = renderFlow();
+      fireEvent.click(screen.getByTestId("welcome-skip"));
+      expect(mocks.actions.leaveWelcome).toHaveBeenCalledWith("manual");
+
+      mocks.actions.leaveWelcome.mockClear();
+      rerender(view);
+      fireEvent.keyDown(screen.getByTestId("welcome-overlay"), { key: "Escape" });
+      expect(mocks.actions.leaveWelcome).toHaveBeenCalledWith("manual");
+      expect(mocks.actions.undoChoice).not.toHaveBeenCalled();
+    });
+
+    it("an open address form takes the Back key first, then the next press closes", () => {
+      renderFlow();
+      fireEvent.click(screen.getByTestId("card-enter-address"));
+      expect(screen.getByTestId("welcome-back")).toBeEnabled();
+      expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "back");
+
+      fireEvent.keyDown(screen.getByTestId("welcome-address-input"), { key: "Escape" });
+      expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+      expect(mocks.actions.leaveWelcome).not.toHaveBeenCalled();
+    });
+
+    it("shows the connected C64 as the current one instead of jumping to Connected", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      expect(stepOf()).toBe("current");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connected to C64 Ultimate · c64u");
+      expect(screen.getByTestId("welcome-next")).toHaveTextContent("Connect another C64");
+      expect(screen.getByTestId("welcome-skip")).toHaveTextContent("Close");
+      expect(mocks.watch).toHaveBeenLastCalledWith(false, "c64u");
+      expect(mocks.actions.finishWelcome).not.toHaveBeenCalled();
+    });
+
+    it("Connect another C64 starts a search without leaving the connection, and Back returns to the current C64", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      next();
+      expect(stepOf()).toBe("another");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connect another C64");
+      expect(mocks.startDiscovery).toHaveBeenCalledWith(
+        expect.objectContaining({ trigger: "settings", includeLanScan: true }),
+      );
+      expect(screen.getByTestId("welcome-next")).toHaveTextContent("Enter address");
+      expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "back");
+
+      fireEvent.click(screen.getByTestId("welcome-back"));
+      expect(stepOf()).toBe("current");
+      expect(mocks.actions.leaveWelcome).not.toHaveBeenCalled();
+    });
+
+    it("lists only the C64s the search found, never the one already connected, and can search again", () => {
+      mocks.connection = CONNECTED;
+      const candidate = { id: "id:other", requiresPassword: false };
+      mocks.found = {
+        devices: [
+          { id: "connected", title: "C64 Ultimate · c64u", requiresPassword: false, candidate: null },
+          { id: "id:other", title: "C64 Ultimate · other", requiresPassword: false, candidate },
+        ],
+        searching: false,
+      };
+      renderFlow();
+      next();
+      expect(screen.queryByTestId("welcome-found-device-connected")).toBeNull();
+      expect(screen.getByTestId("welcome-found-device-id:other")).toHaveTextContent("C64 Ultimate · other");
+
+      mocks.startDiscovery.mockClear();
+      fireEvent.click(screen.getByTestId("welcome-search-again"));
+      expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing was found when the search ends empty, and while it runs says it is looking", () => {
+      mocks.connection = CONNECTED;
+      mocks.found = { devices: [], searching: true };
+      const view = renderFlow();
+      next();
+      expect(screen.getByTestId("welcome-searching")).toHaveTextContent("Looking for another C64…");
+      expect(screen.queryByTestId("welcome-search-again")).toBeNull();
+
+      mocks.found = { devices: [], searching: false };
+      rerender(view);
+      expect(screen.getByTestId("welcome-another-none")).toBeInTheDocument();
+    });
+
+    it("returns to the current C64 once a different one is connected", () => {
+      mocks.connection = CONNECTED;
+      const view = renderFlow();
+      next();
+      expect(stepOf()).toBe("another");
+
+      mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { product: "C64 Ultimate", hostname: "second" } };
+      rerender(view);
+      expect(stepOf()).toBe("current");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connected to C64 Ultimate · second");
+    });
+
+    it("returns to the current C64 when a found C64 connects", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      next();
+      act(() => mocks.onConnected.current());
+      expect(stepOf()).toBe("current");
+    });
+
+    it("ends a Demo Mode or SID Player start-up mode only when a C64 connects while it is open", () => {
+      mocks.connection = { state: "DEMO_ACTIVE", deviceInfo: null };
+      const view = renderFlow();
+      expect(mocks.actions.leaveStartupModeForConnectedC64).not.toHaveBeenCalled();
+
+      mocks.connection = CONNECTED;
+      rerender(view);
+      expect(mocks.actions.leaveStartupModeForConnectedC64).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the start-up mode alone when it opens on a C64 that was already connected", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      expect(mocks.actions.leaveStartupModeForConnectedC64).not.toHaveBeenCalled();
     });
   });
 });

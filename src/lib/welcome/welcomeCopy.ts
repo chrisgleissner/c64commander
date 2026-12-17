@@ -39,6 +39,12 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       addressInvalid: "That name or address does not look right.",
       retry: "Try again",
     },
+    another: {
+      title: "Connect another C64",
+      searching: "Looking for another C64…",
+      none: "No other C64 found yet. Check that it is on and on your home network.",
+      searchAgain: "Search again",
+    },
     connected: {
       title: (name: string) => `Connected to ${name}`,
       body: `Your C64 answers, and you can control it from this ${phone}.`,
@@ -52,7 +58,7 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       title: "This is a simulated C64",
       body: "Nothing you do here reaches a real machine. To connect a real C64 later, open Settings and choose Connection.",
     },
-    footer: { skip: "Skip", back: "Back", next: "Next", done: "Done" },
+    footer: { skip: "Skip", close: "Close", back: "Back", next: "Next", done: "Done" },
   };
 };
 

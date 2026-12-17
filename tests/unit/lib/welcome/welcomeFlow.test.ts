@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  MANUAL_STEP_COUNT,
   SINGLE_PATH_STEP_COUNT,
   WELCOME_STEP_COUNT,
   backActionOf,
@@ -85,5 +86,26 @@ describe("welcome flow", () => {
     }
     expect(backActionOf("connect", "update", true)).toBe("back");
     expect(backActionOf("connect", "first-run")).toBe("back");
+  });
+
+  it("shows a connected C64 as the current one in the wizard opened by hand, and never as Connected", () => {
+    expect(resolveStep("connect", true, "manual")).toBe("current");
+    expect(resolveStep("connect", true, "manual", true)).toBe("another");
+    expect(resolveStep("connect", false, "manual", true)).toBe("connect");
+    expect(resolveStep("connect", true, "update")).toBe("connected");
+    expect(resolveStep("connect", true)).toBe("connected");
+  });
+
+  it("starts the wizard opened by hand on the connect step and counts a single screen", () => {
+    expect(firstStepOf("manual")).toBe("connect");
+    expect(stepCountOf("manual")).toBe(MANUAL_STEP_COUNT);
+    expect((["connect", "current", "another"] as const).map((step) => stepNumber(step, "manual"))).toEqual([1, 1, 1]);
+  });
+
+  it("closes on the left soft key on the first screen of the wizard opened by hand, and goes back from the others", () => {
+    expect(backActionOf("connect", "manual")).toBe("close");
+    expect(backActionOf("current", "manual")).toBe("close");
+    expect(backActionOf("another", "manual")).toBe("back");
+    expect(backActionOf("connect", "manual", true)).toBe("back");
   });
 });
