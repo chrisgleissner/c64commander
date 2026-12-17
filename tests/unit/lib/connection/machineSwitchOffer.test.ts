@@ -21,8 +21,10 @@ import {
   clearMachineSwitchOffer,
   compareMachines,
   declineMachineSwitchOffer,
+  dropPendingMachineSwitchOffer,
   getMachineSwitchOffer,
   pickFallbackDevice,
+  publishPendingMachineSwitchOffer,
   resetMachineSwitchOfferForTests,
   subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
@@ -68,49 +70,68 @@ describe("pickFallbackDevice", () => {
 
   it("takes the selected machine's other address before anything else", () => {
     const sameMachine = entry("other-address", "DESK01", "desk");
-    const result = pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), sameMachine]);
 
-    expect(result).toEqual({ reachable: sameMachine, offered: false });
-    expect(getMachineSwitchOffer()).toBeNull();
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), sameMachine])).toBe(sameMachine);
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
   it("takes a device of unknown identity as before, without asking", () => {
     const unknown = entry("legacy", null);
-    const result = pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), unknown]);
 
-    expect(result).toEqual({ reachable: unknown, offered: false });
-    expect(getMachineSwitchOffer()).toBeNull();
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic"), unknown])).toBe(unknown);
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
   it("takes any answering device when the selected one has no recorded identity", () => {
     snapshot.value = { devices: [{ id: "selected" }], verifiedByDeviceId: {} };
     const attic = entry("attic", "ATTIC1", "attic");
 
-    expect(pickFallbackDevice("selected", [attic])).toEqual({ reachable: attic, offered: false });
+    expect(pickFallbackDevice("selected", [attic])).toBe(attic);
   });
 
-  it("offers a device known to be different instead of taking it", () => {
-    const result = pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+  it("holds back a device known to be different and publishes nothing until asked to", () => {
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
+    expect(getMachineSwitchOffer()).toBeNull();
 
-    expect(result).toEqual({ reachable: null, offered: true });
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
     expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("forgets a held offer when asked, so an old sweep cannot be published later", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    dropPendingMachineSwitchOffer();
+
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
   });
 
   it("does not offer that machine again once the user declined it, for the rest of the session", () => {
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
     declineMachineSwitchOffer();
 
-    const again = pickFallbackDevice("selected", [entry("attic-other-address", "attic1", "attic")]);
-
-    expect(again).toEqual({ reachable: null, offered: false });
-    expect(getMachineSwitchOffer()).toBeNull();
+    expect(pickFallbackDevice("selected", [entry("attic-other-address", "attic1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
   it("still offers another different machine after one was declined", () => {
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
     declineMachineSwitchOffer();
 
-    expect(pickFallbackDevice("selected", [entry("cellar", "CELLAR1", "cellar")]).offered).toBe(true);
+    pickFallbackDevice("selected", [entry("cellar", "CELLAR1", "cellar")]);
+
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+  });
+
+  it("withdraws a published offer when a sweep no longer finds a different machine answering", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [])).toBeNull();
+
+    expect(getMachineSwitchOffer()).toBeNull();
   });
 
   it("announces an offer once to a listener, not again for the same device", () => {
@@ -118,7 +139,9 @@ describe("pickFallbackDevice", () => {
     subscribeMachineSwitchOffer(listener);
 
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
     clearMachineSwitchOffer();
 
     expect(listener).toHaveBeenCalledTimes(2);
@@ -127,6 +150,6 @@ describe("pickFallbackDevice", () => {
   it("takes an answering device as before when none is selected", () => {
     const attic = entry("attic", "ATTIC1", "attic");
 
-    expect(pickFallbackDevice(null, [attic])).toEqual({ reachable: attic, offered: false });
+    expect(pickFallbackDevice(null, [attic])).toBe(attic);
   });
 });

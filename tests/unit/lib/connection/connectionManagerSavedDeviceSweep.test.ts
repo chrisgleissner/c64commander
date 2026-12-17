@@ -170,8 +170,13 @@ import { startMockServer } from "@/lib/mock/mockServer";
 import {
   declineMachineSwitchOffer,
   getMachineSwitchOffer,
+  offerMachineSwitch,
   resetMachineSwitchOfferForTests,
+  subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
+
+const machineSwitchOfferFor = (deviceId: string) =>
+  offerMachineSwitch({ deviceId, fromDeviceId: "selected", uniqueId: "attic1" });
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -338,19 +343,70 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     const attic = { id: "attic", host: "203.0.113.40", httpPort: 80, hasPassword: false };
     const atticAnswer = { product: "Ultimate-64", hostname: "ultimate-attic", unique_id: "ATTIC1" };
 
-    it("asks before switching and leaves the selected device alone", async () => {
-      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+    it("searches the network first, and asks only when the search did not find the selected device", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
       getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
 
       await discoverConnection("startup");
       await flushAsync();
 
+      expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(1);
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
       expect(prepareForDeviceRetargetMock).not.toHaveBeenCalled();
       expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
       expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
-      expect(startDeviceDiscoveryMock).not.toHaveBeenCalled();
+    });
+
+    it("follows the selected device to its new address and drops the offer when the search finds it", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ host: "198.51.100.77" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockResolvedValueOnce(true);
+      machineSwitchOfferFor("attic");
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
+    it("searches on every sweep while the offer is pending, without announcing it twice", async () => {
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      const announced = vi.fn();
+      const stop = subscribeMachineSwitchOffer(announced);
+
+      for (let sweep = 0; sweep < 3; sweep += 1) {
+        getInfoMock.mockResolvedValueOnce(atticAnswer);
+        await discoverConnection("startup");
+        await flushAsync();
+      }
+      stop();
+
+      expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(3);
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(announced).toHaveBeenCalledTimes(1);
+    });
+
+    it("withdraws the offer when a later sweep no longer finds the other device answering", async () => {
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      await discoverConnection("startup");
+      await flushAsync();
+      expect(getMachineSwitchOffer()).not.toBeNull();
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
     });
 
     it("does not offer the same machine again after it was declined, and goes on to search the network", async () => {
@@ -359,6 +415,7 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await discoverConnection("startup");
       await flushAsync();
       declineMachineSwitchOffer();
+      startDeviceDiscoveryMock.mockClear();
 
       getInfoMock.mockResolvedValueOnce(atticAnswer);
       await discoverConnection("startup");

@@ -87,30 +87,54 @@ export const offerMachineSwitch = (next: MachineSwitchOffer) => {
 
 type AnsweredDevice = { device: { id: string }; identity: MachineIdentity };
 
+let pendingOffer: MachineSwitchOffer | null = null;
+
+/** Forgets the offer a sweep held back, so one from an earlier sweep cannot be asked for later. */
+export const dropPendingMachineSwitchOffer = () => {
+  pendingOffer = null;
+};
+
+/**
+ * Asks the user about the machine the last sweep held back. Called only once the search for the selected
+ * machine came back empty; a search that finds it follows it instead and never asks.
+ */
+export const publishPendingMachineSwitchOffer = (): boolean => {
+  if (!pendingOffer) return false;
+  offerMachineSwitch(pendingOffer);
+  pendingOffer = null;
+  return true;
+};
+
 /**
  * Chooses which saved device to fall back to when the selected one does not answer. The same machine at
  * another address and a machine of unknown identity are taken as before. A machine known to be different is
- * only offered, and not again once declined, so the app never moves the user to another C64 unasked.
+ * held back as a pending offer, not taken and not offered yet, and not again once declined, so the app never
+ * moves the user to another C64 unasked.
  */
 export const pickFallbackDevice = <T extends AnsweredDevice>(
   selectedId: string | null,
   answered: readonly T[],
-): { reachable: T | null; offered: boolean } => {
+): T | null => {
+  pendingOffer = null;
   const snapshot = getSavedDevicesSnapshot();
   const selectedIdentity = selectedId ? savedEntryMachineIdentity(snapshot, selectedId) : {};
   const comparisons = answered.map((entry) => ({ entry, kind: compareMachines(selectedIdentity, entry.identity) }));
   const taken = comparisons.find(({ kind }) => kind === "same") ?? comparisons.find(({ kind }) => kind === "unknown");
-  if (taken) return { reachable: taken.entry, offered: false };
+  if (taken) return taken.entry;
   const declined = readDeclined();
   const candidate = comparisons.find(({ entry }) => !declined.has(normalizeId(entry.identity.uniqueId) ?? ""));
-  if (!candidate || !selectedId) return { reachable: null, offered: false };
+  if (!candidate || !selectedId) {
+    clearMachineSwitchOffer();
+    return null;
+  }
   const uniqueId = normalizeId(candidate.entry.identity.uniqueId) ?? "";
-  offerMachineSwitch({ deviceId: candidate.entry.device.id, fromDeviceId: selectedId, uniqueId });
-  return { reachable: null, offered: true };
+  pendingOffer = { deviceId: candidate.entry.device.id, fromDeviceId: selectedId, uniqueId };
+  return null;
 };
 
 export const resetMachineSwitchOfferForTests = () => {
   offer = null;
+  pendingOffer = null;
   listeners.clear();
   try {
     sessionStorage.removeItem(DECLINED_SESSION_KEY);

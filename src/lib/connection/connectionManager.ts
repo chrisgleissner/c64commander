@@ -94,7 +94,7 @@ import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/
 import { isNativePlatform } from "@/lib/native/platform";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
-import { pickFallbackDevice } from "@/lib/connection/machineSwitchOffer";
+import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
@@ -704,6 +704,7 @@ const transitionToRealConnected = async (
   probedDeviceInfo: DeviceInfo | null = null,
 ) => {
   if (isSidPlayerActive()) return;
+  machineSwitch.clearMachineSwitchOffer();
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
   const leavingDemoMode = snapshot.state === "DEMO_ACTIVE";
   clearPinnedDemoMode();
@@ -783,8 +784,7 @@ const tryReachableSavedDeviceFallback = async (
 
   if (!isCurrentRun()) return false;
   const answered = probes.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  const { reachable, offered } = pickFallbackDevice(selectedId, answered);
-  if (offered) return transitionToOfflineNoDemo(trigger).then(() => true);
+  const reachable = machineSwitch.pickFallbackDevice(selectedId, answered);
   if (!reachable) return false;
 
   addLog("info", "Startup found a reachable configured device; connecting without discovery", {
@@ -829,6 +829,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   if (!shouldAttemptAutomaticDeviceDiscovery(trigger)) return false;
 
   // Prefer connecting to an already-configured reachable device over scanning the LAN.
+  machineSwitch.dropPendingMachineSwitchOffer();
   if (await tryReachableSavedDeviceFallback(trigger, isCurrentRun)) return true;
   if (!isCurrentRun()) return false;
 
@@ -852,7 +853,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
       scannedHosts: result.scannedHosts,
       unsupported: result.unsupported,
     });
-    return false;
+    return machineSwitch.publishPendingMachineSwitchOffer() && transitionToOfflineNoDemo(trigger).then(() => true);
   }
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
