@@ -25,7 +25,6 @@ import {
 } from "@/lib/savedDevices/machineIdentity";
 import {
   addSavedDevice,
-  completeSavedDeviceVerification,
   type DeviceSwitchSummary,
   type SavedDevice,
   getSavedDevicesSnapshot,
@@ -534,14 +533,21 @@ export const persistDiscoveredDevice = (
   const httpPort =
     existingDevice && host === existingDevice.host ? existingDevice.httpPort : candidate.httpPort || DEFAULT_HTTP_PORT;
 
-  if (existingId) {
-    updateSavedDevice(existingId, {
+  const identity = {
+    lastKnownProduct: product,
+    lastKnownHostname: candidate.hostname,
+    lastKnownUniqueId: candidate.uniqueId,
+  };
+  if (existingDevice) {
+    updateSavedDevice(existingDevice.id, {
       host,
       httpPort,
-      lastKnownProduct: product,
-      lastKnownHostname: candidate.hostname,
-      lastKnownUniqueId: candidate.uniqueId,
       ...(options.passwordPresent ? { hasPassword: true } : {}),
+    });
+    // A new address clears the stored identity, so it is written after the address.
+    updateSavedDevice(existingDevice.id, {
+      ...identity,
+      ...(existingDevice.typeSource === "USER" ? {} : { type: product ?? "" }),
     });
   } else {
     addSavedDevice({
@@ -553,22 +559,11 @@ export const persistDiscoveredDevice = (
       httpPort,
       ftpPort: DEFAULT_FTP_PORT,
       telnetPort: DEFAULT_TELNET_PORT,
-      lastKnownProduct: product,
-      lastKnownHostname: candidate.hostname,
-      lastKnownUniqueId: candidate.uniqueId,
+      ...identity,
       hasPassword: Boolean(options.passwordPresent),
     });
   }
 
-  completeSavedDeviceVerification(
-    deviceId,
-    {
-      product: candidate.product,
-      hostname: candidate.hostname,
-      unique_id: candidate.uniqueId,
-    },
-    candidate.address,
-  );
   if (options.select) {
     selectSavedDevice(deviceId);
   }
