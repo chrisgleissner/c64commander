@@ -27,7 +27,7 @@ vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }))
 const addLogMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
-import { useSetupWatch, useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
+import { useFirstSetupWatch, useSetupWatch, useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import {
   SETUP_WATCH_DISCOVERY_INTERVAL_MS,
   SETUP_WATCH_MAX_MS,
@@ -249,6 +249,85 @@ describe("useSetupWatch", () => {
 
       expect(result.current).toBe(true);
       expect(probeMock.mock.calls.length).toBeGreaterThan(probesAtLimit);
+    });
+  });
+
+  describe("useFirstSetupWatch", () => {
+    const found = { candidates: [{ uniqueId: "5D0464", address: "192.168.1.150" }] };
+
+    beforeEach(() => discoveryMock.mockReset().mockResolvedValue({ candidates: [] }));
+
+    it("opens the search that lets the user choose when its network search finds a C64, with no saved identity to match", async () => {
+      relocateMock.mockImplementation(async () => false);
+      discoveryMock.mockResolvedValueOnce(found);
+      const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(relocateMock).not.toHaveBeenCalled();
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: true }));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(discoverConnectionMock).toHaveBeenCalledWith("resume");
+      expect(result.current).toBe(false);
+    });
+
+    it("does not search again after a find, so a picker the user dismissed is not opened a second time", async () => {
+      discoveryMock.mockResolvedValue(found);
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 2));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(discoveryMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps looking after its time limit, which the setup card does not", async () => {
+      const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_MAX_MS));
+      const probesAtLimit = probeMock.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(result.current).toBe(true);
+      expect(probeMock.mock.calls.length).toBeGreaterThan(probesAtLimit);
+    });
+
+    it("connects through the same search when the saved address itself answers", async () => {
+      probeMock.mockResolvedValue({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledWith("resume");
+    });
+
+    it("leaves Demo Mode alone when a C64 turns up", async () => {
+      connectionStateMock.state = "DEMO_ACTIVE";
+      discoveryMock.mockResolvedValueOnce(found);
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+    });
+
+    it("watches only for the situations a missing C64 causes", () => {
+      const { result } = renderHook(() => useFirstSetupWatch("password-needed", "c64u"));
+
+      expect(result.current).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("leaves the setup card's search silent and still matching identity for a user who connected before", async () => {
+      discoveryMock.mockResolvedValueOnce(found);
+      relocateMock.mockImplementation(async () => false);
+      renderHook(() => useSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(relocateMock).toHaveBeenCalledTimes(1);
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
     });
   });
 });

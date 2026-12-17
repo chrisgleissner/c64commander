@@ -10,7 +10,12 @@ import { useEffect, useState } from "react";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { getLifecycleState } from "@/lib/appLifecycle";
 import type { SituationId } from "@/lib/connection/connectionHelp";
-import { discoverConnection, getConnectionSnapshot, probeDeviceReachability } from "@/lib/connection/connectionManager";
+import {
+  discoverConnection,
+  getConnectionSnapshot,
+  probeDeviceReachability,
+  type DiscoveryTrigger,
+} from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
 import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
 import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
@@ -31,11 +36,23 @@ const findCandidates = async (publish: boolean) =>
 
 export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
 
-const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
+type WatchMode = {
+  publishDiscovery: boolean;
+  restartOnExpiry: boolean;
+  /** Watch again once a find has been handed to the connection; a find the user may still be choosing from is not. */
+  restartAfterFind: boolean;
+  /** Treat any C64 the search finds as the one to connect to, although the saved entry has no identity to match. */
+  searchWithoutIdentity: boolean;
+  /** The discovery that follows a find; the search that opens the picker lets the user choose among several. */
+  connectWith: Extract<DiscoveryTrigger, "manual" | "resume">;
+};
+
+const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: WatchMode): SetupWatchDeps => ({
   probe: (deviceHost) => probeDeviceReachability({ deviceHost, recordOutcome: false }),
-  discover: async () => (await findCandidates(publish)).length,
+  discover: async () => (await findCandidates(publishDiscovery)).length,
   relocate: async (isCurrent) => {
-    if (!publish) return relocateSelectedDevice(() => findCandidates(false), isCurrent);
+    if (searchWithoutIdentity) return (await findCandidates(false)).length > 0 && isCurrent();
+    if (!publishDiscovery) return relocateSelectedDevice(() => findCandidates(false), isCurrent);
     // Publish candidates even without a saved target. Capture the selected device before the scan resolves.
     const search = findCandidates(true);
     const [relocated] = await Promise.all([relocateSelectedDevice(() => search, isCurrent), search]);
@@ -47,16 +64,15 @@ const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
 });
 
 /** A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. */
-const connectFoundDevice = async () => {
+const connectFoundDevice = async (trigger: WatchMode["connectWith"]) => {
   const { state } = getConnectionSnapshot();
   if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED" || state === "DISCOVERING") return;
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
-  await discoverConnection("manual");
+  await discoverConnection(trigger);
 };
 
-type WatchMode = { publishDiscovery: boolean; restartOnExpiry: boolean };
-
-function useWatch(active: boolean, host: string | null, { publishDiscovery, restartOnExpiry }: WatchMode): boolean {
+function useWatch(active: boolean, host: string | null, mode: WatchMode): boolean {
+  const { publishDiscovery, restartOnExpiry, restartAfterFind, connectWith } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
   useEffect(() => {
@@ -64,7 +80,7 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
     let stopped = false;
     const watch = startSetupWatch({
       host,
-      deps: createSetupWatchDeps(publishDiscovery),
+      deps: createSetupWatchDeps(mode),
       onExpired: () => {
         setWatching(false);
         logSetupJourney("info", "Connection setup", { step: "setup-watch-expired" });
@@ -73,7 +89,7 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
       onFound: ({ authRequired }) => {
         setWatching(false);
         if (publishDiscovery && !host) return;
-        connectFoundDevice()
+        connectFoundDevice(connectWith)
           .catch((error) => {
             addLog("warn", "Setup watch found the C64 but could not connect", {
               error: (error as Error)?.message ?? String(error),
@@ -81,7 +97,7 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
             });
           })
           .finally(() => {
-            if (!stopped && restartOnExpiry && !authRequired) setEpoch((current) => current + 1);
+            if (!stopped && restartAfterFind && !authRequired) setEpoch((current) => current + 1);
           });
       },
     });
@@ -91,12 +107,31 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
       watch.stop();
       setWatching(false);
     };
-  }, [active, host, publishDiscovery, restartOnExpiry, epoch]);
+  }, [active, host, mode, epoch]);
   return watching;
 }
 
-const SETUP_CARD_WATCH: WatchMode = { publishDiscovery: false, restartOnExpiry: false };
-const WELCOME_WATCH: WatchMode = { publishDiscovery: true, restartOnExpiry: true };
+const SETUP_CARD_WATCH: WatchMode = {
+  publishDiscovery: false,
+  restartOnExpiry: false,
+  restartAfterFind: false,
+  searchWithoutIdentity: false,
+  connectWith: "manual",
+};
+const WELCOME_WATCH: WatchMode = {
+  publishDiscovery: true,
+  restartOnExpiry: true,
+  restartAfterFind: true,
+  searchWithoutIdentity: false,
+  connectWith: "manual",
+};
+const FIRST_SETUP_WATCH: WatchMode = {
+  publishDiscovery: false,
+  restartOnExpiry: true,
+  restartAfterFind: false,
+  searchWithoutIdentity: true,
+  connectWith: "resume",
+};
 
 /** Runs the background setup watch while a setup card for one of the watched situations is visible. */
 export function useSetupWatch(situation: SituationId | null, host: string | null): boolean {
@@ -109,4 +144,13 @@ export function useSetupWatch(situation: SituationId | null, host: string | null
  */
 export function useWelcomeConnectWatch(open: boolean, host: string | null): boolean {
   return useWatch(open, host, WELCOME_WATCH);
+}
+
+/**
+ * The welcome's check for a user who never reached a C64 and sees connection help outside the welcome. It
+ * keeps searching past the time limit and takes any C64 it finds, because the saved entry has no identity yet
+ * to recognize it by. A find opens the usual search, which connects or lets the user choose.
+ */
+export function useFirstSetupWatch(situation: SituationId | null, host: string | null): boolean {
+  return useWatch(situation !== null && isSetupWatchSituation(situation), host, FIRST_SETUP_WATCH);
 }
