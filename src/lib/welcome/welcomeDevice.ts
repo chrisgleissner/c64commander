@@ -10,6 +10,7 @@ import type { DeviceInfo } from "@/lib/c64api";
 import { deriveDeviceCapabilities } from "@/lib/deviceCapabilities/capabilityModel";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
+import { deviceInfoMachineIdentity, isSameMachine } from "@/lib/savedDevices/machineIdentity";
 
 /** One C64 the welcome offers to use: either a search result, or the one the app has already reached. */
 export type WelcomeFoundDevice = {
@@ -41,6 +42,30 @@ export const foundDevicesFor = (
   if (connectedInfo === null) return [];
   return [{ id: "connected", title: deviceNameOf(connectedInfo), requiresPassword: false, candidate: null }];
 };
+
+const normalizeName = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
+
+const isConnectedDevice = (candidate: DeviceDiscoveryCandidate, info: DeviceInfo, connectedHost: string) => {
+  const host = normalizeName(connectedHost);
+  const addresses = [candidate.address, candidate.host, candidate.hostname, ...(candidate.addresses ?? [])];
+  return (
+    isSameMachine(deviceInfoMachineIdentity(info), {
+      uniqueId: candidate.uniqueId,
+      hostname: candidate.hostname,
+    }) ||
+    (host !== "" && addresses.some((address) => normalizeName(address) === host))
+  );
+};
+
+/** The C64 the app is connected to is not "another" one, at whichever of its addresses it answered. */
+export const withoutConnectedDevice = (
+  devices: readonly WelcomeFoundDevice[],
+  info: DeviceInfo | null,
+  connectedHost: string,
+): WelcomeFoundDevice[] =>
+  devices.filter(
+    (device) => device.candidate === null || info === null || !isConnectedDevice(device.candidate, info, connectedHost),
+  );
 
 /** A unique name match can replace a name that failed to resolve. */
 export const findWelcomeDeviceForHost = (

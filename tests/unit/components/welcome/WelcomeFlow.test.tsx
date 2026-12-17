@@ -789,6 +789,24 @@ describe("WelcomeFlow", () => {
       expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
     });
 
+    it("does not offer the connected C64 itself as another one when the search found it by its name", () => {
+      mocks.connection = CONNECTED;
+      const itself = { id: "id:itself", requiresPassword: false, address: "192.0.2.77", hostname: "c64u" };
+      const other = { id: "id:other", requiresPassword: false, address: "192.0.2.78", hostname: "other" };
+      mocks.found = {
+        devices: [
+          { id: "id:itself", title: "C64 Ultimate · c64u", requiresPassword: false, candidate: itself },
+          { id: "id:other", title: "C64 Ultimate · other", requiresPassword: false, candidate: other },
+        ],
+        searching: false,
+      };
+      renderFlow();
+      next();
+
+      expect(screen.queryByTestId("welcome-found-device-id:itself")).toBeNull();
+      expect(screen.getByTestId("welcome-found-device-id:other")).toBeInTheDocument();
+    });
+
     it("says nothing was found when the search ends empty, and while it runs says it is looking", () => {
       mocks.connection = CONNECTED;
       mocks.found = { devices: [], searching: true };

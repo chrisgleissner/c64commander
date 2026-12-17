@@ -43,6 +43,7 @@ import {
   findWelcomeDeviceForHost,
   supportsLiveView,
   type WelcomeFoundDevice,
+  withoutConnectedDevice,
 } from "@/lib/welcome/welcomeDevice";
 import {
   backActionOf,
@@ -87,9 +88,18 @@ export default function WelcomeFlow() {
   const connected = connection.state === "REAL_CONNECTED";
   const shown = resolveStep(step, connected, mode, searchingForAnother);
   const { devices: foundDevices, searching } = useWelcomeFoundDevices();
+  const connectedInfo = connected ? connection.deviceInfo : null;
+  const connectedHost = getConfiguredHost();
   const devices = useMemo(
-    () => (shown === "another" ? foundDevices.filter((device) => device.candidate !== null) : foundDevices),
-    [foundDevices, shown],
+    () =>
+      shown === "another"
+        ? withoutConnectedDevice(
+            foundDevices.filter((device) => device.candidate !== null),
+            connectedInfo,
+            connectedHost,
+          )
+        : foundDevices,
+    [connectedHost, connectedInfo, foundDevices, shown],
   );
   const check = useWelcomeConnectCheck();
   const checkHostSave = useCheckedHostSave();

@@ -9,7 +9,13 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceInfo } from "@/lib/c64api";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
-import { deviceNameOf, findWelcomeDeviceForHost, foundDevicesFor, supportsLiveView } from "@/lib/welcome/welcomeDevice";
+import {
+  deviceNameOf,
+  findWelcomeDeviceForHost,
+  foundDevicesFor,
+  supportsLiveView,
+  withoutConnectedDevice,
+} from "@/lib/welcome/welcomeDevice";
 
 const candidate = (overrides: Partial<DeviceDiscoveryCandidate> = {}): DeviceDiscoveryCandidate => ({
   id: "id:38c1ba",
@@ -82,5 +88,35 @@ describe("supportsLiveView", () => {
   it("is false for a cartridge, which reports none, and for an unknown device", () => {
     expect(supportsLiveView(info({ product: "Ultimate-II+" }))).toBe(false);
     expect(supportsLiveView(null)).toBe(false);
+  });
+});
+
+describe("withoutConnectedDevice", () => {
+  const connected = info({ product: "Ultimate 64 Elite", hostname: "u64", unique_id: "38C1BA" });
+  const devicesOf = (...candidates: DeviceDiscoveryCandidate[]) => foundDevicesFor(candidates, null);
+  const ids = (devices: ReturnType<typeof devicesOf>) => devices.map((device) => device.id);
+
+  it("drops the connected C64 when it answers at the address the app uses", () => {
+    const devices = devicesOf(candidate({ id: "same", address: "192.0.2.13", uniqueId: null, hostname: null }));
+    expect(ids(withoutConnectedDevice(devices, connected, "192.0.2.13"))).toEqual([]);
+  });
+
+  it("drops the connected C64 when it answers at another address, as one machine with two network ports", () => {
+    const devices = devicesOf(candidate({ id: "wifi", address: "192.0.2.77", host: "192.0.2.77" }));
+    expect(ids(withoutConnectedDevice(devices, connected, "192.0.2.13"))).toEqual([]);
+  });
+
+  it("drops it when the app reaches it by name and the search found it by that name", () => {
+    const devices = devicesOf(candidate({ id: "named", address: "192.0.2.77", uniqueId: null, hostname: "u64" }));
+    expect(ids(withoutConnectedDevice(devices, connected, "u64"))).toEqual([]);
+  });
+
+  it("keeps a different C64", () => {
+    const other = candidate({ id: "other", address: "192.0.2.14", uniqueId: "AAAAAA", hostname: "c64u-aaaaaa" });
+    expect(ids(withoutConnectedDevice(devicesOf(other), connected, "192.0.2.13"))).toEqual(["other"]);
+  });
+
+  it("keeps everything when nothing is connected", () => {
+    expect(ids(withoutConnectedDevice(devicesOf(candidate()), null, "192.0.2.13"))).toEqual(["id:38c1ba"]);
   });
 });
