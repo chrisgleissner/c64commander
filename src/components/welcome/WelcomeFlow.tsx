@@ -14,6 +14,7 @@ import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
+import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useConnectionProbeState } from "@/hooks/useConnectionState";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
@@ -32,6 +33,7 @@ import {
   chooseDemo,
   chooseSidPlayer,
   finishWelcome,
+  leaveSidPlayer,
   leaveStartupModeForConnectedC64,
   leaveWelcome,
   undoChoice,
@@ -87,6 +89,8 @@ export default function WelcomeFlow() {
 
   const connected = connection.state === "REAL_CONNECTED";
   const shown = resolveStep(step, connected, mode, searchingForAnother);
+  const sidPlayerOn = useAppMode() === "sid-player";
+  const sidPlayerGate = shown === "connect" && mode === "manual" && sidPlayerOn;
   const { devices: foundDevices, searching } = useWelcomeFoundDevices();
   const connectedInfo = connected ? connection.deviceInfo : null;
   const connectedHost = getConfiguredHost();
@@ -103,9 +107,9 @@ export default function WelcomeFlow() {
   );
   const check = useWelcomeConnectCheck();
   const checkHostSave = useCheckedHostSave();
-  const choosingDevice = shown === "connect" && devices.length > 0;
+  const choosingDevice = shown === "connect" && !sidPlayerGate && devices.length > 0;
   const configuredHost = getConfiguredHost();
-  useWelcomeConnectWatch(shown === "connect" && !choosingDevice, configuredHost);
+  useWelcomeConnectWatch(shown === "connect" && !sidPlayerGate && !choosingDevice, configuredHost);
 
   const goToConnect = useCallback(() => {
     recordWelcomeChoice("c64");
@@ -254,8 +258,23 @@ export default function WelcomeFlow() {
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
+  const leaveSidPlayerAndConnect = async () => {
+    if (applying.current) return;
+    applying.current = true;
+    try {
+      await leaveSidPlayer();
+    } catch (error) {
+      addErrorLog("Welcome could not leave SID Player", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    } finally {
+      applying.current = false;
+    }
+  };
   const onPrimary = () => {
-    if (shown === "current") startSearchingForAnother();
+    if (sidPlayerGate) void leaveSidPlayerAndConnect();
+    else if (shown === "current") startSearchingForAnother();
     else if (shown === "another") openAddress();
     else if (shown === "intro") setStep("choose");
     else if (shown === "choose") {
@@ -268,8 +287,9 @@ export default function WelcomeFlow() {
     }
   };
 
-  const primaryLabel =
-    shown === "current"
+  const primaryLabel = sidPlayerGate
+    ? copy.sidPlayerOn.leave
+    : shown === "current"
       ? copy.another.title
       : shown === "another"
         ? copy.connect.enterAddress
@@ -281,8 +301,9 @@ export default function WelcomeFlow() {
             ? copy.footer.done
             : copy.footer.next;
 
-  const title =
-    shown === "intro"
+  const title = sidPlayerGate
+    ? copy.sidPlayerOn.title
+    : shown === "intro"
       ? copy.intro.title
       : shown === "choose"
         ? copy.choose.title
@@ -307,7 +328,8 @@ export default function WelcomeFlow() {
       backAction={backActionOf(shown, mode, addressOpen)}
       onEscape={() => void goBack()}
       footerStatus={
-        (shown === "connect" && (!choosingDevice || check.message !== null)) || shown === "another" ? (
+        (shown === "connect" && !sidPlayerGate && (!choosingDevice || check.message !== null)) ||
+        shown === "another" ? (
           <div role="status" data-testid="welcome-connect-status">
             {check.phase !== "idle" ? (
               <p className="rounded-md bg-muted px-2 py-1 text-sm" data-testid="welcome-connect-result">
@@ -349,7 +371,12 @@ export default function WelcomeFlow() {
           onUseFound={useFoundDevice}
         />
       ) : null}
-      {shown === "connect" ? (
+      {sidPlayerGate ? (
+        <p className="text-base" data-guided-type="body" data-testid="welcome-sid-player-gate">
+          {copy.sidPlayerOn.body}
+        </p>
+      ) : null}
+      {shown === "connect" && !sidPlayerGate ? (
         <WelcomeConnectStep
           copy={copy.connect}
           variantId={variant.appId}

@@ -35,6 +35,9 @@ export const chooseDemo = async (): Promise<void> => {
   await pinDemoModeByUserChoice();
 };
 
+/** Somebody in SID Player who wants to connect a C64 leaves SID Player first; the C64's pages are not there before. */
+export const leaveSidPlayer = (): Promise<void> => switchToFullApp();
+
 /** Going back from a choice's screen puts the app as the welcome found it, and searches for a C64 again. */
 export const undoChoice = async (choice: WelcomeChoice | null): Promise<void> => {
   if (choice === "sid-player" || choice === "demo") await switchToFullApp();

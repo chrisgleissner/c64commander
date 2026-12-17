@@ -45,6 +45,11 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
         unsure: "I'm not sure",
       },
     },
+    sidPlayerOn: {
+      title: "SID Player is on",
+      body: "Connecting a C64 turns SID Player off and opens the full app. Close keeps SID Player as it is.",
+      leave: "Leave SID Player",
+    },
     another: {
       title: "Connect another C64",
       searching: "Looking for another C64…",

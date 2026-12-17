@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     undoChoice: vi.fn(async () => undefined),
     finishWelcome: vi.fn(),
     leaveWelcome: vi.fn(async () => undefined),
+    leaveSidPlayer: vi.fn(async () => undefined),
     leaveStartupModeForConnectedC64: vi.fn(),
   },
   startDiscovery: vi.fn(async () => ({ candidates: [] })),
@@ -38,8 +39,13 @@ const mocks = vi.hoisted(() => ({
   recordChoice: vi.fn(),
   card: vi.fn(),
   situation: "c64-not-answering",
+  appMode: "full" as "full" | "sid-player",
 }));
 
+vi.mock("@/lib/appMode/appModeStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/appMode/appModeStore")>()),
+  useAppMode: () => mocks.appMode,
+}));
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
@@ -112,6 +118,7 @@ describe("WelcomeFlow", () => {
     mocks.startDiscovery.mockClear();
     mocks.check.message = null;
     mocks.situation = "c64-not-answering";
+    mocks.appMode = "full";
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -767,6 +774,61 @@ describe("WelcomeFlow", () => {
       next();
 
       expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
+    });
+
+    describe("while SID Player is on", () => {
+      beforeEach(() => {
+        mocks.appMode = "sid-player";
+        mocks.found = {
+          devices: [
+            {
+              id: "id:found",
+              title: "C64 Ultimate · found",
+              requiresPassword: false,
+              candidate: { id: "id:found", requiresPassword: false },
+            },
+          ],
+          searching: false,
+        };
+      });
+
+      it("says that SID Player is on and that connecting leaves it, and runs no check, search or connection", () => {
+        renderFlow();
+
+        expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("SID Player is on");
+        expect(screen.getByTestId("welcome-sid-player-gate")).toHaveTextContent("turns SID Player off");
+        expect(screen.getByTestId("welcome-next")).toHaveTextContent("Leave SID Player");
+        expect(screen.queryByTestId("card-enter-address")).toBeNull();
+        expect(screen.queryByTestId("welcome-found-device-id:found")).toBeNull();
+        expect(screen.queryByTestId("welcome-connect-result")).toBeNull();
+        expect(mocks.watch.mock.calls.every(([open]) => open === false)).toBe(true);
+        expect(mocks.startDiscovery).not.toHaveBeenCalled();
+        expect(mocks.connectCandidate).not.toHaveBeenCalled();
+        expect(mocks.check.run).not.toHaveBeenCalled();
+        expect(mocks.check.tryAgain).not.toHaveBeenCalled();
+      });
+
+      it("leaves SID Player with its one button, and then shows the connect step with the check running", async () => {
+        const view = renderFlow();
+
+        fireEvent.click(screen.getByTestId("welcome-next"));
+        await act(async () => undefined);
+        expect(mocks.actions.leaveSidPlayer).toHaveBeenCalledTimes(1);
+
+        mocks.appMode = "full";
+        rerender(view);
+        expect(screen.queryByTestId("welcome-sid-player-gate")).toBeNull();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("keeps SID Player when the wizard is closed", () => {
+        renderFlow();
+
+        fireEvent.click(screen.getByTestId("welcome-skip"));
+
+        expect(mocks.actions.leaveSidPlayer).not.toHaveBeenCalled();
+        expect(mocks.actions.leaveWelcome).toHaveBeenCalledWith("manual");
+      });
     });
 
     it("lists only the C64s the search found, never the one already connected, and can search again", () => {
