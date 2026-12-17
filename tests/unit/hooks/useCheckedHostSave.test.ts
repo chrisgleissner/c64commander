@@ -24,7 +24,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   declineDemoMode: (...args: unknown[]) => mocks.declineDemoMode(...args),
 }));
 
-import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { useCheckedHostSave, useSwitchAfterHostSave } from "@/hooks/useCheckedHostSave";
 
 const run = async (options = {}) => {
   const { result } = renderHook(() => useCheckedHostSave());
@@ -83,5 +83,24 @@ describe("useCheckedHostSave", () => {
 
     expect(mocks.switchDevice).not.toHaveBeenCalled();
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  describe("useSwitchAfterHostSave", () => {
+    it("switches to the device of a save that left the selected device alone", async () => {
+      const { result } = renderHook(() => useSwitchAfterHostSave());
+
+      await result.current({ status: "saved", host: "192.0.2.9", deviceId: "second", switchRequired: true });
+
+      expect(mocks.switchDevice).toHaveBeenCalledWith("second");
+    });
+
+    it("does nothing for a save in place or an address that was not saved", async () => {
+      const { result } = renderHook(() => useSwitchAfterHostSave());
+
+      await result.current({ status: "saved", host: "192.0.2.9", deviceId: "d", switchRequired: false });
+      await result.current({ status: "no-answer", host: "192.0.2.9" });
+
+      expect(mocks.switchDevice).not.toHaveBeenCalled();
+    });
   });
 });

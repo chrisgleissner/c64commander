@@ -21,6 +21,7 @@ import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
 import {
   deviceInfoMachineIdentity,
   isSameMachine,
+  machineIdentityKey,
   savedEntryMachineIdentity,
 } from "@/lib/savedDevices/machineIdentity";
 import {
@@ -116,6 +117,14 @@ const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | nul
   return known.id;
 };
 
+const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {
+  if (!answer) return false;
+  const snapshot = getSavedDevicesSnapshot();
+  const answering = deviceInfoMachineIdentity(answer);
+  const saved = savedEntryMachineIdentity(snapshot, selected.id);
+  return Boolean(machineIdentityKey(answering) && machineIdentityKey(saved) && !isSameMachine(answering, saved));
+};
+
 const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
   const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
   const identity = answer
@@ -149,9 +158,9 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
 /**
  * Saves an address a C64 has already answered at, without asking it again. `answer` is what it reported, or
  * null when it only asked for a password. The selected device is updated in place, except when the address is
- * another machine and `asNewDevice` is set: the selected device is left alone, and the machine is saved as
- * its own entry (the one it already has, moved to this address, or a new one). The caller then switches to the
- * returned `deviceId`.
+ * another machine and either `asNewDevice` is set or the selected device has connected before: that device is
+ * left alone, and the machine is saved as its own entry (the one it already has, moved to this address, or a
+ * new one). The caller then switches to the returned `deviceId`.
  */
 export const saveAnsweredHost = (
   host: string,
@@ -166,8 +175,15 @@ export const saveAnsweredHost = (
   const sameMachineAsSelected =
     answer !== null &&
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
+  const keepsConnectedDevice =
+    Boolean(selected.lastSuccessfulConnectionAt) && isDifferentKnownMachine(selected, answer);
 
-  if (options.asNewDevice && !selectedIsAtHost && !sameMachineAsSelected && !isUntouchedBootstrapDefault(selected)) {
+  if (
+    (options.asNewDevice || keepsConnectedDevice) &&
+    !selectedIsAtHost &&
+    !sameMachineAsSelected &&
+    !isUntouchedBootstrapDefault(selected)
+  ) {
     const deviceId = reuseSavedDevice(host, answer) ?? addAsNewDevice(host, answer);
     if (deviceId !== selected.id) return { status, host, deviceId, switchRequired: true };
   }

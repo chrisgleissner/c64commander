@@ -12,22 +12,32 @@ import { checkAndSaveHost, type HostSaveOptions, type HostSaveOutcome } from "@/
 import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
 
 /**
- * Checks a typed address and saves it. When the address belongs to another saved device, or is saved as a new
- * one, this also switches to that device the way every other device switch does.
+ * Switches to the device a saved address belongs to when the save left the selected device alone
+ * (`switchRequired`), the way every other device switch does. Saving in place needs nothing more.
  */
-export function useCheckedHostSave() {
+export function useSwitchAfterHostSave() {
   const switchSavedDevice = useSavedDeviceSwitching();
+  return useCallback(
+    async (outcome: HostSaveOutcome, options: HostSaveOptions = {}): Promise<void> => {
+      if ((outcome.status !== "saved" && outcome.status !== "needs-password") || !outcome.switchRequired) return;
+      if (options.dismissInterstitial) await declineDemoMode();
+      await switchSavedDevice(outcome.deviceId);
+      // The switch does not raise the password prompt; the normal connection attempt does.
+      if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
+    },
+    [switchSavedDevice],
+  );
+}
+
+/** Checks a typed address and saves it, then switches to the device it belongs to when that is another one. */
+export function useCheckedHostSave() {
+  const switchAfterSave = useSwitchAfterHostSave();
   return useCallback(
     async (input: string, fallbackHost: string, options: HostSaveOptions = {}): Promise<HostSaveOutcome> => {
       const outcome = await checkAndSaveHost(input, fallbackHost, options);
-      if ((outcome.status === "saved" || outcome.status === "needs-password") && outcome.switchRequired) {
-        if (options.dismissInterstitial) await declineDemoMode();
-        await switchSavedDevice(outcome.deviceId);
-        // The switch does not raise the password prompt; the normal connection attempt does.
-        if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
-      }
+      await switchAfterSave(outcome, options);
       return outcome;
     },
-    [switchSavedDevice],
+    [switchAfterSave],
   );
 }

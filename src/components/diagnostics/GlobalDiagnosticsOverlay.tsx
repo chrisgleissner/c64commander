@@ -30,6 +30,7 @@ import {
 import { setDiagnosticsOverlayActive, withDiagnosticsTraceOverride } from "@/lib/diagnostics/diagnosticsOverlayState";
 import { discoverConnection } from "@/lib/connection/connectionManager";
 import { saveAnsweredHost } from "@/lib/connection/checkedHostSave";
+import { useSwitchAfterHostSave } from "@/hooks/useCheckedHostSave";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
 import { runHealthCheck } from "@/lib/diagnostics/healthCheckEngine";
 import { runDiagnosticsReconciler, runPlaybackReconciler, runRepair } from "@/lib/diagnostics/diagnosticsReconciler";
@@ -113,6 +114,7 @@ export const GlobalDiagnosticsOverlay = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const switchAfterHostSave = useSwitchAfterHostSave();
   const trace = useActionTrace("GlobalDiagnosticsOverlay");
   const scrollRestoreRef = useRef<number | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
@@ -590,9 +592,11 @@ export const GlobalDiagnosticsOverlay = () => {
             });
             throw new Error(message);
           }
-          saveAnsweredHost(buildDeviceHostWithHttpPort(result.normalizedHost, port), result.body, {
-            trigger: "settings",
-          });
+          const saveOptions = { trigger: "settings" } as const;
+          await switchAfterHostSave(
+            saveAnsweredHost(buildDeviceHostWithHttpPort(result.normalizedHost, port), result.body, saveOptions),
+            saveOptions,
+          );
           recordRecentTarget(result.normalizedHost);
           recordRecoveryEvidence({
             kind: "switch-device",
@@ -608,7 +612,7 @@ export const GlobalDiagnosticsOverlay = () => {
         return { success: false, message: (error as Error).message };
       }
     },
-    [handleRunHealthCheck],
+    [handleRunHealthCheck, switchAfterHostSave],
   );
 
   const diagnosticsEverOpened = useRef(false);

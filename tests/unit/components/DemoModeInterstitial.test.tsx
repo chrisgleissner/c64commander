@@ -38,8 +38,11 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: vi.fn(),
 }));
 
-vi.mock("@/lib/connection/checkedHostSave", () => ({
-  checkAndSaveHost: (...args: unknown[]) => checkAndSaveHost(...args),
+vi.mock("@/hooks/useCheckedHostSave", () => ({
+  useCheckedHostSave:
+    () =>
+    (...args: unknown[]) =>
+      checkAndSaveHost(...args),
 }));
 
 vi.mock("@/lib/c64api", () => ({

@@ -23,7 +23,8 @@ import { useConnectionState } from "@/hooks/useConnectionState";
 import { declineDemoMode } from "@/lib/connection/connectionManager";
 import { acceptAutomaticDemoOffer } from "@/lib/connection/demoOfferAcceptance";
 import { resolveDeviceHostFromStorage } from "@/lib/c64api";
-import { checkAndSaveHost } from "@/lib/connection/checkedHostSave";
+import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 
 /**
@@ -58,6 +59,7 @@ export function DemoModeInterstitial() {
   const [deviceHostInput, setDeviceHostInput] = useState("");
   const [hostError, setHostError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const checkHostSave = useCheckedHostSave();
 
   useEffect(() => {
     if (demoInterstitialVisible) {
@@ -81,14 +83,11 @@ export function DemoModeInterstitial() {
   const handleSaveAndRetry = async () => {
     setChecking(true);
     try {
-      const outcome = await checkAndSaveHost(deviceHostInput, attemptedHost, {
+      const outcome = await checkHostSave(deviceHostInput, attemptedHost, {
         dismissInterstitial: true,
         trigger: "settings",
       });
-      if (outcome.status === "no-answer") setHostError(`Nothing answered at ${outcome.host}.`);
-      else if (outcome.status === "not-a-c64")
-        setHostError(`Something answered at ${outcome.host}, but it is not a C64.`);
-      else setHostError(null);
+      setHostError(describeHostSaveFailure(outcome));
     } catch (error) {
       setHostError(error instanceof Error ? error.message : String(error));
     } finally {

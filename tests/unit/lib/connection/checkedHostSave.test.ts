@@ -301,6 +301,78 @@ describe("checking a typed address before saving it", () => {
     });
   });
 
+  describe("another machine answers in replace mode", () => {
+    it("keeps the selected device that has connected before and saves the machine as another device", async () => {
+      const { save, store, api } = await load();
+      const id = seedConnectedDevice(store);
+      const before = JSON.stringify(store.getSelectedSavedDevice());
+      const runtimeBefore = api.getC64APIConfigSnapshot();
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, { dismissInterstitial: true });
+
+      expect(outcome).toMatchObject({ status: "saved", host: "192.0.2.99", switchRequired: true });
+      const { deviceId } = outcome as { deviceId: string };
+      expect(deviceId).not.toBe(id);
+      expect(store.getSavedDeviceById(deviceId)).toMatchObject({
+        host: "192.0.2.99",
+        lastKnownUniqueId: "BBBBBB",
+        lastSuccessfulConnectionAt: null,
+      });
+      expect(JSON.stringify(store.getSavedDeviceById(id))).toBe(before);
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe(id);
+      expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
+      expect(mocks.discoverConnection).not.toHaveBeenCalled();
+      expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+    });
+
+    it("replaces a selected device that never connected", async () => {
+      const { save, store } = await load();
+      const id = store.getSelectedSavedDevice()!.id;
+      store.updateSavedDevice(id, { host: OLD.host });
+      store.updateSavedDevice(id, { lastKnownHostname: OLD.hostname, lastKnownUniqueId: OLD.unique_id });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, {});
+
+      expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: id, switchRequired: false });
+      expect(store.getSavedDevicesSnapshot().devices).toHaveLength(1);
+      expect(store.getSavedDeviceById(id)).toMatchObject({ host: "192.0.2.99", lastKnownUniqueId: "BBBBBB" });
+    });
+
+    it("replaces a connected device whose identity was never recorded, because nothing shows it is another machine", async () => {
+      const { save, store } = await load();
+      const id = store.getSelectedSavedDevice()!.id;
+      store.updateSavedDevice(id, { host: OLD.host });
+      store.updateSavedDevice(id, { lastSuccessfulConnectionAt: CONNECTED_AT });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, {});
+
+      expect(outcome).toMatchObject({ deviceId: id, switchRequired: false });
+      expect(store.getSavedDeviceById(id)?.host).toBe("192.0.2.99");
+    });
+
+    it("uses the saved device that already has the address of the other machine", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      store.addSavedDevice({
+        id: "other",
+        name: "Attic",
+        host: "192.0.2.99",
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+        hasPassword: false,
+      });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, {});
+
+      expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: "other", switchRequired: true });
+      expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
+    });
+  });
+
   describe("a machine that is already saved under another address", () => {
     const seedAttic = (store: Awaited<ReturnType<typeof load>>["store"]) => {
       store.addSavedDevice({
@@ -318,12 +390,15 @@ describe("checking a typed address before saving it", () => {
       store.updateSavedDevice("attic", { lastSuccessfulConnectionAt: CONNECTED_AT });
     };
 
-    it("moves that entry to the new address instead of adding a duplicate", async () => {
+    it.each([
+      ["as a new device", { asNewDevice: true }],
+      ["in replace mode, over a device that has connected before", {}],
+    ])("moves that entry to the new address instead of adding a duplicate, %s", async (_name, options) => {
       const { save, store } = await load();
       seedConnectedDevice(store);
       seedAttic(store);
 
-      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, { asNewDevice: true });
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, options);
 
       expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: "attic", switchRequired: true });
       expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
