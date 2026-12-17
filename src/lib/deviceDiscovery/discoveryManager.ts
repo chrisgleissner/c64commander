@@ -38,6 +38,7 @@ import {
   type DeviceDiscoveryState,
   type DeviceDiscoveryTrigger,
   type PersistedDiscoveredDevice,
+  isAutomaticDiscoveryTrigger,
 } from "@/lib/deviceDiscovery/types";
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -107,6 +108,15 @@ export const discardDeviceDiscovery = (): void => {
     unsupported: false,
     acknowledged: false,
   });
+};
+
+/**
+ * Ends a search the user started, such as one from the connection wizard, and keeps one the app started by itself:
+ * the startup or resume result may hold a choice nobody has made yet.
+ */
+export const discardUserStartedDeviceDiscovery = (): void => {
+  if (isAutomaticDiscoveryTrigger(state.trigger)) return;
+  discardDeviceDiscovery();
 };
 
 export const resetDeviceDiscoveryStateForTests = () => {

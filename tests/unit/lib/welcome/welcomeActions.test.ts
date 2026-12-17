@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   transitionToOfflineNoDemo: vi.fn(async () => undefined),
   acknowledge: vi.fn(),
   discard: vi.fn(),
+  discardUserStarted: vi.fn(),
   requestTourStart: vi.fn(),
 }));
 
@@ -31,6 +32,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   acknowledgeDeviceDiscoveryResults: mocks.acknowledge,
   discardDeviceDiscovery: mocks.discard,
+  discardUserStartedDeviceDiscovery: mocks.discardUserStarted,
 }));
 vi.mock("@/lib/tour/tourState", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tour/tourState")>()),
@@ -153,7 +155,7 @@ describe("welcome actions", () => {
       openWelcome({ mode: "manual" });
     });
 
-    it("Close changes nothing: not the connection, the start-up mode, the tour, the wizard record or the search", async () => {
+    it("Close changes nothing: not the connection, the start-up mode, the tour or the wizard record", async () => {
       await leaveWelcome("manual");
 
       expect(isWelcomeActive()).toBe(false);
@@ -163,6 +165,18 @@ describe("welcome actions", () => {
       expect(loadStartupMode()).toBe("demo");
       expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
       expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: null, choice: null });
+    });
+
+    it("Close ends the search the wizard started, so no result or failure is left to open anything", async () => {
+      await leaveWelcome("manual");
+
+      expect(mocks.discardUserStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishing ends the search the wizard started too", () => {
+      finishWelcome("manual");
+
+      expect(mocks.discardUserStarted).toHaveBeenCalledTimes(1);
     });
 
     it("finishing closes it without a tour and without recording that the wizard was answered", () => {

@@ -46,17 +46,25 @@ const createSetupWatchDeps = (publish: boolean): SetupWatchDeps => ({
   canDiscover: getPlatform() === "android",
 });
 
-/** A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. */
-const connectFoundDevice = async () => {
+/**
+ * A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. The welcome's
+ * connect step is the exception for Demo Mode: its user asked to connect, so a C64 that answers there is connected.
+ */
+const connectFoundDevice = async ({ fromDemoMode }: { fromDemoMode: boolean }) => {
   const { state } = getConnectionSnapshot();
-  if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED" || state === "DISCOVERING") return;
+  if (state === "REAL_CONNECTED" || state === "DISCOVERING") return;
+  if (state === "DEMO_ACTIVE" && !fromDemoMode) return;
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   await discoverConnection("manual");
 };
 
-type WatchMode = { publishDiscovery: boolean; restartOnExpiry: boolean };
+type WatchMode = { publishDiscovery: boolean; restartOnExpiry: boolean; connectFromDemoMode: boolean };
 
-function useWatch(active: boolean, host: string | null, { publishDiscovery, restartOnExpiry }: WatchMode): boolean {
+function useWatch(
+  active: boolean,
+  host: string | null,
+  { publishDiscovery, restartOnExpiry, connectFromDemoMode }: WatchMode,
+): boolean {
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
   useEffect(() => {
@@ -73,7 +81,7 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
       onFound: ({ authRequired }) => {
         setWatching(false);
         if (publishDiscovery && !host) return;
-        connectFoundDevice()
+        connectFoundDevice({ fromDemoMode: connectFromDemoMode })
           .catch((error) => {
             addLog("warn", "Setup watch found the C64 but could not connect", {
               error: (error as Error)?.message ?? String(error),
@@ -91,12 +99,12 @@ function useWatch(active: boolean, host: string | null, { publishDiscovery, rest
       watch.stop();
       setWatching(false);
     };
-  }, [active, host, publishDiscovery, restartOnExpiry, epoch]);
+  }, [active, host, publishDiscovery, restartOnExpiry, connectFromDemoMode, epoch]);
   return watching;
 }
 
-const SETUP_CARD_WATCH: WatchMode = { publishDiscovery: false, restartOnExpiry: false };
-const WELCOME_WATCH: WatchMode = { publishDiscovery: true, restartOnExpiry: true };
+const SETUP_CARD_WATCH: WatchMode = { publishDiscovery: false, restartOnExpiry: false, connectFromDemoMode: false };
+const WELCOME_WATCH: WatchMode = { publishDiscovery: true, restartOnExpiry: true, connectFromDemoMode: true };
 
 /** Runs the background setup watch while a setup card for one of the watched situations is visible. */
 export function useSetupWatch(situation: SituationId | null, host: string | null): boolean {

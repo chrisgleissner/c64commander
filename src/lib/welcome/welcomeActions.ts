@@ -13,7 +13,11 @@ import {
   pinDemoModeByUserChoice,
   transitionToOfflineNoDemo,
 } from "@/lib/connection/connectionManager";
-import { acknowledgeDeviceDiscoveryResults, discardDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  acknowledgeDeviceDiscoveryResults,
+  discardDeviceDiscovery,
+  discardUserStartedDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import { clearHistoryBaseline } from "@/lib/navigation/navigateBack";
 import { requestTourStart } from "@/lib/tour/tourState";
 import { tourStepsFor } from "@/lib/tour/steps";
@@ -46,6 +50,7 @@ export const tourStepAfterGreeting = (appMode: AppMode): string | undefined => t
 export const finishWelcome = (mode: WelcomeMode = "first-run"): void => {
   acknowledgeDeviceDiscoveryResults();
   if (mode === "manual") {
+    discardUserStartedDeviceDiscovery();
     closeWelcome();
     return;
   }
@@ -71,6 +76,7 @@ export const leaveStartupModeForConnectedC64 = (): void => {
  */
 export const leaveWelcome = async (mode: WelcomeMode = "first-run"): Promise<void> => {
   if (mode === "manual") {
+    discardUserStartedDeviceDiscovery();
     closeWelcome();
     return;
   }
