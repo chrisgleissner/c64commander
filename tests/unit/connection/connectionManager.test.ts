@@ -307,6 +307,34 @@ describe("connectionManager", () => {
     expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
   });
 
+  it("does not stay in DISCOVERING when another device is selected while the manual probe runs", async () => {
+    const { discoverConnection, getConnectionSnapshot, initializeConnectionManager } =
+      await import("../../../src/lib/connection/connectionManager");
+    const { addSavedDevice, removeSavedDevice, selectSavedDevice } =
+      await import("../../../src/lib/savedDevices/store");
+    const draft = { httpPort: 80, ftpPort: 21, telnetPort: 23, hasPassword: false };
+    addSavedDevice({ ...draft, id: "first-device", name: "First", host: "first-host" });
+    addSavedDevice({ ...draft, id: "other-device", name: "Other", host: "other-host" });
+    selectSavedDevice("first-device");
+    localStorage.setItem("c64u_device_host", "first-host");
+    await initializeConnectionManager();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementationOnce(async () => {
+      selectSavedDevice("other-device");
+      throw new TypeError("Failed to fetch");
+    });
+
+    try {
+      await discoverConnection("manual");
+
+      expect(getConnectionSnapshot().state).not.toBe("DISCOVERING");
+    } finally {
+      selectSavedDevice("first-device");
+      removeSavedDevice("other-device");
+      removeSavedDevice("first-device");
+    }
+  });
+
   it("clears a pinned Unhealthy health-check result on recovery to REAL_CONNECTED (HARD19-004)", async () => {
     const { discoverConnection, getConnectionSnapshot, initializeConnectionManager } =
       await import("../../../src/lib/connection/connectionManager");

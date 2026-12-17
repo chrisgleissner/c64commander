@@ -1157,11 +1157,8 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   // between the two lets a second trigger start its own run and strand this one.
   if (trigger !== "background") {
     transitionTo("DISCOVERING", trigger);
-    // With no network there is nothing to discover, so every foreground trigger goes
-    // straight to the simulated device: no LAN scan and no saved-host probe. The offer
-    // is still put to the user — the same interstitial as a failed discovery, worded for
-    // having no network — so the app never silently substitutes a simulated device for
-    // the one the user configured. A session that has already reached real hardware is
+    // With no network there is nothing to discover: foreground triggers go straight to the simulated device, still
+    // through the offer, so the app never substitutes it silently. A session that has reached real hardware is
     // excluded, so its device becoming unreachable is still reported as a failure.
     if (await shouldAutoStartOfflineDemoMode()) {
       if (!discoveryRun.isCurrent()) return;
@@ -1182,12 +1179,14 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
         setTimeout(() => resolve("unreachable"), manualProbeTimeoutMs);
       }),
     ]);
-    if (verdict === "selection-changed") return;
+    if (verdict === "selection-changed") {
+      if (discoveryRun.isCurrent()) transitionTo(settledConnectionState, null);
+      return;
+    }
     const ok = verdict === "reachable";
     if (!ok && discoveryRun.isCurrent()) {
-      // HARD18-007: the stored host may be stale (DHCP after a power-cycle), so sweep saved devices and scan
-      // the LAN before surfacing Offline, like startup/resume/settings. Rate-limited so repeated taps while
-      // genuinely offline cannot trigger a LAN-scan burst.
+      // HARD18-007: the stored host may be stale after a power-cycle, so sweep saved devices and scan the LAN
+      // before surfacing Offline. Rate-limited so repeated taps while offline cannot burst LAN scans.
       const now = Date.now();
       if (now - lastManualDiscoveryFallbackAtMs >= MANUAL_DISCOVERY_FALLBACK_COOLDOWN_MS) {
         lastManualDiscoveryFallbackAtMs = now;
@@ -1204,8 +1203,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     if (snapshot.state !== "DEMO_ACTIVE" && snapshot.state !== "OFFLINE_NO_DEMO") return;
     // Demo Mode the user chose stays until they leave it, so probing the real device every tick only loads it.
     if (snapshot.state === "DEMO_ACTIVE" && demoModePinnedByUser) return;
-    // The slot is claimed before the first await so an overlapping background call
-    // still returns at the `activeDiscovery` guard above instead of racing this one.
+    // Claimed before the first await so an overlapping background call returns at the `activeDiscovery` guard above.
     const abort = new AbortController();
     activeDiscovery = { abort, cancel: () => abort.abort() };
     try {
