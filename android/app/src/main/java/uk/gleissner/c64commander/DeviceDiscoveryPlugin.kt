@@ -114,12 +114,16 @@ class DeviceDiscoveryPlugin : Plugin() {
     // the per-probe connect/read timeout to the overall deadline after both are read.
     val connectTimeoutMs = (call.getInt("connectTimeoutMs") ?: 650).coerceIn(200, 5_000).coerceAtMost(timeoutMs)
     val maxConcurrency = (call.getInt("maxConcurrency") ?: 24).coerceIn(1, 64)
+    val scanId = call.getString("scanId")?.takeIf { it.isNotBlank() }
 
     executor.execute {
       val startedAt = System.nanoTime()
       try {
         val targets = buildTargets(knownHosts, includeLanScan)
-        val candidates = runProbes(targets, timeoutMs, connectTimeoutMs, maxConcurrency)
+        val candidates =
+          runProbes(targets, timeoutMs, connectTimeoutMs, maxConcurrency) { found ->
+            if (scanId != null) candidateEventPublisher(scanId, found)
+          }
         val payload = JSObject()
         payload.put("candidates", candidatesToJson(candidates))
         payload.put("scannedHosts", targets.size)
@@ -130,6 +134,12 @@ class DeviceDiscoveryPlugin : Plugin() {
         call.reject("Device discovery failed: ${error.message}", error)
       }
     }
+  }
+
+  // Each C64 is reported the moment it answers, so the app can show it while the search goes on. The final
+  // result of `discover` is unchanged and remains the complete, merged answer.
+  internal var candidateEventPublisher: (String, DiscoveryCandidate) -> Unit = { scanId, candidate ->
+    notifyListeners(CANDIDATE_FOUND_EVENT, JSObject().put("scanId", scanId).put("candidate", candidateToJson(candidate)))
   }
 
   // Pushed rather than polled: without it, coming home waited for the next background probe,
@@ -454,6 +464,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     timeoutMs: Int,
     connectTimeoutMs: Int,
     maxConcurrency: Int,
+    onCandidate: (DiscoveryCandidate) -> Unit = {},
   ): List<DiscoveryCandidate> {
     if (targets.isEmpty()) return emptyList()
 
@@ -503,6 +514,7 @@ class DeviceDiscoveryPlugin : Plugin() {
           retried += 1
         }
         val candidate = outcome.result.candidate ?: continue
+        reportCandidate(candidate, onCandidate)
         candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
       }
     } catch (error: Exception) {
@@ -513,6 +525,15 @@ class DeviceDiscoveryPlugin : Plugin() {
     Log.d(logTag, "Device discovery probed ${targets.size} targets, retried $retried that timed out")
 
     return candidatesByKey.values.map { group -> mergeCandidateGroup(group) }
+  }
+
+  // A failure to report early must not cost the search its result.
+  private fun reportCandidate(candidate: DiscoveryCandidate, onCandidate: (DiscoveryCandidate) -> Unit) {
+    try {
+      onCandidate(candidate)
+    } catch (error: Exception) {
+      AppLogger.warn(context, logTag, "Failed to report a device found by discovery", "DeviceDiscoveryPlugin", error)
+    }
   }
 
   // The user can set the unique id, so two Ultimates may share one; the hostname (MAC-derived by
@@ -728,27 +749,29 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   internal fun candidatesToJson(candidates: List<DiscoveryCandidate>): JSArray {
     val array = JSArray()
-    candidates.forEach { candidate ->
-      val sources = JSArray()
-      candidate.sources.forEach { source -> sources.put(source) }
-      val item = JSObject()
-      item.put("address", candidate.address)
-      item.put("host", candidate.host)
-      item.put("httpPort", candidate.httpPort)
-      item.put("source", sources)
-      item.put("product", candidate.product)
-      item.put("firmwareVersion", candidate.firmwareVersion)
-      item.put("fpgaVersion", candidate.fpgaVersion)
-      item.put("coreVersion", candidate.coreVersion)
-      item.put("hostname", candidate.hostname)
-      item.put("uniqueId", candidate.uniqueId)
-      item.put("requiresPassword", candidate.requiresPassword)
-      val addresses = JSArray()
-      candidate.addresses.sorted().forEach { address -> addresses.put(address) }
-      item.put("addresses", addresses)
-      array.put(item)
-    }
+    candidates.forEach { candidate -> array.put(candidateToJson(candidate)) }
     return array
+  }
+
+  internal fun candidateToJson(candidate: DiscoveryCandidate): JSObject {
+    val sources = JSArray()
+    candidate.sources.forEach { source -> sources.put(source) }
+    val item = JSObject()
+    item.put("address", candidate.address)
+    item.put("host", candidate.host)
+    item.put("httpPort", candidate.httpPort)
+    item.put("source", sources)
+    item.put("product", candidate.product)
+    item.put("firmwareVersion", candidate.firmwareVersion)
+    item.put("fpgaVersion", candidate.fpgaVersion)
+    item.put("coreVersion", candidate.coreVersion)
+    item.put("hostname", candidate.hostname)
+    item.put("uniqueId", candidate.uniqueId)
+    item.put("requiresPassword", candidate.requiresPassword)
+    val addresses = JSArray()
+    candidate.addresses.sorted().forEach { address -> addresses.put(address) }
+    item.put("addresses", addresses)
+    return item
   }
 
   internal fun targetKey(target: DiscoveryTarget): String {
@@ -786,6 +809,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"
+    internal const val CANDIDATE_FOUND_EVENT = "candidateFound"
     internal const val NETWORK_STATUS_SETTLE_MS = 250L
     internal const val TRANSPORT_NONE = "none"
     internal const val TRANSPORT_UNKNOWN = "unknown"

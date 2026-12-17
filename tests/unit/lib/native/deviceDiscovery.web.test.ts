@@ -60,6 +60,42 @@ describe("DeviceDiscoveryWeb", () => {
     expect(result).toEqual({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: true });
   });
 
+  it("accepts a listener for early results and never calls it, because a browser has no search to report from", async () => {
+    const found: unknown[] = [];
+    const handle = await new DeviceDiscoveryWeb().addListener("candidateFound", (event) => found.push(event));
+
+    await new DeviceDiscoveryWeb().discover({ scanId: "scan-1" });
+    await handle.remove();
+
+    expect(found).toEqual([]);
+  });
+
+  it("replays injected early candidates to the listeners of the scan before the injected result arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        elapsedMs: 500,
+        early: [{ afterMs: 100, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: Array<{ scanId: string; address: string }> = [];
+      await plugin.addListener("candidateFound", (event) =>
+        found.push({ scanId: event.scanId, address: event.candidate.address }),
+      );
+
+      const pending = plugin.discover({ scanId: "scan-3" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(found).toEqual([{ scanId: "scan-3", address: "192.0.2.9" }]);
+      await vi.advanceTimersByTimeAsync(400);
+
+      expect((await pending).candidates).toHaveLength(1);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
   // A browser reports "offline" reliably and "online" only as "an interface exists", so the way back
   // is reported as unknown. The current answer comes first, or the first real change would be taken
   // for a starting value and never counted as leaving the network.

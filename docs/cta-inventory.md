@@ -1040,7 +1040,10 @@ confirm `mode-dialog-enter-confirm`, cancel `mode-dialog-cancel`; Leave confirma
 Diagnostics (`mode-sheet-diagnostics`). Back and the left soft key cancel. Not yet verified on hardware.
 
 **Automatic device discovery dialog** (`startup-discovered-device-*`, shown after
-startup/resume discovery completes while no configured device is reachable):
+startup/resume discovery completes while no configured device is reachable, and
+already while the search runs once the first C64 has answered; a C64 that answers
+later is added below the rows shown, so no row moves, and the dialog is not opened
+a second time when the search ends or after it was dismissed):
 Use — button — `startup-use-discovered-device-*` — R✅ I✅ ; Save — button —
 `startup-save-discovered-device-*` — R✅ I✅ ; password entry — password/buttons
 — `startup-device-password-*` — R✅ I✅ `[only for password-protected devices]` ;

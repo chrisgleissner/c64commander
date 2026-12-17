@@ -51,6 +51,7 @@ import org.robolectric.RobolectricTestRunner
 class DeviceDiscoveryPluginTest {
   private lateinit var plugin: DeviceDiscoveryPlugin
   private val servers = mutableListOf<ServerSocket>()
+  private val events = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
 
   @Before
   fun setUp() {
@@ -569,6 +570,121 @@ class DeviceDiscoveryPluginTest {
 
     val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
     assertTrue("finished after $elapsedMs ms", elapsedMs < 1_000 + 400)
+  }
+
+  // ---- early reporting ---------------------------------------------------------
+
+  private class TimedConnection(url: URL, private val delayMs: Long, private val answer: String) : HttpURLConnection(url) {
+    override fun connect() {
+      if (delayMs > 0) Thread.sleep(delayMs)
+    }
+
+    override fun disconnect() {}
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode() = 200
+
+    override fun getInputStream() = answer.byteInputStream(StandardCharsets.UTF_8)
+  }
+
+  @Test
+  fun aC64IsReportedWhenItAnswersNotWhenTheSearchEnds() {
+    plugin.httpConnectionFactory = { url ->
+      TimedConnection(url, delayMs = if (url.host == "192.0.2.50") 700 else 0, answer = infoAnswer)
+    }
+    val startedAt = System.nanoTime()
+    val reportedAtMs = mutableMapOf<String, Long>()
+
+    val candidates =
+      plugin.runProbes(listOf(target("192.0.2.10", 80), target("192.0.2.50", 80)), 3_000, 1_000, 4) { found ->
+        reportedAtMs[found.address] = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+      }
+
+    val totalMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+    assertEquals(2, reportedAtMs.size)
+    assertTrue("first reported after ${reportedAtMs["192.0.2.10"]} ms", reportedAtMs.getValue("192.0.2.10") < 400)
+    assertTrue("search ended after $totalMs ms", totalMs >= 700)
+    assertEquals(1, candidates.size)
+  }
+
+  @Test
+  fun everyAddressAC64AnswersOnIsReportedAndTheFinalResultStaysMergedIntoOneDevice() {
+    plugin.httpConnectionFactory = { url -> TimedConnection(url, 0, infoAnswer) }
+    val reported = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    val candidates =
+      plugin.runProbes(listOf(target("192.0.2.10", 80), target("192.0.2.11", 80)), 3_000, 500, 2) { found ->
+        reported.add(found.address)
+      }
+
+    assertEquals(setOf("192.0.2.10", "192.0.2.11"), reported.toSet())
+    assertEquals(1, candidates.size)
+    assertEquals(setOf("192.0.2.10", "192.0.2.11"), candidates.single().addresses)
+  }
+
+  @Test
+  fun anAddressThatDidNotAnswerIsNotReported() {
+    plugin.httpConnectionFactory = { throw ConnectException("refused") }
+    val reported = mutableListOf<String>()
+
+    plugin.runProbes(listOf(target("192.0.2.10", 80)), 2_000, 300, 2) { found -> reported.add(found.address) }
+
+    assertTrue(reported.isEmpty())
+  }
+
+  @Test
+  fun aFailureWhileReportingDoesNotCostTheSearchItsResult() {
+    plugin.httpConnectionFactory = { url -> TimedConnection(url, 0, infoAnswer) }
+
+    val candidates =
+      plugin.runProbes(listOf(target("192.0.2.10", 80)), 2_000, 300, 2) { throw IllegalStateException("listener failed") }
+
+    assertEquals(1, candidates.size)
+  }
+
+  @Test
+  fun discoverReportsEachC64ToTheScanThatAskedForItAndStillReturnsTheFinalResult() {
+    val port = startInfoServer(200, ultimateInfoJson())
+    plugin.candidateEventPublisher = { scanId, candidate -> events.add(scanId to candidate.address) }
+    val call = mock(PluginCall::class.java)
+    `when`(call.getArray("knownHosts")).thenReturn(JSArray().apply { put("127.0.0.1:$port") })
+    `when`(call.getBoolean("includeLanScan")).thenReturn(false)
+    `when`(call.getInt("timeoutMs")).thenReturn(2_000)
+    `when`(call.getString("scanId")).thenReturn("scan-7")
+    val latch = CountDownLatch(1)
+    var payload: JSObject? = null
+    doAnswer { invocation ->
+      payload = invocation.getArgument(0) as JSObject
+      latch.countDown()
+      null
+    }.`when`(call).resolve(any())
+
+    plugin.discover(call)
+
+    assertTrue(latch.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf("scan-7" to "127.0.0.1"), events.toList())
+    assertEquals(1, payload!!.getJSONArray("candidates").length())
+  }
+
+  @Test
+  fun discoverReportsNothingEarlyWhenTheCallerGaveNoScanId() {
+    val port = startInfoServer(200, ultimateInfoJson())
+    plugin.candidateEventPublisher = { scanId, candidate -> events.add(scanId to candidate.address) }
+    val call = mock(PluginCall::class.java)
+    `when`(call.getArray("knownHosts")).thenReturn(JSArray().apply { put("127.0.0.1:$port") })
+    `when`(call.getBoolean("includeLanScan")).thenReturn(false)
+    `when`(call.getInt("timeoutMs")).thenReturn(2_000)
+    val latch = CountDownLatch(1)
+    doAnswer {
+      latch.countDown()
+      null
+    }.`when`(call).resolve(any())
+
+    plugin.discover(call)
+
+    assertTrue(latch.await(5, TimeUnit.SECONDS))
+    assertTrue(events.isEmpty())
   }
 
   // ---- buildTargets / parseKnownHosts -------------------------------------

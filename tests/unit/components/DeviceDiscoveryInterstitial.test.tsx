@@ -177,6 +177,101 @@ describe("DeviceDiscoveryInterstitial", () => {
     expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).toBeInTheDocument();
   });
 
+  describe("while the search is still running", () => {
+    const second = () => ({
+      ...candidate(),
+      id: "id:aaaaaa",
+      address: "192.0.2.40",
+      hostname: "attic",
+      uniqueId: "AAAAAA",
+    });
+    const running = (candidates = [candidate()]) => {
+      discoveryState = { ...discoveryState, phase: "scanning", completedAt: null, elapsedMs: null, candidates };
+    };
+
+    it("offers a C64 that has answered, and says the search goes on", () => {
+      running();
+
+      renderDialog();
+
+      expect(screen.getByText("Choose your C64")).toBeInTheDocument();
+      expect(screen.getByText("Still searching. Choose one now, or wait to see more.")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).toBeInTheDocument();
+    });
+
+    it("says nothing while no C64 has answered yet", () => {
+      running([]);
+
+      renderDialog();
+
+      expect(screen.queryByText("No C64 found")).toBeNull();
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+    });
+
+    it("does not offer the results of a settings search", () => {
+      running();
+      discoveryState = { ...discoveryState, trigger: "settings" };
+
+      renderDialog();
+
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+    });
+
+    it("adds a C64 that answers later below the ones shown, without moving them", () => {
+      running();
+      const view = renderDialog();
+      const firstRow = screen.getByTestId("startup-discovered-device-id:38c1ba");
+
+      running([candidate(), second()]);
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      const rows = screen.getAllByTestId(/^startup-discovered-device-/).map((row) => row.getAttribute("data-testid"));
+      expect(rows).toEqual(["startup-discovered-device-id:38c1ba", "startup-discovered-device-id:aaaaaa"]);
+      expect(screen.getByTestId("startup-discovered-device-id:38c1ba")).toBe(firstRow);
+    });
+
+    it("stays one dialog when the search ends, and keeps the wording that fits a finished search", () => {
+      running();
+      const view = renderDialog();
+
+      discoveryState = { ...discoveryState, phase: "complete", completedAt: "2026-06-21T00:00:08.000Z" };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getAllByText("Choose your C64")).toHaveLength(1);
+      expect(screen.queryByText("Still searching. Choose one now, or wait to see more.")).toBeNull();
+    });
+
+    it("stays closed once dismissed, whether another C64 answers or the search ends", () => {
+      running();
+      const view = renderDialog();
+      fireEvent.click(screen.getByTestId("startup-device-discovery-close"));
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+      expect(acknowledgeDeviceDiscoveryResults).toHaveBeenCalledTimes(1);
+      const rerender = () =>
+        view.rerender(
+          <MemoryRouter>
+            <DeviceDiscoveryInterstitial />
+          </MemoryRouter>,
+        );
+
+      running([candidate(), second()]);
+      rerender();
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+
+      discoveryState = { ...discoveryState, phase: "complete", completedAt: "2026-06-21T00:00:08.000Z" };
+      rerender();
+      expect(screen.queryByText("Choose your C64")).toBeNull();
+    });
+  });
+
   it("SPM-FRST-01 raises no device dialog over SID Player, with results waiting or none", () => {
     saveStartupModeByUser("sid-player");
     try {

@@ -55,8 +55,9 @@ const DEFAULT_TELNET_PORT = 23;
 const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: string | null } =>
   typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
 
-const buildDiscoveryDialogKey = (completedAt: string | null, candidates: DeviceDiscoveryCandidate[]) =>
-  `${completedAt ?? "unknown"}:${candidates.map((candidate) => candidate.id).join("|")}`;
+// One key per search, so a C64 that answers later, or the search ending, neither reopens a dismissed dialog nor opens it twice.
+const buildDiscoveryDialogKey = (startedAt: string | null, completedAt: string | null) =>
+  startedAt ?? completedAt ?? "unknown";
 
 type PasswordIntent = {
   candidate: DeviceDiscoveryCandidate;
@@ -102,8 +103,8 @@ export function DeviceDiscoveryInterstitial() {
   const [manualError, setManualError] = useState<string | null>(null);
 
   const discoveryKey = useMemo(
-    () => buildDiscoveryDialogKey(deviceDiscovery.completedAt, deviceDiscovery.candidates),
-    [deviceDiscovery.candidates, deviceDiscovery.completedAt],
+    () => buildDiscoveryDialogKey(deviceDiscovery.startedAt, deviceDiscovery.completedAt),
+    [deviceDiscovery.startedAt, deviceDiscovery.completedAt],
   );
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
@@ -118,7 +119,8 @@ export function DeviceDiscoveryInterstitial() {
     !sidPlayer &&
     !welcomeActive &&
     !deviceDiscovery.acknowledged &&
-    deviceDiscovery.phase === "complete" &&
+    // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
+    (deviceDiscovery.phase === "complete" || (deviceDiscovery.phase === "scanning" && hasCandidates)) &&
     isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
     connection.state !== "DEMO_ACTIVE" &&
     // A scan that found nothing must not interrupt a connected app: "No C64 found" is
@@ -381,7 +383,9 @@ export function DeviceDiscoveryInterstitial() {
   // the title names the action rather than reporting a count.
   const dialogTitle = hasCandidates ? "Choose your C64" : "No C64 found";
   const dialogDescription = hasCandidates
-    ? "Choose one to control now, save one for later, or enter an address manually in Settings."
+    ? deviceDiscovery.phase === "scanning"
+      ? "Still searching. Choose one now, or wait to see more."
+      : "Choose one to control now, save one for later, or enter an address manually in Settings."
     : "Enter your C64 Ultimate host or IP address.";
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget

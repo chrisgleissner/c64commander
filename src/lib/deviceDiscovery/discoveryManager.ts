@@ -136,7 +136,7 @@ export const resetDeviceDiscoveryStateForTests = () => {
  * the picker.
  */
 export const acknowledgeDeviceDiscoveryResults = () => {
-  if (state.phase !== "complete") return;
+  if (state.phase !== "complete" && state.phase !== "scanning") return;
   if (state.acknowledged) return;
   setState({ acknowledged: true });
 };
@@ -270,17 +270,79 @@ const buildKnownHosts = () => {
   return Array.from(hosts);
 };
 
+const addDiscoveredCandidate = (
+  candidates: Map<string, DeviceDiscoveryCandidate>,
+  candidate: DeviceDiscoveryCandidate,
+) => {
+  const existing = candidates.get(candidate.id);
+  if (!existing) {
+    candidates.set(candidate.id, candidate);
+    return;
+  }
+  candidates.set(candidate.id, {
+    ...existing,
+    source: Array.from(new Set([...existing.source, ...candidate.source])),
+    addresses: candidateAddresses({
+      address: existing.address,
+      addresses: [...(existing.addresses ?? []), ...(candidate.addresses ?? [])],
+    }),
+  });
+};
+
+/**
+ * The final result lists the C64s that were already on screen in the order they appeared, then any others by
+ * rank. A row under the user's focus therefore never moves when the search ends.
+ */
+const keepShownOrder = (shown: DeviceDiscoveryCandidate[], final: DeviceDiscoveryCandidate[]) => {
+  const position = new Map(shown.map((candidate, index) => [candidate.id, index]));
+  return [...final].sort(
+    (left, right) => (position.get(left.id) ?? shown.length) - (position.get(right.id) ?? shown.length),
+  );
+};
+
+let scanSequence = 0;
+const nextScanId = () => {
+  scanSequence += 1;
+  return `scan-${Date.now().toString(36)}-${scanSequence}`;
+};
+
 type DiscoveryScanOptions = {
   trigger: DeviceDiscoveryTrigger;
   includeLanScan?: boolean;
   timeoutMs?: number;
 };
 
+type ScanReporting = {
+  /** Called with every C64 found so far, in the order they answered, each time one more answers. */
+  onCandidates?: (candidates: DeviceDiscoveryCandidate[]) => void;
+};
+
 // Run the native scan and normalise/dedupe/rank its candidates WITHOUT touching the
 // shared discovery store. Both the public (state-publishing) and silent code paths go
 // through this so the two stay in lockstep.
+const listenForFoundCandidates = async (
+  scanId: string,
+  onCandidates: (candidates: DeviceDiscoveryCandidate[]) => void,
+) => {
+  const found = new Map<string, DeviceDiscoveryCandidate>();
+  try {
+    return await DeviceDiscovery.addListener("candidateFound", (event) => {
+      if (event.scanId !== scanId) return;
+      const normalized = normalizeCandidate(event.candidate, new Date().toISOString());
+      if (!normalized) return;
+      addDiscoveredCandidate(found, normalized);
+      onCandidates(Array.from(found.values()));
+    });
+  } catch (error) {
+    addLog("warn", "Could not listen for devices found during the search; results arrive when it ends", {
+      ...buildErrorLogDetails(error as Error),
+    });
+    return null;
+  }
+};
+
 const scanAndResolveCandidates = async (
-  options: DiscoveryScanOptions,
+  options: DiscoveryScanOptions & ScanReporting,
 ): Promise<{ resolved: DeviceDiscoveryResult; lastSeenAt: string }> => {
   // Platform coverage for the native bridge:
   // - Android: real bounded LAN scan + known-host probing (DeviceDiscoveryPlugin.kt).
@@ -289,31 +351,32 @@ const scanAndResolveCandidates = async (
   // So callers always get a well-formed result with `unsupported` set rather than a
   // rejected promise; no JS-side platform gate is needed here.
   assertDeviceTrafficAllowed("discovery", { trigger: options.trigger });
-  const result = await DeviceDiscovery.discover({
-    knownHosts: buildKnownHosts(),
-    includeLanScan: options.includeLanScan ?? true,
-    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
-    maxConcurrency: DEFAULT_MAX_CONCURRENCY,
-  });
+  const scanId = nextScanId();
+  // Registered in the same turn as the scan starts, not before it: nothing answers within that turn, and the
+  // native scan must not wait for the listener to be set up.
+  const listening = options.onCandidates ? listenForFoundCandidates(scanId, options.onCandidates) : null;
+  let result: Awaited<ReturnType<typeof DeviceDiscovery.discover>>;
+  try {
+    result = await DeviceDiscovery.discover({
+      knownHosts: buildKnownHosts(),
+      includeLanScan: options.includeLanScan ?? true,
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
+      maxConcurrency: DEFAULT_MAX_CONCURRENCY,
+      ...(listening ? { scanId } : {}),
+    });
+  } finally {
+    await (await listening)?.remove().catch((error: unknown) => {
+      addLog("warn", "Could not stop listening for devices found during the search", {
+        ...buildErrorLogDetails(error as Error),
+      });
+    });
+  }
   const lastSeenAt = new Date().toISOString();
   const deduped = new Map<string, DeviceDiscoveryCandidate>();
   for (const nativeCandidate of result.candidates ?? []) {
     const normalized = normalizeCandidate(nativeCandidate, lastSeenAt);
-    if (!normalized) continue;
-    const existing = deduped.get(normalized.id);
-    if (existing) {
-      deduped.set(normalized.id, {
-        ...existing,
-        source: Array.from(new Set([...existing.source, ...normalized.source])),
-        addresses: candidateAddresses({
-          address: existing.address,
-          addresses: [...(existing.addresses ?? []), ...(normalized.addresses ?? [])],
-        }),
-      });
-    } else {
-      deduped.set(normalized.id, normalized);
-    }
+    if (normalized) addDiscoveredCandidate(deduped, normalized);
   }
   const candidates = rankDiscoveredCandidates(Array.from(deduped.values()));
   return {
@@ -379,7 +442,12 @@ export async function startDeviceDiscovery(
   const epoch = scanEpoch;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
-      const { resolved, lastSeenAt } = await scanAndResolveCandidates(options);
+      const { resolved, lastSeenAt } = await scanAndResolveCandidates({
+        ...options,
+        onCandidates: (found) => {
+          if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
+        },
+      });
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,
@@ -389,7 +457,7 @@ export async function startDeviceDiscovery(
       setState({
         phase: "complete",
         completedAt: lastSeenAt,
-        candidates: resolved.candidates,
+        candidates: keepShownOrder(state.candidates, resolved.candidates),
         scannedHosts: resolved.scannedHosts,
         elapsedMs: resolved.elapsedMs,
         unsupported: resolved.unsupported,

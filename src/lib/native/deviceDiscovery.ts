@@ -39,6 +39,8 @@ export type NativeDeviceDiscoveryOptions = {
   timeoutMs?: number;
   connectTimeoutMs?: number;
   maxConcurrency?: number;
+  /** Names this scan in `candidateFound` events, so a scan only hears about its own devices. */
+  scanId?: string;
 };
 
 export type NativeDeviceDiscoveryResult = {
@@ -61,6 +63,12 @@ export type NativeNetworkStatus = {
   transport?: NativeNetworkTransport;
 };
 
+/** One C64 that answered, sent while the search is still running; `discover` still returns the complete result. */
+export type NativeCandidateFoundEvent = {
+  scanId: string;
+  candidate: NativeDeviceDiscoveryCandidate;
+};
+
 export type DeviceDiscoveryPlugin = {
   discover(options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult>;
   getNetworkStatus(): Promise<NativeNetworkStatus>;
@@ -70,6 +78,10 @@ export type DeviceDiscoveryPlugin = {
   addListener(
     eventName: "networkStatusChange",
     listener: (status: NativeNetworkStatus) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "candidateFound",
+    listener: (event: NativeCandidateFoundEvent) => void,
   ): Promise<PluginListenerHandle>;
 };
 
