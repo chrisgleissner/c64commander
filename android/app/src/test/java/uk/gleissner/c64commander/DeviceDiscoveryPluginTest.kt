@@ -616,7 +616,7 @@ class DeviceDiscoveryPluginTest {
 
   @Test
   fun buildTargetsSweepsTheLanOnPort80BeforeAnySavedCustomPort() {
-    plugin.lanHostEnumerator = { listOf("192.0.2.2", "192.0.2.3") }
+    plugin.lanHostEnumerator = { LanHosts(listOf("192.0.2.2", "192.0.2.3")) }
     val targets = plugin.buildTargets(listOf("c64u:8080"), includeLanScan = true)
     val lanTargets = targets.filter { it.source == "lan-scan" }
     // runProbes drains the pool in submission order under one deadline, so the default
@@ -629,10 +629,61 @@ class DeviceDiscoveryPluginTest {
 
   @Test
   fun buildTargetsSweepsTheLanOnlyOnPort80WithoutASavedCustomPort() {
-    plugin.lanHostEnumerator = { listOf("192.0.2.2", "192.0.2.3") }
+    plugin.lanHostEnumerator = { LanHosts(listOf("192.0.2.2", "192.0.2.3")) }
     val targets = plugin.buildTargets(listOf("c64u"), includeLanScan = true)
     val lanTargets = targets.filter { it.source == "lan-scan" }
     assertEquals(listOf("192.0.2.2:80", "192.0.2.3:80"), lanTargets.map { "${it.host}:${it.port}" })
+  }
+
+  @Test
+  fun buildTargetsQueuesTheRestOfALargerNetworkAfterTheOwnBlockAndItsSavedPortSweeps() {
+    plugin.lanHostEnumerator = { LanHosts(own = listOf("10.0.5.2"), extended = listOf("10.0.6.1", "10.0.4.9")) }
+
+    val targets = plugin.buildTargets(listOf("c64u:8080"), includeLanScan = true)
+
+    val lan = targets.filter { it.source == "lan-scan" }
+    assertEquals(
+      listOf("10.0.5.2:80#0", "10.0.5.2:8080#0", "10.0.6.1:80#1", "10.0.4.9:80#1"),
+      lan.map { "${it.host}:${it.port}#${it.tier}" },
+    )
+    assertTrue(targets.filter { it.source == "hostname" }.all { it.tier == 0 })
+  }
+
+  @Test
+  fun theRetriesOfTheFirstTierRunBeforeTheFirstAttemptsOfTheNextTier() {
+    val attempts = mutableListOf<String>()
+    scriptProbes(attempts) { host, attempt -> if (host == "192.0.2.1" && attempt == 1) throw SocketTimeoutException("t") }
+
+    plugin.runProbes(
+      listOf(
+        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.1", 80, "lan-scan"),
+        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.2", 80, "lan-scan"),
+        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.1", 80, "lan-scan", tier = 1),
+        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.2", 80, "lan-scan", tier = 1),
+      ),
+      timeoutMs = 3_000,
+      connectTimeoutMs = 300,
+      maxConcurrency = 1,
+    )
+
+    assertEquals(listOf("192.0.2.1#1", "192.0.2.2#1", "192.0.2.1#2", "192.0.3.1#1", "192.0.3.2#1"), attempts)
+  }
+
+  @Test
+  fun aLargerNetworkDoesNotOpenMoreConnectionsThanTheOwnBlockAlone() {
+    val inFlight = java.util.concurrent.atomic.AtomicInteger()
+    val peak = java.util.concurrent.atomic.AtomicInteger()
+    scriptProbes(mutableListOf()) { _, _ ->
+      peak.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
+      Thread.sleep(5)
+      inFlight.decrementAndGet()
+    }
+    val own = (1..10).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan") }
+    val extended = (1..400).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 250}.${it % 250}", 80, "lan-scan", tier = 1) }
+
+    plugin.runProbes(own + extended, timeoutMs = 3_000, connectTimeoutMs = 100, maxConcurrency = 4)
+
+    assertTrue("peak ${peak.get()}", peak.get() <= 4)
   }
 
   @Test
@@ -785,7 +836,7 @@ class DeviceDiscoveryPluginTest {
       )
     }
 
-    val hosts = plugin.lanHostEnumerator()
+    val hosts = plugin.lanHostEnumerator().own
 
     assertEquals(253, hosts.size)
     assertTrue(hosts.all { it.startsWith("192.168.1.") })
@@ -795,7 +846,7 @@ class DeviceDiscoveryPluginTest {
   fun lanSearchOfAPhoneOnMobileDataOnlySearchesNothing() {
     plugin.lanInterfaceReader = { listOf(lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.OTHER)) }
 
-    assertTrue(plugin.lanHostEnumerator().isEmpty())
+    assertTrue(plugin.lanHostEnumerator().own.isEmpty())
   }
 
   @Test
@@ -807,37 +858,10 @@ class DeviceDiscoveryPluginTest {
       )
     }
 
-    val hosts = plugin.lanHostEnumerator()
+    val hosts = plugin.lanHostEnumerator().own
 
     assertEquals("192.168.2.1", hosts.first())
     assertEquals("192.168.1.254", hosts.last())
-  }
-
-  @Test
-  fun enumerateIpv4SubnetExcludesNetworkBroadcastAndSelf() {
-    val address = InetAddress.getByName("192.168.0.10") as Inet4Address
-    val hosts = plugin.enumerateIpv4Subnet(address, 24)
-    assertEquals(253, hosts.size)
-    assertTrue(hosts.contains("192.168.0.1"))
-    assertTrue(hosts.contains("192.168.0.254"))
-    assertFalse(hosts.contains("192.168.0.0"))
-    assertFalse(hosts.contains("192.168.0.255"))
-    assertFalse(hosts.contains("192.168.0.10"))
-  }
-
-  @Test
-  fun enumerateIpv4SubnetClampsWideMaskToSlash24() {
-    val address = InetAddress.getByName("192.168.5.10") as Inet4Address
-    // A /16 prefix is clamped to /24 so discovery never floods 65k hosts.
-    assertEquals(253, plugin.enumerateIpv4Subnet(address, 16).size)
-  }
-
-  @Test
-  fun enumerateIpv4SubnetHandlesSmallSlash30() {
-    val address = InetAddress.getByName("192.168.0.1") as Inet4Address
-    val hosts = plugin.enumerateIpv4Subnet(address, 30)
-    // /30 → network .0, broadcast .3, usable .1/.2, minus self .1 → only .2.
-    assertEquals(listOf("192.168.0.2"), hosts)
   }
 
   @Test

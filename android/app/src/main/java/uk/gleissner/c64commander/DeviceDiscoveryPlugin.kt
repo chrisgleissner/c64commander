@@ -38,7 +38,10 @@ import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.PriorityBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 @CapacitorPlugin(name = "DeviceDiscovery")
@@ -49,12 +52,15 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   // Test seam: the real enumeration walks the host's own interfaces, so a test cannot
   // otherwise assert the shape or the order of the LAN sweep.
-  internal var lanHostEnumerator: () -> List<String> = { enumerateLanHosts() }
+  internal var lanHostEnumerator: () -> LanHosts = { LanScanPlan.lanHosts(lanInterfaceReader()) }
 
   internal data class DiscoveryTarget(
     val host: String,
     val port: Int = DEFAULT_HTTP_PORT,
     val source: String,
+    // 0 is searched first, with its retries. A higher tier is searched after the tier below it, and only
+    // while the caller's deadline allows.
+    val tier: Int = 0,
   )
 
   internal data class DiscoveryCandidate(
@@ -79,6 +85,18 @@ class DeviceDiscoveryPlugin : Plugin() {
     // Only a timeout is worth a second attempt: a refused connection or an answer will not change.
     val timedOut: Boolean,
   )
+
+  // Runs by rank, then by submission order: the retries of one tier go ahead of the next tier's first attempts.
+  private class ProbeTask(
+    private val rank: Int,
+    private val sequence: Long,
+    private val body: Runnable,
+  ) : Runnable, Comparable<ProbeTask> {
+    override fun run() = body.run()
+
+    override fun compareTo(other: ProbeTask): Int =
+      if (rank != other.rank) rank.compareTo(other.rank) else sequence.compareTo(other.sequence)
+  }
 
   private data class ProbeOutcome(
     val target: DiscoveryTarget,
@@ -333,26 +351,22 @@ class DeviceDiscoveryPlugin : Plugin() {
       // Port 80 covers every stock device and is submitted first: runProbes drains the
       // pool in submission order under one deadline, so widening the sweep to a saved
       // custom port must not push the default sweep past the budget.
-      lanHosts.forEach { host ->
+      lanHosts.own.forEach { host ->
         val target = DiscoveryTarget(host = host, source = "lan-scan")
         targets.putIfAbsent(targetKey(target), target)
       }
       savedCustomPorts.forEach { port ->
-        lanHosts.forEach { host ->
+        lanHosts.own.forEach { host ->
           val target = DiscoveryTarget(host = host, port = port, source = "lan-scan")
           targets.putIfAbsent(targetKey(target), target)
         }
       }
+      lanHosts.extended.forEach { host ->
+        val target = DiscoveryTarget(host = host, source = "lan-scan", tier = 1)
+        targets.putIfAbsent(targetKey(target), target)
+      }
     }
     return targets.values.toList()
-  }
-
-  private fun enumerateLanHosts(): List<String> {
-    val hosts = linkedSetOf<String>()
-    LanScanPlan.chooseInterfaces(lanInterfaceReader()).forEach { lanInterface ->
-      hosts.addAll(enumerateIpv4Subnet(lanInterface.address, lanInterface.prefixLength))
-    }
-    return hosts.toList()
   }
 
   internal var lanInterfaceReader: () -> List<LanInterface> = { readLanInterfaces() }
@@ -418,20 +432,6 @@ class DeviceDiscoveryPlugin : Plugin() {
       emptyMap()
     }
 
-  internal fun enumerateIpv4Subnet(address: Inet4Address, prefixLength: Int): List<String> {
-    val effectivePrefix = prefixLength.coerceIn(24, 30)
-    val local = ipv4ToInt(address.address)
-    val mask = (-1 shl (32 - effectivePrefix))
-    val network = local and mask
-    val broadcast = network or mask.inv()
-    val hosts = mutableListOf<String>()
-    for (candidate in (network + 1) until broadcast) {
-      if (candidate == local) continue
-      hosts.add(intToIpv4(candidate))
-    }
-    return hosts
-  }
-
   // The pool has to drain every target inside the deadline. A sweep widened by a saved
   // custom port (HARD27-020) is otherwise silently truncated: measured on a /24 with one
   // saved device on port 8080, the port-80 pass finished but the 8080 pass reached only
@@ -461,19 +461,20 @@ class DeviceDiscoveryPlugin : Plugin() {
     // that `shutdownNow()` sends, so a worker probing a dead host keeps running until its
     // own connect/read timeout elapses. Daemon threads can't keep the process alive or
     // accumulate as non-daemon stragglers across repeated scans (startup + rediscovery).
-    val workers = effectiveConcurrency(targets.size, timeoutMs, connectTimeoutMs, maxConcurrency)
+    // Sized for the first tier alone, which is what a search always covered. The later tiers share these
+    // workers, so a larger network never holds more connections open at once.
+    val workers = effectiveConcurrency(targets.count { it.tier == 0 }, timeoutMs, connectTimeoutMs, maxConcurrency)
     val probePool =
-      Executors.newFixedThreadPool(workers) { runnable ->
+      ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS, PriorityBlockingQueue<Runnable>()) { runnable ->
         Thread(runnable, "device-discovery-probe").apply { isDaemon = true }
       }
     val outcomes = LinkedBlockingQueue<ProbeOutcome>()
+    val sequence = AtomicLong()
     val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
     var pending = 0
 
-    // The pool runs tasks in submission order, so a retry queued when its first attempt timed out runs after
-    // every first attempt that was already queued.
     fun submit(target: DiscoveryTarget, attempt: Int) {
-      probePool.execute {
+      val body = Runnable {
         val result =
           try {
             probeOutcome(target, connectTimeoutMs)
@@ -483,6 +484,7 @@ class DeviceDiscoveryPlugin : Plugin() {
           }
         outcomes.add(ProbeOutcome(target, result, attempt))
       }
+      probePool.execute(ProbeTask(target.tier * 2 + attempt, sequence.getAndIncrement(), body))
       pending += 1
     }
 
