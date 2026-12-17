@@ -1775,7 +1775,7 @@ of it is left to open a picker or the Demo Mode offer. Close, Back and a new add
 typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
 overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
 button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
-changes nothing. No search, check or address form is available before that. Connect your C64 in Diagnostics
+changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Connect your C64 in Diagnostics
 closes the Diagnostics sheet first.
 
 **Other entries into connection help**
@@ -1825,6 +1825,22 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
   app is restarted. Escape and closing the dialog in any other way do the same
 - Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
   connects to it
+
+---
+
+### 5.2.4 Connected to the C64 that was found (`auto-connect-dialog`)
+
+Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
+Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog
+shows which one it is (`auto-connect-device`). The device picker and the wizard's found list stay quiet while
+this connection is made; the wizard's connect step makes the connection itself and shows the same dialog.
+Code-verified against source; the R/I marks are omitted, as in §5.1.
+
+- Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
+  Escape and closing the dialog in any other way do the same
+- Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
+  earlier device again, takes the connection back to offline and does not connect to that C64 by itself again in
+  this session
 
 ---
 

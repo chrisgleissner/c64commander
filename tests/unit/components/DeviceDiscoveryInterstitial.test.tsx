@@ -46,7 +46,8 @@ let savedDevices: {
   devices: Array<{ id: string; host?: string; hasPassword: boolean; lastSuccessfulConnectionAt?: string | null }>;
 };
 
-vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => false }));
+let autoConnectPending = false;
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => autoConnectPending }));
 vi.mock("@/hooks/useDeviceDiscovery", () => ({
   useDeviceDiscovery: () => discoveryState,
 }));
@@ -167,6 +168,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     resetConnectionHelpStateForTests();
     resetConnectionHelpSheetForTests();
     neverConnected = true;
+    autoConnectPending = false;
   });
 
   it("shows automatic startup discovery results while the app is offline", () => {
@@ -222,6 +224,14 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     // The dialog portals to document.body, so a container assertion would pass either way.
     expect(screen.queryByText("Choose your C64")).not.toBeInTheDocument();
+  });
+
+  it("does not ask which C64 to use while the only C64 that was found is being connected", () => {
+    autoConnectPending = true;
+
+    renderDialog();
+
+    expect(screen.queryByText("Choose your C64")).toBeNull();
   });
 
   it("opens a manual host prompt when automatic startup discovery finds no devices", () => {

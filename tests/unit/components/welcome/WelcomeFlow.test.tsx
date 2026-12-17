@@ -790,6 +790,50 @@ describe("WelcomeFlow", () => {
       expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
     });
 
+    describe("when exactly one C64 was found by somebody who never connected", () => {
+      const only = { id: "id:found", address: "192.0.2.10", requiresPassword: false };
+
+      beforeEach(() => {
+        mocks.found = {
+          devices: [{ id: "id:found", title: "C64 Ultimate · found", requiresPassword: false, candidate: only }],
+          searching: false,
+        };
+        mocks.autoPending = true;
+        mocks.sole = only;
+      });
+
+      it("connects to it without a question and does not list it as a choice", () => {
+        renderFlow();
+
+        expect(mocks.autoConnect).toHaveBeenCalledTimes(1);
+        expect(mocks.autoConnect).toHaveBeenCalledWith(only);
+        expect(screen.queryByTestId("welcome-found-device-id:found")).toBeNull();
+      });
+
+      it("asks instead of connecting when the C64 is no longer the only choice", () => {
+        mocks.autoPending = false;
+        mocks.sole = null;
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("connects to nothing while a connection is already being made", () => {
+        mocks.connection = { state: "DISCOVERING", deviceInfo: null };
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+
+      it("connects to nothing while SID Player is on", () => {
+        mocks.appMode = "sid-player";
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+    });
+
     describe("keeping the screen on", () => {
       const lastWake = () => mocks.wakeLock.mock.lastCall;
 
