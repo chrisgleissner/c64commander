@@ -175,8 +175,9 @@ export const saveAnsweredHost = (
   const sameMachineAsSelected =
     answer !== null &&
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
+  // The probe used the selected device's password: a password request means another machine or a changed password.
   const keepsConnectedDevice =
-    Boolean(selected.lastSuccessfulConnectionAt) && isDifferentKnownMachine(selected, answer);
+    Boolean(selected.lastSuccessfulConnectionAt) && (answer === null || isDifferentKnownMachine(selected, answer));
 
   if (
     (options.asNewDevice || keepsConnectedDevice) &&

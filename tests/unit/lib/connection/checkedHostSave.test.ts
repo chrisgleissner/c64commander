@@ -190,9 +190,10 @@ describe("checking a typed address before saving it", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
-  it("saves the address of a C64 that asks for a password and leaves the password prompt to the connection", async () => {
+  it("saves the address of a C64 that asks for a password in place when the selected device never connected", async () => {
     const { save, store } = await load();
-    const id = seedConnectedDevice(store);
+    const id = store.getSelectedSavedDevice()!.id;
+    store.updateSavedDevice(id, { host: OLD.host, hasPassword: true });
     mocks.probe.mockResolvedValue(failed("auth", true));
 
     const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
@@ -370,6 +371,65 @@ describe("checking a typed address before saving it", () => {
 
       expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: "other", switchRequired: true });
       expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
+    });
+  });
+
+  describe("a typed address that asks for a password while the selected device has connected before", () => {
+    it("keeps the selected device and saves the address as another device", async () => {
+      const { save, store, api } = await load();
+      const id = seedConnectedDevice(store);
+      const before = JSON.stringify(store.getSelectedSavedDevice());
+      const runtimeBefore = api.getC64APIConfigSnapshot();
+      mocks.probe.mockResolvedValue(failed("auth", true));
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, {});
+
+      expect(outcome).toMatchObject({ status: "needs-password", host: "192.0.2.99", switchRequired: true });
+      const { deviceId } = outcome as { deviceId: string };
+      expect(deviceId).not.toBe(id);
+      expect(store.getSavedDeviceById(deviceId)).toMatchObject({ host: "192.0.2.99", lastKnownUniqueId: null });
+      expect(JSON.stringify(store.getSavedDeviceById(id))).toBe(before);
+      expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
+      expect(mocks.discoverConnection).not.toHaveBeenCalled();
+    });
+
+    it("uses the saved entry that already has the address", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      store.addSavedDevice({
+        id: "other",
+        name: "Attic",
+        host: "192.0.2.99",
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+        hasPassword: true,
+      });
+      mocks.probe.mockResolvedValue(failed("auth", true));
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, {});
+
+      expect(outcome).toEqual({
+        status: "needs-password",
+        host: "192.0.2.99",
+        deviceId: "other",
+        switchRequired: true,
+      });
+      expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
+    });
+
+    it("saves in place when the selected device itself is at the address and its password was rejected", async () => {
+      const { save, store } = await load();
+      const id = seedConnectedDevice(store);
+      mocks.probe.mockResolvedValue(failed("auth", true));
+
+      const outcome = await save.checkAndSaveHost(OLD.host, OLD.host, {});
+
+      expect(outcome).toEqual({ status: "needs-password", host: OLD.host, deviceId: id, switchRequired: false });
+      expect(store.getSavedDeviceById(id)).toMatchObject({ lastKnownUniqueId: OLD.unique_id });
     });
   });
 
