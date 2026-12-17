@@ -17,6 +17,7 @@ const getPasswordForDeviceMock = vi.fn();
 const getSavedDevicesSnapshotMock = vi.fn();
 const selectSavedDeviceMock = vi.fn();
 const completeSavedDeviceVerificationMock = vi.fn();
+const updateSavedDeviceMock = vi.fn();
 const getSelectedSavedDeviceMock = vi.fn();
 const resolveCanonicalProductFamilyCodeMock = vi.fn();
 const applyC64APIRuntimeConfigMock = vi.fn();
@@ -133,6 +134,7 @@ vi.mock("@/lib/savedDevices/store", () => ({
   getSelectedSavedDevice: () => getSelectedSavedDeviceMock(),
   resolveCanonicalProductFamilyCode: (...args: unknown[]) => resolveCanonicalProductFamilyCodeMock(...args),
   selectSavedDevice: (...args: unknown[]) => selectSavedDeviceMock(...args),
+  updateSavedDevice: (...args: unknown[]) => updateSavedDeviceMock(...args),
 }));
 
 const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>) => false);
@@ -456,6 +458,10 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(completeSavedDeviceVerificationMock).toHaveBeenCalledWith("other", infoB);
     expect(setStoredFtpPortMock).toHaveBeenCalledWith(2121);
     expect(setStoredTelnetPortMock).toHaveBeenCalledWith(2323);
+    const stampedIds = updateSavedDeviceMock.mock.calls
+      .filter(([, update]) => "lastSuccessfulConnectionAt" in (update as object))
+      .map(([id]) => id);
+    expect(stampedIds).toEqual(["other"]);
   });
 
   it("connects at once when the LAN scan finds the selected C64 at a new address", async () => {

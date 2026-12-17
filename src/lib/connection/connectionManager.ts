@@ -96,6 +96,7 @@ import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
 
 export type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 export type ConnectionState = "UNKNOWN" | "DISCOVERING" | "REAL_CONNECTED" | "DEMO_ACTIVE" | "OFFLINE_NO_DEMO";
@@ -365,7 +366,10 @@ const emit = () => {
 
 const rememberSelectedSavedDeviceIdentity = (deviceInfo: DeviceInfo | null | undefined) => {
   const product = resolveCanonicalProductFamilyCode(deviceInfo?.product ?? null);
-  if (!product) return;
+  if (!product) {
+    stampSelectedSavedDeviceConnected();
+    return;
+  }
 
   const selectedDevice = getSelectedSavedDevice();
   if (!selectedDevice) return;
@@ -729,6 +733,7 @@ const transitionToRealConnected = async (
     stickyRealDeviceLock = true;
   }
   addLog("info", "Connection switched to real device", { trigger });
+  if (!isSimulatedDeviceTarget()) stampSelectedSavedDeviceConnected();
   if (leavingDemoMode) setSnapshot({ deviceInfo: probedDeviceInfo });
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();
