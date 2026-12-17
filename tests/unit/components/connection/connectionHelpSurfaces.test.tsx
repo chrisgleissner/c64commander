@@ -294,13 +294,13 @@ describe("DiagnosticsConnectionHelpCard", () => {
 
   it("shows nothing when nothing is wrong, because the health panel below already says so", () => {
     connectWith({ ftp: true, telnet: true });
-    const { container } = render(<DiagnosticsConnectionHelpCard />);
+    const { container } = render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("shows what is wrong while no C64 answers, without a setup offer", () => {
     refuseAt("192.0.2.5");
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(screen.getByTestId("diagnostics-connection-help-card")).toHaveAttribute(
       "data-situation",
       "c64-remote-control-off",
@@ -310,7 +310,7 @@ describe("DiagnosticsConnectionHelpCard", () => {
 
   it("offers Connect your C64 beside what is wrong while no C64 answers, and opens the wizard by hand", () => {
     refuseAt("192.0.2.5");
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     const connect = screen.getByTestId("diagnostics-connect-c64");
     expect(connect).toHaveTextContent("Connect your C64");
 
@@ -321,14 +321,26 @@ describe("DiagnosticsConnectionHelpCard", () => {
     resetWelcomeSessionForTests();
   });
 
+  it("closes the Diagnostics sheet before it opens the wizard, so the sheet cannot keep pointer and focus", () => {
+    refuseAt("192.0.2.5");
+    const seen: boolean[] = [];
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => seen.push(isWelcomeActive())} />);
+
+    fireEvent.click(screen.getByTestId("diagnostics-connect-c64"));
+
+    expect(seen).toEqual([false]);
+    expect(isWelcomeActive()).toBe(true);
+    resetWelcomeSessionForTests();
+  });
+
   it("offers Connect your C64 alone while nothing is connected and nothing is diagnosed yet", () => {
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(screen.getByTestId("diagnostics-connect-c64")).toHaveTextContent("Connect your C64");
   });
 
   it("does not offer Connect your C64 while a C64 is connected", () => {
     connectWith({ ftp: false, telnet: true });
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(screen.queryByTestId("diagnostics-connect-c64")).toBeNull();
   });
 
@@ -337,7 +349,7 @@ describe("DiagnosticsConnectionHelpCard", () => {
     const handler = vi.fn();
     const release = registerRepairActionHandler(handler);
     try {
-      render(<DiagnosticsConnectionHelpCard />);
+      render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
       const offer = screen.getByTestId("diagnostics-connection-help-setup");
       expect(offer).toHaveTextContent("Turn on file access");
       expect(screen.getByText("File access is switched off.")).toBeInTheDocument();
@@ -350,20 +362,20 @@ describe("DiagnosticsConnectionHelpCard", () => {
 
   it("offers to turn on menu access, by name, only when menu access is off", () => {
     connectWith({ ftp: true, telnet: false });
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(screen.getByTestId("diagnostics-connection-help-setup")).toHaveTextContent("Turn on menu access");
   });
 
   it("offers both by name when both are off", () => {
     connectWith({ ftp: false, telnet: false });
-    render(<DiagnosticsConnectionHelpCard />);
+    render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
     expect(screen.getByTestId("diagnostics-connection-help-setup")).toHaveTextContent("Turn on file and menu access");
   });
 
   it("shows nothing in SID Player", () => {
     saveStartupModeByUser("sid-player");
     try {
-      const { container } = render(<DiagnosticsConnectionHelpCard />);
+      const { container } = render(<DiagnosticsConnectionHelpCard onBeforeConnect={() => undefined} />);
       expect(container).toBeEmptyDOMElement();
     } finally {
       saveStartupModeByUser("default");
