@@ -20,6 +20,7 @@ import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
@@ -221,11 +222,10 @@ export default function WelcomeFlow() {
     }
   };
 
-  const connectAddress = (input: string) => {
+  const connectAddress = (input: string, asNewDevice = false) => {
     acknowledgeDeviceDiscoveryResults();
-    void check.run(async () =>
-      describeHostSaveFailure(await checkHostSave(input, getConfiguredHost(), { trigger: "manual" })),
-    );
+    const options: HostSaveOptions = asNewDevice ? { trigger: "manual", asNewDevice } : { trigger: "manual" };
+    void check.run(async () => describeHostSaveFailure(await checkHostSave(input, getConfiguredHost(), options)));
   };
 
   const phone = appDeviceName(variant.appId);
@@ -284,7 +284,7 @@ export default function WelcomeFlow() {
       backAction={backActionOf(shown, mode, addressOpen)}
       onEscape={() => void goBack()}
       footerStatus={
-        shown === "connect" && (!choosingDevice || check.message !== null) ? (
+        (shown === "connect" && (!choosingDevice || check.message !== null)) || shown === "another" ? (
           <div role="status" data-testid="welcome-connect-status">
             {check.phase !== "idle" ? (
               <p className="rounded-md bg-muted px-2 py-1 text-sm" data-testid="welcome-connect-result">
@@ -355,7 +355,7 @@ export default function WelcomeFlow() {
           addressInitialValue=""
           onSearchAgain={searchAgain}
           onCloseAddress={() => setAddressOpen(false)}
-          onConnectAddress={connectAddress}
+          onConnectAddress={(input) => connectAddress(input, true)}
           onUseFound={useFoundDevice}
         />
       ) : null}

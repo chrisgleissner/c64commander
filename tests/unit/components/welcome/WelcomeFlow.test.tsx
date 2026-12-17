@@ -567,6 +567,65 @@ describe("WelcomeFlow", () => {
       expect(mocks.actions.leaveWelcome).not.toHaveBeenCalled();
     });
 
+    it("sends nothing to the connected C64 until the user asks for a search: no watch, no search, no connection attempt", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+
+      expect(stepOf()).toBe("current");
+      expect(mocks.startDiscovery).not.toHaveBeenCalled();
+      expect(mocks.watch.mock.calls.every(([open]) => open === false)).toBe(true);
+      expect(mocks.connectCandidate).not.toHaveBeenCalled();
+      expect(mocks.check.run).not.toHaveBeenCalled();
+    });
+
+    it("keeps the connect watch off on Connect another C64, so only the user's own search reaches the network", () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      next();
+
+      expect(stepOf()).toBe("another");
+      expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+      expect(mocks.watch.mock.calls.every(([open]) => open === false)).toBe(true);
+      expect(mocks.connectCandidate).not.toHaveBeenCalled();
+    });
+
+    it("saves an address typed on Connect another C64 as a new device, never over the connected one", async () => {
+      mocks.connection = CONNECTED;
+      renderFlow();
+      next();
+      fireEvent.click(screen.getByTestId("welcome-next"));
+      fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "second-c64.local" } });
+      fireEvent.click(screen.getByTestId("welcome-address-connect"));
+
+      expect(mocks.saveHost).toHaveBeenCalledWith("second-c64.local", "c64u", { trigger: "manual", asNewDevice: true });
+      await expect(mocks.check.run.mock.results[0].value).resolves.toBeNull();
+    });
+
+    it.each([
+      [{ status: "no-answer", host: "192.0.2.99" }, "Nothing answered at 192.0.2.99."],
+      [{ status: "not-a-c64", host: "192.0.2.98" }, "Something answered at 192.0.2.98, but it is not a C64."],
+    ])("says why an address typed on Connect another C64 was not saved: %j", async (outcome, words) => {
+      mocks.connection = CONNECTED;
+      mocks.saveHost.mockResolvedValueOnce(outcome as never);
+      renderFlow();
+      next();
+      fireEvent.click(screen.getByTestId("welcome-next"));
+      fireEvent.change(screen.getByTestId("welcome-address-input"), { target: { value: "192.0.2.99" } });
+      fireEvent.click(screen.getByTestId("welcome-address-connect"));
+
+      await expect(mocks.check.run.mock.results[0].value).resolves.toBe(words);
+    });
+
+    it("shows the check's result line on Connect another C64", () => {
+      mocks.connection = CONNECTED;
+      mocks.check.phase = "no-answer";
+      mocks.check.message = "Nothing answered at 192.0.2.99.";
+      renderFlow();
+      next();
+
+      expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
+    });
+
     it("lists only the C64s the search found, never the one already connected, and can search again", () => {
       mocks.connection = CONNECTED;
       const candidate = { id: "id:other", requiresPassword: false };

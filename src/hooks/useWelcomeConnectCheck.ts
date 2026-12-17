@@ -32,9 +32,11 @@ export function useWelcomeConnectCheck() {
   const run = useCallback(async (start: () => unknown) => {
     setPhase("checking");
     setMessage(null);
+    let failure: string | null = null;
     try {
       const reason = await start();
-      if (mounted.current && typeof reason === "string") setMessage(reason);
+      if (typeof reason === "string") failure = reason;
+      if (mounted.current && failure !== null) setMessage(failure);
       await waitForConnectionAttempt();
     } catch (error) {
       addLog("warn", "Welcome could not check for the C64", {
@@ -42,7 +44,8 @@ export function useWelcomeConnectCheck() {
         stack: (error as Error)?.stack,
       });
     } finally {
-      if (mounted.current) setPhase(getConnectionSnapshot().state === "REAL_CONNECTED" ? "idle" : "no-answer");
+      const connectedWithoutFailure = failure === null && getConnectionSnapshot().state === "REAL_CONNECTED";
+      if (mounted.current) setPhase(connectedWithoutFailure ? "idle" : "no-answer");
     }
   }, []);
 

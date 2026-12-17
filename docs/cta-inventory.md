@@ -1764,8 +1764,11 @@ and the primary button **Connect another C64** (`welcome-next`). That opens
 one is not listed), **Search again** (`welcome-search-again`, shown when no search runs),
 the primary button **Enter address** that opens the same address form, and Back
 (`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
-returns to `current` with the new one. A C64 that connects while the wizard is open ends a
-Demo Mode or SID Player start-up mode.
+returns to `current` with the new one. An address typed there is checked first and saved as a new
+device, never over the connected one; "Nothing answered" and "not a C64" show in the status line
+(`welcome-connect-result`) and change nothing. A C64 that connects while the wizard is open ends a
+Demo Mode or SID Player start-up mode. Close also ends a search the wizard started, so no result or failure
+of it is left to open a picker or the Demo Mode offer.
 
 **Other entries into connection help**
 

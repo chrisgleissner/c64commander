@@ -204,6 +204,99 @@ test.describe("Connect your C64 while nothing is connected", () => {
   });
 });
 
+test.describe("Connect another C64 saves the address as a new device", () => {
+  let first: Awaited<ReturnType<typeof createMockC64Server>>;
+  let second: Awaited<ReturnType<typeof createMockC64Server>>;
+
+  test.beforeEach(async ({ page }, testInfo) => {
+    disableTraceAssertions(testInfo, "Structural assertions, not a traced journey.");
+    allowWarnings(testInfo, "A typed address is deliberately wrong in one test.");
+    first = await createMockC64Server({});
+    second = await createMockC64Server({}, {}, { deviceInfo: { hostname: "second-c64", unique_id: "SECOND-456" } });
+    await seedUiMocks(page, first.baseUrl);
+    await page.addInitScript((secondBaseUrl: string) => {
+      const win = window as Window & { __c64uAllowedBaseUrls?: string[] };
+      win.__c64uAllowedBaseUrls = [...(win.__c64uAllowedBaseUrls ?? []), secondBaseUrl];
+    }, secondBaseUrl());
+  });
+
+  test.afterEach(async () => {
+    await second.close();
+    await first.close();
+  });
+
+  const secondHost = () => `localhost:${new URL(second.baseUrl).port}`;
+  const secondBaseUrl = () => `http://${secondHost()}`;
+
+  const savedDevices = (page: Page) =>
+    page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("c64u_saved_devices:v1") ?? "null") as {
+        selectedDeviceId: string | null;
+        devices: { id: string; name: string; host: string; httpPort: number; lastKnownUniqueId: string | null }[];
+      } | null;
+      return saved
+        ? {
+            selectedDeviceId: saved.selectedDeviceId,
+            devices: saved.devices.map(({ id, name, host, httpPort, lastKnownUniqueId }) => ({
+              id,
+              name,
+              host,
+              httpPort,
+              lastKnownUniqueId,
+            })),
+          }
+        : null;
+    });
+
+  const openAnotherAndType = async (page: Page, address: string) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/settings", { waitUntil: "domcontentloaded" });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED", { timeout: 20_000 });
+    await page.getByTestId("settings-connect-c64").click();
+    await page.getByTestId("welcome-next").click();
+    await expect(overlay(page)).toHaveAttribute("data-welcome-step", "another");
+    await page.getByTestId("welcome-next").click();
+    await page.getByTestId("welcome-address-input").fill(address);
+    await page.getByTestId("welcome-address-connect").click();
+  };
+
+  test("the second C64's address leaves the first saved device as it was and switches to the new one", async ({
+    page,
+  }) => {
+    await page.goto("/settings", { waitUntil: "domcontentloaded" });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED", { timeout: 20_000 });
+    const before = await savedDevices(page);
+    const firstDevice = before?.devices[0];
+    expect(firstDevice, "the first C64 is saved").toBeDefined();
+
+    await openAnotherAndType(page, secondHost());
+
+    await expect
+      .poll(async () => (await savedDevices(page))?.devices.length, { timeout: 20_000 })
+      .toBe((before?.devices.length ?? 0) + 1);
+    const after = (await savedDevices(page))!;
+    expect(after.devices.find((device) => device.id === firstDevice!.id)).toEqual(firstDevice);
+    expect(after.selectedDeviceId).not.toBe(firstDevice!.id);
+    const added = after.devices.find((device) => device.id === after.selectedDeviceId)!;
+    expect(`${added.host}:${added.httpPort}`).toBe(secondHost());
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED");
+  });
+
+  test("an address nothing answers at changes nothing and says so", async ({ page }) => {
+    await page.goto("/settings", { waitUntil: "domcontentloaded" });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED", { timeout: 20_000 });
+    const before = await savedDevices(page);
+
+    await openAnotherAndType(page, "127.0.0.1:1");
+
+    await expect(page.getByTestId("welcome-connect-result")).toContainText("Nothing answered at", {
+      timeout: 20_000,
+    });
+    expect(await savedDevices(page)).toEqual(before);
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED");
+  });
+});
+
 test.describe("Connect your C64 in Demo Mode", () => {
   let device: Awaited<ReturnType<typeof createMockC64Server>>;
   let demo: Awaited<ReturnType<typeof createMockC64Server>>;
@@ -267,5 +360,43 @@ test.describe("Connect your C64 in Demo Mode", () => {
     await expect(overlay(page)).toHaveCount(0);
     await expect(badge(page)).toHaveAttribute("data-connection-state", "DEMO_ACTIVE");
     await expect(entry).toBeVisible();
+  });
+  test("a probe interval inside the wizard and Close leave Demo Mode, and no dialog opens afterwards", async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("demo-interstitial-continue").click({ timeout: 30_000 });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "DEMO_ACTIVE", { timeout: 15_000 });
+    await page.getByTestId("home-connect-c64-demo-wizard").click();
+    await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+
+    await expect.poll(() => device.requests.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+    await page.waitForTimeout(3_000);
+
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "DEMO_ACTIVE");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("a C64 that answers while the wizard is open is connected, which leaves Demo Mode", async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as Window & { __c64uMockNetworkStatus?: object }).__c64uMockNetworkStatus = {
+        online: true,
+        supported: true,
+        transport: "wifi",
+      };
+    });
+    await page.setViewportSize(PHONE);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("demo-interstitial-continue").click({ timeout: 30_000 });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "DEMO_ACTIVE", { timeout: 15_000 });
+    await page.getByTestId("home-connect-c64-demo-wizard").click();
+    await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+
+    device.setReachable(true);
+
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "REAL_CONNECTED", { timeout: 30_000 });
   });
 });

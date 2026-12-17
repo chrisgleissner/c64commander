@@ -224,8 +224,9 @@ test.describe("what an installation shows when its C64 does not answer", () => {
       c64: { appearsAfterMs: 8_000 },
     });
     await page.getByTestId("demo-interstitial-continue").click();
-    await page.waitForTimeout(75_000);
-    expect(await readScreen(page), "the C64 is not noticed").toBe("page: DEMO_ACTIVE");
+    await expect(page.getByTestId("app-toast-title")).toHaveText("Found your C64. Connect?", { timeout: 75_000 });
+    await expect(page.getByTestId("demo-found-connect")).toBeVisible();
+    expect(await readScreen(page), "Demo Mode stays until the user connects").toBe("page: DEMO_ACTIVE");
   });
 
   test("H2: offline on Home, then a C64 appears", async ({ page }) => {

@@ -61,4 +61,16 @@ describe("useWelcomeConnectCheck", () => {
 
     expect(result.current.phase).toBe("idle");
   });
+
+  it("still says why an address was not saved while the app is connected to another C64", async () => {
+    mocks.state = "REAL_CONNECTED";
+    const { result } = renderHook(() => useWelcomeConnectCheck());
+
+    await act(async () => {
+      await result.current.run(async () => "Nothing answered at 192.0.2.99.");
+    });
+
+    expect(result.current.phase).toBe("no-answer");
+    expect(result.current.message).toBe("Nothing answered at 192.0.2.99.");
+  });
 });
