@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useDebouncedValue } from "@/pages/playFiles/hooks/useDebouncedValue";
 import { loadDefaultSongDurationMs, saveDefaultSongDurationMs } from "@/lib/config/appSettings";
 import type { PlaylistItem } from "@/pages/playFiles/types";
@@ -30,6 +30,7 @@ export const useDurationOverride = (
     Math.round(loadDefaultSongDurationMs(DEFAULT_SONG_DURATION_MS) / 1000),
   );
   const [durationInput, setDurationInput] = useState(() => formatDurationSeconds(durationSeconds));
+  const inputEditedSinceSliderChange = useRef(false);
 
   const persistDurationOverride = useCallback(
     (durationOverrideMs: number) => {
@@ -52,12 +53,14 @@ export const useDurationOverride = (
       setDurationMs(nextDurationMs);
       setPendingDurationOverrideMs(nextDurationMs);
       setDurationInput(formatDurationSeconds(nextSeconds));
+      inputEditedSinceSliderChange.current = false;
     },
     [setDurationMs],
   );
 
   const handleDurationSliderCommit = useCallback(
     (value: number[]) => {
+      if (inputEditedSinceSliderChange.current) return;
       const nextSeconds = sliderToDurationSeconds(value[0] ?? 0);
       const nextDurationMs = nextSeconds * 1000;
       setDurationSeconds(nextSeconds);
@@ -71,6 +74,7 @@ export const useDurationOverride = (
 
   const handleDurationInputChange = useCallback(
     (value: string) => {
+      inputEditedSinceSliderChange.current = true;
       const normalizedValue = normalizeDurationInputDraft(value);
       setDurationInput(normalizedValue);
       const parsed = parseDurationInput(normalizedValue);

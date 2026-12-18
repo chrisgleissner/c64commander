@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { useDurationOverride } from "@/pages/playFiles/hooks/useDurationOverride";
 import { loadDefaultSongDurationMs } from "@/lib/config/appSettings";
-import { DURATION_MAX_SECONDS, DURATION_MIN_SECONDS } from "@/pages/playFiles/playFilesUtils";
+import { DURATION_MAX_SECONDS, DURATION_MIN_SECONDS, formatDurationSeconds } from "@/pages/playFiles/playFilesUtils";
 import type { PlaylistItem } from "@/pages/playFiles/types";
 
 const setup = () =>
@@ -64,6 +64,28 @@ describe("default duration controls", () => {
     act(() => result.current.handleDurationSliderChange([]));
     expect(result.current.durationMs).toBe(DURATION_MIN_SECONDS * 1000);
     act(() => result.current.handleDurationSliderCommit([]));
+    expect(loadDefaultSongDurationMs(0)).toBe(DURATION_MIN_SECONDS * 1000);
+  });
+
+  it("keeps text typed after a slider step when that step's delayed commit arrives afterwards", () => {
+    const { result } = setup();
+    act(() => result.current.handleDurationSliderChange([100]));
+    act(() => result.current.handleDurationInputChange("3:45"));
+    act(() => result.current.handleDurationSliderCommit([100]));
+    expect(result.current.durationInput).toBe("3:45");
+    expect(result.current.durationMs).toBe(225000);
+    act(() => vi.advanceTimersByTime(500));
+    expect(loadDefaultSongDurationMs(0)).toBe(225000);
+    act(() => result.current.handleDurationInputBlur());
+    expect(result.current.durationInput).toBe("3:45");
+  });
+
+  it("applies a slider commit again once the slider has moved after the typing", () => {
+    const { result } = setup();
+    act(() => result.current.handleDurationInputChange("3:45"));
+    act(() => result.current.handleDurationSliderChange([0]));
+    act(() => result.current.handleDurationSliderCommit([0]));
+    expect(result.current.durationInput).toBe(formatDurationSeconds(DURATION_MIN_SECONDS));
     expect(loadDefaultSongDurationMs(0)).toBe(DURATION_MIN_SECONDS * 1000);
   });
 });
