@@ -109,4 +109,53 @@ class C64AddressesTest {
     assertNull(resolution.address)
     assertEquals(1, resolution.problems.size)
   }
+
+  @Test
+  fun anIpv4AnswerIsUsedEvenWhenTheSameLookupListsAnIpv6AddressFirst() {
+    val mixed = { _: String -> listOf(InetAddress.getByName("fe80::1"), InetAddress.getByName("10.0.0.7")) }
+
+    assertEquals("10.0.0.7", resolve("c64u", 2000, mixed).address?.hostAddress)
+  }
+
+  @Test
+  fun aLookupThatIsStillRunningWhenTheWaitEndsIsInterrupted() {
+    val interrupted = CountDownLatch(1)
+    val started = CountDownLatch(1)
+    val stuck = { _: String ->
+      started.countDown()
+      try {
+        Thread.sleep(60_000)
+      } catch (expected: InterruptedException) {
+        interrupted.countDown()
+      }
+      emptyList<InetAddress>()
+    }
+
+    resolve("c64u", 200, stuck)
+
+    assertEquals(true, started.await(2, TimeUnit.SECONDS))
+    assertEquals(true, interrupted.await(2, TimeUnit.SECONDS))
+  }
+
+  @Test
+  fun lookupsThatAreStillRunningAfterAnAnswerAreInterrupted() {
+    val interrupted = CountDownLatch(1)
+    val started = CountDownLatch(1)
+    val slow = { _: String ->
+      started.countDown()
+      try {
+        Thread.sleep(60_000)
+      } catch (expected: InterruptedException) {
+        interrupted.countDown()
+      }
+      emptyList<InetAddress>()
+    }
+    val fast = { _: String ->
+      started.await(2, TimeUnit.SECONDS)
+      listOf(InetAddress.getByName("10.0.0.7"))
+    }
+
+    assertEquals("10.0.0.7", resolve("c64u", 2000, slow, fast).address?.hostAddress)
+    assertEquals(true, interrupted.await(2, TimeUnit.SECONDS))
+  }
 }
