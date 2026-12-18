@@ -72,6 +72,24 @@ class LocalNetworksTest {
   }
 
   @Test
+  fun aVpnOverMobileDataIsNotMobileData() {
+    val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
+
+    assertEquals(false, LocalNetworks.isMobile(vpnOverMobile))
+    assertEquals(true, LocalNetworks.isMobile(mobile))
+  }
+
+  @Test
+  fun aVpnOverMobileDataAsTheDefaultMakesNoClaimAboutAnUnvalidatedWifi() {
+    val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
+
+    assertEquals(
+      false,
+      LocalNetworks.wifiWithoutInternet(vpnOverMobile, listOf(vpnOverMobile, facts(2, wifi = true, validated = false))),
+    )
+  }
+
+  @Test
   fun withoutADefaultNetworkThereIsNothingToSay() {
     assertEquals(false, LocalNetworks.wifiWithoutInternet(null, listOf(facts(2, wifi = true, validated = false))))
   }

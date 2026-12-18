@@ -198,6 +198,16 @@ class LocalNetworkBinderTest {
   }
 
   @Test
+  fun aVpnOverMobileDataAsTheDefaultNeverBinds() {
+    val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
+    val h = harness { set(vpnOverMobile, vpnOverMobile, wifiWithoutInternet) }
+
+    h.binder.setC64Address(c64)
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
   fun aWifiWithoutAPrivateIpv4AddressIsNotBoundTo() {
     val h = harness { set(mobile, mobile, facts(2, wifi = true, validated = false, siteLocalIpv4 = false)) }
 
