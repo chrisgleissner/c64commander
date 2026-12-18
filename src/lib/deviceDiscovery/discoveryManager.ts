@@ -301,10 +301,7 @@ const addDiscoveredCandidate = (
   candidates.set(candidate.id, {
     ...existing,
     source: Array.from(new Set([...existing.source, ...candidate.source])),
-    addresses: candidateAddresses({
-      address: existing.address,
-      addresses: [...(existing.addresses ?? []), ...(candidate.addresses ?? [])],
-    }),
+    addresses: Array.from(new Set([...candidateAddresses(existing), ...candidateAddresses(candidate)])),
   });
 };
 
@@ -333,7 +330,7 @@ type DiscoveryScanOptions = {
 
 type ScanReporting = {
   /** Called with every C64 found so far, in the order they answered, each time one more answers. */
-  onCandidates?: (candidates: DeviceDiscoveryCandidate[]) => void;
+  onCandidates: (candidates: DeviceDiscoveryCandidate[]) => void;
 };
 
 // Run the native scan and normalise/dedupe/rank its candidates WITHOUT touching the
@@ -373,7 +370,7 @@ const scanAndResolveCandidates = async (
   const scanId = nextScanId();
   // Registered in the same turn as the scan starts, not before it: nothing answers within that turn, and the
   // native scan must not wait for the listener to be set up.
-  const listening = options.onCandidates ? listenForFoundCandidates(scanId, options.onCandidates) : null;
+  const listening = listenForFoundCandidates(scanId, options.onCandidates);
   let result: Awaited<ReturnType<typeof DeviceDiscovery.discover>>;
   try {
     result = await DeviceDiscovery.discover({
@@ -382,7 +379,7 @@ const scanAndResolveCandidates = async (
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
       maxConcurrency: DEFAULT_MAX_CONCURRENCY,
-      ...(listening ? { scanId } : {}),
+      scanId,
     });
   } finally {
     await (await listening)?.remove().catch((error: unknown) => {
