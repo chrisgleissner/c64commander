@@ -49,8 +49,7 @@ export function AutoConnectSingle() {
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const autoConnect = useAutoConnect();
 
-  const candidate =
-    discovery.phase === "complete" && !discovery.acknowledged ? soleCandidateToAutoConnect(discovery.candidates) : null;
+  const candidate = discovery.acknowledged ? null : soleCandidateToAutoConnect(discovery.candidates, discovery.phase);
   const ready = candidate !== null && !welcomeActive && connection.state === "OFFLINE_NO_DEMO" && auto.phase === "idle";
 
   useEffect(() => {

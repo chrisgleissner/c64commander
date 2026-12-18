@@ -57,7 +57,22 @@ describe("connecting to the only C64 that was found", () => {
       const { auto } = await load();
       const only = candidate();
 
-      expect(auto.soleCandidateToAutoConnect([only])).toBe(only);
+      expect(auto.soleCandidateToAutoConnect([only], "complete")).toBe(only);
+    });
+
+    it.each(["idle", "scanning", "error"] as const)(
+      "takes nothing while the search is in the %s phase, because a second C64 may still answer",
+      async (phase) => {
+        const { auto } = await load();
+
+        expect(auto.soleCandidateToAutoConnect([candidate()], phase)).toBeNull();
+      },
+    );
+
+    it("still holds the found C64 back from other screens while the search runs", async () => {
+      const { auto } = await load();
+
+      expect(auto.isAutoConnectPending([candidate()], "OFFLINE_NO_DEMO")).toBe(true);
     });
 
     it.each([
@@ -67,7 +82,7 @@ describe("connecting to the only C64 that was found", () => {
     ])("takes nothing when %s", async (_name, found) => {
       const { auto } = await load();
 
-      expect(auto.soleCandidateToAutoConnect(found)).toBeNull();
+      expect(auto.soleCandidateToAutoConnect(found, "complete")).toBeNull();
     });
 
     it("takes nothing once the user has connected to a C64 before", async () => {
@@ -75,21 +90,21 @@ describe("connecting to the only C64 that was found", () => {
       store.addSavedDevice({ ...draft, id: "known", host: "192.0.2.50" });
       store.updateSavedDevice("known", { lastSuccessfulConnectionAt: "2026-12-01T10:00:00Z" });
 
-      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+      expect(auto.soleCandidateToAutoConnect([candidate()], "complete")).toBeNull();
     });
 
     it("takes nothing when the user chose Demo Mode on purpose", async () => {
       const { auto } = await load();
       mocks.pinnedByUser = true;
 
-      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+      expect(auto.soleCandidateToAutoConnect([candidate()], "complete")).toBeNull();
     });
 
     it.each(["demo", "sid-player"] as const)("takes nothing when the start-up mode is %s", async (mode) => {
       const { auto, appMode } = await load();
       appMode.saveStartupModeByUser(mode);
 
-      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+      expect(auto.soleCandidateToAutoConnect([candidate()], "complete")).toBeNull();
     });
 
     it("takes nothing for a C64 the user declined earlier in this session, and still takes another one", async () => {
@@ -98,9 +113,9 @@ describe("connecting to the only C64 that was found", () => {
       auto.beginAutoConnect(declined);
       auto.takeBackAutoConnected();
 
-      expect(auto.soleCandidateToAutoConnect([declined])).toBeNull();
+      expect(auto.soleCandidateToAutoConnect([declined], "complete")).toBeNull();
       const another = candidate({ id: "id:BBBBBB", uniqueId: "BBBBBB", address: "192.0.2.11" });
-      expect(auto.soleCandidateToAutoConnect([another])).toBe(another);
+      expect(auto.soleCandidateToAutoConnect([another], "complete")).toBe(another);
     });
   });
 
@@ -214,7 +229,7 @@ describe("connecting to the only C64 that was found", () => {
       auto.keepAutoConnected();
 
       expect(auto.getAutoConnect().phase).toBe("idle");
-      expect(auto.soleCandidateToAutoConnect([found])).toBe(found);
+      expect(auto.soleCandidateToAutoConnect([found], "complete")).toBe(found);
     });
 
     it("starts only one connection at a time", async () => {
