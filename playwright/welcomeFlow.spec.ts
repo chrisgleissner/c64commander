@@ -412,7 +412,9 @@ test.describe("first-run welcome", () => {
     await expect(title(page)).toContainText("Connected to C64 Ultimate");
   });
 
-  test("a found C64 matching the configured short name connects automatically from the C64 path", async ({ page }) => {
+  test("the only found C64 matching the configured short name is connected by itself from the C64 path", async ({
+    page,
+  }) => {
     await page.route(/^http:\/\/c64u(?::\d+)?\//, (route) => route.abort());
     const { port } = new URL(server.baseUrl);
     server.setReachable(true);
@@ -437,8 +439,9 @@ test.describe("first-run welcome", () => {
     });
     await openChoices(page);
 
-    await expect(page.getByTestId(/^welcome-found-device-/)).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("welcome-choice-c64").click();
+    await expect(page.getByTestId("auto-connect-device")).toContainText("C64 Ultimate · c64u", { timeout: 40_000 });
+    await page.getByTestId("auto-connect-use-it").click();
     await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connected", { timeout: 40_000 });
     await expect(title(page)).toHaveText("Connected to C64 Ultimate · c64u");
   });

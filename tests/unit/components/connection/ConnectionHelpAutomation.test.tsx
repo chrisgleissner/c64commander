@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   takeDeviceSnapshot: vi.fn(async () => undefined),
   openConnectionHelp: vi.fn(),
   useSetupWatch: vi.fn(() => false),
+  useFirstSetupWatch: vi.fn(() => false),
   handleRepairAction: vi.fn(async () => undefined),
   api: { getDeviceHost: () => "c64u" },
   neverConnected: false,
@@ -31,7 +32,10 @@ vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => mocks.c
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] }, facts: { attemptedHost: "c64u" } }),
 }));
-vi.mock("@/hooks/useSetupWatch", () => ({ useSetupWatch: mocks.useSetupWatch }));
+vi.mock("@/hooks/useSetupWatch", () => ({
+  useSetupWatch: mocks.useSetupWatch,
+  useFirstSetupWatch: mocks.useFirstSetupWatch,
+}));
 vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive }));
 vi.mock("@/lib/appMode/appModeStore", () => ({ useAppMode: () => mocks.appMode }));
 vi.mock("@/lib/c64api", () => ({ getC64API: () => mocks.api }));
@@ -60,9 +64,14 @@ describe("ConnectionHelpAutomation", () => {
     mocks.addLog.mockClear();
     mocks.toast.mockClear();
     mocks.useSetupWatch.mockImplementation(() => false);
-    [mocks.takeDeviceSnapshot, mocks.openConnectionHelp, mocks.useSetupWatch, mocks.handleRepairAction].forEach(
-      (mock) => mock.mockClear(),
-    );
+    mocks.useFirstSetupWatch.mockImplementation(() => false);
+    [
+      mocks.takeDeviceSnapshot,
+      mocks.openConnectionHelp,
+      mocks.useSetupWatch,
+      mocks.useFirstSetupWatch,
+      mocks.handleRepairAction,
+    ].forEach((mock) => mock.mockClear());
   });
 
   it("reads the services once per connection, not on every refreshed probe", () => {
@@ -204,6 +213,53 @@ describe("ConnectionHelpAutomation", () => {
     mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
     rerender(<ConnectionHelpAutomation />);
     expect(mocks.useSetupWatch).toHaveBeenLastCalledWith("c64-remote-control-off", "c64u");
+  });
+
+  describe("a user who never reached a C64", () => {
+    beforeEach(() => {
+      mocks.neverConnected = true;
+      mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+      mocks.situation = "c64-not-answering";
+    });
+
+    it("gets the welcome's check, not the setup card's watch that needs a saved identity", () => {
+      render(<ConnectionHelpAutomation />);
+
+      expect(mocks.useFirstSetupWatch).toHaveBeenLastCalledWith("c64-not-answering", "c64u");
+      expect(mocks.useSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
+    });
+
+    it("keeps the setup card's watch for a user who has connected before", () => {
+      mocks.neverConnected = false;
+      render(<ConnectionHelpAutomation />);
+
+      expect(mocks.useSetupWatch).toHaveBeenLastCalledWith("c64-not-answering", "c64u");
+      expect(mocks.useFirstSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
+    });
+
+    it("leaves the watching to the welcome while it is open, and idles in Demo Mode", () => {
+      mocks.welcomeActive = true;
+      const { rerender } = render(<ConnectionHelpAutomation />);
+      expect(mocks.useFirstSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
+
+      mocks.welcomeActive = false;
+      mocks.connection = { state: "DEMO_ACTIVE", deviceInfo: null };
+      rerender(<ConnectionHelpAutomation />);
+      expect(mocks.useFirstSetupWatch).toHaveBeenLastCalledWith(null, "c64u");
+    });
+
+    it("reports watching when the welcome's check runs", () => {
+      mocks.useFirstSetupWatch.mockImplementation(() => true);
+      const { rerender } = render(<ConnectionHelpAutomation />);
+
+      mocks.connection = { state: "REAL_CONNECTED", deviceInfo: { ...C64U } };
+      mocks.situation = "all-good";
+      mocks.useFirstSetupWatch.mockImplementation(() => false);
+      rerender(<ConnectionHelpAutomation />);
+      rerender(<ConnectionHelpAutomation />);
+
+      expect(mocks.toast).toHaveBeenCalledWith({ title: SETUP_FOUND, alwaysVisible: true });
+    });
   });
 
   it("runs a card's repair against the connected C64", async () => {

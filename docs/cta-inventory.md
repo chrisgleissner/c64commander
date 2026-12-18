@@ -1703,7 +1703,7 @@ Placements, with `<prefix>`:
 - `welcome` — inline on the Connect your C64 step of the first-run welcome; it omits
   Try again because the step has its own check action
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
-  the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
+  the offline arrangement it sits inside **Connect a C64** (`home-connect-c64`)
   in place of that card's general advice
 - `live-view` — inside the Live View card when a stream could not start or stopped
   arriving (`live-view-connection-help-primary` only; none when the firmware lacks
@@ -1775,7 +1775,7 @@ of it is left to open a picker or the Demo Mode offer. Close, Back and a new add
 typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
 overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
 button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
-changes nothing. No search, check or address form is available before that. Connect your C64 in Diagnostics
+changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Connect your C64 in Diagnostics
 closes the Diagnostics sheet first.
 
 **Other entries into connection help**
@@ -1795,7 +1795,7 @@ closes the Diagnostics sheet first.
 - Show me how — button — `connection-help-setup-hint` — in a panel
   (`connection-help-setup-hint-panel`, portaled to the page body) shown during the
   first automatic search while no device has ever connected; opens the sheet
-- Show me how — toast action — on the "C64 Ultimate not reachable" notice (§5.4)
+- Show me how — toast action — on the "C64 not reachable" notice (§5.4)
 - The badge explanation (`badge-explanation`) at the top of the device switcher is
   text, not a control
 
@@ -1808,6 +1808,45 @@ write path.
   nothing. Closing the dialog in any other way also writes nothing
 - Change anyway / Switch off anyway — button — `connection-guard-confirm` — writes the
   value
+
+---
+
+### 5.2.3 Switch to another C64 (`machine-switch-offer-dialog`)
+
+Opens by itself when the selected C64 does not answer at startup, on resume or after a
+manual check, and another saved C64 does answer with a different unique id. It does not
+open while the welcome is on screen, in SID Player, while a search runs, or while
+playback or Live View is running, because switching stops both; it opens when they
+stop. It closes without a choice when the selected C64 connects or the selection
+changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
+
+- Stay — button — `machine-switch-offer-stay` — focused when the dialog opens; keeps the
+  selected C64 unchanged and the question is not asked again for that machine. The choice
+  is stored per saved device in localStorage, so it survives restarts, and it is dropped when
+  that saved device is removed. Escape and closing the dialog in any other way do the same
+- Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
+  connects to it
+
+---
+
+### 5.2.4 Connected to your C64 (`auto-connect-dialog`)
+
+Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
+Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog
+shows which one it is (`auto-connect-device`). While the connection is being made the dialog is titled
+"Connecting to your C64" and has no buttons, and Escape is ignored. After 15 s without a result it shows
+Close (`auto-connect-close`), and Escape then does the same: it takes the C64 back as Not this one does.
+The wizard shows no dialog until the connection ends. The device picker and the wizard's found list stay quiet while
+this connection is made; the wizard's connect step makes the connection itself and shows the same dialog.
+Code-verified against source; the R/I marks are omitted, as in §5.1.
+
+- Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
+  Escape and closing the dialog in any other way do the same
+- Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
+  earlier device again with its firmware and verification summary as they were, takes the connection back to
+  offline and does not connect to that C64 by itself again in this session
+- Close — button — `auto-connect-close` — only while the connection is still being made and 15 s have passed
+  without a result; does what Not this one does
 
 ---
 

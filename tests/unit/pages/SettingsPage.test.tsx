@@ -933,7 +933,7 @@ describe("SettingsPage", () => {
     fireEvent.click(saveConnectButton());
 
     await waitFor(() => {
-      expect(screen.getByText(/couldn’t reach.*enter its IP address/i)).toBeInTheDocument();
+      expect(screen.getByText(/couldn’t reach.*enter its address/i)).toBeInTheDocument();
     });
     expect(mockSwitchSavedDevice).not.toHaveBeenCalled();
   }, 15000);
@@ -1023,7 +1023,7 @@ describe("SettingsPage", () => {
 
     changeField("settings-device-name", "Fresh");
     fireEvent.click(saveConnectButton());
-    await waitFor(() => expectInvalidDraftNotice("Enter a valid hostname or IP address (optionally with :port)"));
+    await waitFor(() => expectInvalidDraftNotice("Enter a valid address (optionally with :port)"));
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ description: "FTP port must be 1 to 65535." }));
   }, 15000);
 
@@ -1306,7 +1306,7 @@ describe("SettingsPage", () => {
     expect(clearToastForSuccessfulOperation).toHaveBeenCalledWith("CONNECTION_SAVE_REFUSED", "c64u");
   }, 15000);
 
-  // Typing 192.0.2.248 was answered with "or enter its IP address", which the user had just done.
+  // Typing 192.0.2.248 was answered with "or enter its address", which the user had just done.
   it("does not suggest entering an IP address when the unreachable host already is one", async () => {
     mockEvaluateNewDeviceReachability.mockResolvedValue({
       status: "unreachable",
@@ -1321,7 +1321,7 @@ describe("SettingsPage", () => {
     await waitFor(() => {
       expect(screen.getByText(/couldn’t reach “192\.0\.2\.248”/i)).toBeInTheDocument();
     });
-    expect(screen.queryByText(/enter its IP address/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/enter its address/i)).not.toBeInTheDocument();
   }, 15000);
 
   it("clears a previously-set unreachable-host error once manual refresh recovers the device (BUG-075)", async () => {
@@ -1336,7 +1336,7 @@ describe("SettingsPage", () => {
     fireEvent.click(saveConnectButton());
 
     await waitFor(() => {
-      expect(screen.getByText(/couldn’t reach.*enter its IP address/i)).toBeInTheDocument();
+      expect(screen.getByText(/couldn’t reach.*enter its address/i)).toBeInTheDocument();
     });
     expect(mockSwitchSavedDevice).not.toHaveBeenCalled();
 
@@ -1348,7 +1348,7 @@ describe("SettingsPage", () => {
       expect(discoverConnection).toHaveBeenCalledWith("manual");
     });
     await waitFor(() => {
-      expect(screen.queryByText(/couldn’t reach.*enter its IP address/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/couldn’t reach.*enter its address/i)).not.toBeInTheDocument();
     });
   }, 15000);
 
@@ -1364,7 +1364,7 @@ describe("SettingsPage", () => {
     fireEvent.click(saveConnectButton());
 
     await waitFor(() => {
-      expect(screen.getByText(/couldn’t reach.*enter its IP address/i)).toBeInTheDocument();
+      expect(screen.getByText(/couldn’t reach.*enter its address/i)).toBeInTheDocument();
     });
 
     fireEvent.click(refreshConnectionButton());
@@ -1372,7 +1372,7 @@ describe("SettingsPage", () => {
     await waitFor(() => {
       expect(discoverConnection).toHaveBeenCalledWith("manual");
     });
-    expect(screen.getByText(/couldn’t reach.*enter its IP address/i)).toBeInTheDocument();
+    expect(screen.getByText(/couldn’t reach.*enter its address/i)).toBeInTheDocument();
   }, 15000);
 
   it("gates overlapping manual refresh clicks while discovery is in flight", async () => {
@@ -2263,9 +2263,9 @@ describe("SettingsPage", () => {
       const dialog = await screen.findByTestId("settings-add-device-dialog");
 
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
-      expect(await within(dialog).findByText("Enter a host or IP address.")).toBeInTheDocument();
+      expect(await within(dialog).findByText("Enter an address.")).toBeInTheDocument();
 
-      fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "c64u" } });
+      fireEvent.change(within(dialog).getByLabelText(/address of your c64/i), { target: { value: "c64u" } });
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
       expect(await within(dialog).findByText("Already saved as Office U64.")).toBeInTheDocument();
 
@@ -2282,7 +2282,7 @@ describe("SettingsPage", () => {
 
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
 
-      expect(await within(dialog).findByText("Enter a host or IP address.")).toBeInTheDocument();
+      expect(await within(dialog).findByText("Enter an address.")).toBeInTheDocument();
       expect(within(dialog).queryByText("Device name must be unique.")).toBeNull();
     });
 
@@ -2297,7 +2297,7 @@ describe("SettingsPage", () => {
       fireEvent.click(screen.getByTestId("settings-add-device"));
       const dialog = await screen.findByTestId("settings-add-device-dialog");
 
-      fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "u2" } });
+      fireEvent.change(within(dialog).getByLabelText(/address of your c64/i), { target: { value: "u2" } });
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
 
       expect(await within(dialog).findByText(/couldn.t reach .u2./i)).toBeInTheDocument();
@@ -2321,7 +2321,7 @@ describe("SettingsPage", () => {
       renderSettingsPage();
       fireEvent.click(screen.getByTestId("settings-add-device"));
       const dialog = await screen.findByTestId("settings-add-device-dialog");
-      fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "u2" } });
+      fireEvent.change(within(dialog).getByLabelText(/address of your c64/i), { target: { value: "u2" } });
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
       await waitFor(() => expect(mockEvaluateNewDeviceReachability).toHaveBeenCalled());
 
@@ -2339,7 +2339,7 @@ describe("SettingsPage", () => {
       renderSettingsPage();
       fireEvent.click(screen.getByTestId("settings-add-device"));
       const first = await screen.findByTestId("settings-add-device-dialog");
-      fireEvent.change(within(first).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "u2" } });
+      fireEvent.change(within(first).getByLabelText(/address of your c64/i), { target: { value: "u2" } });
       fireEvent.click(within(first).getByTestId("settings-add-device-confirm"));
       await waitFor(() => expect(mockEvaluateNewDeviceReachability).toHaveBeenCalled());
       fireEvent.click(within(first).getByTestId("settings-add-device-cancel"));
@@ -2361,7 +2361,7 @@ describe("SettingsPage", () => {
       renderSettingsPage();
       fireEvent.click(screen.getByTestId("settings-add-device"));
       const dialog = await screen.findByTestId("settings-add-device-dialog");
-      fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: host } });
+      fireEvent.change(within(dialog).getByLabelText(/address of your c64/i), { target: { value: host } });
       return dialog;
     };
 
@@ -2376,7 +2376,7 @@ describe("SettingsPage", () => {
 
       fireEvent.click(await within(dialog).findByTestId("add-device-use-suggested-address"));
 
-      expect(within(dialog).getByLabelText(/c64u hostname \/ ip/i)).toHaveValue("192.168.1.150");
+      expect(within(dialog).getByLabelText(/address of your c64/i)).toHaveValue("192.168.1.150");
       expect(within(dialog).queryByText(/couldn.t reach/i)).toBeNull();
       expect(persistedDeviceIds()).toEqual(["saved-device-1"]);
     });
@@ -2427,7 +2427,7 @@ describe("SettingsPage", () => {
       fireEvent.click(screen.getByTestId("settings-add-device"));
       const dialog = await screen.findByTestId("settings-add-device-dialog");
 
-      fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "u2" } });
+      fireEvent.change(within(dialog).getByLabelText(/address of your c64/i), { target: { value: "u2" } });
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
 
       await waitFor(() => expect(persistedDeviceIds()).toHaveLength(2));
@@ -3981,7 +3981,7 @@ describe("SettingsPage", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("alert")).toBeInTheDocument();
-        expect(screen.getByRole("alert").textContent).toMatch(/valid hostname/i);
+        expect(screen.getByRole("alert").textContent).toMatch(/valid address/i);
       });
     });
 

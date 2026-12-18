@@ -28,7 +28,7 @@ import {
   type NetworkServices,
 } from "@/lib/connection/connectionHelpState";
 import { getRepairConsent, subscribeRepairConsent, type RepairConsent } from "@/lib/connection/repairConsent";
-import { getPhoneNetworkTransport } from "@/lib/connection/networkStatusWatch";
+import { getPhoneNetworkTransport, subscribeNetworkTransport } from "@/lib/connection/networkStatusWatch";
 import type { ConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -109,6 +109,11 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
     getConnectionHelpState,
     getConnectionHelpState,
   );
+  const phoneNetwork = useSyncExternalStore(
+    subscribeNetworkTransport,
+    getPhoneNetworkTransport,
+    getPhoneNetworkTransport,
+  );
   const connection = useConnectionProbeState();
   const savedDevices = useSavedDevices();
   const uniqueId = connection.deviceInfo?.unique_id ?? null;
@@ -127,7 +132,7 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
           savedDevices: savedDevices.devices,
           selectedHost: getC64APIConfigSnapshot().deviceHost ?? null,
           platform: resolveConnectionHelpPlatform(getPlatform()),
-          phoneNetwork: getPhoneNetworkTransport(),
+          phoneNetwork,
           consent: uniqueId ? storedConsent : undefined,
           options: { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart },
         },
@@ -136,6 +141,7 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
     [
       connectionHelp,
       connection,
+      phoneNetwork,
       savedDevices,
       uniqueId,
       storedConsent,

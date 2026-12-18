@@ -14,6 +14,7 @@ import { discoverConnection, type ConnectionState } from "@/lib/connection/conne
 import { addLog } from "@/lib/logging";
 import { forgetAcceptedDemoOffer, isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
 import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
+import { subscribeNetworkTypeSettled } from "@/lib/connection/networkTypeRecovery";
 import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
@@ -88,6 +89,12 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
     if (state === "REAL_CONNECTED" || state === "OFFLINE_NO_DEMO") forgetAcceptedDemoOffer();
     if (state !== "DEMO_ACTIVE" || !options.enabled) return undefined;
     search.enter();
-    return search.leave;
+    const unsubscribe = subscribeNetworkTypeSettled(({ atHomeNetwork }) => {
+      if (atHomeNetwork) search.searchNow();
+    });
+    return () => {
+      unsubscribe();
+      search.leave();
+    };
   }, [options.enabled, search, state]);
 }

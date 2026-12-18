@@ -7,6 +7,7 @@
  */
 
 import { NOW_PLAYING_METADATA_SEPARATOR } from "@/lib/playback/nowPlayingMetadata";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { needsDeviceToPlay } from "./playableWithoutDevice";
 import type { PlaylistItem } from "./types";
 
@@ -16,7 +17,7 @@ import type { PlaylistItem } from "./types";
  * Nineteen rows then carry the same name, and the two facts that tell them apart are which tune
  * this is and what STIL calls it where it has a name. The file name and path are on the details menu.
  */
-export const NEEDS_DEVICE_SUBTITLE = "Needs a C64 Ultimate";
+export const NEEDS_DEVICE_SUBTITLE = thisAppConnectionSurfaceCopy().notices.needsC64;
 
 export const buildPlaylistRowSubtitle = (item: PlaylistItem, options: { sidPlayer?: boolean } = {}): string | null => {
   if (options.sidPlayer && needsDeviceToPlay(item)) return NEEDS_DEVICE_SUBTITLE;

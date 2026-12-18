@@ -13,6 +13,7 @@ import {
   discoverConnection,
   getConnectionSnapshot,
   initializeConnectionManager,
+  subscribeConnection,
 } from "@/lib/connection/connectionManager";
 import { startForStartupMode } from "@/lib/appMode/appModeTransitions";
 import { useAppMode } from "@/lib/appMode/appModeStore";
@@ -29,8 +30,9 @@ import { getDeviceDiscoveryState, subscribeDeviceDiscovery } from "@/lib/deviceD
 import { installNetworkTransitions } from "@/lib/connection/networkTransitions";
 import { installSimulatedDeviceContentCleanup } from "@/lib/connection/simulatedDeviceContent";
 import { isNetworkKnownOffline, subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
+import { installNetworkTypeRecovery, subscribeNetworkTypeSettled } from "@/lib/connection/networkTypeRecovery";
 import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
-import { isWelcomeActive } from "@/lib/welcome/welcomeSession";
+import { isWelcomeActive, subscribeWelcome } from "@/lib/welcome/welcomeSession";
 
 const allowBackgroundRediscovery = () => {
   if (import.meta.env.VITE_ENABLE_TEST_PROBES !== "1") return true;
@@ -53,6 +55,21 @@ const hasAutomaticDiscoveryResultsAwaitingSelection = () => {
     !discovery.acknowledged &&
     (discovery.trigger === "startup" || discovery.trigger === "resume")
   );
+};
+
+const mayRunNetworkTypeRecovery = () =>
+  allowBackgroundRediscovery() &&
+  isAppVisibleForRediscovery() &&
+  !isWelcomeActive() &&
+  !hasAutomaticDiscoveryResultsAwaitingSelection();
+
+const subscribeNetworkTypeRecoveryRetry = (retry: () => void) => {
+  document.addEventListener("visibilitychange", retry);
+  const unsubscribers = [subscribeConnection(retry), subscribeWelcome(retry), subscribeDeviceDiscovery(retry)];
+  return () => {
+    document.removeEventListener("visibilitychange", retry);
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+  };
 };
 
 const mayRunDemoModeSearch = () =>
@@ -104,6 +121,14 @@ export function ConnectionController() {
   }, []);
 
   useEffect(() => installNetworkTransitions(), []);
+  useEffect(
+    () =>
+      installNetworkTypeRecovery({
+        mayRun: mayRunNetworkTypeRecovery,
+        subscribeRetry: subscribeNetworkTypeRecoveryRetry,
+      }),
+    [],
+  );
   // Loaded after startup: it is only needed once a tune plays on the C64, and it kept the startup bundle over budget.
   useEffect(() => {
     let uninstall: (() => void) | null = null;
@@ -123,6 +148,15 @@ export function ConnectionController() {
     () =>
       subscribeNetworkEdges((edge) => {
         if (edge !== "online") return;
+        offlineSweepsRef.current = NO_OFFLINE_SWEEPS;
+        setBackgroundScheduleVersion((current) => current + 1);
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeNetworkTypeSettled(({ atHomeNetwork }) => {
+        if (!atHomeNetwork) return;
         offlineSweepsRef.current = NO_OFFLINE_SWEEPS;
         setBackgroundScheduleVersion((current) => current + 1);
       }),

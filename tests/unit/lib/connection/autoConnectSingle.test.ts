@@ -1,0 +1,241 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+
+const mocks = vi.hoisted(() => ({ pinnedByUser: false }));
+
+vi.mock("@/lib/connection/connectionManager", () => ({
+  isDemoModePinnedByUser: () => mocks.pinnedByUser,
+  pinDemoModeByUserChoice: vi.fn(),
+}));
+
+const candidate = (overrides: Partial<DeviceDiscoveryCandidate> = {}): DeviceDiscoveryCandidate =>
+  ({
+    id: "id:AAAAAA",
+    address: "192.0.2.10",
+    httpPort: 80,
+    source: ["lan-scan"],
+    product: "C64 Ultimate",
+    hostname: "c64u-aaaaaa",
+    uniqueId: "AAAAAA",
+    requiresPassword: false,
+    ...overrides,
+  }) as DeviceDiscoveryCandidate;
+
+const draft = {
+  name: "Desk",
+  httpPort: 80,
+  ftpPort: 21,
+  telnetPort: 23,
+  hasPassword: false,
+  lastKnownProduct: "C64U",
+};
+
+describe("connecting to the only C64 that was found", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+    sessionStorage.clear();
+    mocks.pinnedByUser = false;
+  });
+
+  const load = async () => ({
+    auto: await import("@/lib/connection/autoConnectSingle"),
+    store: await import("@/lib/savedDevices/store"),
+    appMode: await import("@/lib/appMode/appModeStore"),
+  });
+
+  describe("which search results it takes", () => {
+    it("takes exactly one C64 that needs no password, for somebody who never connected", async () => {
+      const { auto } = await load();
+      const only = candidate();
+
+      expect(auto.soleCandidateToAutoConnect([only])).toBe(only);
+    });
+
+    it.each([
+      ["no C64 was found", []],
+      ["two C64s were found", [candidate(), candidate({ id: "id:BBBBBB", uniqueId: "BBBBBB", address: "192.0.2.11" })]],
+      ["the C64 needs a password", [candidate({ requiresPassword: true })]],
+    ])("takes nothing when %s", async (_name, found) => {
+      const { auto } = await load();
+
+      expect(auto.soleCandidateToAutoConnect(found)).toBeNull();
+    });
+
+    it("takes nothing once the user has connected to a C64 before", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "known", host: "192.0.2.50" });
+      store.updateSavedDevice("known", { lastSuccessfulConnectionAt: "2026-12-01T10:00:00Z" });
+
+      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+    });
+
+    it("takes nothing when the user chose Demo Mode on purpose", async () => {
+      const { auto } = await load();
+      mocks.pinnedByUser = true;
+
+      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+    });
+
+    it.each(["demo", "sid-player"] as const)("takes nothing when the start-up mode is %s", async (mode) => {
+      const { auto, appMode } = await load();
+      appMode.saveStartupModeByUser(mode);
+
+      expect(auto.soleCandidateToAutoConnect([candidate()])).toBeNull();
+    });
+
+    it("takes nothing for a C64 the user declined earlier in this session, and still takes another one", async () => {
+      const { auto } = await load();
+      const declined = candidate();
+      auto.beginAutoConnect(declined);
+      auto.takeBackAutoConnected();
+
+      expect(auto.soleCandidateToAutoConnect([declined])).toBeNull();
+      const another = candidate({ id: "id:BBBBBB", uniqueId: "BBBBBB", address: "192.0.2.11" });
+      expect(auto.soleCandidateToAutoConnect([another])).toBe(another);
+    });
+  });
+
+  describe("when screens that would ask about the C64 keep quiet", () => {
+    it.each(["UNKNOWN", "DISCOVERING", "OFFLINE_NO_DEMO"] as const)(
+      "is pending while the connection is %s",
+      async (state) => {
+        const { auto } = await load();
+
+        expect(auto.isAutoConnectPending([candidate()], state)).toBe(true);
+      },
+    );
+
+    it.each(["REAL_CONNECTED", "DEMO_ACTIVE"] as const)("is not pending while the connection is %s", async (state) => {
+      const { auto } = await load();
+
+      expect(auto.isAutoConnectPending([candidate()], state)).toBe(false);
+    });
+
+    it("is not pending when two C64s were found", async () => {
+      const { auto } = await load();
+
+      expect(
+        auto.isAutoConnectPending([candidate(), candidate({ id: "id:B", uniqueId: "B" })], "OFFLINE_NO_DEMO"),
+      ).toBe(false);
+    });
+  });
+
+  describe("taking the C64 back", () => {
+    it("removes the entry that was added, selects the earlier device again and leaves no entry behind on a fresh install", async () => {
+      const { auto, store } = await load();
+      const before = auto.captureSavedDevices();
+      auto.beginAutoConnect(candidate());
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.updateSavedDevice("found", { lastSuccessfulConnectionAt: "2026-12-17T10:00:00Z" });
+      store.selectSavedDevice("found");
+
+      auto.takeBackAutoConnected();
+
+      const after = store.getSavedDevicesSnapshot();
+      expect(after.devices.map((device) => device.id)).toEqual(before.devices.map((device) => device.id));
+      expect(after.selectedDeviceId).toBe(before.selectedDeviceId);
+      expect(after.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt))).toBe(false);
+      expect(auto.getAutoConnect().phase).toBe("idle");
+    });
+
+    it("gives a changed entry its earlier values back, including the address it had", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.50" });
+      store.selectSavedDevice("mine");
+      const before = auto.captureSavedDevices();
+      auto.beginAutoConnect(candidate());
+      store.updateSavedDevice("mine", { host: "192.0.2.10", lastKnownUniqueId: "AAAAAA" });
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.selectSavedDevice("found");
+
+      auto.takeBackAutoConnected();
+
+      const after = store.getSavedDevicesSnapshot();
+      expect(after.devices.map((device) => device.id)).toEqual(before.devices.map((device) => device.id));
+      expect(after.selectedDeviceId).toBe("mine");
+      expect(after.devices.find((device) => device.id === "mine")).toMatchObject({ host: "192.0.2.50" });
+      expect(after.devices.find((device) => device.id === "mine")?.lastKnownUniqueId ?? null).toBeNull();
+    });
+  });
+
+  describe("taking back an entry that the connection verified", () => {
+    it("keeps the entry's firmware, verification summary and identity, and does not recreate the entry", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.50" });
+      store.selectSavedDevice("mine");
+      store.completeSavedDeviceVerification(
+        "mine",
+        { product: "C64 Ultimate", hostname: "c64u-mine", unique_id: "MINE01", firmware_version: "1.1.0" },
+        "192.0.2.50",
+      );
+      const before = auto.captureSavedDevices();
+      auto.beginAutoConnect(candidate());
+      store.updateSavedDevice("mine", { host: "192.0.2.10" });
+      store.completeSavedDeviceVerification(
+        "mine",
+        { product: "C64 Ultimate", hostname: "c64u-aaaaaa", unique_id: "AAAAAA", firmware_version: "1.2.0" },
+        "192.0.2.10",
+      );
+
+      auto.takeBackAutoConnected();
+
+      const after = store.getSavedDevicesSnapshot();
+      expect(after.devices.find((device) => device.id === "mine")).toEqual(
+        before.devices.find((device) => device.id === "mine"),
+      );
+      expect(after.devices.find((device) => device.id === "mine")).toMatchObject({
+        host: "192.0.2.50",
+        lastKnownFirmware: "1.1.0",
+        lastKnownUniqueId: "MINE01",
+      });
+      expect(after.summaries.mine).toEqual(before.summaries.mine);
+      expect(after.summaries.mine).toMatchObject({ lastVerifiedFirmware: "1.1.0", lastVerifiedUniqueId: "MINE01" });
+    });
+  });
+
+  describe("the confirmation", () => {
+    it("moves from connecting to confirming to idle, and keeping the C64 declines nothing", async () => {
+      const { auto } = await load();
+      const found = candidate();
+
+      expect(auto.beginAutoConnect(found)).toBe(true);
+      expect(auto.getAutoConnect()).toMatchObject({ phase: "connecting", candidate: found });
+      auto.markAutoConnected();
+      expect(auto.getAutoConnect().phase).toBe("confirming");
+      auto.keepAutoConnected();
+
+      expect(auto.getAutoConnect().phase).toBe("idle");
+      expect(auto.soleCandidateToAutoConnect([found])).toBe(found);
+    });
+
+    it("starts only one connection at a time", async () => {
+      const { auto } = await load();
+
+      expect(auto.beginAutoConnect(candidate())).toBe(true);
+      expect(auto.beginAutoConnect(candidate({ id: "id:B", uniqueId: "B" }))).toBe(false);
+    });
+
+    it("tells its listeners about every change", async () => {
+      const { auto } = await load();
+      const listener = vi.fn();
+      const unsubscribe = auto.subscribeAutoConnect(listener);
+
+      auto.beginAutoConnect(candidate());
+      auto.markAutoConnected();
+      auto.keepAutoConnected();
+      unsubscribe();
+      auto.beginAutoConnect(candidate());
+
+      expect(listener).toHaveBeenCalledTimes(3);
+    });
+  });
+});

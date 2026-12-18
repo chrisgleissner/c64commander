@@ -2,6 +2,9 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
+import { NETWORK_TYPE_QUIET_MS } from "@/lib/connection/networkTypeRecovery";
+import { resetNetworkSwitchScanLimitForTests } from "@/lib/connection/networkSwitchScanLimit";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import { ConnectionController } from "@/components/ConnectionController";
 import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
 import { closeWelcome, openWelcome, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
@@ -56,6 +59,7 @@ vi.mock("@/hooks/useConnectionState", () => ({
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => discoverConnectionMock(...args),
   initializeConnectionManager: () => initializeConnectionManagerMock(),
+  subscribeConnection: () => () => undefined,
   getConnectionSnapshot: () => ({
     state: connectionState.value,
     lastDiscoveryTrigger: null,
@@ -111,6 +115,8 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
 
 describe("ConnectionController", () => {
   beforeEach(() => {
+    resetNetworkStatusWatchForTests();
+    resetNetworkSwitchScanLimitForTests();
     connectionState.value = "UNKNOWN";
     connectionState.lastProbeAtMs = null;
     connectionState.lastProbeSucceededAtMs = null;
@@ -863,6 +869,76 @@ describe("ConnectionController", () => {
       expect(gapsMs[0]).toBeGreaterThanOrEqual(5 * 60_000);
       gapsMs.slice(1).forEach((gap, index) => expect(gap).toBeGreaterThanOrEqual(gapsMs[index]!));
       expect(gapsMs.every((gap) => gap <= 31 * 60_000)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the offline sweeps over when the phone switches from mobile data to Wi-Fi", async () => {
+    vi.useFakeTimers();
+    try {
+      connectionState.value = "OFFLINE_NO_DEMO";
+      recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+      renderWithSweepStateChanges();
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      const resumeCalls = () => discoverConnectionMock.mock.calls.filter(([trigger]) => trigger === "resume").length;
+      expect(resumeCalls()).toBe(1);
+
+      recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(2);
+      await vi.advanceTimersByTimeAsync(3.5 * 60_000);
+      expect(resumeCalls()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles a network switch that arrived while the wizard was open once the wizard closes", async () => {
+    vi.useFakeTimers();
+    try {
+      connectionState.value = "OFFLINE_NO_DEMO";
+      recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+      renderWithSweepStateChanges();
+      await vi.advanceTimersByTimeAsync(10);
+      const resumeCalls = () => discoverConnectionMock.mock.calls.filter(([trigger]) => trigger === "resume").length;
+      const before = resumeCalls();
+
+      openWelcome({ mode: "manual" });
+      recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(before);
+
+      closeWelcome();
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(before + 1);
+    } finally {
+      resetWelcomeSessionForTests();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a picker that is open alone on a network switch and searches once the results are dealt with", async () => {
+    vi.useFakeTimers();
+    try {
+      connectionState.value = "OFFLINE_NO_DEMO";
+      recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+      deviceDiscoveryState.phase = "complete";
+      deviceDiscoveryState.trigger = "startup";
+      deviceDiscoveryState.candidates = [{ id: "found" }];
+      renderWithSweepStateChanges();
+      await vi.advanceTimersByTimeAsync(10);
+      const resumeCalls = () => discoverConnectionMock.mock.calls.filter(([trigger]) => trigger === "resume").length;
+      const before = resumeCalls();
+
+      recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(before);
+
+      deviceDiscoveryState.acknowledged = true;
+      act(() => emitDiscoveryChange());
+      await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      expect(resumeCalls()).toBe(before + 1);
     } finally {
       vi.useRealTimers();
     }

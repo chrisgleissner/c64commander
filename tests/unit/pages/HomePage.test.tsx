@@ -2505,7 +2505,7 @@ describe("HomePage offline arrangement", () => {
   });
 
   it("puts the Connect a C64 card after the tiles that work without one, as its copy says", () => {
-    // The card reads "Everything above works without one" and was drawn above those tiles.
+    // The card reads "Everything above works without it" and was drawn above those tiles.
     renderWithRouter(<HomePage />);
     const tiles = screen.getByTestId("home-promoted-actions");
     const card = screen.getByTestId("home-connect-c64");
@@ -2529,9 +2529,7 @@ describe("HomePage offline arrangement", () => {
 
   it("says once, above the closed cards, why they are closed", () => {
     renderWithRouter(<HomePage />);
-    expect(screen.getByTestId("home-connect-c64").textContent).toContain(
-      "Connect a C64 Ultimate to reach its settings",
-    );
+    expect(screen.getByTestId("home-connect-c64").textContent).toContain("Connect a C64 to reach its settings");
   });
 
   it("does not write to the section store while the cards are drawn closed", () => {

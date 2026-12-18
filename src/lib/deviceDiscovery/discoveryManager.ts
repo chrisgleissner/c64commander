@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { C64API } from "@/lib/c64api";
@@ -217,7 +218,9 @@ const normalizeCandidate = (
   lastSeenAt: string,
 ): DeviceDiscoveryCandidate | null => {
   const requiresPassword = Boolean(candidate.requiresPassword);
-  const product = candidate.product?.trim() || (requiresPassword ? "C64 Ultimate" : undefined);
+  const product =
+    candidate.product?.trim() ||
+    (requiresPassword ? thisAppConnectionSurfaceCopy().passwordProtectedProduct : undefined);
   if (!product || !isUltimateProduct(product)) return null;
   const address = candidate.address.trim();
   if (!address) return null;

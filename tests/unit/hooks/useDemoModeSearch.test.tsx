@@ -26,9 +26,11 @@ vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => mocks.discoverConnection(...args),
+  getConnectionSnapshot: () => ({ state: "UNKNOWN" }),
   isDemoModePinnedByUser: () => false,
   pinDemoModeByUserChoice: vi.fn(),
 }));
+vi.mock("@/lib/connection/networkTransitions", () => ({ revalidateConnectionOnResume: vi.fn() }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => mocks.startDeviceDiscovery(...args),
   getDeviceDiscoveryState: () => mocks.discoveryState,
@@ -43,6 +45,8 @@ import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
 import { registerDiscoveryResultsOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import { DEMO_MODE_OFFER_ACCEPTED_SESSION_KEY } from "@/lib/connection/demoOfferAcceptance";
 import type { ConnectionState } from "@/lib/connection/connectionManager";
+import { NETWORK_TYPE_QUIET_MS, installNetworkTypeRecovery } from "@/lib/connection/networkTypeRecovery";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
 const found = (overrides: Partial<DeviceDiscoveryCandidate> = {}): DeviceDiscoveryCandidate => ({
   id: "id:a1b2c3@c64-ultimate-a1b2c3",
@@ -105,6 +109,51 @@ describe("useDemoModeSearch", () => {
       expect.objectContaining({ includeLanScan: true, silent: true }),
     );
     expect(screen.queryByTestId("app-toast")).toBeNull();
+  });
+
+  describe("when the phone switches to Wi-Fi during Demo Mode", () => {
+    const switchToWifi = async () => {
+      await act(async () => {
+        recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+        recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+        await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      });
+    };
+
+    let uninstall: () => void;
+    beforeEach(() => {
+      resetNetworkStatusWatchForTests();
+      uninstall = installNetworkTypeRecovery({ mayRun: () => true });
+    });
+    afterEach(() => uninstall());
+
+    it("searches at once instead of waiting for the first 30 s", async () => {
+      render(<Harness state="DEMO_ACTIVE" />);
+
+      await switchToWifi();
+
+      expect(mocks.startDeviceDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not search when the phone moves to mobile data", async () => {
+      render(<Harness state="DEMO_ACTIVE" />);
+
+      await act(async () => {
+        recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+        recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+        await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+      });
+
+      expect(mocks.startDeviceDiscovery).not.toHaveBeenCalled();
+    });
+
+    it("does not search outside Demo Mode", async () => {
+      render(<Harness state="OFFLINE_NO_DEMO" />);
+
+      await switchToWifi();
+
+      expect(mocks.startDeviceDiscovery).not.toHaveBeenCalled();
+    });
   });
 
   it("shows one notice with a Connect action, even when notifications are set to errors only", async () => {

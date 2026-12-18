@@ -14,13 +14,17 @@ import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
+import { useAutoConnect } from "@/hooks/useAutoConnect";
+import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useConnectionProbeState } from "@/hooks/useConnectionState";
+import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { soleCandidateToAutoConnect } from "@/lib/connection/autoConnectSingle";
 import { recordManualHost } from "@/lib/connection/connectionHelpState";
 import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
@@ -65,6 +69,7 @@ import type { WelcomeChoice } from "@/lib/welcome/welcomeState";
 const identityOf = (info: { unique_id?: string; hostname?: string; product?: string } | null | undefined) =>
   info ? `${info.unique_id ?? ""}|${info.hostname ?? ""}|${info.product ?? ""}` : null;
 
+export const CONNECT_STEP_SCREEN_AWAKE_MAX_MS = 10 * 60 * 1000;
 const PLAY_PATH = "/play";
 const HOME_PATH = "/";
 
@@ -92,24 +97,37 @@ export default function WelcomeFlow() {
   const sidPlayerOn = useAppMode() === "sid-player";
   const sidPlayerGate = shown === "connect" && mode === "manual" && sidPlayerOn;
   const { devices: foundDevices, searching } = useWelcomeFoundDevices();
+  const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
+  const check = useWelcomeConnectCheck();
+  const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
+  const autoConnecting =
+    useAutoConnectPending(foundCandidates) && shown === "connect" && !sidPlayerGate && !userIsEnteringAnAddress;
   const connectedInfo = connected ? connection.deviceInfo : null;
   const connectedHost = getConfiguredHost();
   const devices = useMemo(
     () =>
-      shown === "another"
-        ? withoutConnectedDevice(
-            foundDevices.filter((device) => device.candidate !== null),
-            connectedInfo,
-            connectedHost,
-          )
-        : foundDevices,
-    [connectedHost, connectedInfo, foundDevices, shown],
+      autoConnecting
+        ? []
+        : shown === "another"
+          ? withoutConnectedDevice(
+              foundDevices.filter((device) => device.candidate !== null),
+              connectedInfo,
+              connectedHost,
+            )
+          : foundDevices,
+    [autoConnecting, connectedHost, connectedInfo, foundDevices, shown],
   );
-  const check = useWelcomeConnectCheck();
+  const autoConnect = useAutoConnect();
+  const onlyCandidate = autoConnecting ? soleCandidateToAutoConnect(foundCandidates) : null;
+  const autoConnectReady = onlyCandidate !== null && connection.state === "OFFLINE_NO_DEMO";
+  useEffect(() => {
+    if (autoConnectReady) autoConnect(onlyCandidate);
+  }, [autoConnect, autoConnectReady, onlyCandidate]);
   const checkHostSave = useCheckedHostSave();
   const choosingDevice = shown === "connect" && !sidPlayerGate && devices.length > 0;
   const configuredHost = getConfiguredHost();
   useWelcomeConnectWatch(shown === "connect" && !sidPlayerGate && !choosingDevice, configuredHost);
+  useScreenWakeLock(shown === "connect" && !sidPlayerGate, CONNECT_STEP_SCREEN_AWAKE_MAX_MS);
 
   const goToConnect = useCallback(() => {
     recordWelcomeChoice("c64");

@@ -46,6 +46,8 @@ let savedDevices: {
   devices: Array<{ id: string; host?: string; hasPassword: boolean; lastSuccessfulConnectionAt?: string | null }>;
 };
 
+let autoConnectPending = false;
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => autoConnectPending }));
 vi.mock("@/hooks/useDeviceDiscovery", () => ({
   useDeviceDiscovery: () => discoveryState,
 }));
@@ -167,6 +169,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     resetConnectionHelpStateForTests();
     resetConnectionHelpSheetForTests();
     neverConnected = true;
+    autoConnectPending = false;
   });
 
   it("shows automatic startup discovery results while the app is offline", () => {
@@ -222,6 +225,15 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     // The dialog portals to document.body, so a container assertion would pass either way.
     expect(screen.queryByText("Choose your C64")).not.toBeInTheDocument();
+  });
+
+  it("does not ask which C64 to use while the only C64 that was found is being connected", () => {
+    autoConnectPending = true;
+
+    renderDialog();
+
+    expect(screen.queryByText("Choose your C64")).toBeNull();
+    expect(isDiscoveryResultOnScreen(discoveryState.candidates[0])).toBe(false);
   });
 
   it("marks the C64s it offers as on screen while the picker is open, and not after it closes", () => {

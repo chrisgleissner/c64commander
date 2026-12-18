@@ -20,9 +20,20 @@ export type NetworkEdge = "online" | "offline";
 
 type EdgeListener = (edge: NetworkEdge) => void;
 
+export type NetworkTransportChange = {
+  from: NativeNetworkTransport;
+  to: NativeNetworkTransport;
+  wasOnline: boolean;
+  isOnline: boolean;
+};
+
+type TransportListener = (change: NetworkTransportChange) => void;
+
 let lastStatus: NativeNetworkStatus | null = null;
 let onlineSinceMs: number | null = null;
+let lastTypedTransport: NativeNetworkTransport | null = null;
 const listeners = new Set<EdgeListener>();
+const transportListeners = new Set<TransportListener>();
 
 /** How long a returning network is given to reach the device before a failed request counts. */
 export const NETWORK_SETTLE_MS = 10_000;
@@ -49,10 +60,26 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
   if (!known || transport !== previousTransport)
     withDiagnosticsTraceOverrideSync(() => addLog("info", "Connection setup", { step: "phone-network", transport }));
   const nowOffline = isOffline(lastStatus);
-  if (!known || wasOffline === nowOffline) return;
-  const edge: NetworkEdge = nowOffline ? "offline" : "online";
-  onlineSinceMs = nowOffline ? null : Date.now();
-  listeners.forEach((listener) => listener(edge));
+  if (known && wasOffline !== nowOffline) {
+    const edge: NetworkEdge = nowOffline ? "offline" : "online";
+    onlineSinceMs = nowOffline ? null : Date.now();
+    listeners.forEach((listener) => listener(edge));
+  }
+  if (transport !== previousTransport) {
+    const from = previousTransport === "unknown" && lastTypedTransport ? lastTypedTransport : previousTransport;
+    const change = { from, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
+    transportListeners.forEach((listener) => listener(change));
+  }
+  if (nowOffline) lastTypedTransport = null;
+  else if (transport !== "none" && transport !== "unknown") lastTypedTransport = transport;
+};
+
+/** Reports every change of the network type, including changes that leave the phone online throughout. */
+export const subscribeNetworkTransport = (listener: TransportListener) => {
+  transportListeners.add(listener);
+  return () => {
+    transportListeners.delete(listener);
+  };
 };
 
 export const subscribeNetworkEdges = (listener: EdgeListener) => {
@@ -65,5 +92,7 @@ export const subscribeNetworkEdges = (listener: EdgeListener) => {
 export const resetNetworkStatusWatchForTests = () => {
   lastStatus = null;
   onlineSinceMs = null;
+  lastTypedTransport = null;
   listeners.clear();
+  transportListeners.clear();
 };

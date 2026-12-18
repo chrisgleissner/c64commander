@@ -40,12 +40,22 @@ const mocks = vi.hoisted(() => ({
   card: vi.fn(),
   situation: "c64-not-answering",
   appMode: "full" as "full" | "sid-player",
+  autoPending: false,
+  sole: null as unknown,
+  autoConnect: vi.fn(),
+  wakeLock: vi.fn(),
 }));
 
 vi.mock("@/lib/appMode/appModeStore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/appMode/appModeStore")>()),
   useAppMode: () => mocks.appMode,
 }));
+vi.mock("@/hooks/useScreenWakeLock", () => ({
+  useScreenWakeLock: (active: boolean, maxHoldMs?: number) => mocks.wakeLock(active, maxHoldMs),
+}));
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => mocks.autoPending }));
+vi.mock("@/hooks/useAutoConnect", () => ({ useAutoConnect: () => mocks.autoConnect }));
+vi.mock("@/lib/connection/autoConnectSingle", () => ({ soleCandidateToAutoConnect: () => mocks.sole }));
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
@@ -119,6 +129,10 @@ describe("WelcomeFlow", () => {
     mocks.check.message = null;
     mocks.situation = "c64-not-answering";
     mocks.appMode = "full";
+    mocks.autoPending = false;
+    mocks.sole = null;
+    mocks.autoConnect.mockReset();
+    mocks.wakeLock.mockReset();
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
     mocks.check.run.mockClear();
@@ -774,6 +788,99 @@ describe("WelcomeFlow", () => {
       next();
 
       expect(screen.getByTestId("welcome-connect-result")).toHaveTextContent("Nothing answered at 192.0.2.99.");
+    });
+
+    describe("when exactly one C64 was found by somebody who never connected", () => {
+      const only = { id: "id:found", address: "192.0.2.10", requiresPassword: false };
+
+      beforeEach(() => {
+        mocks.found = {
+          devices: [{ id: "id:found", title: "C64 Ultimate · found", requiresPassword: false, candidate: only }],
+          searching: false,
+        };
+        mocks.autoPending = true;
+        mocks.sole = only;
+      });
+
+      it("connects to it without a question and does not list it as a choice", () => {
+        renderFlow();
+
+        expect(mocks.autoConnect).toHaveBeenCalledTimes(1);
+        expect(mocks.autoConnect).toHaveBeenCalledWith(only);
+        expect(screen.queryByTestId("welcome-found-device-id:found")).toBeNull();
+      });
+
+      it("asks instead of connecting when the C64 is no longer the only choice", () => {
+        mocks.autoPending = false;
+        mocks.sole = null;
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("connects to nothing while a connection is already being made", () => {
+        mocks.connection = { state: "DISCOVERING", deviceInfo: null };
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+
+      it("connects to nothing while a typed address is being checked", () => {
+        mocks.check.phase = "checking";
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("connects to nothing once the address field is open, even when the only C64 shows up afterwards", () => {
+        mocks.autoPending = false;
+        mocks.sole = null;
+        const view = renderFlow();
+        next();
+        mocks.autoPending = true;
+        mocks.sole = only;
+        view.rerender(
+          <MemoryRouter>
+            <WelcomeFlow />
+          </MemoryRouter>,
+        );
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+
+      it("connects to nothing while SID Player is on", () => {
+        mocks.appMode = "sid-player";
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("keeping the screen on", () => {
+      const lastWake = () => mocks.wakeLock.mock.lastCall;
+
+      it("holds the screen awake, for at most ten minutes, while the connect step waits for a C64", () => {
+        renderFlow();
+
+        expect(lastWake()).toEqual([true, 10 * 60 * 1000]);
+      });
+
+      it("lets the screen sleep again when a C64 has connected", () => {
+        const view = renderFlow();
+        mocks.connection = CONNECTED;
+        rerender(view);
+
+        expect(lastWake()?.[0]).toBe(false);
+      });
+
+      it("does not hold the screen while SID Player is on", () => {
+        mocks.appMode = "sid-player";
+        renderFlow();
+
+        expect(mocks.wakeLock.mock.calls.every(([active]) => active === false)).toBe(true);
+      });
     });
 
     describe("while SID Player is on", () => {

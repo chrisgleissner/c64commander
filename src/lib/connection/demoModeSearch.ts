@@ -7,6 +7,7 @@
  */
 
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { networkSwitchScanWaitMs, noteNetworkSwitchScanRan } from "@/lib/connection/networkSwitchScanLimit";
 import { DEMO_SEARCH_RETRY_AFTER_SKIP_MS, nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
@@ -47,6 +48,8 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let searchesRun = 0;
   let epoch = 0;
+  let running = false;
+  let gapTimer: ReturnType<typeof setTimeout> | null = null;
 
   const arm = (delayMs = nextDemoSearchDelayMs(searchesRun, deps.chosenDeliberately())) => {
     if (timer) clearTimeout(timer);
@@ -69,6 +72,7 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
       arm(DEMO_SEARCH_RETRY_AFTER_SKIP_MS);
       return;
     }
+    running = true;
     try {
       const found = await deps.search();
       if (runEpoch !== epoch) return;
@@ -82,18 +86,40 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
       if (runEpoch !== epoch) return;
       searchesRun += 1;
       addLog("warn", "Searching for a C64 during Demo Mode failed", buildErrorLogDetails(error as Error));
+    } finally {
+      running = false;
     }
     arm();
+  };
+
+  const searchNow = () => {
+    if (running || deps.chosenDeliberately()) return;
+    const mayRunNow = deps.mayRun();
+    const waitMs = networkSwitchScanWaitMs();
+    if (mayRunNow && waitMs > 0) {
+      gapTimer ??= setTimeout(() => {
+        gapTimer = null;
+        searchNow();
+      }, waitMs);
+      return;
+    }
+    if (mayRunNow) noteNetworkSwitchScanRan();
+    if (timer) clearTimeout(timer);
+    searchesRun = 0;
+    void tick();
   };
 
   return {
     enter: () => {
       if (!timer) arm();
     },
+    searchNow,
     leave: () => {
       epoch += 1;
       if (timer) clearTimeout(timer);
+      if (gapTimer) clearTimeout(gapTimer);
       timer = null;
+      gapTimer = null;
       searchesRun = 0;
     },
   };
