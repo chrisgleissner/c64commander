@@ -97,6 +97,17 @@ export const isAutomaticResultFresh = (
   return Number.isFinite(completedAtMs) && nowMs - completedAtMs <= AUTO_CONNECT_RESULT_MAX_AGE_MS;
 };
 
+/** How long a finished automatic result stays fresh from `nowMs`; null when it does not expire (running, not automatic). */
+export const msUntilAutomaticResultGoesStale = (
+  discovery: Pick<DeviceDiscoveryState, "trigger" | "phase" | "completedAt">,
+  nowMs = Date.now(),
+): number | null => {
+  if (!isAutomaticDiscoveryTrigger(discovery.trigger) || discovery.phase !== "complete") return null;
+  const completedAtMs = Date.parse(discovery.completedAt ?? "");
+  if (!Number.isFinite(completedAtMs)) return null;
+  return Math.max(0, completedAtMs + AUTO_CONNECT_RESULT_MAX_AGE_MS - nowMs);
+};
+
 /**
  * Whether a found C64 is about to be connected, or will be once the search ends if no other C64 answers, so the
  * screens that would ask about it keep quiet. A search that failed connects nothing, so it holds nothing back.

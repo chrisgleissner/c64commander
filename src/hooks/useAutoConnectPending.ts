@@ -6,16 +6,22 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { isAutoConnectPendingFor } from "@/lib/connection/autoConnectEligibility";
-import { getAutoConnect, isAutoConnectPending, subscribeAutoConnect } from "@/lib/connection/autoConnectSingle";
+import {
+  getAutoConnect,
+  isAutoConnectPending,
+  msUntilAutomaticResultGoesStale,
+  subscribeAutoConnect,
+} from "@/lib/connection/autoConnectSingle";
 import type { DeviceDiscoveryCandidate, DeviceDiscoveryPhase, DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
 
 /**
  * True while the app is about to connect to the only C64 that was found, so a screen that would ask about it waits.
  * Given the discovery state, the answer follows the rule of the controller that connects: a dismissed, stale or
- * user-started result is not pending. The welcome's own search passes its candidates and phase only.
+ * user-started result is not pending, and a result that goes stale while it is held back is released at that moment.
+ * The welcome's own search passes its candidates and phase only.
  */
 export function useAutoConnectPending(discovery: DeviceDiscoveryState): boolean;
 export function useAutoConnectPending(
@@ -28,6 +34,13 @@ export function useAutoConnectPending(
 ): boolean {
   const connection = useConnectionState();
   useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
+  const [, reevaluate] = useState(0);
+  const staleInMs = "candidates" in source ? msUntilAutomaticResultGoesStale(source) : null;
+  useEffect(() => {
+    if (staleInMs === null) return undefined;
+    const timer = setTimeout(() => reevaluate((count) => count + 1), staleInMs + 1);
+    return () => clearTimeout(timer);
+  }, [staleInMs]);
   if ("candidates" in source) return isAutoConnectPendingFor(source, connection.state);
   return isAutoConnectPending(source, connection.state, phase ?? "idle");
 }

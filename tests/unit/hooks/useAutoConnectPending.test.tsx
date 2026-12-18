@@ -6,8 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceDiscoveryCandidate, DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
 
 vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => ({ state: "OFFLINE_NO_DEMO" }) }));
@@ -57,5 +57,41 @@ describe("useAutoConnectPending", () => {
 
   it("is pending for the welcome's own candidates whatever their age or trigger", () => {
     expect(renderHook(() => useAutoConnectPending([candidate], "complete")).result.current).toBe(true);
+  });
+
+  describe("when a held-back result goes stale", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("releases the picker at the moment the result is no longer fresh, without any other change", () => {
+      const state = discovery({ completedAt: new Date(Date.now() - 50_000).toISOString() });
+      const { result } = renderHook(() => useAutoConnectPending(state));
+      expect(result.current).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(9_000);
+      });
+      expect(result.current).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+
+      expect(result.current).toBe(false);
+    });
+
+    it("sets no timer for a result that does not expire", () => {
+      renderHook(() => useAutoConnectPending(discovery({ phase: "scanning", completedAt: null })));
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("clears its timer when it unmounts", () => {
+      const { unmount } = renderHook(() => useAutoConnectPending(discovery()));
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
