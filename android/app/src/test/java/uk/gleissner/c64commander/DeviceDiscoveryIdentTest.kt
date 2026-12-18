@@ -344,6 +344,24 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
+  fun aSocketWhoseBindFailsWithAnythingButAnIoErrorIsClosedToo() {
+    val androidNetwork = mock(Network::class.java)
+    doThrow(SecurityException("not allowed")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
+    val allocated = java.util.concurrent.atomic.AtomicReference<java.net.DatagramSocket>()
+
+    val failure =
+      runCatching {
+          UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)) {
+            java.net.DatagramSocket(null).also { allocated.set(it) }
+          }
+        }
+        .exceptionOrNull()
+
+    assertTrue(failure is java.io.IOException)
+    assertTrue("the socket allocated for the failed bind was closed", allocated.get().isClosed)
+  }
+
+  @Test
   fun aNetworkWhoseSocketCannotBeBoundIsSkippedAndLoggedWhileTheOthersAreAsked() {
     val androidNetwork = mock(Network::class.java)
     doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
@@ -543,6 +561,19 @@ class DeviceDiscoveryIdentTest {
     assertTrue("the search kept waiting for its window", ended.await(1, java.util.concurrent.TimeUnit.SECONDS))
     assertTrue(socket.closed)
     assertEquals("a socket closed on purpose is not a failure", emptyList<String>(), warnings.toList())
+  }
+
+  @Test
+  fun cancellingTheBroadcastEndsTheLoopOfASocketThatStaysOpenAndKeepsPolling() {
+    val socket = FakeSocket(emptyList())
+    val broadcast = IdentBroadcast({ listOf(wifi) }, { socket }, { token }, { message, _ -> warnings.add(message) })
+    val ended = java.util.concurrent.CountDownLatch(1)
+    Thread { broadcast.find(5_000, { false }) { }; ended.countDown() }.start()
+    while (socket.sent.isEmpty()) Thread.sleep(10)
+
+    broadcast.cancel()
+
+    assertTrue("the loop kept polling until its window ended", ended.await(1, java.util.concurrent.TimeUnit.SECONDS))
   }
 
   @Test

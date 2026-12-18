@@ -65,7 +65,7 @@ internal class UdpIdentSocket(network: IdentNetwork, newSocket: () -> DatagramSo
       network.network?.bindSocket(socket)
       socket.broadcast = true
       socket.bind(InetSocketAddress(network.address, 0))
-    } catch (error: java.io.IOException) {
+    } catch (error: Exception) {
       socket.close()
       throw java.io.IOException("Could not bind the ident socket to ${network.name}", error)
     }
