@@ -67,8 +67,8 @@ export function AutoConnectSingle() {
       }}
     >
       <AlertDialogContent data-testid="auto-connect-dialog">
-        <AlertDialogHeader hideClose>
-          <AlertDialogTitle>Connected to the C64 that was found</AlertDialogTitle>
+        <AlertDialogHeader hideClose className="sticky top-0 z-10">
+          <AlertDialogTitle>Connected to your C64</AlertDialogTitle>
           <AlertDialogDescription className="not-sr-only">
             {shown ? (
               <>
@@ -80,7 +80,7 @@ export function AutoConnectSingle() {
             ) : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
+        <AlertDialogFooter className="sticky bottom-0 border-t border-border bg-background">
           <AlertDialogAction
             onClick={keepAutoConnected}
             id="auto-connect-use-it"

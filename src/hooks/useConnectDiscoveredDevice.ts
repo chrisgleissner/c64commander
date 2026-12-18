@@ -22,7 +22,8 @@ const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: st
  * Connects to a device the search found: saves it, stores its password when one was given, switches to it and
  * checks that it answers. The startup picker and the welcome both use it, so "Use" means the same in both.
  */
-export function useConnectDiscoveredDevice(onConnected: () => void) {
+export function useConnectDiscoveredDevice(onConnected: () => void, options: { announceSelection?: boolean } = {}) {
+  const { announceSelection = true } = options;
   const switchSavedDevice = useSavedDeviceSwitching();
   const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
 
@@ -49,7 +50,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void) {
               `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
           );
         }
-        toast({ title: "Discovered device selected" });
+        if (announceSelection) toast({ title: "Discovered device selected" });
         onConnected();
         return true;
       } catch (error) {
@@ -65,7 +66,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void) {
         setBusyCandidateId(null);
       }
     },
-    [onConnected, switchSavedDevice],
+    [announceSelection, onConnected, switchSavedDevice],
   );
 
   return { busyCandidateId, connectCandidate };

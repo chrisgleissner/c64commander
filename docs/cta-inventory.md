@@ -1828,7 +1828,7 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 
 ---
 
-### 5.2.4 Connected to the C64 that was found (`auto-connect-dialog`)
+### 5.2.4 Connected to your C64 (`auto-connect-dialog`)
 
 Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
 Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog

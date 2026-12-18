@@ -256,7 +256,7 @@ test.describe("what an installation shows when its C64 does not answer", () => {
       test.setTimeout(150_000);
       await launchWithFoundC64(page);
 
-      await expectScreen(page, "dialog: Connected to the C64 that was found", 75_000);
+      await expectScreen(page, "dialog: Connected to your C64", 75_000);
       await expect(page.getByTestId("auto-connect-use-it")).toBeFocused();
       await page.getByTestId("auto-connect-use-it").click();
       await expect.poll(() => readScreen(page)).toBe("page: REAL_CONNECTED");
@@ -266,7 +266,7 @@ test.describe("what an installation shows when its C64 does not answer", () => {
       test.setTimeout(150_000);
       await launchWithFoundC64(page);
 
-      await expectScreen(page, "dialog: Connected to the C64 that was found", 75_000);
+      await expectScreen(page, "dialog: Connected to your C64", 75_000);
       await page.getByTestId("auto-connect-not-this-one").click();
 
       await expect.poll(() => readScreen(page)).toBe("page: OFFLINE_NO_DEMO");

@@ -30,7 +30,9 @@ export const returnToOffline = async (): Promise<void> => {
 
 /** Connects to the C64 that was found, and takes it back when the connection does not work. */
 export function useAutoConnect() {
-  const { connectCandidate } = useConnectDiscoveredDevice(acknowledgeDeviceDiscoveryResults);
+  const { connectCandidate } = useConnectDiscoveredDevice(acknowledgeDeviceDiscoveryResults, {
+    announceSelection: false,
+  });
   return useCallback(
     (candidate: DeviceDiscoveryCandidate) => {
       if (!beginAutoConnect(candidate)) return;

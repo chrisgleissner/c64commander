@@ -12,12 +12,16 @@ import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const mocks = vi.hoisted(() => ({
   connectCandidate: vi.fn(),
+  connectOptions: undefined as { announceSelection?: boolean } | undefined,
   transitionToOfflineNoDemo: vi.fn(async () => undefined),
   acknowledge: vi.fn(),
 }));
 
 vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
-  useConnectDiscoveredDevice: () => ({ busyCandidateId: null, connectCandidate: mocks.connectCandidate }),
+  useConnectDiscoveredDevice: (_onConnected: () => void, options?: { announceSelection?: boolean }) => {
+    mocks.connectOptions = options;
+    return { busyCandidateId: null, connectCandidate: mocks.connectCandidate };
+  },
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({
   transitionToOfflineNoDemo: (...args: unknown[]) =>
@@ -81,6 +85,12 @@ describe("useAutoConnect", () => {
       .forEach((device) => removeSavedDevice(device.id));
     mocks.connectCandidate.mockReset();
     mocks.transitionToOfflineNoDemo.mockClear();
+  });
+
+  it("connects without the generic device-selected notice, because its own dialog confirms the C64", () => {
+    renderHook(() => useAutoConnect());
+
+    expect(mocks.connectOptions).toEqual({ announceSelection: false });
   });
 
   it("waits for the user's answer once the connection worked, and leaves the saved device in place", async () => {
