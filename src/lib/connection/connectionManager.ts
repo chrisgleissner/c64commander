@@ -848,7 +848,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
       return true;
     }
   }
-  const offerOutcome = machineSwitch.publishPendingMachineSwitchOfferUnlessSelectedFound(result.candidates);
+  const offerOutcome = machineSwitch.publishPendingMachineSwitchOfferUnlessOthersFound(result.candidates);
   if (offerOutcome === "asked") return transitionToOfflineNoDemo(trigger).then(() => true);
   if (offerOutcome === "others-found") reopenDeviceDiscoveryResults();
   setSnapshot({

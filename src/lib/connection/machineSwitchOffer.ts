@@ -189,23 +189,21 @@ export const hasPendingMachineSwitchOffer = () => pendingOffer !== null;
 export type PendingOfferOutcome = "none" | "asked" | "others-found";
 
 /**
- * Like publishPendingMachineSwitchOffer, for a search that found machines. A phone's scan includes every saved
- * address, so the held-back machine is itself a candidate; only the selected machine among the candidates makes the
- * question moot. A candidate that is neither of the two is a C64 the user has not been asked about: the offer is
- * dropped, so the caller can show the search results and the user can choose among all of them.
+ * Like publishPendingMachineSwitchOffer, for a search that found machines but did not connect to the selected one.
+ * A phone's scan includes every saved address, so the held-back machine and the selected machine can both be among
+ * the candidates; neither is news to the user. A candidate that is neither is a C64 the user has not been asked
+ * about: the offer is dropped, so the caller can show the search results and the user can choose among all of them.
  */
-export const publishPendingMachineSwitchOfferUnlessSelectedFound = (
+export const publishPendingMachineSwitchOfferUnlessOthersFound = (
   candidates: readonly DeviceDiscoveryCandidate[],
 ): PendingOfferOutcome => {
   if (!pendingOffer) return "none";
   const snapshot = getSavedDevicesSnapshot();
-  if (candidates.some((candidate) => candidateIsSavedDevice(snapshot, snapshot.selectedDeviceId, candidate))) {
-    return "none";
-  }
   const heldBackDeviceId = pendingOffer.deviceId;
-  if (candidates.every((candidate) => candidateIsSavedDevice(snapshot, heldBackDeviceId, candidate))) {
-    return publishPendingMachineSwitchOffer() ? "asked" : "none";
-  }
+  const isKnown = (candidate: DeviceDiscoveryCandidate) =>
+    candidateIsSavedDevice(snapshot, heldBackDeviceId, candidate) ||
+    candidateIsSavedDevice(snapshot, snapshot.selectedDeviceId, candidate);
+  if (candidates.every(isKnown)) return publishPendingMachineSwitchOffer() ? "asked" : "none";
   pendingOffer = null;
   return "others-found";
 };

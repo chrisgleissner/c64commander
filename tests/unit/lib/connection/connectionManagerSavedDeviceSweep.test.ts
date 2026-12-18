@@ -411,7 +411,7 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     });
 
-    it("does not ask when the search finds the selected machine among its candidates", async () => {
+    it("still asks when the search lists the selected machine but the connection to it did not succeed", async () => {
       getInfoMock.mockResolvedValueOnce(atticAnswer);
       getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
       startDeviceDiscoveryMock.mockResolvedValue({
@@ -427,7 +427,33 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await discoverConnection("startup");
       await flushAsync();
 
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("shows the picker with every C64 when the search lists the selected machine, the held-back one and a new one but the selected one cannot be connected", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "198.51.100.77", host: "198.51.100.77", uniqueId: "DESK01", hostname: "ultimate-desk" },
+          { address: "203.0.113.77", host: "203.0.113.77", uniqueId: "CELLAR1", hostname: "ultimate-cellar" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
       expect(getMachineSwitchOffer()).toBeNull();
+      expect(reopenDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
     });
 
     it("shows the search results, and no offer, when the search finds a C64 nobody asked about besides the held-back one", async () => {

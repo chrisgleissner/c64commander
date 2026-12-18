@@ -28,7 +28,7 @@ import {
   pickFallbackDevice,
   dismissMachineSwitchOffer,
   publishPendingMachineSwitchOffer,
-  publishPendingMachineSwitchOfferUnlessSelectedFound,
+  publishPendingMachineSwitchOfferUnlessOthersFound,
   resetMachineSwitchOfferForTests,
   subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
@@ -373,25 +373,36 @@ describe("the search results held against the selected and the held-back machine
   });
 
   it("asks when the only candidate is the held-back machine", () => {
-    const outcome = publishPendingMachineSwitchOfferUnlessSelectedFound([
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
       candidate("203.0.113.40", 80, "ATTIC1", "attic"),
     ]);
 
     expect(outcome).toBe("asked");
   });
 
-  it("does not ask when the selected machine is among the candidates", () => {
-    const outcome = publishPendingMachineSwitchOfferUnlessSelectedFound([
+  it("still asks when the selected machine is among the candidates but was not connected to", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
       candidate("203.0.113.40", 80, "ATTIC1", "attic"),
       candidate("198.51.100.99", 80, "DESK01", "desk"),
     ]);
 
-    expect(outcome).toBe("none");
+    expect(outcome).toBe("asked");
+    expect(getMachineSwitchOffer()?.deviceId).toBe("attic");
+  });
+
+  it("reports other machines even when the selected machine is among the candidates", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("203.0.113.40", 80, "ATTIC1", "attic"),
+      candidate("198.51.100.99", 80, "DESK01", "desk"),
+      candidate("203.0.113.77", 80, "CELLAR1", "cellar"),
+    ]);
+
+    expect(outcome).toBe("others-found");
     expect(getMachineSwitchOffer()).toBeNull();
   });
 
   it("drops the offer and reports other machines when a C64 nobody asked about answers as well", () => {
-    const outcome = publishPendingMachineSwitchOfferUnlessSelectedFound([
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
       candidate("203.0.113.40", 80, "ATTIC1", "attic"),
       candidate("203.0.113.77", 80, "CELLAR1", "cellar"),
     ]);
@@ -402,7 +413,7 @@ describe("the search results held against the selected and the held-back machine
   });
 
   it("does not take another C64 at the selected address and a different port for the selected machine", () => {
-    const outcome = publishPendingMachineSwitchOfferUnlessSelectedFound([
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
       candidate("198.51.100.20", 8080, "ATTIC1", "attic"),
     ]);
 
@@ -410,7 +421,7 @@ describe("the search results held against the selected and the held-back machine
   });
 
   it("does not take a machine known to be different at the selected address for the selected machine", () => {
-    const outcome = publishPendingMachineSwitchOfferUnlessSelectedFound([
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
       candidate("198.51.100.20", 80, "ATTIC1", "attic"),
     ]);
 
