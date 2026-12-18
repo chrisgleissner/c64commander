@@ -15,6 +15,8 @@ export type NativeInternetRequest = {
   connectTimeoutMs: number;
   readTimeoutMs: number;
   responseType: "text" | "arraybuffer";
+  /** Names the request so that {@link NetworkRoutingPlugin.cancelInternetRequest} can end it. */
+  requestId?: string;
 };
 
 /** `data` is the body as text, or base64 for `arraybuffer`, as Capacitor's own HTTP plugin returns it. */
@@ -32,6 +34,8 @@ export type NetworkRoutingPlugin = {
   setC64Wanted(options: { wanted: boolean; host?: string }): Promise<void>;
   /** An internet request on the phone's default network, whatever the app is bound to. */
   internetRequest(options: NativeInternetRequest): Promise<NativeInternetResponse>;
+  /** Ends the request with this id, so that a caller that gave up does not keep a platform thread busy. */
+  cancelInternetRequest(options: { requestId: string }): Promise<void>;
 };
 
 export const NetworkRouting = registerPlugin<NetworkRoutingPlugin>("NetworkRouting", {

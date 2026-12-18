@@ -9,6 +9,7 @@
 import { CapacitorHttp, type HttpOptions, type HttpResponse } from "@capacitor/core";
 import { decodeNativeBase64ToArrayBuffer, NULL_BODY_HTTP_STATUSES } from "@/lib/c64api/nativeResponseBody";
 import { getPlatform } from "@/lib/native/platform";
+import { addErrorLog } from "@/lib/logging";
 import { NetworkRouting, type NativeInternetRequest } from "@/lib/native/networkRouting";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -23,10 +24,28 @@ const headersOf = (init: HeadersInit | undefined): Record<string, string> => {
   return headers;
 };
 
-const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> => {
+let nextRequestId = 0;
+
+const cancelNativeRequest = (requestId: string, url: string) => {
+  NetworkRouting.cancelInternetRequest({ requestId }).catch((error: unknown) => {
+    addErrorLog("Could not cancel an internet request on the platform", {
+      url,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+};
+
+const raceAbort = <T>(
+  promise: Promise<T>,
+  signal: AbortSignal | null | undefined,
+  onAbortRequested: () => void,
+): Promise<T> => {
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    const onAbort = () => {
+      onAbortRequested();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
@@ -58,8 +77,10 @@ export const internetFetch = async (url: string, init: RequestInit = {}): Promis
   if (init.body !== undefined && init.body !== null)
     throw new Error(`Internet request with a body is not supported: ${url}`);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const requestId = `internet-${++nextRequestId}`;
   const response = await raceAbort(
     NetworkRouting.internetRequest({
+      requestId,
       url,
       method: (init.method ?? "GET").toUpperCase(),
       headers: headersOf(init.headers),
@@ -68,6 +89,7 @@ export const internetFetch = async (url: string, init: RequestInit = {}): Promis
       responseType: "arraybuffer",
     }),
     init.signal,
+    () => cancelNativeRequest(requestId, url),
   );
   const body = NULL_BODY_HTTP_STATUSES.has(response.status) ? null : decodeNativeBase64ToArrayBuffer(response.data);
   return new Response(body, { status: response.status, headers: response.headers });

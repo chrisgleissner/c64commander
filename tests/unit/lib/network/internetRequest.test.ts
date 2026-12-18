@@ -18,9 +18,13 @@ const platform = vi.hoisted(() => ({ current: "android" }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => platform.current }));
 
 const nativeRequest = vi.hoisted(() => vi.fn());
+const nativeCancel = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/native/networkRouting", () => ({
-  NetworkRouting: { internetRequest: nativeRequest },
+  NetworkRouting: { internetRequest: nativeRequest, cancelInternetRequest: nativeCancel },
 }));
+
+const addErrorLog = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/logging", () => ({ addErrorLog }));
 
 import { internetFetch, internetRequest } from "@/lib/network/internetRequest";
 
@@ -94,6 +98,8 @@ describe("internetFetch", () => {
   beforeEach(() => {
     platform.current = "android";
     nativeRequest.mockReset();
+    nativeCancel.mockReset().mockResolvedValue(undefined);
+    addErrorLog.mockReset();
     fetchSpy.mockReset().mockResolvedValue(new Response("plain"));
     vi.stubGlobal("fetch", fetchSpy);
   });
@@ -152,6 +158,56 @@ describe("internetFetch", () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("asks the platform to cancel the request it started when the signal aborts", async () => {
+    nativeRequest.mockReturnValue(new Promise(() => {}));
+    nativeCancel.mockResolvedValue(undefined);
+    const controller = new AbortController();
+
+    const pending = internetFetch("https://hvsc.example/slow", { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+
+    const { requestId } = nativeRequest.mock.calls[0][0];
+    expect(requestId).toMatch(/^internet-\d+$/);
+    expect(nativeCancel).toHaveBeenCalledWith({ requestId });
+  });
+
+  it("gives every request its own id", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("a") });
+
+    await internetFetch("https://hvsc.example/a");
+    await internetFetch("https://hvsc.example/b");
+
+    const ids = nativeRequest.mock.calls.map(([options]) => options.requestId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("does not cancel a request that finished before the signal aborted", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("a") });
+    const controller = new AbortController();
+
+    await internetFetch("https://hvsc.example/a", { signal: controller.signal });
+    controller.abort();
+
+    expect(nativeCancel).not.toHaveBeenCalled();
+  });
+
+  it("logs a cancel that the platform refuses and still rejects the fetch as aborted", async () => {
+    nativeRequest.mockReturnValue(new Promise(() => {}));
+    nativeCancel.mockRejectedValue(new Error("plugin gone"));
+    const controller = new AbortController();
+
+    const pending = internetFetch("https://hvsc.example/slow", { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(addErrorLog).toHaveBeenCalled());
+
+    expect(addErrorLog).toHaveBeenCalledWith("Could not cancel an internet request on the platform", {
+      url: "https://hvsc.example/slow",
+      error: "plugin gone",
+    });
   });
 
   it("refuses a request body on Android instead of dropping it", async () => {
