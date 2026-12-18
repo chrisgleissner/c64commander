@@ -433,11 +433,7 @@ export default function WelcomeFlow() {
           onCloseAddress={() => setAddressOpen(false)}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
-          networkSearch={{
-            available: discoveryPhase === "complete" || discoveryPhase === "error",
-            running: searchingNetwork,
-            onSearch: searchThisNetwork,
-          }}
+          networkSearch={{ running: searchingNetwork, onSearch: searchThisNetwork }}
         />
       ) : null}
       {shown === "another" ? (

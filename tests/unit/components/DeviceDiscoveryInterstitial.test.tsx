@@ -151,6 +151,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       elapsedMs: 8000,
       error: null,
       unsupported: false,
+      incomplete: false,
       acknowledged: false,
     };
     connectionState = { state: "OFFLINE_NO_DEMO" };
@@ -239,10 +240,73 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(discardDeviceDiscovery).not.toHaveBeenCalled();
     });
 
-    it("is not offered next to a list of C64s", () => {
+    it("is offered next to a list of C64s, with a way to enter an address", () => {
       renderDialog();
 
-      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+      expect(screen.getByTestId("startup-search-network")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-enter-address")).toBeInTheDocument();
+      expect(screen.queryByTestId("startup-manual-device-panel")).toBeNull();
+    });
+
+    it("opens the address form above the list when Enter an address is chosen, and keeps the list", () => {
+      renderDialog();
+
+      fireEvent.click(screen.getByTestId("startup-enter-address"));
+
+      expect(screen.getByTestId("startup-manual-device-host-input")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-device-discovery-list")).toBeInTheDocument();
+      expect(screen.queryByTestId("startup-enter-address")).toBeNull();
+    });
+
+    it("keeps the address that is being typed when the search ends or a C64 answers", () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      const view = renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "c64u.local" } });
+
+      discoveryState = { ...discoveryState, candidates: [candidate()] };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId("startup-manual-device-host-input")).toHaveValue("c64u.local");
+      expect(screen.getByTestId("startup-device-discovery-list")).toBeInTheDocument();
+    });
+
+    it("keeps the address that is being typed when the search ends with an error", () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+      const view = renderDialog();
+      fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "c64u.local" } });
+
+      discoveryState = { ...discoveryState, phase: "error", error: "The search stopped" };
+      view.rerender(
+        <MemoryRouter>
+          <DeviceDiscoveryInterstitial />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId("startup-manual-device-host-input")).toHaveValue("c64u.local");
+    });
+  });
+
+  describe("a search that stopped or did not finish", () => {
+    it("opens the dialog with the search and the address form when the search failed without a result", () => {
+      discoveryState = { ...discoveryState, phase: "error", error: "The search stopped", candidates: [] };
+      renderDialog();
+
+      expect(screen.getByRole("dialog")).toHaveTextContent("Search stopped");
+      expect(screen.getByTestId("startup-search-network")).toBeInTheDocument();
+      expect(screen.getByTestId("startup-manual-device-host-input")).toBeInTheDocument();
+    });
+
+    it("says the search did not finish, not that no C64 was found, when the sweep ran out of time", () => {
+      discoveryState = { ...discoveryState, candidates: [], incomplete: true };
+      renderDialog();
+
+      expect(screen.getByRole("dialog")).toHaveTextContent("Search not finished");
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("No C64 found");
+      expect(screen.getByTestId("startup-search-network")).toBeInTheDocument();
     });
   });
 
@@ -306,7 +370,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     it("keeps the list height of a search that ends and of a C64 that answers later, so no row moves", () => {
       running();
       const view = renderDialog();
-      const list = () => screen.getByTestId("startup-device-discovery-list");
+      const list = () => screen.getByTestId("startup-device-discovery-body");
       expect(list().classList.contains("h-[min(26rem,60vh)]")).toBe(true);
 
       running([candidate(), second()]);
@@ -329,7 +393,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     it("sizes the list to its rows when the search had already ended before the picker opened", () => {
       renderDialog();
 
-      expect(screen.getByTestId("startup-device-discovery-list").classList.contains("h-[min(26rem,60vh)]")).toBe(false);
+      expect(screen.getByTestId("startup-device-discovery-body").classList.contains("h-[min(26rem,60vh)]")).toBe(false);
     });
 
     it("stays one dialog when the search ends, and keeps the wording that fits a finished search", () => {

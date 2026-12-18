@@ -27,6 +27,12 @@ export const connectionSurfaceCopy = (variantId: string) => {
     },
     picker: {
       noneDescription: "Enter your C64's address.",
+      stoppedTitle: "Search stopped",
+      stoppedDescription: "Something stopped the search. Search this network again, or enter your C64's address.",
+      incompleteTitle: "Search not finished",
+      incompleteDescription:
+        "This network has more addresses than could be asked in time. Search again, or enter your C64's address.",
+      enterAddress: "Enter address",
       passwordHelp: "This is the Network Password set on your C64.",
     },
     settings: {

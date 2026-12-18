@@ -6,8 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Button } from "@/components/ui/button";
-import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
@@ -69,23 +68,7 @@ export function WelcomeAnotherStep({
               {copy.none}
             </p>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={onSearchAgain}
-            data-guided-type="button"
-            data-testid="welcome-search-again"
-          >
-            {copy.searchAgain}
-          </Button>
-          <p
-            className="text-sm text-muted-foreground"
-            data-guided-type="caption"
-            data-testid="welcome-search-again-help"
-          >
-            {SEARCH_NETWORK_COPY.explanation}
-          </p>
+          <SearchNetworkAction onSearch={onSearchAgain} testIdPrefix="welcome" />
         </div>
       )}
       {addressOpen ? (

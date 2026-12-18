@@ -1038,7 +1038,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.",
     "",
-    "The automatic search asks only the addresses you saved, the usual host names of an Ultimate such as `c64u` and, when your C64 has it switched on, its ident service, which answers a short broadcast on your own network. It never asks every address. If it finds nothing, the **No C64 found** prompt and the guide offer **Search this network**. That asks every address of your phone's own home network once, and the text next to the button says so. Use it only on a network you own or may search.",
+    "The automatic search asks only the addresses you saved, the usual host names of an Ultimate such as `c64u` and, when your C64 has it switched on, its ident service, which answers a short broadcast on your own network. It never asks every address. The guide and the search prompt always offer **Search this network** and a way to enter an address, also while a result is shown or after a search failed. That search asks every address of your phone's own home network once, and the text next to the button says so. If it could not ask every address in time, the prompt says **Search not finished** instead of **No C64 found**; search again or enter the address. Use it only on a network you own or may search.",
     "",
     "### Starting Without a C64",
     "",

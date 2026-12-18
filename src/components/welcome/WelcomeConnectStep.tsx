@@ -8,6 +8,7 @@
 
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
+import { Button } from "@/components/ui/button";
 import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { HomeNetworkQuestion } from "@/components/welcome/HomeNetworkQuestion";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
@@ -31,8 +32,8 @@ export type WelcomeConnectStepProps = {
   onCloseAddress: () => void;
   onConnectAddress: (input: string) => void;
   onUseFound: (device: WelcomeFoundDevice, password?: string) => void;
-  /** The search that asks every address of the network, offered once an automatic search ended without a result. */
-  networkSearch: { available: boolean; running: boolean; onSearch: () => void };
+  /** The search that asks every address of the network; offered in every state of the automatic search. */
+  networkSearch: { running: boolean; onSearch: () => void };
 };
 
 /**
@@ -80,18 +81,6 @@ export function WelcomeConnectStep({
           >
             {copy.watching}
           </p>
-          {networkSearch.running ? (
-            <p
-              className="text-base text-muted-foreground"
-              data-guided-type="caption"
-              role="status"
-              data-testid="welcome-search-network-running"
-            >
-              {SEARCH_NETWORK_COPY.searching}
-            </p>
-          ) : networkSearch.available ? (
-            <SearchNetworkAction onSearch={networkSearch.onSearch} testIdPrefix="welcome" />
-          ) : null}
           {asksWhetherOnHomeNetwork(diagnosis.id) ? (
             <HomeNetworkQuestion
               copy={copy.network}
@@ -104,12 +93,19 @@ export function WelcomeConnectStep({
             className="space-y-2 p-3"
             testIdPrefix="welcome"
             fallback="c64-not-answering"
-            omit={["retry"]}
+            omit={["retry", "enter-address"]}
             waiting=""
             enterAddress={onOpenAddress}
           />
         </>
       ) : null}
+      <ConnectStepActions
+        found={found.length > 0}
+        addressOpen={addressOpen}
+        enterAddressLabel={copy.enterAddress}
+        onOpenAddress={onOpenAddress}
+        networkSearch={networkSearch}
+      />
       {addressOpen ? (
         <WelcomeAddressForm
           label={copy.addressLabel}
@@ -121,5 +117,53 @@ export function WelcomeConnectStep({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Entering the address and asking every address of the network stay on the step whatever the automatic search
+ * is doing or found, so the step is never left without a way forward. With a C64 found, the footer holds the
+ * address entry.
+ */
+function ConnectStepActions({
+  found,
+  addressOpen,
+  enterAddressLabel,
+  onOpenAddress,
+  networkSearch,
+}: {
+  found: boolean;
+  addressOpen: boolean;
+  enterAddressLabel: string;
+  onOpenAddress: () => void;
+  networkSearch: WelcomeConnectStepProps["networkSearch"];
+}) {
+  return (
+    <div className="space-y-2" data-testid="welcome-connect-actions">
+      {!found && !addressOpen ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          onClick={onOpenAddress}
+          data-guided-type="button"
+          data-testid="welcome-enter-address"
+        >
+          {enterAddressLabel}
+        </Button>
+      ) : null}
+      {networkSearch.running ? (
+        <p
+          className="text-base text-muted-foreground"
+          data-guided-type="caption"
+          role="status"
+          data-testid="welcome-search-network-running"
+        >
+          {SEARCH_NETWORK_COPY.searching}
+        </p>
+      ) : (
+        <SearchNetworkAction onSearch={networkSearch.onSearch} testIdPrefix="welcome" />
+      )}
+    </div>
   );
 }

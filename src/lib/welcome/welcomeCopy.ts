@@ -54,7 +54,6 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       title: "Connect another C64",
       searching: "Looking for another C64…",
       none: "No other C64 found yet. Check that it is on and on your home network.",
-      searchAgain: "Search again",
     },
     connected: {
       title: (name: string) => `Connected to ${name}`,

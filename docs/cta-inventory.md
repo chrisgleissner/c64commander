@@ -1071,14 +1071,17 @@ Use — button — `startup-use-discovered-device-*` — R✅ I✅ ; Save — bu
 `startup-save-discovered-device-*` — R✅ I✅ ; password entry — password/buttons
 — `startup-device-password-*` — R✅ I✅ `[only for password-protected devices]` ;
 the manual entry form — `startup-manual-device-panel` `[when discovery finds no
-devices]`, which submits on Enter and holds: manual host/IP — text input —
+devices, when Enter an address was chosen, and while an address is typed or a password is asked;
+a result or an error of the search never removes it]`, which submits on Enter and holds: manual host/IP — text input —
 `startup-manual-device-host-input` — R✅ I✅ ; manual Connect — button —
 `startup-manual-device-connect` — R✅ I✅ ;
-Search this network — button — `startup-search-network` — R✅ I✅ `[when the automatic search ended
-without a C64]`, 44 px high, with the sentence "Asks every address on this network. Use it only on a
+Enter an address — button — `startup-enter-address` — R✅ I✅ `[next to a list of C64s, until the form is open]` ;
+Search this network — button — `startup-search-network` — R✅ I✅ `[in every state of the dialog: with no
+C64, after a search that stopped or did not finish, and below a list of C64s]`, 44 px high, with the sentence "Asks every address on this network. Use it only on a
 network you own or may search." in `startup-search-network-explanation`, which the button names as its
 description. One tap asks every address once; while it runs the button is replaced by the status line
-`startup-search-network-running`, and Not now / Close end it ;
+`startup-search-network-running`, and Not now / Close end it. With no C64 the title is "No C64 found", "Search
+stopped" after an error, or "Search not finished" when the search of the whole network ran out of time ;
 Settings — button — `startup-device-discovery-open-settings` — R✅ I✅ ;
 Not now / Close — buttons — `startup-device-discovery-dismiss`,
 `startup-device-discovery-close` — R✅ I✅.
@@ -1754,12 +1757,13 @@ key do nothing, except that while the address form is open they close it. Connec
 shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
 leaves the tour record unchanged.
 
-When the automatic search ended without a C64, Connect your C64 offers **Search this network**
+Connect your C64 always offers **Enter address** (`welcome-enter-address`, while no C64 is listed and the form is
+closed; with a C64 listed the footer button holds the address entry) and **Search this network**
 (`welcome-search-network`, in `welcome-search-network-action` with its explanation
 `welcome-search-network-explanation`; 44 px high, reachable and operable with the focus ring and OK). One
 tap asks every address of the phone's own network once, the status line `welcome-search-network-running`
-replaces the button while it runs, and nothing asks the network when the step only opens or while the automatic
-search still runs.
+replaces the button while it runs, and nothing asks the network when the step only opens. Both stay on the
+step while the automatic search runs, after it stopped with an error and beside a found C64.
 
 While nothing was found, Connect your C64 starts with the question "Is your C64 connected to your
 home network?" (`welcome-network-question`): three buttons in one group, `welcome-network-cable`
@@ -1780,8 +1784,8 @@ There is no Back button on that first screen. While a C64 is connected it shows
 `data-welcome-step="current"` instead of Connected: the connected C64's name as the title,
 and the primary button **Connect another C64** (`welcome-next`). That opens
 `data-welcome-step="another"`: a search for other C64s with found-device cards (the connected
-one is not listed), **Search again** (`welcome-search-again`, shown when no search runs; it asks every address of the phone's own
-network, once per tap, and `welcome-search-again-help` under it says so),
+one is not listed), **Search this network** (`welcome-search-network`, shown when no search runs, also when nothing else was found; it asks
+every address of the phone's own network, once per tap, and `welcome-search-network-explanation` under it says so),
 the primary button **Enter address** that opens the same address form, and Back
 (`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
 returns to `current` with the new one. An address typed there is checked first and saved as a new
