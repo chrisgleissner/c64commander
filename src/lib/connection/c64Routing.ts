@@ -8,7 +8,7 @@
 
 import { isSidPlayerActive, subscribeAppMode } from "@/lib/appMode/appModeStore";
 import { getConnectionSnapshot, isDemoModePinnedByUser, subscribeConnection } from "@/lib/connection/connectionManager";
-import { getC64APIConfigSnapshot } from "@/lib/c64api";
+import { getC64APIConfigSnapshot, resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { normalizeReachabilityHost } from "@/lib/connection/activeReachabilityHosts";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { NetworkRouting } from "@/lib/native/networkRouting";
@@ -18,34 +18,69 @@ import { getPlatform } from "@/lib/native/platform";
 export const isC64Wanted = () =>
   !isSidPlayerActive() && !(getConnectionSnapshot().state === "DEMO_ACTIVE" && isDemoModePinnedByUser());
 
-const selectedC64Host = () => normalizeReachabilityHost(getC64APIConfigSnapshot().deviceHost);
+/** The simulated device answers at a local address of its own, so a recovery probe goes to the saved C64 instead. */
+const selectedC64Host = () =>
+  normalizeReachabilityHost(
+    getConnectionSnapshot().state === "DEMO_ACTIVE"
+      ? resolveDeviceHostFromStorage()
+      : getC64APIConfigSnapshot().deviceHost,
+  );
 
 const warn = (message: string, error: unknown) =>
   addLog("warn", message, { ...buildErrorLogDetails(error instanceof Error ? error : new Error(String(error))) });
 
+let told: string | null = null;
+let probeHost: string | null = null;
+let latestInstall = 0;
+
+const send = (request: { wanted: boolean; host?: string }): Promise<void> => {
+  const key = JSON.stringify(request);
+  if (key === told) return Promise.resolve();
+  told = key;
+  return NetworkRouting.setC64Wanted(request).catch((error) => {
+    told = null;
+    warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
+  });
+};
+
+const tell = (): Promise<void> => {
+  if (probeHost !== null) return send({ wanted: true, host: probeHost });
+  const wanted = isC64Wanted();
+  const host = wanted ? selectedC64Host() : null;
+  return send(host === null ? { wanted } : { wanted, host });
+};
+
+/**
+ * Runs [task], a probe of an address that is typed but not saved yet, with the app routed to the local network
+ * that holds that address. The saved C64 is routed again afterwards, whatever the probe's outcome.
+ */
+export const withProbeRouting = async <T>(host: string, task: () => Promise<T>): Promise<T> => {
+  const probe = getPlatform() === "android" ? normalizeReachabilityHost(host) : null;
+  if (probe === null) return task();
+  probeHost = probe;
+  await tell();
+  try {
+    return await task();
+  } finally {
+    probeHost = null;
+    void tell();
+  }
+};
+
 /** Keeps the platform told whether a C64 is wanted and which address it has. Android only: nothing to bind elsewhere. */
 export const installC64Routing = () => {
   if (getPlatform() !== "android") return () => {};
-  let told: string | null = null;
-  const tell = () => {
-    const wanted = isC64Wanted();
-    const host = wanted ? selectedC64Host() : null;
-    const request = host === null ? { wanted } : { wanted, host };
-    const key = JSON.stringify(request);
-    if (key === told) return;
-    told = key;
-    NetworkRouting.setC64Wanted(request).catch((error) => {
-      told = null;
-      warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
-    });
-  };
-  const unsubscribeMode = subscribeAppMode(tell);
-  const unsubscribeConnection = subscribeConnection(tell);
-  window.addEventListener("c64u-connection-change", tell);
-  tell();
+  const install = ++latestInstall;
+  told = null;
+  const unsubscribeMode = subscribeAppMode(() => void tell());
+  const unsubscribeConnection = subscribeConnection(() => void tell());
+  const onChange = () => void tell();
+  window.addEventListener("c64u-connection-change", onChange);
+  void tell();
   return () => {
     unsubscribeMode();
     unsubscribeConnection();
-    window.removeEventListener("c64u-connection-change", tell);
+    window.removeEventListener("c64u-connection-change", onChange);
+    if (install === latestInstall) void send({ wanted: false });
   };
 };

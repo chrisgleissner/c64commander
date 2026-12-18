@@ -14,6 +14,20 @@ const mocks = vi.hoisted(() => ({
   discoverConnection: vi.fn(),
   declineDemoMode: vi.fn(),
   addLog: vi.fn(),
+  routedHosts: [] as string[],
+  routingActive: false,
+}));
+
+vi.mock("@/lib/connection/c64Routing", () => ({
+  withProbeRouting: async <T>(host: string, task: () => Promise<T>) => {
+    mocks.routedHosts.push(host);
+    mocks.routingActive = true;
+    try {
+      return await task();
+    } finally {
+      mocks.routingActive = false;
+    }
+  },
 }));
 
 vi.mock("@/lib/connection/connectionManager", () => ({
@@ -72,7 +86,9 @@ const snapshotOf = (store: Awaited<ReturnType<typeof load>>["store"]) =>
 describe("checking a typed address before saving it", () => {
   beforeEach(() => {
     localStorage.clear();
-    Object.values(mocks).forEach((mock) => mock.mockReset());
+    Object.values(mocks).forEach((mock) => typeof mock === "function" && mock.mockReset());
+    mocks.routedHosts.length = 0;
+    mocks.routingActive = false;
     mocks.probe.mockResolvedValue(answered({ product: "C64 Ultimate", hostname: "c64u-bbbbbb", unique_id: "BBBBBB" }));
   });
 
@@ -102,6 +118,21 @@ describe("checking a typed address before saving it", () => {
     expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  it("probes the typed address while the app is routed to the network that holds it", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    let routedDuringProbe = false;
+    mocks.probe.mockImplementation(async () => {
+      routedDuringProbe = mocks.routingActive;
+      return failed("timeout");
+    });
+
+    await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
+
+    expect(routedDuringProbe).toBe(true);
+    expect(mocks.routedHosts).toEqual(["192.0.2.99"]);
   });
 
   it("saves nothing and starts no connection when the check is canceled while the address is still being probed", async () => {
