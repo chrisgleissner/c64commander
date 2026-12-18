@@ -133,7 +133,11 @@ const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMod
   await discoverConnection(connectWith);
 };
 
-function useWatch(active: boolean, host: string | null, mode: WatchMode): boolean {
+/**
+ * `active` runs the watch. `ownsResults` says the flow that started the watch is still open: the watch's unfinished
+ * scan may publish while it is, even when `active` is off because the user is choosing among the results.
+ */
+function useWatch(active: boolean, host: string | null, mode: WatchMode, ownsResults: boolean = active): boolean {
   const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs, restartWhenFindLeadsNowhere } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -144,11 +148,14 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
     mode.subscribeRestarts ?? subscribeSetupWatchRestarts,
   );
   const mayWatch = active && !budgetUsedUp;
+  const mayPublish = ownsResults && !budgetUsedUp;
   useEffect(() => {
     findsLeadingNowhere.current = 0;
-    if (!mayWatch || !publishDiscovery) return undefined;
+  }, [mayWatch]);
+  useEffect(() => {
+    if (!mayPublish || !publishDiscovery) return undefined;
     return () => discardUserStartedDeviceDiscovery();
-  }, [mayWatch, publishDiscovery]);
+  }, [mayPublish, publishDiscovery]);
   useEffect(() => {
     if (!mayWatch) return undefined;
     let stopped = false;
@@ -234,8 +241,8 @@ export function useSetupWatch(situation: SituationId | null, host: string | null
  * The watch for the welcome's connect step: it runs in every situation while the step is open, shows what
  * its searches find as "Found your C64" cards, and starts over when its time limit is reached.
  */
-export function useWelcomeConnectWatch(open: boolean, host: string | null): boolean {
-  return useWatch(open, host, WELCOME_WATCH);
+export function useWelcomeConnectWatch(open: boolean, host: string | null, choosing: boolean = false): boolean {
+  return useWatch(open && !choosing, host, WELCOME_WATCH, open);
 }
 
 /**
