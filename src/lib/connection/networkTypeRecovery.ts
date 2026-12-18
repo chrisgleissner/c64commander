@@ -97,6 +97,9 @@ export type NetworkTypeRecoveryOptions = {
 type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean; recordedAtMs: number };
 
 /**
+ * Every report of a changed network type, including one that is no switch (the network went away or came back),
+ * invalidates the check that is pending or running, so work for a network the phone has left is never carried out.
+ *
  * A change of network type while the phone stays online (mobile data to Wi-Fi, Wi-Fi to mobile data) is
  * treated like regaining a network: the connection is checked once and, on a home network, searched for.
  * Reports are debounced, and a switch that arrives during a check is handled once after it, so checks
@@ -177,9 +180,13 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
   }
 
   const unsubscribe = subscribeNetworkTransport((change) => {
-    if (!isNetworkTypeSwitch(change)) return;
     switchGeneration += 1;
     deferred = null;
+    again = false;
+    if (quietTimer) clearTimeout(quietTimer);
+    quietTimer = null;
+    latest = null;
+    if (!isNetworkTypeSwitch(change)) return;
     latest = {
       settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) },
       replay: false,

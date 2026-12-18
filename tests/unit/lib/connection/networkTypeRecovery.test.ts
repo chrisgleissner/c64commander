@@ -88,6 +88,42 @@ describe("network type recovery", () => {
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
 
+  it("drops a pending check when the phone loses the network and gets mobile data back within the quiet period", async () => {
+    report("cellular");
+    report("wifi");
+    report("none", false);
+    report("cellular");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it("does not search for the home network when the phone left it while the connection was being revalidated", async () => {
+    mocks.state = "REAL_CONNECTED";
+    let finishRevalidation: () => void = () => undefined;
+    mocks.revalidate.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finishRevalidation = () => {
+            mocks.state = "OFFLINE_NO_DEMO";
+            resolve(undefined);
+          };
+        }),
+    );
+    report("cellular");
+    report("wifi");
+    await settle();
+    expect(mocks.revalidate).toHaveBeenCalledTimes(1);
+
+    report("none", false);
+    report("cellular");
+    finishRevalidation();
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
   it("searches when the phone arrives on Ethernet", async () => {
     report("cellular");
     report("ethernet");
