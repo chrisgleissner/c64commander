@@ -107,6 +107,22 @@ describe("createDemoModeSearch", () => {
     expect(search).toHaveBeenCalledTimes(2);
   });
 
+  it("counts the 30 s gap from the end of a search that takes 20 s, not from its start", async () => {
+    search.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve([]), 20_000)));
+    const demo = create();
+    demo.enter();
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(search).toHaveBeenCalledTimes(1);
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS - 1_000);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
   it("does not use up the gap when searching was not allowed at the switch", async () => {
     const demo = create();
     demo.enter();

@@ -10,7 +10,7 @@ import { getAppMode, loadStartupMode } from "@/lib/appMode/appModeStore";
 import type { ConnectionState } from "@/lib/connection/connectionManager";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
-import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+import type { DeviceDiscoveryCandidate, DeviceDiscoveryPhase } from "@/lib/deviceDiscovery/types";
 import { restoreSavedDeviceEntry } from "@/lib/savedDevices/restoreSavedDeviceEntry";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
@@ -50,12 +50,7 @@ const writeDeclined = (keys: Set<string>) => {
 
 const isDeclined = (candidate: DeviceDiscoveryCandidate) => readDeclined().has(candidateKey(candidate));
 
-/**
- * The one C64 the app connects to without asking: a search that found exactly one C64 that needs no password,
- * for somebody who has never connected and did not choose Demo Mode or SID Player. A C64 the user declined in
- * this session is not taken again.
- */
-export const soleCandidateToAutoConnect = (
+const onlyCandidateWithoutPassword = (
   candidates: readonly DeviceDiscoveryCandidate[],
 ): DeviceDiscoveryCandidate | null => {
   if (candidates.length !== 1) return null;
@@ -66,11 +61,29 @@ export const soleCandidateToAutoConnect = (
   return only;
 };
 
-/** Whether a found C64 is about to be connected, so the screens that would ask about it keep quiet. */
+/**
+ * The one C64 the app connects to without asking: a search that has ended and found exactly one C64 that needs no
+ * password, for somebody who has never connected and did not choose Demo Mode or SID Player. A C64 the user
+ * declined in this session is not taken again. While the search runs a second C64 may still answer, so nothing is
+ * taken yet.
+ */
+export const soleCandidateToAutoConnect = (
+  candidates: readonly DeviceDiscoveryCandidate[],
+  phase: DeviceDiscoveryPhase,
+): DeviceDiscoveryCandidate | null => (phase === "complete" ? onlyCandidateWithoutPassword(candidates) : null);
+
+/**
+ * Whether a found C64 is about to be connected, or will be once the search ends if no other C64 answers, so the
+ * screens that would ask about it keep quiet. A search that failed connects nothing, so it holds nothing back.
+ */
 export const isAutoConnectPending = (
   candidates: readonly DeviceDiscoveryCandidate[],
   state: ConnectionState,
-): boolean => WAITING_STATES.has(state) && soleCandidateToAutoConnect(candidates) !== null;
+  phase: DeviceDiscoveryPhase,
+): boolean =>
+  (phase === "scanning" || phase === "complete") &&
+  WAITING_STATES.has(state) &&
+  onlyCandidateWithoutPassword(candidates) !== null;
 
 export type SavedDevicesBefore = Readonly<{
   selectedDeviceId: string;

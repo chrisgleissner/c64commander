@@ -31,6 +31,11 @@ const waitForConnected = async (page: Page) => {
   );
 };
 
+const keypadEditionLayout = async (page: Page) => {
+  const bar = page.getByTestId("keypad-guidance-bar");
+  return (await bar.count()) > 0 ? bar.getAttribute("data-layout") : null;
+};
+
 test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", () => {
   let server: Awaited<ReturnType<typeof createMockC64Server>>;
 
@@ -81,8 +86,16 @@ test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", (
       true,
     );
 
-    // Activating Close via Enter (not a click) must actually close the sheet.
+    // Activating Close from the keyboard (not a click) must actually close the sheet. Where the keypad types
+    // on the C64 in Keys mode, OK and Space are RETURN even on a focused button: the sheet stays open, and the
+    // controls menu closes it ("closing Remote Input from its keypad menu" in keypadOnlyNavigation.spec.ts).
+    const sheet = page.getByTestId("remote-input-sheet");
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("remote-input-sheet")).not.toBeVisible();
+    if ((await keypadEditionLayout(page)) === "soft-keys") {
+      await page.waitForTimeout(600);
+      await expect(sheet).toBeVisible();
+    } else {
+      await expect(sheet).not.toBeVisible();
+    }
   });
 });

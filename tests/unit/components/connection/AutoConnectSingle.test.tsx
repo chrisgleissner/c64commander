@@ -107,7 +107,7 @@ describe("AutoConnectSingle", () => {
 
     expect(getAutoConnect().phase).toBe("idle");
     expect(mocks.returnToOffline).not.toHaveBeenCalled();
-    expect(soleCandidateToAutoConnect([found])).toBe(found);
+    expect(soleCandidateToAutoConnect([found], "complete")).toBe(found);
   });
 
   it("takes the C64 back, returns to offline and does not take it again when the user presses Not this one", async () => {
@@ -121,7 +121,7 @@ describe("AutoConnectSingle", () => {
 
     expect(getAutoConnect().phase).toBe("idle");
     expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
-    expect(soleCandidateToAutoConnect([found])).toBeNull();
+    expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
   });
 
   it("says it is connecting, without buttons, while the connection is being made", () => {
@@ -208,7 +208,7 @@ describe("AutoConnectSingle", () => {
       fireEvent.click(screen.getByTestId("auto-connect-close"));
 
       expect(getAutoConnect().phase).toBe("idle");
-      expect(soleCandidateToAutoConnect([found])).toBeNull();
+      expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
       expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
     });
 
