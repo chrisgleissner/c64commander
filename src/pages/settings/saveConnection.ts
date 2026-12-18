@@ -7,6 +7,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { toast } from "@/hooks/use-toast";
 import { addLog } from "@/lib/logging";
 import { C64_DEFAULTS } from "@/lib/c64api";
@@ -252,7 +253,7 @@ export const saveConnection = async (context: SaveConnectionContext): Promise<vo
         throw new Error(
           describeSwitchFailure(
             verification,
-            `Unable to reach ${nextHost}. Check the hostname/IP address and confirm the device is powered on.`,
+            `Unable to reach ${nextHost}. ${thisAppConnectionSurfaceCopy().address.checkAddress}`,
           ),
         );
       }

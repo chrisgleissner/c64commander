@@ -7,6 +7,7 @@
  */
 
 import { variant } from "@/generated/variant";
+import { connectionAddressCopy } from "@/lib/connection/connectionAddressCopy";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
 
 /** The wording of the connection screens that are not part of the welcome or the help sheet, per edition. */
@@ -17,7 +18,7 @@ export const connectionSurfaceCopy = (variantId: string) => {
       title: "Connect a C64",
       awayTitle: "Your C64 is out of reach",
       summary: "Set up or reconnect to your C64",
-      body: `Keep this ${phone} and your C64 on the same network, with its network services on. Everything above works without one.`,
+      body: `Keep this ${phone} and your C64 on the same network, with its Web Remote Control Service enabled. Everything above works without one.`,
       awayBody:
         "It connects again by itself once this device is back on its network. Everything above works without it.",
       reach: "Connect a C64 to reach its settings.",
@@ -25,15 +26,17 @@ export const connectionSurfaceCopy = (variantId: string) => {
     },
     picker: {
       noneDescription: "Enter your C64's address.",
-      passwordHelp: "This is the network password set on your C64.",
+      passwordHelp: "This is the Network Password set on your C64.",
     },
     settings: {
       discoveryHelp: "Find nearby C64s. You can still type an address above.",
     },
+    address: connectionAddressCopy,
     addDevice: { addressRequired: "Enter an address." },
     autoConnect: {
       connecting: "Connecting to your C64",
       title: "Connected to your C64",
+      close: "Close",
       useIt: "Use it",
       notThisOne: "Not this one",
     },

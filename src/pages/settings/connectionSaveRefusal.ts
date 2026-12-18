@@ -9,6 +9,7 @@
 import { useMemo } from "react";
 import { toast } from "@/hooks/use-toast";
 import { useIsMounted } from "@/hooks/useIsMounted";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { addLog } from "@/lib/logging";
 import { clearToastForSuccessfulOperation, reportUserError } from "@/lib/uiErrors";
 
@@ -16,10 +17,12 @@ const REFUSED_OPERATION = "CONNECTION_SAVE_REFUSED";
 const FAILED_OPERATION = "CONNECTION_SAVE";
 const REFUSED_TITLE = "Connection not saved";
 
-export const describeUnreachableHost = (host: string, suggestedAddress: string | null | undefined): string =>
-  suggestedAddress
-    ? `We couldn’t reach “${host}”, but found a device at ${suggestedAddress}. Use that address in the host field.`
-    : `We couldn’t reach “${host}”. Make sure it’s powered on and on the same Wi‑Fi${/^[\d.]+$/.test(host) ? "" : ", or enter its IP address"}.`;
+export const describeUnreachableHost = (host: string, suggestedAddress: string | null | undefined): string => {
+  const { useFoundOne, enterItInstead } = thisAppConnectionSurfaceCopy().address;
+  return suggestedAddress
+    ? `We couldn’t reach “${host}”, but found a device at ${suggestedAddress}. ${useFoundOne}`
+    : `We couldn’t reach “${host}”. Make sure it’s powered on and on the same Wi‑Fi${/^[\d.]+$/.test(host) ? "" : enterItInstead}.`;
+};
 
 const reportedHosts = new Set<string>();
 let invalidDraftToast: { dismiss: () => void } | null = null;

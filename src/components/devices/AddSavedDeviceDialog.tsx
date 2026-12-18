@@ -190,7 +190,7 @@ export function AddSavedDeviceDialog({ open, onOpenChange, devices, keypadInput,
             hostError={hostError}
             portError={portError}
             idPrefix="add-device"
-            hostLabel="C64U hostname / IP"
+            hostLabel={thisAppConnectionSurfaceCopy().address.label}
             reachabilitySuggestion={suggestion}
             onUseSuggestedAddress={(address) => handleDraftChange({ ...draft, host: address })}
             keypadInput={keypadInput}

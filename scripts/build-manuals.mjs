@@ -10,6 +10,7 @@ import {
   resolveVariantFeatureRegistry,
 } from "./generate-variant.mjs";
 import { parseRegistrySource } from "./compile-feature-flags.mjs";
+import { connectionAddressCopy } from "../src/lib/connection/connectionAddressCopy.ts";
 import { liveViewRequirements } from "../src/lib/connection/liveViewRequirements.ts";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -1373,7 +1374,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "### Connect by Hand",
     "",
     "1. Open **Settings → Connection**, or use the startup prompt when discovery finds nothing.",
-    "2. Enter a hostname or IP address.",
+    `2. Enter the **${connectionAddressCopy.label}**.`,
     "3. Choose **Save & Connect** or **Connect**.",
     "4. Enter the network password if asked.",
     "",
@@ -2228,7 +2229,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Tap a device to switch to it. First the app lets go of any keys you were holding on the old device and stops following its playback. Then it points itself at the new device's address and ports, and checks that it answers. Meanwhile the new device shows a **Verifying** pill; once it responds, it becomes the active device.",
     "",
-    "You add and edit saved devices in **Settings → Connection**, under **Saved devices**. **Add device** asks for a **Device name**, the **C64U hostname / IP** and the **HTTP**, **FTP** and **Telnet** ports. The **Network Password** is set on the **Connection** card for the device in use: switch to a device, then fill it in. **Delete device** removes the device in use.",
+    `You add and edit saved devices in **Settings → Connection**, under **Saved devices**. **Add device** asks for a **Device name**, the **${connectionAddressCopy.label}** and the **HTTP**, **FTP** and **Telnet** ports. The **Network Password** is set on the **Connection** card for the device in use: switch to a device, then fill it in. **Delete device** removes the device in use.`,
     "",
     "**Save & Connect** waits for the device to answer before it keeps a new address; a new name or port is saved straight away. With only one device saved, there is nothing to switch to: `#` says so, and a long-press on the badge acts as a tap.",
     "",
@@ -2264,7 +2265,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     `**Share all** produces a small ZIP file holding the app's logs, traces, errors and recent actions, a health snapshot, and details of your app version, your ${appDeviceName(
       variant,
-    )}, and the active C64: its name, host address and firmware. Your network password is never in it. Its hostname or IP address may be, so send it only to people you trust, or to support.`,
+    )}, and the active C64: its name, host address and firmware. Your network password is never in it. Its address may be, so send it only to people you trust, or to support.`,
     "",
     "Afterward, use **Clear all** for a clean slate. It asks you to confirm, then shows **Diagnostics cleared**.",
     "",

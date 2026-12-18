@@ -7,6 +7,7 @@
  */
 
 import { Activity, CircleDot, Keyboard, MonitorSmartphone, Wifi, WifiOff } from "lucide-react";
+import { connectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { deviceAddressSteps, setupSteps } from "@/lib/connection/connectionHelpCopy";
 import { appDeviceName, isKeypadEdition, targetDeviceDescription, targetDeviceShortName } from "@/lib/docs/deviceNames";
 import { backKeyName, menuKeyName } from "@/lib/docs/guide/keyNames";
@@ -109,7 +110,7 @@ export const devicesChapter = ({ variantId }: GuideContext): GuideChapter => ({
       heading: "Connect to a machine by hand",
       items: [
         "Open **Settings**, then the **Connection** card.",
-        `Type the host name or IP address in **C64U hostname / IP**.`,
+        `Type its address in **${connectionSurfaceCopy(variantId).address.label}**.`,
         "Fill in **Network Password** if the machine has one.",
         "Choose **Save & Connect**. The app checks that the machine answers before it keeps a new address.",
       ],
@@ -119,7 +120,7 @@ export const devicesChapter = ({ variantId }: GuideContext): GuideChapter => ({
       heading: "Add another machine",
       items: [
         "In **Saved devices**, choose **Add device**.",
-        "Enter a **Device name** of up to 10 characters and the **C64U hostname / IP**.",
+        `Enter a **Device name** of up to 10 characters and the **${connectionSurfaceCopy(variantId).address.label}**.`,
         "Choose **Add**. The app connects once the machine answers.",
         "If it needs a password, choose it in the list to switch to it, fill in **Network Password**, and choose **Save & Connect**.",
       ],
@@ -163,7 +164,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
         "Check that **Web Remote Control Service** is enabled and saved to Flash. **Get started** has the steps for your machine.",
         "If file browsing fails, choose **Turn on file access** in Diagnostics to enable **FTP File Service**.",
         "Tap the badge. While the app is offline, that also tries to connect again.",
-        "If a host name does not work, enter the IP address in Settings → **Connection** and choose **Save & Connect**.",
+        "If a name does not work, enter the numeric address in Settings → **Connection** and choose **Save & Connect**.",
         "If the app asks for a **Network password**, enter the one set on the machine.",
         "Open Diagnostics and choose **Run health check** to see which service fails.",
       ],

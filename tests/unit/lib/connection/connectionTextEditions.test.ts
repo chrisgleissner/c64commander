@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
@@ -145,27 +145,37 @@ describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, 
   });
 });
 
-const CONNECTION_SURFACE_SOURCES = [
-  "src/pages/home/components/ConnectC64Card.tsx",
-  "src/components/DeviceDiscoveryInterstitial.tsx",
-  "src/components/connection/AutoConnectSingle.tsx",
-  "src/components/connection/MachineSwitchOfferDialog.tsx",
-  "src/components/devices/AddSavedDeviceDialog.tsx",
-  "src/pages/SettingsPage.tsx",
+const EXTRA_SOURCES = [
+  "src/lib/validation/connectionValidation.ts",
+  "src/pages/settings/saveConnection.ts",
+  "src/pages/settings/connectionSaveRefusal.ts",
 ];
+
+const tsxSources = (dir: string): string[] =>
+  readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return tsxSources(path);
+    return entry.name.endsWith(".tsx") ? [path] : [];
+  });
+
+const SURFACE_SOURCES = [...tsxSources("src"), ...EXTRA_SOURCES];
 
 const WRONG_INLINE_WORDING = /C64 Ultimate|host or IP|\bIP address\b|\bhostname\b|\bIP\b/;
 
-/** Wording on these surfaces that predates the rule and belongs to settings, not to the connection flow. */
-const KNOWN_INLINE_TEXT = new Set([
-  "C64U hostname / IP",
-  "Name or IP shown on your device.",
-  "The phone may block a custom host for security reasons, especially on iOS.",
+/** Text that matches the pattern and is not about connecting to the C64, each with the reason. */
+const NOT_ABOUT_CONNECTING = new Map<string, string>([
+  ["Static IP", "A device config item, spelled as the machine reports it."],
 ]);
 
 const inlineTexts = (file: string): string[] => {
   const source = readFileSync(join(process.cwd(), file), "utf8");
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const parsed = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
   const found: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)) {
@@ -179,10 +189,24 @@ const inlineTexts = (file: string): string[] => {
 };
 
 describe("inline text of the connection surfaces", () => {
-  it.each(CONNECTION_SURFACE_SOURCES)("%s has no inline text with a product name or network term", (file) => {
-    const wrong = inlineTexts(file).filter((text) => WRONG_INLINE_WORDING.test(text) && !KNOWN_INLINE_TEXT.has(text));
+  it("has no inline text with a product name or network term, in any component or in the connection messages", () => {
+    const wrong = SURFACE_SOURCES.flatMap((file) =>
+      inlineTexts(file)
+        .filter((text) => WRONG_INLINE_WORDING.test(text) && !NOT_ABOUT_CONNECTING.has(text))
+        .map((text) => `${file}: ${text}`),
+    );
 
     expect(wrong).toEqual([]);
+  });
+
+  it("scans every component and the validation module", () => {
+    expect(SURFACE_SOURCES).toEqual(
+      expect.arrayContaining([
+        "src/pages/SettingsPage.tsx",
+        "src/components/diagnostics/ConnectionActionsRegion.tsx",
+        "src/lib/validation/connectionValidation.ts",
+      ]),
+    );
   });
 
   it("finds the wording the rule is about, so an empty result means the surfaces are clean", () => {

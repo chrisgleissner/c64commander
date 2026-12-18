@@ -1542,8 +1542,8 @@ export default function SettingsPage() {
                     hostError={hostnameError}
                     portError={connectionFieldError}
                     idPrefix="settings-device"
-                    hostLabel="C64U hostname / IP"
-                    hostHint="Name or IP shown on your device."
+                    hostLabel={connectionCopy.address.label}
+                    hostHint={connectionCopy.address.hint}
                     onHostBlur={(value) => setHostnameError(validateDeviceHost(value))}
                     reachabilitySuggestion={reachabilitySuggestion}
                     onUseSuggestedAddress={handleUseSuggestedAddress}
