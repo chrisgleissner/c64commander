@@ -53,6 +53,7 @@ import { applyScreenOrientationMode } from "@/lib/native/screenOrientation";
 import * as deviceSafetySettings from "@/lib/config/deviceSafetySettings";
 import { exportSettingsJson, importSettingsJson } from "@/lib/config/settingsTransfer";
 import * as settingsExportShare from "@/lib/config/settingsExportShare";
+import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import { variant } from "@/generated/variant";
 import { APP_STYLES, DEFAULT_APP_STYLE_ID } from "@/generated/appStyles";
 import {
@@ -1438,6 +1439,39 @@ describe("SettingsPage", () => {
       });
     });
     expect(hostInput).not.toBeDisabled();
+  });
+
+  it("marks the C64s listed by a Settings discovery run as on screen until the page is left", () => {
+    const listed = {
+      id: "id:38c1ba",
+      address: "192.0.2.13",
+      host: null,
+      httpPort: 80,
+      source: ["lan-scan"],
+      product: "Ultimate 64 Elite",
+      firmwareVersion: "3.14e",
+      fpgaVersion: "122",
+      coreVersion: "1.4B",
+      hostname: "u64",
+      uniqueId: "38C1BA",
+      requiresPassword: false,
+      alreadySavedDeviceId: null,
+      confidence: "verified",
+      lastSeenAt: "2026-01-01T00:00:00.000Z",
+    };
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      trigger: "settings",
+      acknowledged: false,
+      candidates: [listed],
+    };
+
+    const view = renderSettingsPage();
+    expect(isDiscoveryResultOnScreen(listed as never)).toBe(true);
+
+    view.unmount();
+    expect(isDiscoveryResultOnScreen(listed as never)).toBe(false);
   });
 
   it("communicates that a Settings discovery scan survives navigation", () => {

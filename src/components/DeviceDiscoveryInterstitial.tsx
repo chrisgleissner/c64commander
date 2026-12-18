@@ -27,6 +27,7 @@ import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
+import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -50,6 +51,7 @@ import { addSavedDevice, resolveCanonicalProductFamilyCode, updateSavedDevice } 
 import { setPasswordForDevice } from "@/lib/secureStorage";
 import { reportUserError } from "@/lib/uiErrors";
 
+const NO_CANDIDATES: DeviceDiscoveryCandidate[] = [];
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
 
@@ -130,6 +132,7 @@ export function DeviceDiscoveryInterstitial() {
     // cannot yank away a choice the user is in the middle of making.
     (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
   const open = shouldOffer && dismissedKey !== discoveryKey;
+  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
   // A typed address is only the subject of connection help while the dialog it was typed into is open.
   useEffect(() => {
     if (!open) recordManualHost(null);
