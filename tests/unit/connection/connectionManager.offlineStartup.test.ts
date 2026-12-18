@@ -714,6 +714,24 @@ describe("startup with a network on the device", () => {
     expect(getConnectionSnapshot().state).not.toBe("DISCOVERING");
   });
 
+  it("records the scan a network type change started although the real manager returns while it still searches", async () => {
+    const { getConnectionSnapshot, recordNetworkStatus } = await connectThenLoseNetwork();
+    const { installNetworkTypeRecovery, NETWORK_TYPE_QUIET_MS } =
+      await import("../../../src/lib/connection/networkTypeRecovery");
+    const { networkSwitchScanWaitMs } = await import("../../../src/lib/connection/networkSwitchScanLimit");
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    setNetwork(true);
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+    const uninstall = installNetworkTypeRecovery({ mayRun: () => true });
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+    await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+    uninstall();
+
+    expect(getConnectionSnapshot().state).toBe("DISCOVERING");
+    expect(networkSwitchScanWaitMs()).toBeGreaterThan(0);
+  });
+
   it("keeps discovering when a device answer arrives after the network dropped mid-discovery", async () => {
     const releaseAnswers = holdDeviceAnswers();
     localStorage.setItem("c64u_device_host", "192.0.2.64");

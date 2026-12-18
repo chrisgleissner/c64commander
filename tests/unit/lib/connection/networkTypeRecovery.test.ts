@@ -369,7 +369,7 @@ describe("network type recovery", () => {
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
   });
 
-  it("does not use up the gap when another run took the search over", async () => {
+  it("uses up the gap when the search it started is still running as the call returns", async () => {
     mocks.discoverConnection.mockImplementation(async () => {
       mocks.transitionAt += 1;
       mocks.state = "DISCOVERING";
@@ -382,7 +382,7 @@ describe("network type recovery", () => {
     report("ethernet");
     await settle();
 
-    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
   });
 
   it("does not replay a switch that has been kept for longer than two minutes because it was kept again", async () => {

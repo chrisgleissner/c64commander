@@ -53,11 +53,9 @@ type CheckOutcome = { kind: "done" } | { kind: "deferred"; notBeforeMs: number }
 const DONE: CheckOutcome = { kind: "done" };
 const DEFERRED_UNTIL_REOPENED: CheckOutcome = { kind: "deferred", notBeforeMs: 0 };
 
-/** A search ran when the connection entered DISCOVERING during the call and no other run took it over. */
-const searchRan = (transitionBefore: number | undefined) => {
-  const { state, lastTransitionAtMs } = getConnectionSnapshot();
-  return lastTransitionAtMs !== transitionBefore && state !== "DISCOVERING";
-};
+/** A search started when the connection changed state during the call; it is still running when the call returns. */
+const searchStarted = (transitionBefore: number | undefined) =>
+  getConnectionSnapshot().lastTransitionAtMs !== transitionBefore;
 
 const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
   if (isNetworkKnownOffline()) return DONE;
@@ -77,7 +75,7 @@ const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolea
   if (waitMs > 0) return { kind: "deferred", notBeforeMs: Date.now() + waitMs };
   const transitionBefore = getConnectionSnapshot().lastTransitionAtMs;
   await discoverConnection("resume");
-  if (searchRan(transitionBefore)) noteNetworkSwitchScanRan();
+  if (searchStarted(transitionBefore)) noteNetworkSwitchScanRan();
   return DONE;
 };
 
