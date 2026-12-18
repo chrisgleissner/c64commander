@@ -922,6 +922,37 @@ describe("savedDevices store", () => {
     expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({ kept: ["attic1"] });
   });
 
+  it("forgets a decline of a deleted machine, stored as its unique id alone or as its identity, so a later machine with that id is asked about", async () => {
+    const declinedKey = "c64u_machine_switch_declined_by_device";
+    localStorage.setItem(
+      declinedKey,
+      JSON.stringify({
+        selected: ["attic1", JSON.stringify(["attic1", "attic"]), JSON.stringify(["cellar1", "cellar"])],
+        other: ["attic1"],
+      }),
+    );
+    const store = await loadStore();
+    const attic = {
+      id: "attic",
+      name: "Attic",
+      host: "192.0.2.91",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: "attic",
+      lastKnownUniqueId: "ATTIC1",
+      hasPassword: false,
+    };
+    store.addSavedDevice(attic);
+
+    store.removeSavedDevice("attic");
+
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({
+      selected: [JSON.stringify(["cellar1", "cellar"])],
+    });
+  });
+
   it("resets to a fresh default device when the last saved device is deleted", async () => {
     const store = await loadStore();
     const original = store.getSavedDevicesSnapshot();

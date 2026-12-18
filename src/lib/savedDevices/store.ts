@@ -19,7 +19,8 @@ import { sanitizeSavedDeviceNameInput } from "@/lib/savedDevices/deviceEditor";
 import { TELNET_DEFAULT_PORT as DEFAULT_TELNET_PORT } from "@/lib/telnet/telnetTypes";
 import type { DiagnosticsDeviceAttribution } from "@/lib/diagnostics/deviceAttribution";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { forgetMachineSwitchDeclined } from "@/lib/connection/machineSwitchDeclined";
+import { forgetMachineSwitchDeclined, forgetMachineSwitchDeclinedAbout } from "@/lib/connection/machineSwitchDeclined";
+import { machineIdentityKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { registerSavedDevicesForDeviceScope } from "@/lib/deviceInteraction/deviceScope";
 
 export type ProductFamilyCode = "C64U" | "U64" | "U64E" | "U64E2" | "U2";
@@ -951,6 +952,8 @@ export const selectSavedDevice = (deviceId: string) => {
 
 export const removeSavedDevice = (deviceId: string) => {
   forgetMachineSwitchDeclined(deviceId);
+  const removedIdentity = savedEntryMachineIdentity(getSavedDevicesSnapshot(), deviceId);
+  forgetMachineSwitchDeclinedAbout(machineIdentityKey(removedIdentity), removedIdentity.uniqueId ?? null);
   return updateSnapshot((envelope) => {
     const remaining = envelope.devices.filter((device) => device.id !== deviceId);
     const nextSummaries = { ...envelope.summaries };

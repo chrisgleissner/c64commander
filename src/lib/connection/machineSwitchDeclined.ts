@@ -49,6 +49,25 @@ export const forgetMachineSwitchDeclined = (fromDeviceId: string) => {
   writeDeclined(declined);
 };
 
+/**
+ * Called when a saved device is deleted: nobody can say any more that an answer about its machine, which an earlier
+ * version stored as the unique id alone, was not about another machine that later got the same unique id.
+ */
+export const forgetMachineSwitchDeclinedAbout = (machineKey: string | null, uniqueId: string | null) => {
+  const forgotten = new Set([machineKey, uniqueId?.trim().toLowerCase()].filter((key): key is string => Boolean(key)));
+  if (forgotten.size === 0) return;
+  const declined = readDeclined();
+  let changed = false;
+  for (const [fromDeviceId, keys] of Object.entries(declined)) {
+    const kept = keys.filter((key) => !forgotten.has(key));
+    if (kept.length === keys.length) continue;
+    changed = true;
+    if (kept.length > 0) declined[fromDeviceId] = kept;
+    else delete declined[fromDeviceId];
+  }
+  if (changed) writeDeclined(declined);
+};
+
 export const clearMachineSwitchDeclinedForTests = () => {
   try {
     localStorage.removeItem(DECLINED_STORAGE_KEY);
