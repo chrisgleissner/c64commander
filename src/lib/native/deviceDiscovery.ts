@@ -51,6 +51,8 @@ export type NativeDeviceDiscoveryResult = {
   /** Addresses the search probed before it ended; fewer than planned when the deadline or a cancel cut it short. */
   plannedHosts?: number;
   cancelled?: boolean;
+  /** A sweep ended before every address it planned had answered or timed out, or its time ran out in the queue. */
+  incomplete?: boolean;
 };
 
 /**

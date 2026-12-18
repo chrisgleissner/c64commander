@@ -6,8 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
-import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
+import { DeviceDiscovery } from "@/lib/native/deviceDiscovery";
 import { getPlatform } from "@/lib/native/platform";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { C64API } from "@/lib/c64api";
@@ -22,7 +21,6 @@ import { stripSavedDeviceHttpPort } from "@/lib/savedDevices/host";
 import {
   deviceInfoMachineIdentity,
   isSameMachine,
-  machineIdentityKey,
   savedEntryMachineIdentity,
 } from "@/lib/savedDevices/machineIdentity";
 import {
@@ -35,6 +33,17 @@ import {
   updateSavedDevice,
 } from "@/lib/savedDevices/store";
 import {
+  addDiscoveredCandidate,
+  candidateAddresses,
+  candidateKey,
+  findSavedDeviceId,
+  keepShownOrder,
+  normalizeCandidate,
+  normalizeToken,
+  rankDiscoveredCandidates,
+  unionOfCandidates,
+} from "@/lib/deviceDiscovery/candidates";
+import {
   type DeviceDiscoveryCandidate,
   type DeviceDiscoveryResult,
   type DeviceDiscoveryState,
@@ -42,6 +51,8 @@ import {
   type PersistedDiscoveredDevice,
   isAutomaticDiscoveryTrigger,
 } from "@/lib/deviceDiscovery/types";
+
+export { rankDiscoveredCandidates };
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 650;
@@ -72,15 +83,18 @@ let state: DeviceDiscoveryState = Object.freeze({
   elapsedMs: null,
   error: null,
   unsupported: false,
+  incomplete: false,
   acknowledged: false,
 });
+/** A search that asks only the saved addresses, the usual names and the ident broadcast is light; one that also asks every address is a sweep. */
+type ScanScope = "light" | "sweep";
+
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
-let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates>>> | null = null;
-let silentScanFound: DeviceDiscoveryCandidate[] = [];
-let silentScanListener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null = null;
+let activeDiscoveryScope: ScanScope = "light";
+let sweepAfterLightScan: { timeoutMs: number } | null = null;
+let silentScan: OwnedScan | null = null;
 let scanEpoch = 0;
 let visibleScanId: string | null = null;
-let silentScanId: string | null = null;
 let currentSequence: number | null = null;
 let dismissal: { sequence: number; candidateIds: ReadonlySet<string> } | null = null;
 let carriedDismissalIds: ReadonlySet<string> | null = null;
@@ -119,14 +133,15 @@ export const discardDeviceDiscovery = (): void => discardScans({ includeSilentSc
 const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): void => {
   scanEpoch += 1;
   activeDiscovery = null;
+  activeDiscoveryScope = "light";
+  sweepAfterLightScan = null;
   cancelNativeScan(visibleScanId);
   visibleScanId = null;
-  silentScanListener = null;
-  if (includeSilentScan) {
-    cancelNativeScan(silentScanId);
-    silentScanId = null;
-    activeSilentScan = null;
-    silentScanFound = [];
+  if (silentScan) silentScan.listener = null;
+  if (includeSilentScan && silentScan) {
+    silentScan.discarded = true;
+    cancelNativeScan(silentScan.scanId);
+    silentScan = null;
   }
   currentSequence = null;
   dismissal = null;
@@ -141,6 +156,7 @@ const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): vo
     elapsedMs: null,
     error: null,
     unsupported: false,
+    incomplete: false,
     acknowledged: false,
   });
 };
@@ -156,12 +172,12 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
+  activeDiscoveryScope = "light";
+  sweepAfterLightScan = null;
   currentSequence = null;
   dismissal = null;
   carriedDismissalIds = null;
-  activeSilentScan = null;
-  silentScanFound = [];
-  silentScanListener = null;
+  silentScan = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -172,6 +188,7 @@ export const resetDeviceDiscoveryStateForTests = () => {
     elapsedMs: null,
     error: null,
     unsupported: false,
+    incomplete: false,
     acknowledged: false,
   });
   emit();
@@ -201,114 +218,6 @@ const stillDismissed = (candidates: DeviceDiscoveryCandidate[]) =>
   state.acknowledged &&
   (carriedDismissalIds === null || candidates.every((candidate) => carriedDismissalIds?.has(candidate.id)));
 
-const normalizeToken = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
-
-// A user-set unique id can repeat across devices, so it identifies a candidate only together with the hostname.
-const candidateKey = (candidate: {
-  address: string;
-  hostname?: string | null;
-  product?: string | null;
-  uniqueId?: string | null;
-}) => {
-  if (machineIdentityKey(candidate)) {
-    return `id:${normalizeToken(candidate.uniqueId)}@${normalizeToken(candidate.hostname)}`;
-  }
-  const hostname = normalizeToken(candidate.hostname);
-  const product = normalizeToken(candidate.product);
-  if (hostname && product) return `host-product:${hostname}:${product}`;
-  return `address:${normalizeToken(candidate.address)}`;
-};
-
-const candidateAddresses = (candidate: { address: string; addresses?: string[] }) =>
-  Array.from(new Set([candidate.address, ...(candidate.addresses ?? [])].map((value) => value.trim()).filter(Boolean)));
-
-type SavedDeviceMatchInput = Pick<NativeDeviceDiscoveryCandidate, "address" | "addresses"> & {
-  host?: string | null;
-  hostname?: string | null;
-  uniqueId?: string | null;
-};
-
-const findSavedDeviceId = (candidate: SavedDeviceMatchInput) => {
-  const savedDevices = getSavedDevicesSnapshot();
-  const identityMatch = savedDevices.devices.find((device) =>
-    isSameMachine(savedEntryMachineIdentity(savedDevices, device.id), candidate),
-  );
-  if (identityMatch) return identityMatch.id;
-  // A known, different unique id rules a saved entry out, whatever its name or address says.
-  const candidateId = normalizeToken(candidate.uniqueId);
-  const unexcluded = savedDevices.devices.filter((device) => {
-    const savedId = normalizeToken(savedEntryMachineIdentity(savedDevices, device.id).uniqueId);
-    return !candidateId || !savedId || savedId === candidateId;
-  });
-  const hostname = normalizeToken(candidate.hostname);
-  if (hostname) {
-    const match = unexcluded.find(
-      (device) => normalizeToken(device.lastKnownHostname) === hostname || normalizeToken(device.host) === hostname,
-    );
-    if (match) return match.id;
-  }
-  const addresses = new Set(candidateAddresses(candidate).map(normalizeToken));
-  const host = normalizeToken(candidate.host);
-  const match = unexcluded.find(
-    (device) => addresses.has(normalizeToken(device.host)) || Boolean(host && normalizeToken(device.host) === host),
-  );
-  return match?.id ?? null;
-};
-
-const isUltimateProduct = (product: string | null | undefined) => {
-  const normalized = normalizeToken(product).replace(/[^a-z0-9]+/g, "");
-  return normalized.includes("ultimate") || normalized === "c64u";
-};
-
-const normalizeCandidate = (
-  candidate: NativeDeviceDiscoveryCandidate,
-  lastSeenAt: string,
-): DeviceDiscoveryCandidate | null => {
-  const requiresPassword = Boolean(candidate.requiresPassword);
-  const product =
-    candidate.product?.trim() ||
-    (requiresPassword ? thisAppConnectionSurfaceCopy().passwordProtectedProduct : undefined);
-  if (!product || !isUltimateProduct(product)) return null;
-  const address = candidate.address.trim();
-  if (!address) return null;
-  const key = candidateKey(candidate);
-  return {
-    id: key,
-    address,
-    host: candidate.host?.trim() || null,
-    httpPort: candidate.httpPort || DEFAULT_HTTP_PORT,
-    source: Array.from(new Set(candidate.source.length ? candidate.source : ["lan-scan"])),
-    product,
-    firmwareVersion: candidate.firmwareVersion?.trim() || null,
-    fpgaVersion: candidate.fpgaVersion?.trim() || null,
-    coreVersion: candidate.coreVersion?.trim() || null,
-    hostname: candidate.hostname?.trim() || null,
-    uniqueId: candidate.uniqueId?.trim() || null,
-    requiresPassword,
-    addresses: candidateAddresses({ address, addresses: candidate.addresses }),
-    alreadySavedDeviceId: findSavedDeviceId(candidate),
-    confidence: "verified",
-    lastSeenAt,
-  };
-};
-
-export const rankDiscoveredCandidates = (candidates: DeviceDiscoveryCandidate[]) => {
-  const savedDevices = getSavedDevicesSnapshot();
-  const selected = savedDevices.devices.find((device) => device.id === savedDevices.selectedDeviceId) ?? null;
-  return [...candidates].sort((left, right) => {
-    const score = (candidate: DeviceDiscoveryCandidate) => {
-      let value = 0;
-      if (selected && candidate.alreadySavedDeviceId === selected.id) value += 1000;
-      if (candidate.alreadySavedDeviceId) value += 500;
-      if (candidate.uniqueId) value += 100;
-      if (candidate.hostname) value += 50;
-      if (candidate.source.includes("hostname")) value += 20;
-      return value;
-    };
-    return score(right) - score(left) || left.address.localeCompare(right.address);
-  });
-};
-
 // HARD27-020: a saved device on a non-default HTTP port has to be probed on THAT port,
 // otherwise the rediscovery that exists to recover from an address change can never find
 // it. Each entry is a `host:port` pair (bare host when the port is 80), which the native
@@ -330,33 +239,6 @@ const buildKnownHosts = () => {
   }
   for (const host of PRODUCT_HOST_CANDIDATES) hosts.add(host);
   return Array.from(hosts);
-};
-
-const addDiscoveredCandidate = (
-  candidates: Map<string, DeviceDiscoveryCandidate>,
-  candidate: DeviceDiscoveryCandidate,
-) => {
-  const existing = candidates.get(candidate.id);
-  if (!existing) {
-    candidates.set(candidate.id, candidate);
-    return;
-  }
-  candidates.set(candidate.id, {
-    ...existing,
-    source: Array.from(new Set([...existing.source, ...candidate.source])),
-    addresses: Array.from(new Set([...candidateAddresses(existing), ...candidateAddresses(candidate)])),
-  });
-};
-
-/**
- * The final result lists the C64s that were already on screen in the order they appeared, then any others by
- * rank. A row under the user's focus therefore never moves when the search ends.
- */
-const keepShownOrder = (shown: DeviceDiscoveryCandidate[], final: DeviceDiscoveryCandidate[]) => {
-  const position = new Map(shown.map((candidate, index) => [candidate.id, index]));
-  return [...final].sort(
-    (left, right) => (position.get(left.id) ?? shown.length) - (position.get(right.id) ?? shown.length),
-  );
 };
 
 let scanSequence = 0;
@@ -452,50 +334,73 @@ const scanAndResolveCandidates = async (
       scannedHosts: result.scannedHosts ?? 0,
       elapsedMs: result.elapsedMs ?? 0,
       unsupported: Boolean(result.unsupported),
+      incomplete: Boolean(result.incomplete),
     },
   };
 };
 
 type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
 
-const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
-  silentScanFound = [];
-  silentScanListener = null;
-  const scanId = nextScanId();
-  silentScanId = scanId;
-  const scan = scanAndResolveCandidates({
-    ...options,
-    scanId,
-    onCandidates: (found) => {
-      silentScanFound = found;
-      silentScanListener?.(found);
-    },
-  });
-  activeSilentScan = scan;
-  const release = () => {
-    if (activeSilentScan === scan) {
-      activeSilentScan = null;
-      silentScanId = null;
-      silentScanListener = null;
-    }
+/**
+ * A scan that no caller started on screen. Its results are kept with it, so a scan that was discarded can neither
+ * publish a candidate into a later scan nor hand its result to a caller that still waits for it.
+ */
+type OwnedScan = {
+  scanId: string;
+  scope: ScanScope;
+  found: DeviceDiscoveryCandidate[];
+  listener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null;
+  discarded: boolean;
+  outcome: Promise<ScanOutcome>;
+};
+
+const scopeOf = (options: { includeLanScan?: boolean }): ScanScope => (options.includeLanScan ? "sweep" : "light");
+
+const discardedOutcome = (): ScanOutcome => ({
+  lastSeenAt: new Date().toISOString(),
+  resolved: { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false },
+});
+
+const startSilentScan = (options: DiscoveryScanOptions): OwnedScan => {
+  const scan: OwnedScan = {
+    scanId: nextScanId(),
+    scope: scopeOf(options),
+    found: [],
+    listener: null,
+    discarded: false,
+    outcome: Promise.resolve(discardedOutcome()),
   };
-  scan.then(release, release);
+  scan.outcome = scanAndResolveCandidates({
+    ...options,
+    scanId: scan.scanId,
+    onCandidates: (found) => {
+      if (scan.discarded) return;
+      scan.found = found;
+      scan.listener?.(found);
+    },
+  }).then((outcome) => (scan.discarded ? discardedOutcome() : outcome));
+  silentScan = scan;
+  const release = () => {
+    if (silentScan === scan) silentScan = null;
+  };
+  scan.outcome.then(release, release);
   return scan;
 };
 
 /** A visible search that takes over a silent scan shows what it has found so far and what it finds next. */
 const followSilentScan = (
-  scan: Promise<ScanOutcome>,
+  scan: OwnedScan,
   onCandidates: (candidates: DeviceDiscoveryCandidate[]) => void,
 ): Promise<ScanOutcome> => {
-  silentScanListener = onCandidates;
-  if (silentScanFound.length > 0) onCandidates(silentScanFound);
-  return scan;
+  scan.listener = onCandidates;
+  if (scan.found.length > 0) onCandidates(scan.found);
+  return scan.outcome;
 };
 
 const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<DeviceDiscoveryResult> => {
   try {
-    const { resolved } = await (activeSilentScan ?? startSilentScan(options));
+    const running = silentScan !== null && (scopeOf(options) === "light" || silentScan.scope === "sweep");
+    const { resolved } = await (running && silentScan ? silentScan.outcome : startSilentScan(options).outcome);
     addLog("info", "Silent device discovery completed", {
       trigger: options.trigger,
       candidates: resolved.candidates.length,
@@ -525,6 +430,28 @@ const joinRunningDiscovery = (options: DiscoveryScanOptions) => {
   }
 };
 
+/**
+ * A light search that is running cannot answer a request for a sweep, so the sweep follows it inside the same run:
+ * one request asks every address once, and the caller's result holds both. A sweep that is running, or already
+ * asked for, answers any request.
+ */
+const askForSweepAfterRunningLightSearch = (options: DiscoveryScanOptions) => {
+  activeDiscoveryScope = "sweep";
+  sweepAfterLightScan = { timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+  if (isAutomaticDiscoveryTrigger(state.trigger) && !isAutomaticDiscoveryTrigger(options.trigger)) {
+    setState({ trigger: options.trigger });
+  }
+};
+
+const mergeOutcomes = (first: ScanOutcome, second: ScanOutcome): ScanOutcome => ({
+  lastSeenAt: second.lastSeenAt,
+  resolved: {
+    ...second.resolved,
+    candidates: rankDiscoveredCandidates(unionOfCandidates(first.resolved.candidates, second.resolved.candidates)),
+    unsupported: first.resolved.unsupported || second.resolved.unsupported,
+  },
+});
+
 export async function startDeviceDiscovery(
   options: DiscoveryScanOptions & {
     /**
@@ -538,11 +465,14 @@ export async function startDeviceDiscovery(
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
     // A silent search joins a scan already running, so the network is never scanned twice at once.
-    return activeDiscovery ?? runSilentDiscovery(options);
+    return activeDiscovery && (scopeOf(options) === "light" || activeDiscoveryScope === "sweep")
+      ? activeDiscovery
+      : runSilentDiscovery(options);
   }
 
   if (activeDiscovery) {
-    joinRunningDiscovery(options);
+    if (scopeOf(options) === "sweep" && activeDiscoveryScope === "light") askForSweepAfterRunningLightSearch(options);
+    else joinRunningDiscovery(options);
     return activeDiscovery;
   }
 
@@ -562,6 +492,7 @@ export async function startDeviceDiscovery(
     elapsedMs: null,
     error: null,
     unsupported: false,
+    incomplete: false,
     // A new scan supersedes any previously-dismissed result: re-arm the picker
     // gate so a genuinely new discovery is offered again (HARD19-028). A later scan of the same sequence keeps
     // the dismissal.
@@ -569,26 +500,46 @@ export async function startDeviceDiscovery(
   });
 
   const epoch = scanEpoch;
+  activeDiscoveryScope = scopeOf(options);
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
-      // A visible search takes over a silent scan that is running instead of scanning the network again.
       const publishFound = (found: DeviceDiscoveryCandidate[]) => {
         if (epoch === scanEpoch && state.phase === "scanning") {
           setState({ candidates: found, acknowledged: stillDismissed(found) });
         }
       };
-      const { resolved, lastSeenAt } = await (activeSilentScan
-        ? followSilentScan(activeSilentScan, publishFound)
+      // A visible search takes over a silent scan that is running instead of scanning the network again. A light
+      // silent scan cannot answer a request for a sweep, so the sweep follows it.
+      const taken = silentScan;
+      const first: ScanOutcome = await (taken !== null
+        ? followSilentScan(taken, publishFound)
         : scanAndResolveCandidates({
             ...options,
             scanId: (visibleScanId = nextScanId()),
             onCandidates: publishFound,
           }));
+      const asked = epoch === scanEpoch ? sweepAfterLightScan : null;
+      sweepAfterLightScan = null;
+      const sweepOwed = taken !== null && scopeOf(options) === "sweep" && taken.scope === "light";
+      const sweepTimeoutMs = asked?.timeoutMs ?? (sweepOwed ? (options.timeoutMs ?? DEFAULT_TIMEOUT_MS) : null);
+      const { resolved, lastSeenAt } =
+        sweepTimeoutMs === null || epoch !== scanEpoch
+          ? first
+          : mergeOutcomes(
+              first,
+              await scanAndResolveCandidates({
+                ...options,
+                includeLanScan: true,
+                timeoutMs: sweepTimeoutMs,
+                scanId: (visibleScanId = nextScanId()),
+                onCandidates: (found) => publishFound(unionOfCandidates(first.resolved.candidates, found)),
+              }),
+            );
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,
         });
-        return resolved;
+        return discardedOutcome().resolved;
       }
       setState({
         phase: "complete",
@@ -598,12 +549,14 @@ export async function startDeviceDiscovery(
         scannedHosts: resolved.scannedHosts,
         elapsedMs: resolved.elapsedMs,
         unsupported: resolved.unsupported,
+        incomplete: Boolean(resolved.incomplete),
       });
       addLog("info", "Device discovery completed", {
         trigger: options.trigger,
         candidates: resolved.candidates.length,
         scannedHosts: resolved.scannedHosts,
         unsupported: resolved.unsupported,
+        incomplete: Boolean(resolved.incomplete),
       });
       return resolved;
     } catch (error) {
@@ -624,6 +577,8 @@ export async function startDeviceDiscovery(
     } finally {
       if (epoch === scanEpoch) {
         activeDiscovery = null;
+        activeDiscoveryScope = "light";
+        sweepAfterLightScan = null;
         visibleScanId = null;
       }
     }
@@ -703,10 +658,30 @@ export const resolveDiscoveredCandidateIdentity = async (
   candidate: DeviceDiscoveryCandidate,
   password?: string | null,
 ): Promise<DeviceDiscoveryCandidate> => {
+  const searchIncompleteWhenChosen = state.phase === "scanning" || state.phase === "error";
   const identified = await identifyWithPassword(candidate, password);
-  const searchIncomplete = state.phase === "scanning" || state.phase === "error";
-  if (identified === null && !searchIncomplete) return candidate;
-  return withSavedAddressThatAnswers(identified ?? candidate, password);
+  const current = withAddressesOfFinishedSearch(identified ?? candidate);
+  if (identified === null && !searchIncompleteWhenChosen) return current;
+  return withSavedAddressThatAnswers(current, password);
+};
+
+/** The search may have finished while the candidate was being identified, and its result knows more addresses. */
+const withAddressesOfFinishedSearch = (candidate: DeviceDiscoveryCandidate): DeviceDiscoveryCandidate => {
+  if (state.phase !== "complete") return candidate;
+  const own = new Set(candidateAddresses(candidate).map(normalizeToken));
+  const finished = state.candidates.find(
+    (other) =>
+      other.id === candidate.id || candidateAddresses(other).some((address) => own.has(normalizeToken(address))),
+  );
+  return finished
+    ? {
+        ...candidate,
+        addresses: candidateAddresses({
+          address: candidate.address,
+          addresses: [...candidateAddresses(candidate), ...candidateAddresses(finished)],
+        }),
+      }
+    : candidate;
 };
 
 const isIpAddressLiteral = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[");

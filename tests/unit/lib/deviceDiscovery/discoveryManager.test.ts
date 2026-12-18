@@ -466,7 +466,7 @@ describe("device discovery manager", () => {
     expect(discover).toHaveBeenCalledTimes(1);
 
     resolveDiscover?.({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false });
-    const expected = { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
+    const expected = { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false, incomplete: false };
     await expect(first).resolves.toEqual(expected);
     await expect(second).resolves.toEqual(expected);
     // Still only one native scan despite two callers.
@@ -504,7 +504,7 @@ describe("device discovery manager", () => {
     // returning a stale rejected promise.
     discover.mockResolvedValueOnce({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false });
     const result = await startDeviceDiscovery({ trigger: "settings" });
-    expect(result).toEqual({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false });
+    expect(result).toEqual({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false, incomplete: false });
     expect(discover).toHaveBeenCalledTimes(2);
   });
 

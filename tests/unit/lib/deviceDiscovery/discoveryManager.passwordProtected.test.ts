@@ -12,6 +12,7 @@ import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 // A password-protected Ultimate answers /v1/info only with the password; each host maps to its answer.
 const infoByHost = vi.hoisted(() => new Map<string, { product: string; hostname: string; unique_id: string }>());
 const requestedHosts = vi.hoisted(() => [] as Array<{ host: string; password: string | undefined }>);
+const answerGates = vi.hoisted(() => new Map<string, Promise<void>>());
 
 vi.mock("@/lib/c64api", () => ({
   C64API: class {
@@ -22,6 +23,7 @@ vi.mock("@/lib/c64api", () => ({
     ) {}
     async getInfo() {
       requestedHosts.push({ host: this.deviceHost, password: this.password });
+      await answerGates.get(this.deviceHost);
       const info = infoByHost.get(this.deviceHost);
       if (!info) throw new Error(`Host unreachable: ${this.deviceHost}`);
       return info;
@@ -67,6 +69,7 @@ describe("saving a password-protected device found at two addresses", () => {
     localStorage.clear();
     infoByHost.clear();
     requestedHosts.length = 0;
+    answerGates.clear();
     discover.mockReset();
     infoByHost.set(ETHERNET, DUAL);
     infoByHost.set(WIFI, DUAL);
@@ -178,6 +181,46 @@ describe("saving a password-protected device found at two addresses", () => {
       const identified = await resolveDiscoveredCandidateIdentity(openCandidate(WIFI, saved.deviceId), "");
 
       expect(identified.addresses).toEqual([WIFI]);
+    });
+
+    it("keeps the saved address that the search found for the same C64 while the candidate was being identified", async () => {
+      const { saved, resolveDiscoveredCandidateIdentity, persistDiscoveredDevice } = await saveOnEthernet();
+      infoByHost.delete(ETHERNET);
+      let finishSearch: (value: unknown) => void = () => undefined;
+      discover.mockImplementation(() => new Promise((resolve) => (finishSearch = resolve)));
+      const { startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+      const search = startDeviceDiscovery({ trigger: "settings" });
+      await vi.waitFor(() => expect(discover).toHaveBeenCalled());
+      let releaseWifi: () => void = () => undefined;
+      answerGates.set(WIFI, new Promise<void>((resolve) => (releaseWifi = resolve)));
+      const protectedOnWifi = {
+        ...protectedCandidate(WIFI),
+        hostname: DUAL.hostname,
+        alreadySavedDeviceId: saved.deviceId,
+      };
+
+      const identifying = resolveDiscoveredCandidateIdentity(protectedOnWifi, "pw");
+      await vi.waitFor(() => expect(requestedHosts.some((request) => request.host === WIFI)).toBe(true));
+      const nativeCandidate = (address: string) => ({
+        address,
+        httpPort: 80,
+        source: ["lan-scan"],
+        product: DUAL.product,
+        hostname: DUAL.hostname,
+        uniqueId: DUAL.unique_id,
+      });
+      finishSearch({
+        candidates: [nativeCandidate(WIFI), nativeCandidate(ETHERNET)],
+        scannedHosts: 2,
+        elapsedMs: 1,
+        unsupported: false,
+      });
+      await search;
+      releaseWifi();
+      const identified = await identifying;
+
+      expect(identified.addresses).toEqual(expect.arrayContaining([WIFI, ETHERNET]));
+      expect(persistDiscoveredDevice(identified, { passwordPresent: true }).host).toBe(ETHERNET);
     });
 
     it("asks nothing once the search has finished with the candidate's own addresses", async () => {
