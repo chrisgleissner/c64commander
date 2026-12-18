@@ -237,6 +237,66 @@ describe("search overlay ownership", () => {
     requestSearchClose();
   });
 
+  it("sends the keypad's clear key to the field as a key, so a T9 field clears, and stops the original", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    const seen: string[] = [];
+    field.addEventListener("keydown", (forwarded) => {
+      seen.push(`${forwarded.key}:${forwarded.code}`);
+      forwarded.preventDefault();
+    });
+    page.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "SoftRight",
+      code: "SoftRight",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, "target", { value: page });
+
+    claimKeyForSearchOverlay(event, false, "softRight");
+
+    expect(seen).toEqual(["SoftRight:SoftRight"]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  describe("while a dialog stands above the overlay", () => {
+    const openOverlayBelowAQuestion = () => {
+      const { overlay, field } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const confirm = mountDialog("210");
+      return { field, confirm };
+    };
+
+    it.each([
+      ["the page behind both", () => document.body],
+      ["the search field", () => openOverlayBelowAQuestion().field],
+    ])("keeps Back from closing the search when the key is aimed at %s", (_name, pickTarget) => {
+      const target = pickTarget();
+      if (target === document.body) openOverlayBelowAQuestion();
+      const closed = vi.fn();
+      const unsubscribe = subscribeSearchClose(closed);
+      const event = keyDownOn(target, "Escape");
+
+      expect(claimKeyForSearchOverlay(event, true)).toBe(false);
+
+      expect(closed).not.toHaveBeenCalled();
+      expect(isOutsideSearchOverlay(target)).toBe(false);
+      unsubscribe();
+    });
+
+    it("takes the keys of the page again once the dialog is gone", () => {
+      const page = mountPageButton();
+      const { confirm } = openOverlayBelowAQuestion();
+      expect(isOutsideSearchOverlay(page)).toBe(false);
+
+      confirm.parentElement?.remove();
+
+      expect(isOutsideSearchOverlay(page)).toBe(true);
+    });
+  });
+
   it("leaves a key alone that is aimed at the overlay or when no overlay is open", () => {
     const page = mountPageButton();
     expect(claimKeyForSearchOverlay(keyDownOn(page, "ArrowDown"), false)).toBe(false);

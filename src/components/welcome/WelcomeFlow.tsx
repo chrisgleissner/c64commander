@@ -135,7 +135,7 @@ export default function WelcomeFlow() {
   const checkHostSave = useCheckedHostSave();
   const choosingDevice = shown === "connect" && !sidPlayerGate && devices.length > 0;
   const configuredHost = getConfiguredHost();
-  useWelcomeConnectWatch(shown === "connect" && !sidPlayerGate && !choosingDevice, configuredHost);
+  useWelcomeConnectWatch(shown === "connect" && !sidPlayerGate, configuredHost, choosingDevice);
   useScreenWakeLock(shown === "connect" && !sidPlayerGate, CONNECT_STEP_SCREEN_AWAKE_MAX_MS);
 
   const goToConnect = useCallback(() => {

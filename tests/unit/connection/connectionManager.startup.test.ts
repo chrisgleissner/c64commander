@@ -26,6 +26,7 @@ const persistDiscoveredDevice = vi.fn((candidate: { address: string; httpPort: n
 vi.mock("../../../src/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery,
   persistDiscoveredDevice,
+  discardDeviceDiscovery: vi.fn(),
 }));
 
 vi.mock("../../../src/lib/config/appSettings", () => ({
@@ -567,6 +568,31 @@ describe("connectionManager startup coverage", () => {
 
     await vi.advanceTimersByTimeAsync(200);
     expect(getConnectionSnapshot().state).toBe("DEMO_ACTIVE");
+  });
+
+  it("does not enter Demo Mode over a device the user chose while the fallback reason was being resolved", async () => {
+    const { discoverConnection, getConnectionSnapshot, initializeConnectionManager, verifyCurrentConnectionTarget } =
+      await import("../../../src/lib/connection/connectionManager");
+
+    localStorage.setItem("c64u_device_host", "127.0.0.1:9999");
+    enableDemoFallback();
+    let userChoosesAnotherDevice: (() => void) | null = () =>
+      void verifyCurrentConnectionTarget({ deviceHost: "192.0.2.9" });
+    vi.mocked(loadAutomaticDemoModeEnabled).mockImplementation(() => {
+      const choose = userChoosesAnotherDevice;
+      userChoosesAnotherDevice = null;
+      if (!choose) return false;
+      choose();
+      return true;
+    });
+
+    await initializeConnectionManager();
+    void discoverConnection("startup");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(userChoosesAnotherDevice).toBeNull();
+    expect(startMockServer).not.toHaveBeenCalled();
+    expect(getConnectionSnapshot().state).not.toBe("DEMO_ACTIVE");
   });
 
   it("stops waiting one probe timeout after the window for an in-flight probe whose own deadline is longer", async () => {

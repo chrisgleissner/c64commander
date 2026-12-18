@@ -11,19 +11,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const probeMock = vi.fn();
 const discoverConnectionMock = vi.fn(async () => undefined);
-const connectionStateMock = vi.hoisted(() => ({ state: "OFFLINE_NO_DEMO" }));
+const connectionStateMock = vi.hoisted(() => ({
+  state: "OFFLINE_NO_DEMO",
+  listeners: new Set<() => void>(),
+}));
+const discardMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/connection/connectionManager", () => ({
   probeDeviceReachability: (...args: unknown[]) => probeMock(...args),
   discoverConnection: (...args: unknown[]) => discoverConnectionMock(...(args as [])),
   getConnectionSnapshot: () => ({ state: connectionStateMock.state }),
+  subscribeConnection: (listener: () => void) => {
+    connectionStateMock.listeners.add(listener);
+    return () => connectionStateMock.listeners.delete(listener);
+  },
 }));
+const setConnectionState = (state: string) => {
+  connectionStateMock.state = state;
+  connectionStateMock.listeners.forEach((listener) => listener());
+};
 const discoveryMock = vi.hoisted(() => vi.fn(async () => ({ candidates: [] as unknown[] })));
 const relocateMock = vi.hoisted(() => vi.fn(async (find: () => Promise<unknown[]>) => (await find()).length > 0));
 const discoveryStateMock = vi.hoisted(() => ({ phase: "complete", candidates: [] as unknown[] }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: discoveryMock,
   getDeviceDiscoveryState: () => discoveryStateMock,
+  discardUserStartedDeviceDiscovery: discardMock,
 }));
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({ relocateSelectedDevice: relocateMock }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
@@ -33,6 +46,7 @@ const addLogMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
 import {
+  FIRST_SETUP_RESTART_DELAYS_MS,
   FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
   WELCOME_WATCH_FOREGROUND_BUDGET_MS,
   useFirstSetupWatch,
@@ -47,6 +61,11 @@ import {
   SETUP_WATCH_PROBE_INTERVAL_MS,
 } from "@/lib/connection/setupWatch";
 
+/** Advances in separate acts, so the state change a timer causes is rendered before the next timer is due. */
+const advanceInSteps = async (totalMs: number, stepMs = 5_000) => {
+  for (let elapsed = 0; elapsed < totalMs; elapsed += stepMs) await act(() => vi.advanceTimersByTimeAsync(stepMs));
+};
+
 describe("useSetupWatch", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,6 +76,8 @@ describe("useSetupWatch", () => {
     relocateMock.mockReset();
     relocateMock.mockImplementation(async (find: () => Promise<unknown[]>) => (await find()).length > 0);
     addLogMock.mockClear();
+    discardMock.mockClear();
+    connectionStateMock.listeners.clear();
     discoveryStateMock.phase = "complete";
     discoveryStateMock.candidates = [];
     connectionStateMock.state = "OFFLINE_NO_DEMO";
@@ -291,6 +312,25 @@ describe("useSetupWatch", () => {
       expect(discoveryMock).not.toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
     });
 
+    it("drops the results its unfinished search would still publish once the step closes or its time limit ends", async () => {
+      const { rerender } = renderHook(({ open }) => useWelcomeConnectWatch(open, "c64u"), {
+        initialProps: { open: true },
+      });
+      expect(discardMock).not.toHaveBeenCalled();
+
+      rerender({ open: false });
+
+      expect(discardMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the results its search published when it only starts over", async () => {
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_MAX_MS + 60_000));
+
+      expect(discardMock).not.toHaveBeenCalled();
+    });
+
     it("starts watching again when its time limit is reached while the step is still open", async () => {
       const { result } = renderHook(() => useWelcomeConnectWatch(true, "c64u"));
 
@@ -383,9 +423,67 @@ describe("useSetupWatch", () => {
 
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
       expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
-      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+      await advanceInSteps(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 2);
 
       expect(discoverConnectionMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("decides about watching again from what the search it started leaves, not from the result before it", async () => {
+      discoveryMock.mockResolvedValue(found);
+      discoveryStateMock.candidates = [];
+      discoverConnectionMock.mockImplementationOnce(async () => {
+        setConnectionState("DISCOVERING");
+        setTimeout(() => {
+          discoveryStateMock.candidates = found.candidates;
+          setConnectionState("OFFLINE_NO_DEMO");
+        }, 20_000);
+      });
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 4));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("watches again when the search it started ends with no C64, although the result before it listed one", async () => {
+      discoveryMock.mockResolvedValue(found);
+      discoveryStateMock.candidates = found.candidates;
+      discoverConnectionMock.mockImplementationOnce(async () => {
+        setConnectionState("DISCOVERING");
+        setTimeout(() => {
+          discoveryStateMock.candidates = [];
+          setConnectionState("OFFLINE_NO_DEMO");
+        }, 20_000);
+      });
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await advanceInSteps(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 4);
+
+      expect(discoverConnectionMock.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it("waits longer before each further look when the C64 answers but the connection leads nowhere", async () => {
+      probeMock.mockResolvedValue({
+        ok: true,
+        deviceInfo: { product: "C64 Ultimate" },
+        error: null,
+        restOutcome: "ok",
+      });
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+      const [first, second] = FIRST_SETUP_RESTART_DELAYS_MS;
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(first - 1));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS + 50));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(second - 1));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS + 50));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(3);
     });
 
     it("does not watch again when the search that follows a find connected", async () => {

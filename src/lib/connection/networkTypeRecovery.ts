@@ -57,12 +57,17 @@ const DEFERRED_UNTIL_REOPENED: CheckOutcome = { kind: "deferred", notBeforeMs: 0
 const searchStarted = (transitionBefore: number | undefined) =>
   getConnectionSnapshot().lastTransitionAtMs !== transitionBefore;
 
-const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
+const checkConnection = async (
+  settled: NetworkTypeSettled,
+  mayRun: () => boolean,
+  isSuperseded: () => boolean,
+): Promise<CheckOutcome> => {
   if (isNetworkKnownOffline()) return DONE;
   if (!mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return DEFERRED_UNTIL_REOPENED;
   if (getConnectionSnapshot().state === "REAL_CONNECTED") {
     await revalidateConnectionOnResume();
-    if (getConnectionSnapshot().state === "REAL_CONNECTED") return DONE;
+    if (getConnectionSnapshot().state === "REAL_CONNECTED" || isSuperseded() || isNetworkKnownOffline()) return DONE;
+    if (!mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return DEFERRED_UNTIL_REOPENED;
   }
   const { state } = getConnectionSnapshot();
   if (!settled.atHomeNetwork) return DONE;
@@ -106,6 +111,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
   let lastSearchStartedAtMs = 0;
   let running = false;
   let again = false;
+  let switchGeneration = 0;
 
   const run = async () => {
     quietTimer = null;
@@ -119,6 +125,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
     }
     running = true;
     const { settled, replay, recordedAtMs } = pending;
+    const generation = switchGeneration;
     try {
       if (replay && lastSearchStartedAtMs >= recordedAtMs) {
         addLog("info", "A network type change was dropped; a search started after it", { to: settled.to });
@@ -126,7 +133,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
       }
       addLog("info", "Network type changed; checking the connection", { to: settled.to, replay });
       if (!replay) settledListeners.forEach((listener) => listener(settled));
-      const outcome = await checkConnection(settled, options.mayRun);
+      const outcome = await checkConnection(settled, options.mayRun, () => generation !== switchGeneration);
       if (outcome.kind === "deferred") {
         deferred = { settled, atMs: recordedAtMs, notBeforeMs: outcome.notBeforeMs };
         if (gapTimer) clearTimeout(gapTimer);
@@ -171,6 +178,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
 
   const unsubscribe = subscribeNetworkTransport((change) => {
     if (!isNetworkTypeSwitch(change)) return;
+    switchGeneration += 1;
     deferred = null;
     latest = {
       settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) },

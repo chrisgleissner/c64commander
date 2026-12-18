@@ -1818,7 +1818,11 @@ write path.
 ### 5.2.3 Switch to another C64 (`machine-switch-offer-dialog`)
 
 Opens by itself when the selected C64 does not answer at startup, on resume or after a
-manual check, and another saved C64 does answer with a different unique id. It does not
+manual check, and another saved C64 does answer with a different unique id, or with the same
+unique id and a different hostname. A machine is named by unique id and hostname together, so
+Stay and closing the question for one machine do not hide another machine that shares its
+unique id. When the search also finds a C64 that is not saved, the question is not asked and
+the search result picker lists every C64 found. It does not
 open while the welcome is on screen, in SID Player, while a search runs, or while
 playback or Live View is running, because switching stops both; it opens when they
 stop. It closes without a choice when the selected C64 connects or the selection

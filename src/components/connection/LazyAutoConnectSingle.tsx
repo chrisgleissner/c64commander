@@ -10,12 +10,8 @@ import { Suspense, lazy, useSyncExternalStore } from "react";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
-import {
-  getAutoConnect,
-  isAutoConnectPending,
-  isAutomaticResultFresh,
-  subscribeAutoConnect,
-} from "@/lib/connection/autoConnectSingle";
+import { isAutoConnectPendingFor } from "@/lib/connection/autoConnectEligibility";
+import { getAutoConnect, subscribeAutoConnect } from "@/lib/connection/autoConnectSingle";
 
 const Controller = lazy(async () => ({
   default: (await import("@/components/connection/AutoConnectSingle")).AutoConnectSingle,
@@ -28,11 +24,7 @@ export const LazyAutoConnectSingle = () => {
   const welcomeActive = useWelcomeActive();
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const pending =
-    !welcomeActive &&
-    discovery.phase === "complete" &&
-    !discovery.acknowledged &&
-    isAutomaticResultFresh(discovery) &&
-    isAutoConnectPending(discovery.candidates, connection.state, discovery.phase);
+    !welcomeActive && discovery.phase === "complete" && isAutoConnectPendingFor(discovery, connection.state);
   if (!pending && auto.phase === "idle") return null;
   return (
     <Suspense fallback={null}>

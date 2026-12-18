@@ -185,15 +185,7 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   private fun registerNetworkCallback() {
     val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-    val callback =
-      object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = scheduleNetworkStatusCheck()
-
-        override fun onLost(network: Network) = scheduleNetworkStatusCheck()
-
-        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
-          scheduleNetworkStatusCheck()
-      }
+    val callback = networkChangeCallback()
     try {
       manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
       networkCallback = callback
@@ -207,6 +199,19 @@ class DeviceDiscoveryPlugin : Plugin() {
       )
     }
   }
+
+  internal fun networkChangeCallback(): ConnectivityManager.NetworkCallback =
+    object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) = scheduleNetworkStatusCheck()
+
+      override fun onLost(network: Network) = scheduleNetworkStatusCheck()
+
+      override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+        scheduleNetworkStatusCheck()
+
+      override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+        scheduleNetworkStatusCheck()
+    }
 
   internal fun scheduleNetworkStatusCheck() {
     mainHandler.removeCallbacks(networkStatusCheck)
@@ -287,19 +292,19 @@ class DeviceDiscoveryPlugin : Plugin() {
       cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
     )
 
-  // A VPN reports its own transport, and Android offers no way to read which network it runs on. The phone's
-  // other networks that are validated for internet use are the candidates, Wi-Fi and Ethernet ahead of mobile
-  // data, as the system ranks them when it chooses the default network.
+  // Android normally copies the transports of a VPN's underlying networks into its own capabilities, so this is
+  // reached only for a VPN that reports none. The public API does not say which network such a VPN runs on, so
+  // the answer is the transport of the phone's validated networks when they all share one, and unknown otherwise.
   @Suppress("DEPRECATION")
   private fun readUnderlyingTransportFlags(manager: ConnectivityManager): NetworkTransportFlags? =
-    manager.allNetworks
-      .mapNotNull { manager.getNetworkCapabilities(it) }
-      .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
-      .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
-      .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
-      .map(::transportFlagsOf)
-      .filter { it.hasPhysicalTransport() }
-      .minByOrNull { if (it.ethernet) 0 else if (it.wifi) 1 else 2 }
+    soleTransportOf(
+      manager.allNetworks
+        .mapNotNull { manager.getNetworkCapabilities(it) }
+        .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+        .map(::transportFlagsOf),
+    )
 
   internal data class NetworkInterfaceSnapshot(
     val isUp: Boolean,
@@ -886,6 +891,14 @@ class DeviceDiscoveryPlugin : Plugin() {
      * The network the phone is on, so a change from mobile data to Wi-Fi under an always-on VPN is still a change.
      * A VPN is named only when no network beneath it is known; null flags mean there is no active network.
      */
+    /** The one physical transport that all candidate networks share; null when none qualifies or they differ. */
+    internal fun soleTransportOf(candidates: List<NetworkTransportFlags>): NetworkTransportFlags? =
+      candidates
+        .filter { it.hasPhysicalTransport() }
+        .map { it.copy(vpn = false) }
+        .distinct()
+        .singleOrNull()
+
     internal fun networkTransportOf(
       flags: NetworkTransportFlags?,
       underlying: NetworkTransportFlags? = null,

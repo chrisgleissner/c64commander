@@ -29,12 +29,15 @@ const writeDeclined = (declined: DeclinedByDevice) => {
   }
 };
 
-export const isMachineSwitchDeclined = (fromDeviceId: string, uniqueId: string) =>
-  readDeclined()[fromDeviceId]?.includes(uniqueId) ?? false;
+/** `legacyUniqueId` is the unique id alone, which is how earlier versions stored a decline. */
+export const isMachineSwitchDeclined = (fromDeviceId: string, machineKey: string, legacyUniqueId: string | null) => {
+  const stored = readDeclined()[fromDeviceId] ?? [];
+  return stored.includes(machineKey) || (legacyUniqueId !== null && stored.includes(legacyUniqueId));
+};
 
-export const rememberMachineSwitchDeclined = (fromDeviceId: string, uniqueId: string) => {
+export const rememberMachineSwitchDeclined = (fromDeviceId: string, machineKey: string) => {
   const declined = readDeclined();
-  declined[fromDeviceId] = [...new Set([...(declined[fromDeviceId] ?? []), uniqueId])];
+  declined[fromDeviceId] = [...new Set([...(declined[fromDeviceId] ?? []), machineKey])];
   writeDeclined(declined);
 };
 

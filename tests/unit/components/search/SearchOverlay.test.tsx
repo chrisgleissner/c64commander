@@ -228,6 +228,47 @@ describe("SearchOverlay", () => {
       }
     });
 
+    it("does not take focus from a control the user focused before the first frame", async () => {
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+      const focusField = vi.spyOn(HTMLInputElement.prototype, "focus");
+      try {
+        renderOverlay();
+        await open();
+        screen.getByTestId("search-close").focus();
+
+        while (frames.length > 0) frames.shift()?.(0);
+
+        expect(focusField).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(screen.getByTestId("search-close"));
+      } finally {
+        focusField.mockRestore();
+        raf.mockRestore();
+      }
+    });
+
+    it("does not take focus from a dialog that opened above it before the first frame", async () => {
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+      const focusField = vi.spyOn(HTMLInputElement.prototype, "focus");
+      try {
+        renderOverlay();
+        await open();
+        const question = document.createElement("div");
+        question.setAttribute("role", "alertdialog");
+        question.style.cssText = "position: fixed; z-index: 210";
+        document.body.appendChild(question);
+
+        while (frames.length > 0) frames.shift()?.(0);
+
+        expect(focusField).not.toHaveBeenCalled();
+        question.remove();
+      } finally {
+        focusField.mockRestore();
+        raf.mockRestore();
+      }
+    });
+
     it("advances aria-activedescendant on Down and returns it on Up", async () => {
       renderOverlay();
       await open();

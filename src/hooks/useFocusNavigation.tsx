@@ -440,7 +440,7 @@ export const FocusNavigationProvider = ({
         event.stopPropagation();
         return;
       }
-      if (claimKeyForSearchOverlay(event, isBack)) return;
+      if (claimKeyForSearchOverlay(event, isBack, normalized.action)) return;
       // The left soft key is the keypad's Back. With an overlay open, Back is the Escape the overlay
       // closes on and the handler below stands aside, so the key sends that Escape, as device Back
       // does. Once per press: a held key must not close a select, then its dialog, then walk on.

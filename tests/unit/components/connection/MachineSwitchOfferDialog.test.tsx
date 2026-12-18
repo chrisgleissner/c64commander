@@ -65,7 +65,7 @@ import {
 
 const offerAttic = () =>
   act(() => {
-    offerMachineSwitch({ deviceId: "attic", fromDeviceId: "desk", uniqueId: "attic1" });
+    offerMachineSwitch({ deviceId: "attic", fromDeviceId: "desk", machineKey: "attic1" });
   });
 
 describe("MachineSwitchOfferDialog", () => {

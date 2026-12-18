@@ -224,55 +224,34 @@ describe("device discovery manager", () => {
     acknowledgeDeviceDiscoveryResults();
     expect(getDeviceDiscoveryState().acknowledged).toBe(true);
 
-    // A fresh scan that lists a C64 not dismissed before re-arms the picker gate.
-    discover.mockResolvedValue({
-      candidates: [
-        {
-          address: "192.0.2.14",
-          httpPort: 80,
-          source: ["lan-scan"],
-          product: "Ultimate 64 Elite",
-          hostname: "u64-other",
-          uniqueId: "AAAAAA",
-        },
-      ],
-      scannedHosts: 254,
-      elapsedMs: 120,
-      unsupported: false,
-    });
+    // A fresh scan supersedes the dismissed result and re-arms the picker gate.
     await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
     expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
   });
 
-  it("does not offer a C64 again that was dismissed earlier in the run, although a later one was dismissed after it", async () => {
-    const found = (uniqueId: string, address: string) => ({
-      address,
-      httpPort: 80,
-      source: ["lan-scan"],
-      product: "Ultimate 64 Elite",
-      hostname: `u64-${uniqueId}`,
-      uniqueId,
+  it("shows a completed result again when it is reopened, and only a completed one", async () => {
+    discover.mockResolvedValue({
+      candidates: [{ address: "192.0.2.13", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64 Elite" }],
+      scannedHosts: 254,
+      elapsedMs: 120,
+      unsupported: false,
     });
-    const scan = (...candidates: ReturnType<typeof found>[]) =>
-      discover.mockResolvedValue({ candidates, scannedHosts: 254, elapsedMs: 1, unsupported: false });
-    const { getDeviceDiscoveryState, startDeviceDiscovery, acknowledgeDeviceDiscoveryResults } =
-      await import("@/lib/deviceDiscovery/discoveryManager");
+    const {
+      getDeviceDiscoveryState,
+      startDeviceDiscovery,
+      acknowledgeDeviceDiscoveryResults,
+      reopenDeviceDiscoveryResults,
+    } = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    scan(found("AAAAAA", "192.0.2.14"));
+    reopenDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().phase).toBe("idle");
     await startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
     acknowledgeDeviceDiscoveryResults();
-    scan(found("BBBBBB", "192.0.2.15"));
-    await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
-    expect(getDeviceDiscoveryState().acknowledged).toBe(false);
-    acknowledgeDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().acknowledged).toBe(true);
 
-    scan(found("AAAAAA", "192.0.2.14"));
-    await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
-    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: true });
+    reopenDeviceDiscoveryResults();
 
-    scan(found("AAAAAA", "192.0.2.14"), found("CCCCCC", "192.0.2.16"));
-    await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
-    expect(getDeviceDiscoveryState().acknowledged).toBe(false);
+    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
   });
 
   it("does not acknowledge when no completed discovery result is present (HARD19-028)", async () => {

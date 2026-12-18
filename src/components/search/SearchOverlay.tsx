@@ -35,6 +35,7 @@ import { openConnectionHelpForOfflineControl } from "@/lib/connection/offlineCon
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { isSearchEntryShown } from "@/lib/appMode/searchVisibility";
 import { navigateToSearchTarget } from "@/lib/search/navigate";
+import { hasModalAboveSearchOverlay } from "@/lib/input/searchOverlayOwnership";
 import { markSearchKeystroke, markSearchResultsPainted } from "@/lib/search/latencyProbe";
 import { SEARCH_OVERLAY_TESTID, subscribeSearchClose, type SearchOpenRequest } from "@/lib/search/overlayState";
 import { GROUP_WEIGHTS, compareWithinGroup, type ScoredEntry } from "@/lib/search/score";
@@ -259,13 +260,17 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
     // takes back in the same frame is tried again for a few frames instead of being given up on.
     let frame = 0;
     let remaining = FOCUS_ATTEMPT_FRAMES;
-    const focusField = () => {
-      inputRef.current?.focus();
+    const focusKeptElsewhere = () => {
       const field = inputRef.current;
       const overlay = field?.closest('[role="dialog"]') ?? null;
       const active = document.activeElement;
-      const userMovedFocusWithinOverlay = active !== field && active !== overlay && overlay?.contains(active);
-      if (active !== field && !userMovedFocusWithinOverlay && remaining-- > 0)
+      const inOverlay = active !== field && active !== overlay && overlay?.contains(active);
+      return Boolean(inOverlay) || (hasModalAboveSearchOverlay() && active !== field);
+    };
+    const focusField = () => {
+      if (focusKeptElsewhere()) return;
+      inputRef.current?.focus();
+      if (document.activeElement !== inputRef.current && !focusKeptElsewhere() && remaining-- > 0)
         frame = requestAnimationFrame(focusField);
     };
     frame = requestAnimationFrame(focusField);

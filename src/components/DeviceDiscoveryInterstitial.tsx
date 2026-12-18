@@ -116,7 +116,7 @@ export function DeviceDiscoveryInterstitial() {
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
-  const autoConnectPending = useAutoConnectPending(candidates, deviceDiscovery.phase);
+  const autoConnectPending = useAutoConnectPending(deviceDiscovery);
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
