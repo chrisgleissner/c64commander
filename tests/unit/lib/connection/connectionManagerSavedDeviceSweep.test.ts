@@ -145,8 +145,10 @@ vi.mock("@/lib/connection/relocateSavedDevice", () => ({
 
 const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
 const reopenDeviceDiscoveryResultsMock = vi.fn();
+const discardDeviceDiscoveryMock = vi.fn();
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
+  discardDeviceDiscovery: () => discardDeviceDiscoveryMock(),
   acknowledgeDeviceDiscoveryResults: () => acknowledgeDeviceDiscoveryResultsMock(),
   reopenDeviceDiscoveryResults: () => reopenDeviceDiscoveryResultsMock(),
 }));
@@ -938,6 +940,61 @@ describe("a user choice made while a discovery is still running", () => {
 
     expect(selectSavedDeviceMock).not.toHaveBeenCalled();
     expect(applyC64APIRuntimeConfigMock).toHaveBeenLastCalledWith("http://192.0.2.70", undefined, "192.0.2.70");
+  });
+
+  it("neither completes the verification nor restarts the mirror when the user chose another device while the sweep verified", async () => {
+    prepareForDeviceRetargetMock.mockResolvedValueOnce({ videoWasLive: true, audioWasLive: true });
+    getInfoMock.mockResolvedValueOnce(HEALTHY);
+    const sweepVerification = deferred<typeof HEALTHY>();
+    getInfoMock.mockReturnValueOnce(sweepVerification.promise);
+    getSavedDevicesSnapshotMock.mockReturnValue(
+      snapshotWith([
+        { id: "selected", host: "u64", httpPort: 80, hasPassword: false },
+        { id: "other", host: "192.0.2.60", httpPort: 80, hasPassword: false },
+      ]),
+    );
+
+    const discovery = discoverConnection("startup");
+    await vi.waitFor(() => expect(selectSavedDeviceMock).toHaveBeenCalledWith("other"));
+    getInfoMock.mockResolvedValueOnce(HEALTHY);
+    await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+    sweepVerification.resolve(HEALTHY);
+    await discovery;
+    await flushAsync();
+
+    expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
+    expect(restartAvMirrorAfterDeviceRetargetMock).not.toHaveBeenCalled();
+  });
+
+  it("ends the search a run started when the user connects to another device while it scans", async () => {
+    getInfoMock.mockResolvedValue(UNHEALTHY);
+    const lanScan = deferred<{ candidates: never[]; scannedHosts: number; elapsedMs: number; unsupported: boolean }>();
+    startDeviceDiscoveryMock.mockReturnValueOnce(lanScan.promise);
+
+    const discovery = discoverConnection("manual");
+    await vi.waitFor(() => expect(startDeviceDiscoveryMock).toHaveBeenCalled());
+    expect(discardDeviceDiscoveryMock).not.toHaveBeenCalled();
+    getInfoMock.mockResolvedValue(HEALTHY);
+    await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+
+    expect(discardDeviceDiscoveryMock).toHaveBeenCalledTimes(1);
+    lanScan.resolve({ candidates: [], scannedHosts: 12, elapsedMs: 8000, unsupported: false });
+    await discovery;
+  });
+
+  it("keeps the results of a search that finished, even though the run then goes offline", async () => {
+    getInfoMock.mockResolvedValue(UNHEALTHY);
+    startDeviceDiscoveryMock.mockResolvedValueOnce({
+      candidates: [{ address: "192.0.2.90", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64" }],
+      scannedHosts: 12,
+      elapsedMs: 8000,
+      unsupported: false,
+    });
+
+    await discoverConnection("manual");
+
+    expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    expect(discardDeviceDiscoveryMock).not.toHaveBeenCalled();
   });
 
   it("does not enter Demo Mode over a device the user switched to while the simulated device was starting", async () => {

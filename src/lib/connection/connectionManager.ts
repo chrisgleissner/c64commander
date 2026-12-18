@@ -95,6 +95,12 @@ import {
 } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
 import {
+  awaitSearchOwnedByRun,
+  beginNewDiscoveryRun,
+  joinCurrentDiscoveryRun,
+  supersedeDiscoveryRuns,
+} from "@/lib/connection/discoveryRun";
+import {
   isDeviceConfirmedOffline,
   readNativeNetworkStatus,
   shouldStartDemoModeForOfflineDevice,
@@ -167,6 +173,13 @@ const applyDemoFallback = async (trigger: DiscoveryTrigger, reason: DemoFallback
   await transitionToDemoActive(trigger, {
     interstitialReason: reason === "no-network" ? "no-network" : "discovery-failed",
   });
+};
+
+/** Resolves the reason first and checks the run afterwards, so a choice made while it resolved is not overwritten. */
+const applyDemoFallbackWhileCurrent = async (trigger: DiscoveryTrigger, isCurrentRun: () => boolean) => {
+  const reason = await resolveDemoFallbackReason();
+  if (!isCurrentRun()) return;
+  await applyDemoFallback(trigger, reason);
 };
 
 const shouldAutoStartOfflineDemoMode = async () =>
@@ -258,10 +271,13 @@ export async function probeInfoOnce(
   return probeInfoWithConnectionConfig(await loadPersistedConnectionConfig(), options);
 }
 
+/** The answer of a verification; `superseded` is set when something else claimed the connection while it ran. */
+export type TargetVerification = ProbeInfoResult & { superseded?: true };
+
 export async function verifyCurrentConnectionTarget(options?: {
   deviceHost?: string;
   password?: string | null;
-}): Promise<ProbeInfoResult> {
+}): Promise<TargetVerification> {
   clearPinnedDemoMode();
   const discoveryRun = beginDiscoveryRun("switch");
   cancelActiveDiscovery();
@@ -285,7 +301,7 @@ export async function verifyCurrentConnectionTarget(options?: {
       })
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
   if (!discoveryRun.isCurrent()) {
-    return result;
+    return { ...result, superseded: true };
   }
   if (result.ok) {
     setSnapshot({ lastProbeSucceededAtMs: Date.now(), lastProbeError: null, deviceInfo: result.deviceInfo });
@@ -332,7 +348,6 @@ let activeDiscovery: { abort: AbortController; cancel: () => void } | null = nul
 let demoInterstitialShownThisSession = false;
 let demoServerStartedThisSession = false;
 let stickyRealDeviceLock = false;
-let discoveryRunToken = 0;
 let demoModePinnedByUser = false;
 let demoModePinnedWithoutNetwork = false;
 /** Demo Mode the user chose stays until they leave it; nothing probes for a real device meanwhile. */
@@ -415,12 +430,8 @@ const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
   emit();
 };
 
-const beginDiscoveryRun = (trigger: DiscoveryTrigger) => {
-  const token = trigger === "background" ? discoveryRunToken : ++discoveryRunToken;
-  return {
-    isCurrent: () => token === discoveryRunToken,
-  };
-};
+const beginDiscoveryRun = (trigger: DiscoveryTrigger) =>
+  trigger === "background" ? joinCurrentDiscoveryRun() : beginNewDiscoveryRun();
 
 export function getConnectionSnapshot(): ConnectionSnapshot {
   return snapshot;
@@ -531,7 +542,7 @@ export async function pinDemoModeByUserChoice() {
     return;
   }
   // A discovery still running would otherwise finish by going offline and clear this choice.
-  discoveryRunToken += 1;
+  supersedeDiscoveryRuns();
   demoModePinnedByUser = true;
   demoModePinnedWithoutNetwork = isNetworkKnownOffline();
   persistDemoModeSessionFlag(DEMO_MODE_PINNED_SESSION_KEY, true);
@@ -683,7 +694,7 @@ const transitionToRealConnected = async (
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
   const leavingDemoMode = snapshot.state === "DEMO_ACTIVE";
   clearPinnedDemoMode();
-  discoveryRunToken += 1;
+  supersedeDiscoveryRuns();
   cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-real-connected");
@@ -786,6 +797,7 @@ const tryReachableSavedDeviceFallback = async (
   } finally {
     setSavedDeviceSwitchProbeWindow(false);
   }
+  if (verification.superseded) return true;
   if (verification.ok && verification.deviceInfo) {
     completeSavedDeviceVerification(reachable.device.id, verification.deviceInfo);
     // HARD27-010: follow Live View to the device that just verified, as the canonical switch does.
@@ -815,7 +827,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
   });
   if (machineSwitch.hasPendingMachineSwitchOffer()) acknowledgeDeviceDiscoveryResults();
-  const result = await search;
+  const result = await awaitSearchOwnedByRun(search);
 
   if (!isCurrentRun()) return false;
 
@@ -857,7 +869,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
 export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
   const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
   clearPinnedDemoMode();
-  discoveryRunToken += 1;
+  supersedeDiscoveryRuns();
   cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-offline");
@@ -1188,6 +1200,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
         return;
       }
       noteBackgroundProbeSuppressedWhileOffline(false);
+      if (!discoveryRun.isCurrent()) return;
       setSnapshot({ lastDiscoveryTrigger: trigger });
       const verdict = await probeSelectedDevice({ signal: abort.signal });
       if (verdict === "selection-changed") return;
@@ -1244,7 +1257,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     }
     if (!discoveryRun.isCurrent()) return;
     setSnapshot({ lastProbeFailedAtMs: Date.now() });
-    await applyDemoFallback(trigger, await resolveDemoFallbackReason());
+    await applyDemoFallbackWhileCurrent(trigger, discoveryRun.isCurrent);
   };
   // Runs outside any try/catch, so a failed fallback transition is logged rather than left unhandled.
   const expireWindow = () =>
