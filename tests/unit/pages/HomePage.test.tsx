@@ -2529,9 +2529,7 @@ describe("HomePage offline arrangement", () => {
 
   it("says once, above the closed cards, why they are closed", () => {
     renderWithRouter(<HomePage />);
-    expect(screen.getByTestId("home-connect-c64").textContent).toContain(
-      "Connect a C64 to reach its settings",
-    );
+    expect(screen.getByTestId("home-connect-c64").textContent).toContain("Connect a C64 to reach its settings");
   });
 
   it("does not write to the section store while the cards are drawn closed", () => {
