@@ -132,6 +132,8 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
       const outcome = await checkConnection(settled, options.mayRun);
       if (outcome.kind === "deferred") {
         deferred = { settled, atMs: recordedAtMs, notBeforeMs: outcome.notBeforeMs };
+        if (gapTimer) clearTimeout(gapTimer);
+        gapTimer = null;
         if (outcome.notBeforeMs > 0) gapTimer = setTimeout(retry, Math.max(0, outcome.notBeforeMs - Date.now()));
         addLog("info", "Network type change kept for later; the connection cannot be checked yet", { to: settled.to });
       }

@@ -155,7 +155,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
   blocks: [
     {
       kind: "text",
-      text: "When your C64 stops answering, a notice says **C64 Ultimate not reachable**, and the app reconnects by itself when the machine is back. Choose **Show me how** to see what to do; the steps match what the app found.",
+      text: `When your C64 stops answering, a notice says **${connectionSurfaceCopy(variantId).notices.notReachable}**, and the app reconnects by itself when the machine is back. Choose **Show me how** to see what to do; the steps match what the app found.`,
     },
     {
       kind: "steps",

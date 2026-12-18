@@ -1233,7 +1233,7 @@ function HomePageContent() {
             </CollapsibleSection>
           ) : null}
 
-          {/* After the tiles, as spec.md 6.1 orders it: its copy says "Everything above works without one". */}
+          {/* After the tiles, as spec.md 6.1 orders it: its copy says "Everything above works without it". */}
           {offlineArrangement ? <ConnectC64Card /> : <HomeConnectionHelpCard />}
           <DemoConnectCard />
 

@@ -1795,7 +1795,7 @@ closes the Diagnostics sheet first.
 - Show me how — button — `connection-help-setup-hint` — in a panel
   (`connection-help-setup-hint-panel`, portaled to the page body) shown during the
   first automatic search while no device has ever connected; opens the sheet
-- Show me how — toast action — on the "C64 Ultimate not reachable" notice (§5.4)
+- Show me how — toast action — on the "C64 not reachable" notice (§5.4)
 - The badge explanation (`badge-explanation`) at the top of the device switcher is
   text, not a control
 

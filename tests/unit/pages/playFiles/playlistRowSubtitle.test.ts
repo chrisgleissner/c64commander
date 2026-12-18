@@ -61,7 +61,7 @@ describe("buildPlaylistRowSubtitle in SID Player", () => {
   } as Partial<PlaylistItem>);
 
   it("SPM-PLAY-03 SID Player marks a program row as needing a C64 Ultimate", () => {
-    expect(buildPlaylistRowSubtitle(program, { sidPlayer: true })).toBe("Needs a C64 Ultimate");
+    expect(buildPlaylistRowSubtitle(program, { sidPlayer: true })).toBe("Needs a C64");
   });
 
   it("SPM-PLAY-03 the Full App shows no such mark", () => {
@@ -76,6 +76,6 @@ describe("buildPlaylistRowSubtitle in SID Player", () => {
 
   it("SPM-PLAY-03 a tune that only the Ultimate holds is marked", () => {
     const remote = item({ request: { source: "ultimate", path: "/USB0/a.sid" } } as Partial<PlaylistItem>);
-    expect(buildPlaylistRowSubtitle(remote, { sidPlayer: true })).toBe("Needs a C64 Ultimate");
+    expect(buildPlaylistRowSubtitle(remote, { sidPlayer: true })).toBe("Needs a C64");
   });
 });

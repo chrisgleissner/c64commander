@@ -280,6 +280,24 @@ describe("network type recovery", () => {
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps one timer for the end of the gap when a newer switch replaces the one that was waiting for it", async () => {
+    report("cellular");
+    report("wifi");
+    await settle();
+    report("cellular");
+    report("ethernet");
+    await settle();
+    expect(vi.getTimerCount()).toBe(1);
+
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
   it("does not use up the gap when the search was skipped", async () => {
     mocks.discoverConnection.mockImplementation(async () => undefined);
     report("cellular");

@@ -18,7 +18,7 @@ export const connectionSurfaceCopy = (variantId: string) => {
       title: "Connect a C64",
       awayTitle: "Your C64 is out of reach",
       summary: "Set up or reconnect to your C64",
-      body: `Keep this ${phone} and your C64 on the same network, with its Web Remote Control Service enabled. Everything above works without one.`,
+      body: `Keep this ${phone} and your C64 on the same network, with its Web Remote Control Service enabled. Everything above works without it.`,
       awayBody:
         "It connects again by itself once this device is back on its network. Everything above works without it.",
       reach: "Connect a C64 to reach its settings.",
@@ -32,6 +32,11 @@ export const connectionSurfaceCopy = (variantId: string) => {
       discoveryHelp: "Find nearby C64s. You can still type an address above.",
     },
     address: connectionAddressCopy,
+    notices: {
+      searching: "Searching the local network for C64s.",
+      notReachable: "C64 not reachable",
+      needsC64: "Needs a C64",
+    },
     addDevice: { addressRequired: "Enter an address." },
     autoConnect: {
       connecting: "Connecting to your C64",
