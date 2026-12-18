@@ -7,6 +7,7 @@
  */
 
 import { Suspense, lazy } from "react";
+import { LazyDialogBoundary } from "@/components/diagnostics/LazyDialogBoundary";
 
 const Interstitial = lazy(async () => ({
   default: (await import("@/components/DeviceDiscoveryInterstitial")).DeviceDiscoveryInterstitial,
@@ -14,7 +15,13 @@ const Interstitial = lazy(async () => ({
 
 /** The picker for found C64s, loaded after startup so that it stays out of the startup bundle. */
 export const LazyDeviceDiscoveryInterstitial = () => (
-  <Suspense fallback={null}>
-    <Interstitial />
-  </Suspense>
+  <LazyDialogBoundary
+    operation="DEVICE_DISCOVERY_PICKER_LOAD"
+    title="Could not open the list of found C64s"
+    description="Restart the app to search for your C64 again."
+  >
+    <Suspense fallback={null}>
+      <Interstitial />
+    </Suspense>
+  </LazyDialogBoundary>
 );
