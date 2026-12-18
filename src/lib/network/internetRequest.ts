@@ -26,6 +26,7 @@ const headersOf = (init: HeadersInit | undefined): Record<string, string> => {
 
 const requestIdPrefix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 let nextRequestId = 0;
+const newRequestId = () => `internet-${requestIdPrefix}-${++nextRequestId}`;
 
 const cancelNativeRequest = (requestId: string, url: string) => {
   NetworkRouting.cancelInternetRequest({ requestId }).catch((error: unknown) => {
@@ -61,6 +62,7 @@ export const internetRequest = async (options: HttpOptions): Promise<HttpRespons
   if (!usesPlatformRequests()) return CapacitorHttp.request(options);
   if (options.data !== undefined) throw new Error(`Internet request with a body is not supported: ${options.url}`);
   const request: NativeInternetRequest = {
+    requestId: newRequestId(),
     url: options.url,
     method: (options.method ?? "GET").toUpperCase(),
     headers: Object.fromEntries(Object.entries(options.headers ?? {}).map(([key, value]) => [key, String(value)])),
@@ -78,7 +80,7 @@ export const internetFetch = async (url: string, init: RequestInit = {}): Promis
   if (init.body !== undefined && init.body !== null)
     throw new Error(`Internet request with a body is not supported: ${url}`);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  const requestId = `internet-${requestIdPrefix}-${++nextRequestId}`;
+  const requestId = newRequestId();
   const response = await raceAbort(
     NetworkRouting.internetRequest({
       requestId,

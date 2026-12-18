@@ -60,6 +60,7 @@ describe("internetRequest", () => {
 
     expect(capacitorRequest).not.toHaveBeenCalled();
     expect(nativeRequest).toHaveBeenCalledWith({
+      requestId: expect.stringMatching(/^internet-[a-z0-9]+-[a-z0-9]+-\d+$/),
       url: "https://hvsc.example/index",
       method: "GET",
       headers: { Accept: "text/html" },
@@ -83,6 +84,17 @@ describe("internetRequest", () => {
     expect(nativeRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: "HEAD", responseType: "arraybuffer", connectTimeoutMs: 30000 }),
     );
+  });
+
+  it("gives every request an id of its own so the platform can end it when the plugin is destroyed", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: "" });
+
+    await internetRequest({ url: "https://a.example/" });
+    await internetRequest({ url: "https://a.example/" });
+
+    const ids = nativeRequest.mock.calls.map(([options]) => options.requestId as string);
+    expect(ids[0]).toBeTruthy();
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("refuses a request body on Android instead of dropping it", async () => {

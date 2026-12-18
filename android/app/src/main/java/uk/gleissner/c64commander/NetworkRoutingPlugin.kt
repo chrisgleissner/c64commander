@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Tells the status reader that the binding changed, since a binding change raises no network callback. */
 internal object NetworkBindingEvents {
@@ -71,6 +72,7 @@ class NetworkRoutingPlugin : Plugin() {
   internal var lookupTimeoutMs = LOOKUP_TIMEOUT_MS
   internal val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
   internal var tracker = InternetRequestTracker(deadlines)
+  private val anonymousRequests = AtomicInteger()
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
 
@@ -190,7 +192,7 @@ class NetworkRoutingPlugin : Plugin() {
       call.reject("An internet request needs a url")
       return
     }
-    val id = call.getString("requestId")
+    val id = call.getString("requestId") ?: "native-${anonymousRequests.incrementAndGet()}"
     tracker.queued(id)
     try {
       requests.execute { runInternetRequest(call, url, id) }

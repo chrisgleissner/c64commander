@@ -409,6 +409,8 @@ class NetworkRoutingPluginTest {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("url")).thenReturn(url)
     `when`(call.getString("requestId")).thenReturn(id)
+    `when`(call.getInt("connectTimeoutMs")).thenReturn(10_000)
+    `when`(call.getInt("readTimeoutMs")).thenReturn(10_000)
     return call
   }
 
@@ -498,5 +500,42 @@ class NetworkRoutingPluginTest {
     idle()
 
     assertEquals(java.time.Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
+  }
+
+  @Test
+  fun aRunningInternetRequestIsRejectedPromptlyWhenThePluginIsDestroyed() = destroyWhileARequestHangs("hanging")
+
+  @Test
+  fun aRunningInternetRequestWithoutAnIdIsRejectedPromptlyWhenThePluginIsDestroyed() = destroyWhileARequestHangs(null)
+
+  private fun destroyWhileARequestHangs(requestId: String?) {
+    val accepted = CountDownLatch(1)
+    val server = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+    val held = mutableListOf<java.net.Socket>()
+    Thread {
+        try {
+          val socket = server.accept()
+          held.add(socket)
+          socket.getInputStream().read()
+          accepted.countDown()
+        } catch (_: java.io.IOException) {}
+      }
+      .apply { isDaemon = true }
+      .start()
+    plugin.load()
+    val pool = Executors.newSingleThreadExecutor()
+    plugin.requests = pool
+    val call = requestCall("http://127.0.0.1:${server.localPort}/", requestId)
+    `when`(call.getInt("readTimeoutMs")).thenReturn(60_000)
+
+    plugin.internetRequest(call)
+    assertTrue(accepted.await(5, TimeUnit.SECONDS))
+    lifecycle("handleOnDestroy")
+
+    verify(call, org.mockito.Mockito.timeout(5_000)).reject(startsWith("Internet request failed: "), any<Exception>())
+    verify(call, never()).resolve(any<JSObject>())
+    held.forEach { it.close() }
+    server.close()
+    pool.shutdownNow()
   }
 }
