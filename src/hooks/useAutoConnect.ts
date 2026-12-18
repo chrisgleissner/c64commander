@@ -9,7 +9,12 @@
 import { useCallback } from "react";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { transitionToOfflineNoDemo } from "@/lib/connection/connectionManager";
-import { beginAutoConnect, markAutoConnected, takeBackAutoConnected } from "@/lib/connection/autoConnectSingle";
+import {
+  beginAutoConnect,
+  getAutoConnect,
+  markAutoConnected,
+  takeBackAutoConnected,
+} from "@/lib/connection/autoConnectSingle";
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { setStoredFtpPort } from "@/lib/ftp/ftpConfig";
@@ -38,12 +43,14 @@ export function useAutoConnect() {
       if (!beginAutoConnect(candidate)) return;
       connectCandidate(candidate)
         .then(async (connected) => {
-          if (connected) {
+          const { phase, candidate: current } = getAutoConnect();
+          const stillWaiting = phase === "connecting" && current === candidate;
+          if (connected && stillWaiting) {
             markAutoConnected();
             return;
           }
-          takeBackAutoConnected();
-          await returnToOffline();
+          if (stillWaiting) takeBackAutoConnected();
+          if (stillWaiting || connected) await returnToOffline();
         })
         .catch((error: unknown) => {
           addLog("warn", "Connecting to the only C64 that was found failed", buildErrorLogDetails(error as Error));

@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +33,9 @@ import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurface
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 
 const copy = thisAppConnectionSurfaceCopy().autoConnect;
+
+/** How long the dialog waits for the connection before it offers a way out. */
+export const AUTO_CONNECT_CLOSE_AFTER_MS = 15_000;
 
 /**
  * Connects to the only C64 a search found, for somebody who has never connected, and shows which C64 it is.
@@ -66,13 +69,27 @@ export function AutoConnectSingle() {
   useEffect(() => {
     if (confirming) useItRef.current?.focus();
   }, [confirming]);
+  const connecting = auto.phase === "connecting";
+  const [waitedLongEnough, setWaitedLongEnough] = useState(false);
+  useEffect(() => {
+    setWaitedLongEnough(false);
+    if (!connecting) return undefined;
+    const timer = setTimeout(() => setWaitedLongEnough(true), AUTO_CONNECT_CLOSE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [connecting]);
+  const canClose = connecting && waitedLongEnough;
+  const closeWhileConnecting = () => {
+    if (getAutoConnect().phase === "connecting") notThisOne();
+  };
   const connectingBehindWelcome = auto.phase === "connecting" && welcomeActive;
   const shown = auto.phase === "idle" || connectingBehindWelcome ? null : auto.candidate;
   return (
     <AlertDialog
       open={shown !== null}
       onOpenChange={(next) => {
-        if (!next && confirming) keepAutoConnected();
+        if (next) return;
+        if (confirming) keepAutoConnected();
+        else if (canClose) closeWhileConnecting();
       }}
     >
       <AlertDialogContent data-testid="auto-connect-dialog">
@@ -106,6 +123,13 @@ export function AutoConnectSingle() {
               data-testid="auto-connect-not-this-one"
             >
               {copy.notThisOne}
+            </AlertDialogCancel>
+          </AlertDialogFooter>
+        ) : null}
+        {canClose ? (
+          <AlertDialogFooter className="sticky bottom-0 border-t border-border bg-background">
+            <AlertDialogCancel onClick={closeWhileConnecting} id="auto-connect-close" data-testid="auto-connect-close">
+              {copy.close}
             </AlertDialogCancel>
           </AlertDialogFooter>
         ) : null}

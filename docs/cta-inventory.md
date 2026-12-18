@@ -1821,8 +1821,9 @@ stop. It closes without a choice when the selected C64 connects or the selection
 changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 
 - Stay — button — `machine-switch-offer-stay` — focused when the dialog opens; keeps the
-  selected C64 unchanged and the question is not asked again for that machine until the
-  app is restarted. Escape and closing the dialog in any other way do the same
+  selected C64 unchanged and the question is not asked again for that machine. The choice
+  is stored per saved device in localStorage, so it survives restarts, and it is dropped when
+  that saved device is removed. Escape and closing the dialog in any other way do the same
 - Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
   connects to it
 
@@ -1833,7 +1834,9 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
 Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog
 shows which one it is (`auto-connect-device`). While the connection is being made the dialog is titled
-"Connecting to your C64", has no buttons and ignores Escape; the wizard shows no dialog until it ends. The device picker and the wizard's found list stay quiet while
+"Connecting to your C64" and has no buttons, and Escape is ignored. After 15 s without a result it shows
+Close (`auto-connect-close`), and Escape then does the same: it takes the C64 back as Not this one does.
+The wizard shows no dialog until the connection ends. The device picker and the wizard's found list stay quiet while
 this connection is made; the wizard's connect step makes the connection itself and shows the same dialog.
 Code-verified against source; the R/I marks are omitted, as in §5.1.
 
@@ -1842,6 +1845,8 @@ Code-verified against source; the R/I marks are omitted, as in §5.1.
 - Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
   earlier device again with its firmware and verification summary as they were, takes the connection back to
   offline and does not connect to that C64 by itself again in this session
+- Close — button — `auto-connect-close` — only while the connection is still being made and 15 s have passed
+  without a result; does what Not this one does
 
 ---
 
