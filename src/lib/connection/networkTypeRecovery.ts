@@ -7,6 +7,7 @@
  */
 
 import { discoverConnection, getConnectionSnapshot } from "@/lib/connection/connectionManager";
+import { claimNetworkSwitchScan } from "@/lib/connection/networkSwitchScanLimit";
 import { revalidateConnectionOnResume } from "@/lib/connection/networkTransitions";
 import {
   isNetworkKnownOffline,
@@ -44,50 +45,70 @@ export const isNetworkTypeSwitch = (change: NetworkTransportChange) =>
   KNOWN_TRANSPORTS.has(change.to) &&
   change.from !== change.to;
 
-const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean) => {
-  if (!mayRun() || isNetworkKnownOffline()) return;
+const isBusyConnecting = (state: string) => state === "UNKNOWN" || state === "DISCOVERING";
+
+type CheckOutcome = "done" | "deferred";
+
+const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
+  if (isNetworkKnownOffline()) return "done";
   const { state } = getConnectionSnapshot();
+  if (!mayRun() || isBusyConnecting(state)) return "deferred";
   if (state === "REAL_CONNECTED") {
     await revalidateConnectionOnResume();
-    return;
+    return "done";
   }
-  if (!settled.atHomeNetwork) return;
-  if (state === "OFFLINE_NO_DEMO") await discoverConnection("resume");
-  else if (state === "DEMO_ACTIVE") await discoverConnection("background");
+  if (!settled.atHomeNetwork) return "done";
+  if (state === "OFFLINE_NO_DEMO") {
+    if (claimNetworkSwitchScan()) await discoverConnection("resume");
+  } else if (state === "DEMO_ACTIVE") await discoverConnection("background");
+  return "done";
 };
 
+/** A switch that could not be handled when it arrived is still worth handling shortly after, not much later. */
+export const DEFERRED_SWITCH_MAX_AGE_MS = 120_000;
+
 export type NetworkTypeRecoveryOptions = {
-  /** The caller's gate for automatic work: the app must be visible and background searches allowed. */
+  /** The caller's gate for automatic work: the app must be visible, background searches allowed and no picker open. */
   mayRun: () => boolean;
+  /** Calls the given function whenever the gate may have opened; returns the unsubscribe function. */
+  subscribeRetry?: (retry: () => void) => () => void;
 };
+
+type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean };
 
 /**
  * A change of network type while the phone stays online (mobile data to Wi-Fi, Wi-Fi to mobile data) is
  * treated like regaining a network: the connection is checked once and, on a home network, searched for.
  * Reports are debounced, and a switch that arrives during a check is handled once after it, so checks
- * never overlap.
+ * never overlap. A switch that arrives while the connection is being set up, the app is hidden or a picker
+ * is open is remembered and handled when that ends, unless it is older than DEFERRED_SWITCH_MAX_AGE_MS.
  */
 export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) => {
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
-  let latest: NetworkTypeSettled | null = null;
+  let latest: PendingSwitch | null = null;
+  let deferred: { settled: NetworkTypeSettled; atMs: number } | null = null;
   let running = false;
   let again = false;
 
   const run = async () => {
     quietTimer = null;
-    const settled = latest;
+    const pending = latest;
     latest = null;
-    if (!settled) return;
+    if (!pending) return;
     if (running) {
-      latest = settled;
+      latest = pending;
       again = true;
       return;
     }
     running = true;
+    const { settled, replay } = pending;
     try {
-      addLog("info", "Network type changed; checking the connection", { to: settled.to });
-      settledListeners.forEach((listener) => listener(settled));
-      await checkConnection(settled, options.mayRun);
+      addLog("info", "Network type changed; checking the connection", { to: settled.to, replay });
+      if (!replay) settledListeners.forEach((listener) => listener(settled));
+      if ((await checkConnection(settled, options.mayRun)) === "deferred") {
+        deferred = { settled, atMs: Date.now() };
+        addLog("info", "Network type change kept for later; the connection cannot be checked yet", { to: settled.to });
+      }
     } catch (error) {
       addLog("warn", "Checking the connection after a network type change failed", {
         to: settled.to,
@@ -107,14 +128,31 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
     quietTimer = setTimeout(() => void run(), NETWORK_TYPE_QUIET_MS);
   };
 
+  const retry = () => {
+    if (!deferred || running || latest) return;
+    if (Date.now() - deferred.atMs > DEFERRED_SWITCH_MAX_AGE_MS) {
+      addLog("info", "A network type change was dropped; it was too old to act on", { to: deferred.settled.to });
+      deferred = null;
+      return;
+    }
+    if (!options.mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return;
+    latest = { settled: deferred.settled, replay: true };
+    deferred = null;
+    arm();
+  };
+
   const unsubscribe = subscribeNetworkTransport((change) => {
     if (!isNetworkTypeSwitch(change)) return;
-    latest = { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) };
+    deferred = null;
+    latest = { settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) }, replay: false };
     arm();
   });
+  const unsubscribeRetry = options.subscribeRetry?.(retry);
 
   return () => {
     unsubscribe();
+    unsubscribeRetry?.();
+    deferred = null;
     if (quietTimer) clearTimeout(quietTimer);
     quietTimer = null;
     latest = null;

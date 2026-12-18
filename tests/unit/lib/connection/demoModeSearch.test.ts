@@ -8,6 +8,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
+import {
+  NETWORK_SWITCH_SCAN_MIN_GAP_MS,
+  resetNetworkSwitchScanLimitForTests,
+} from "@/lib/connection/networkSwitchScanLimit";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const candidate = (id: string): DeviceDiscoveryCandidate => ({
@@ -49,6 +53,7 @@ describe("createDemoModeSearch", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    resetNetworkSwitchScanLimitForTests();
     sessionStorage.clear();
     results = [];
     deliberate = false;
@@ -75,6 +80,33 @@ describe("createDemoModeSearch", () => {
     expect(search).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1);
     expect(search).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not search on a network switch when Demo Mode was chosen on purpose, and keeps its own gaps", async () => {
+    deliberate = true;
+    const demo = create();
+    demo.enter();
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("searches on a network switch at most once in 30 s", async () => {
+    const demo = create();
+    demo.enter();
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it("does not start a second search while one is running", async () => {

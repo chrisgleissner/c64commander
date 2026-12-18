@@ -7,6 +7,7 @@
  */
 
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { claimNetworkSwitchScan } from "@/lib/connection/networkSwitchScanLimit";
 import { DEMO_SEARCH_RETRY_AFTER_SKIP_MS, nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
@@ -95,7 +96,7 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
       if (!timer) arm();
     },
     searchNow: () => {
-      if (running) return;
+      if (running || deps.chosenDeliberately() || !claimNetworkSwitchScan()) return;
       if (timer) clearTimeout(timer);
       searchesRun = 0;
       void tick();
