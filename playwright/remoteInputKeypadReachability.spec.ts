@@ -10,7 +10,9 @@ import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { seedUiMocks } from "./uiMocks";
+import { enableKeypad } from "./focusRing";
 import { saveCoverageFromPage } from "./withCoverage";
+import { variant } from "../src/generated/variant";
 import { assertNoUiIssues, finalizeEvidence, startStrictUiMonitoring } from "./testArtifacts";
 
 /**
@@ -31,9 +33,13 @@ const waitForConnected = async (page: Page) => {
   );
 };
 
-const keypadEditionLayout = async (page: Page) => {
+/** Keys mode types on the C64 in the keypad edition, so OK there sends RETURN and does not press the focused button. */
+const KEYPAD_EDITION = variant.appId !== "c64commander";
+
+const expectGuidanceLayoutOfEdition = async (page: Page) => {
   const bar = page.getByTestId("keypad-guidance-bar");
-  return (await bar.count()) > 0 ? bar.getAttribute("data-layout") : null;
+  if (KEYPAD_EDITION) await expect(bar).toHaveAttribute("data-layout", "soft-keys");
+  else await expect(bar).toHaveCount(0);
 };
 
 test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", () => {
@@ -43,6 +49,7 @@ test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", (
     await startStrictUiMonitoring(page, testInfo);
     server = await createMockC64Server();
     await seedUiMocks(page, server.baseUrl);
+    if (KEYPAD_EDITION) await enableKeypad(page);
   });
 
   test.afterEach(async ({ page }, testInfo) => {
@@ -55,7 +62,9 @@ test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", (
     }
   });
 
-  test("reaches a Keys-tab key and the Close button via Tab alone, and Enter activates Close", async ({ page }) => {
+  test("reaches a Keys-tab key and the Close button via Tab alone; Enter closes the sheet, or types RETURN where keys type on the C64", async ({
+    page,
+  }) => {
     await page.goto("/");
     await waitForConnected(page);
 
@@ -87,13 +96,30 @@ test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", (
     );
 
     // Activating Close from the keyboard (not a click) must actually close the sheet. Where the keypad types
-    // on the C64 in Keys mode, OK and Space are RETURN even on a focused button: the sheet stays open, and the
-    // controls menu closes it ("closing Remote Input from its keypad menu" in keypadOnlyNavigation.spec.ts).
+    // on the C64 in Keys mode, OK and Space are RETURN even on a focused button: the sheet stays open, and
+    // Back opens the controls menu, whose Close entry closes it.
     const sheet = page.getByTestId("remote-input-sheet");
+    const typedBefore = server.machineInputEvents.length;
     await page.keyboard.press("Enter");
-    if ((await keypadEditionLayout(page)) === "soft-keys") {
-      await page.waitForTimeout(600);
+    await expectGuidanceLayoutOfEdition(page);
+    if (KEYPAD_EDITION) {
+      await expect
+        .poll(() => server.machineInputEvents.slice(typedBefore).some((event) => event.inputs.includes("return")))
+        .toBe(true);
       await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      const menuClose = page.getByTestId("remote-input-controls-menu").getByTestId("remote-input-menu-close");
+      await expect(menuClose).toBeVisible();
+      for (
+        let step = 0;
+        step < 10 && !(await menuClose.evaluate((element) => element === document.activeElement));
+        step += 1
+      ) {
+        await page.keyboard.press("ArrowDown");
+      }
+      await expect(menuClose).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(sheet).toBeHidden();
     } else {
       await expect(sheet).not.toBeVisible();
     }
