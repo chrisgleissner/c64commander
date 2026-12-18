@@ -1,0 +1,645 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+/*
+ * The real connection manager, discovery manager and saved devices store run against a replaced transport and
+ * native plugin. Each scenario is paused at every call into the replaced dependencies, a user action happens
+ * there, and the paused call ends with success or failure. KNOWN_FAILURES lists what still fails.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { gate, world } from "./world";
+
+vi.mock("@/lib/native/deviceDiscovery", async () => {
+  const { gate, world, infoOf } = await import("./world");
+  const listeners = new Set<(event: { scanId: string; candidate: unknown }) => void>();
+  const nativeCandidate = (host: string) => {
+    const machine = world.machines.get(host);
+    return machine
+      ? {
+          address: machine.host,
+          httpPort: 80,
+          source: ["lan-scan"],
+          product: infoOf(machine).product,
+          hostname: machine.hostname,
+          uniqueId: machine.uniqueId,
+          requiresPassword: false,
+        }
+      : null;
+  };
+  return {
+    DeviceDiscovery: {
+      discover: async (options: { scanId?: string }) => {
+        for (const host of world.scanFinds) {
+          const candidate = nativeCandidate(host);
+          if (candidate && options.scanId)
+            listeners.forEach((listener) => listener({ scanId: options.scanId!, candidate }));
+        }
+        await gate("scan");
+        const delayMs = world.scanDelaysMs.shift() ?? 0;
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const candidates = world.scanFinds.flatMap((host) => nativeCandidate(host) ?? []);
+        return { candidates, scannedHosts: 254, elapsedMs: 100 };
+      },
+      getNetworkStatus: async () => ({ online: world.networkOnline, supported: true }),
+      openWifiSettings: async () => undefined,
+      addListener: async (name: string, listener: (event: { scanId: string; candidate: unknown }) => void) => {
+        if (name === "candidateFound") listeners.add(listener);
+        return { remove: async () => void listeners.delete(listener) };
+      },
+    },
+    openWifiSettings: async () => false,
+  };
+});
+
+vi.mock("@/lib/connection/offlineStartup", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/connection/offlineStartup")>();
+  const { gate, world } = await import("./world");
+  const read = async () => {
+    try {
+      await gate("network-status");
+    } catch {
+      return { online: true, supported: false };
+    }
+    return { online: world.networkOnline, supported: true };
+  };
+  return {
+    ...original,
+    readNativeNetworkStatus: read,
+    isDeviceConfirmedOffline: async () => {
+      const status = await read();
+      return status.supported && !status.online;
+    },
+  };
+});
+
+vi.mock("@/lib/secureStorage", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/secureStorage")>();
+  const { gate } = await import("./world");
+  return {
+    ...original,
+    getPassword: async () => {
+      await gate("password");
+      return null;
+    },
+    getPasswordForDevice: async () => {
+      await gate("password");
+      return null;
+    },
+  };
+});
+
+vi.mock("@/lib/mock/mockServer", async () => {
+  const { gate, world } = await import("./world");
+  const url = "http://127.0.0.1:18080";
+  return {
+    isSimulatedDeviceAvailable: () => true,
+    getActiveMockBaseUrl: () => (world.demoServerRunning ? url : null),
+    getActiveMockFtpPort: () => null,
+    getActiveMockToken: () => (world.demoServerRunning ? "token" : null),
+    startMockServer: async () => {
+      await gate("demo-server-start");
+      world.demoServerRunning = true;
+      return { baseUrl: url, token: "token" };
+    },
+    stopMockServer: async () => {
+      await gate("demo-server-stop");
+      world.demoServerRunning = false;
+    },
+  };
+});
+
+vi.mock("@/lib/streams/avMirrorSession", async () => {
+  const { gate, world } = await import("./world");
+  return {
+    avMirrorSession: {
+      get videoLive() {
+        return world.mirrorLive;
+      },
+      audioLive: false,
+      anyFeedFailed: false,
+      subscribe: () => () => undefined,
+      stopAll: async () => {
+        await gate("mirror-stop");
+        world.mirrorLive = false;
+      },
+      startVideo: async () => {
+        world.mirrorStarts.push({ target: world.readTarget() });
+      },
+      startAudio: async () => undefined,
+    },
+  };
+});
+
+import { getC64APIConfigSnapshot } from "@/lib/c64api";
+import { clearLogs } from "@/lib/logging";
+import {
+  discoverConnection,
+  getConnectionSnapshot,
+  initializeConnectionManager,
+  noteDeviceUnreachable,
+  pinDemoModeByUserChoice,
+  setSavedDeviceSwitchProbeWindow,
+  transitionToOfflineNoDemo,
+  verifyCurrentConnectionTarget,
+} from "@/lib/connection/connectionManager";
+import {
+  acknowledgeDeviceDiscoveryResults,
+  getDeviceDiscoveryState,
+  resetDeviceDiscoveryStateForTests,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
+import { resetMachineSwitchOfferForTests } from "@/lib/connection/machineSwitchOffer";
+import {
+  addSavedDevice,
+  completeSavedDeviceVerification,
+  getSavedDevicesSnapshot,
+  resetSavedDevicesCacheForTests,
+  selectSavedDevice,
+} from "@/lib/savedDevices/store";
+import { KNOWN_FAILURES } from "./knownFailures";
+import { addMachine, fakeFetch, prepareHold, resetWorld, type Outcome } from "./world";
+
+const DEMO_URL = "http://127.0.0.1:18080";
+const HOSTS = { a: "10.0.0.1", b: "10.0.0.2", c: "10.0.0.3", d: "10.0.0.4", aMoved: "10.0.0.9" } as const;
+
+/** Dynamic imports need real time to load once; loading them first keeps every later one within the fake clock. */
+const preloadLazyModules = async () => {
+  await import("@/lib/connection/relocateSavedDevice");
+  await import("@/lib/deviceCapabilities");
+  await import("@/lib/mock/mockConfig");
+};
+
+const setUpWorld = async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  resetWorld();
+  resetSavedDevicesCacheForTests();
+  resetDeviceDiscoveryStateForTests();
+  resetMachineSwitchOfferForTests();
+  addMachine({ host: HOSTS.a, uniqueId: "AAAA01", hostname: "desk", reachable: false });
+  addMachine({ host: HOSTS.b, uniqueId: "BBBB02", hostname: "attic", reachable: true });
+  addMachine({ host: HOSTS.c, uniqueId: "CCCC03", hostname: "cellar", reachable: true });
+  addMachine({ host: HOSTS.d, uniqueId: "DDDD04", hostname: "shed", reachable: true });
+  addMachine({ host: HOSTS.aMoved, uniqueId: "AAAA01", hostname: "desk", reachable: true });
+  for (const id of ["a", "b", "c"] as const) {
+    addSavedDevice({
+      id,
+      name: id,
+      host: HOSTS[id],
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: null,
+      lastKnownUniqueId: null,
+      hasPassword: false,
+    } as never);
+  }
+  selectSavedDevice("a");
+  world.readTarget = () => getC64APIConfigSnapshot().deviceHost ?? null;
+  await initializeConnectionManager();
+};
+
+const unknownIdentity = (host: string) => {
+  const machine = world.machines.get(host);
+  if (machine) machine.uniqueId = "";
+};
+
+type Scenario = {
+  name: string;
+  /** Hosts another caller's search finds; that search must survive whatever the connection run does. */
+  otherCallerFinds?: string[];
+  setup: () => void | Promise<void>;
+  start: () => Promise<unknown>;
+};
+
+const SCENARIOS: Scenario[] = [
+  {
+    name: "startup: selected silent, another saved C64 of unknown identity answers",
+    setup: () => unknownIdentity(HOSTS.b),
+    start: () => discoverConnection("startup"),
+  },
+  {
+    name: "startup: selected answers",
+    setup: () => {
+      world.machines.get(HOSTS.a)!.reachable = true;
+    },
+    start: () => discoverConnection("startup"),
+  },
+  {
+    name: "resume: selected moved to a new address, another C64 answers and asks a question",
+    setup: () => {
+      world.scanFinds = [HOSTS.aMoved];
+      const device = getSavedDevicesSnapshot().devices.find((entry) => entry.id === "a")!;
+      completeSavedDeviceVerification(device.id, { product: "C64 Ultimate", hostname: "desk", unique_id: "AAAA01" });
+    },
+    start: () => discoverConnection("resume"),
+  },
+  {
+    name: "manual: nothing saved answers, the search finds an unsaved C64",
+    setup: () => {
+      world.machines.get(HOSTS.b)!.reachable = false;
+      world.machines.get(HOSTS.c)!.reachable = false;
+      world.scanFinds = [HOSTS.d];
+    },
+    start: () => discoverConnection("manual"),
+  },
+  {
+    name: "startup: nothing answers and the search finds nothing",
+    setup: () => {
+      world.machines.get(HOSTS.b)!.reachable = false;
+      world.machines.get(HOSTS.c)!.reachable = false;
+    },
+    start: () => discoverConnection("startup"),
+  },
+  {
+    name: "switch: the user connects to a saved C64",
+    setup: () => undefined,
+    start: async () => {
+      selectSavedDevice("b");
+      await verifyCurrentConnectionTarget({ deviceHost: HOSTS.b });
+    },
+  },
+  {
+    name: "manual: another caller's search is running when the run starts",
+    otherCallerFinds: [HOSTS.d],
+    setup: () => {
+      world.machines.get(HOSTS.b)!.reachable = false;
+      world.machines.get(HOSTS.c)!.reachable = false;
+      world.scanFinds = [HOSTS.d];
+    },
+    start: async () => {
+      world.scanDelaysMs = [20_000];
+      void startDeviceDiscovery({ trigger: "settings", includeLanScan: true });
+      await discoverConnection("manual");
+    },
+  },
+];
+
+type Interference = {
+  name: string;
+  act: () => Promise<void>;
+  /** What must hold at the end, besides the rules that hold for every combination. */
+  expect: (report: Report) => void;
+};
+
+type Report = {
+  problems: string[];
+  candidatesAtInterference: string[];
+  acknowledgedAtInterference: boolean;
+};
+
+const selectedHost = () => {
+  const snapshot = getSavedDevicesSnapshot();
+  return snapshot.devices.find((device) => device.id === snapshot.selectedDeviceId)?.host ?? null;
+};
+
+const connectTo = async (id: "c") => {
+  world.machines.get(HOSTS[id])!.reachable = true;
+  selectSavedDevice(id);
+  setSavedDeviceSwitchProbeWindow(true);
+  try {
+    const verification = await verifyCurrentConnectionTarget({ deviceHost: HOSTS[id] });
+    if (verification.ok && verification.deviceInfo) completeSavedDeviceVerification(id, verification.deviceInfo);
+  } finally {
+    setSavedDeviceSwitchProbeWindow(false);
+  }
+};
+
+const INTERFERENCES: Interference[] = [
+  {
+    name: "the user connects to another C64",
+    act: () => connectTo("c"),
+    expect: (report) => {
+      const state = getConnectionSnapshot().state;
+      if (state !== "REAL_CONNECTED")
+        report.problems.push(`expected the C64 the user chose to be connected, got ${state}`);
+      if (selectedHost() !== HOSTS.c) report.problems.push(`selected entry is ${selectedHost()}, not ${HOSTS.c}`);
+      if (getC64APIConfigSnapshot().deviceHost !== HOSTS.c) {
+        report.problems.push(`API target is ${getC64APIConfigSnapshot().deviceHost}, not ${HOSTS.c}`);
+      }
+    },
+  },
+  {
+    name: "the user chooses a found C64 that does not answer",
+    act: async () => {
+      world.machines.get(HOSTS.c)!.reachable = false;
+      selectSavedDevice("c");
+      setSavedDeviceSwitchProbeWindow(true);
+      try {
+        await verifyCurrentConnectionTarget({ deviceHost: HOSTS.c });
+      } finally {
+        setSavedDeviceSwitchProbeWindow(false);
+      }
+    },
+    expect: (report) => {
+      const found = getDeviceDiscoveryState().candidates.map((candidate) => candidate.address);
+      for (const address of report.candidatesAtInterference) {
+        if (!found.includes(address)) report.problems.push(`the choice ${address} was lost from the picker`);
+      }
+    },
+  },
+  {
+    name: "the user chooses Demo Mode",
+    act: () => pinDemoModeByUserChoice(),
+    expect: (report) => {
+      const state = getConnectionSnapshot().state;
+      if (state !== "DEMO_ACTIVE") report.problems.push(`expected Demo Mode, got ${state}`);
+    },
+  },
+  {
+    name: "the user chooses offline",
+    act: () => transitionToOfflineNoDemo("manual"),
+    expect: () => undefined,
+  },
+  {
+    name: "the user starts a search",
+    act: async () => {
+      world.scanFinds = [HOSTS.d];
+      await startDeviceDiscovery({ trigger: "settings", includeLanScan: true });
+    },
+    expect: (report) => {
+      const found = getDeviceDiscoveryState().candidates.map((candidate) => candidate.address);
+      if (!found.includes(HOSTS.d))
+        report.problems.push(`the user's search results were lost (${found.join(",") || "none"})`);
+    },
+  },
+  {
+    name: "the user dismisses the picker",
+    act: async () => acknowledgeDeviceDiscoveryResults(),
+    expect: (report) => {
+      const discovery = getDeviceDiscoveryState();
+      const sameResult =
+        discovery.candidates.map((candidate) => candidate.address).join() === report.candidatesAtInterference.join();
+      if (discovery.candidates.length > 0 && sameResult && !discovery.acknowledged) {
+        report.problems.push("a picker the user dismissed was opened again with the same result");
+      }
+    },
+  },
+  {
+    name: "the network goes away",
+    act: async () => {
+      world.networkOnline = false;
+      await noteDeviceUnreachable("network-lost");
+    },
+    expect: () => undefined,
+  },
+];
+
+const OUTCOMES: Outcome[] = ["ok", "fail"];
+
+const EXPECTED_AWAITS: Record<string, string[]> = {
+  "startup: selected silent, another saved C64 of unknown identity answers": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "mirror-stop",
+    "fetch:10.0.0.2",
+    "demo-server-stop",
+    "password",
+  ],
+  "startup: selected answers": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "demo-server-stop",
+    "password",
+    "password",
+  ],
+  "resume: selected moved to a new address, another C64 answers and asks a question": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "scan",
+    "password",
+    "fetch:10.0.0.9",
+    "demo-server-stop",
+    "password",
+    "password",
+  ],
+  "manual: nothing saved answers, the search finds an unsaved C64": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "network-status",
+    "network-status",
+    "scan",
+    "demo-server-stop",
+    "password",
+    "password",
+  ],
+  "startup: nothing answers and the search finds nothing": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "network-status",
+    "network-status",
+    "scan",
+    "network-status",
+    "demo-server-start",
+    "fetch:127.0.0.1",
+    "network-status",
+  ],
+  "switch: the user connects to a saved C64": ["fetch:10.0.0.2", "demo-server-stop", "password"],
+  "manual: another caller's search is running when the run starts": [
+    "scan",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "network-status",
+    "network-status",
+    "demo-server-stop",
+    "password",
+    "password",
+  ],
+};
+
+const apiConsistentWithState = (report: Report) => {
+  const state = getConnectionSnapshot().state;
+  const config = getC64APIConfigSnapshot();
+  if (state === "REAL_CONNECTED" || state === "OFFLINE_NO_DEMO") {
+    if (config.deviceHost !== selectedHost()) {
+      report.problems.push(
+        `${state}: API target ${config.deviceHost} differs from the selected entry ${selectedHost()}`,
+      );
+    }
+  }
+  if (state === "DEMO_ACTIVE" && !config.baseUrl.startsWith(DEMO_URL)) {
+    report.problems.push(`DEMO_ACTIVE: API target is ${config.baseUrl}`);
+  }
+  if (state === "REAL_CONNECTED") {
+    const identity = getConnectionSnapshot().deviceInfo?.hostname;
+    const expected = world.machines.get(selectedHost() ?? "")?.hostname;
+    if (identity && expected && identity !== expected) {
+      report.problems.push(`REAL_CONNECTED: the connection reports ${identity}, the selected entry is ${expected}`);
+    }
+  }
+  const lastStart = world.mirrorStarts[world.mirrorStarts.length - 1];
+  if (state === "REAL_CONNECTED" && lastStart && lastStart.target !== config.deviceHost) {
+    report.problems.push(`Live View was sent to ${lastStart.target}, the connection is ${config.deviceHost}`);
+  }
+};
+
+const play = async (
+  scenario: Scenario,
+  pause: { index: number; interference: Interference; outcome: Outcome } | null,
+): Promise<{ calls: string[]; report: Report }> => {
+  await setUpWorld();
+  await scenario.setup();
+  clearLogs();
+  const report: Report = { problems: [], candidatesAtInterference: [], acknowledgedAtInterference: false };
+  world.calls = [];
+  world.free = false;
+  const hold = pause ? prepareHold(pause.index) : null;
+  world.hold = hold;
+  void scenario.start().catch(() => undefined);
+  let reached = false;
+  void hold?.reachedPromise.then(() => {
+    reached = true;
+  });
+  for (let step = 0; step < 120 && !reached; step += 1) await vi.advanceTimersByTimeAsync(250);
+  const calls = [...world.calls];
+  if (pause && hold && reached) {
+    world.free = true;
+    const before = getDeviceDiscoveryState();
+    report.candidatesAtInterference = before.candidates.map((candidate) => candidate.address);
+    report.acknowledgedAtInterference = before.acknowledged;
+    const acted = pause.interference.act();
+    await vi.advanceTimersByTimeAsync(1000);
+    hold.release(pause.outcome);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await acted;
+  } else if (pause) {
+    report.problems.push(`pause point ${pause.index} was not reached`);
+  }
+  world.free = true;
+  await vi.advanceTimersByTimeAsync(120_000);
+  return { calls, report };
+};
+
+type Pause = { name: string; outcome: Outcome } | null;
+
+const settledChecks = (report: Report, interference: Interference | null, scenario: Scenario, pause: Pause) => {
+  if (getConnectionSnapshot().state === "DISCOVERING") report.problems.push("the connection is still DISCOVERING");
+  if (getDeviceDiscoveryState().phase === "scanning") report.problems.push("a search is still scanning");
+  const demoStartFailed = pause?.name === "demo-server-start" && pause.outcome === "fail";
+  const sharedScanFailed = pause?.name === "scan" && pause.outcome === "fail";
+  const before = report.problems.length;
+  apiConsistentWithState(report);
+  if (demoStartFailed) {
+    report.problems.splice(
+      before,
+      report.problems.length - before,
+      ...report.problems.slice(before).filter((p) => !p.startsWith("DEMO_ACTIVE")),
+    );
+  }
+  if (!sharedScanFailed) interference?.expect(report);
+  if (!sharedScanFailed && interference) {
+    const found = getDeviceDiscoveryState().candidates.map((candidate) => candidate.address);
+    for (const host of scenario.otherCallerFinds ?? []) {
+      if (!found.includes(host)) report.problems.push(`the search of another caller lost its result ${host}`);
+    }
+  }
+  if (vi.getTimerCount() > 0) report.problems.push(`${vi.getTimerCount()} timers are left`);
+};
+
+describe("connection races", () => {
+  beforeEach(async () => {
+    await preloadLazyModules();
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", fakeFetch);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(SCENARIOS.map((scenario) => [scenario.name, scenario] as const))(
+    "%s: every await, every interference, success and failure",
+    async (_name, scenario) => {
+      const baseline = await play(scenario, null);
+      settledChecks(baseline.report, null, scenario, null);
+      expect(baseline.report.problems).toEqual([]);
+      expect(baseline.calls, "the awaits of this scenario changed: add the new ones to EXPECTED_AWAITS").toEqual(
+        EXPECTED_AWAITS[scenario.name],
+      );
+      const failures: string[] = [];
+      for (let index = 0; index < baseline.calls.length; index += 1) {
+        for (const interference of INTERFERENCES) {
+          for (const outcome of OUTCOMES) {
+            process.stderr.write(`PLAY #${index} ${baseline.calls[index]} ${interference.name} ${outcome}\n`);
+            const { report } = await play(scenario, { index, interference, outcome });
+            settledChecks(report, interference, scenario, { name: baseline.calls[index]!, outcome });
+            for (const problem of report.problems) {
+              failures.push(`#${index} ${baseline.calls[index]} ${outcome} | ${interference.name} | ${problem}`);
+            }
+          }
+        }
+      }
+      expect(failures, "a fixed combination must be removed from KNOWN_FAILURES").toEqual(
+        KNOWN_FAILURES[scenario.name] ?? [],
+      );
+    },
+    600_000,
+  );
+});
