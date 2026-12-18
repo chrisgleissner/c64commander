@@ -34,6 +34,7 @@ describe("createDemoModeSearch", () => {
   let results: DeviceDiscoveryCandidate[][];
   let deliberate: boolean;
   let allowed: boolean;
+  let shownIds: string[];
   const search = vi.fn();
   const announce = vi.fn();
 
@@ -41,6 +42,7 @@ describe("createDemoModeSearch", () => {
     createDemoModeSearch({
       chosenDeliberately: () => deliberate,
       mayRun: () => allowed,
+      isShownElsewhere: (found) => shownIds.includes(found.id),
       search: () => search(),
       announce,
     });
@@ -51,6 +53,7 @@ describe("createDemoModeSearch", () => {
     results = [];
     deliberate = false;
     allowed = true;
+    shownIds = [];
     search.mockReset();
     search.mockImplementation(async () => results.shift() ?? []);
     announce.mockReset();
@@ -113,6 +116,29 @@ describe("createDemoModeSearch", () => {
     allowed = true;
     await vi.advanceTimersByTimeAsync(30_000);
     expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces nothing for a C64 that a picker or the wizard shows, and announces it once it is no longer shown", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")]];
+    shownIds = ["c64-a"];
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(announce).not.toHaveBeenCalled();
+
+    shownIds = [];
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the C64s that nothing shows when another one is shown", async () => {
+    results = [[candidate("c64-a"), candidate("c64-b")]];
+    shownIds = ["c64-a"];
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(announce.mock.calls[0][0].map((found: DeviceDiscoveryCandidate) => found.id)).toEqual(["c64-b"]);
   });
 
   it("searches again after 5 minutes when Demo Mode was only accepted, then after 10", async () => {

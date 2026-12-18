@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   connectCandidate: vi.fn(),
   discoverConnection: vi.fn(),
   startDeviceDiscovery: vi.fn(),
+  discoveryState: { phase: "idle", acknowledged: false, candidates: [] as Array<{ id: string }> },
   savedDevices: { devices: [] as Array<{ id: string; hasPassword: boolean }> },
   notificationVisibility: "errors-only",
 }));
@@ -30,6 +31,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => mocks.startDeviceDiscovery(...args),
+  getDeviceDiscoveryState: () => mocks.discoveryState,
 }));
 vi.mock("@/lib/savedDevices/store", () => ({ getSavedDevicesSnapshot: () => mocks.savedDevices }));
 vi.mock("@/lib/config/appSettings", async (importOriginal) => ({
@@ -88,6 +90,7 @@ describe("useDemoModeSearch", () => {
     mocks.startDeviceDiscovery.mockReset();
     mocks.startDeviceDiscovery.mockResolvedValue(searchResult([]));
     mocks.savedDevices = { devices: [] };
+    mocks.discoveryState = { phase: "idle", acknowledged: false, candidates: [] };
     mocks.notificationVisibility = "errors-only";
   });
 
@@ -113,6 +116,26 @@ describe("useDemoModeSearch", () => {
     expect(screen.getAllByTestId("app-toast")).toHaveLength(1);
     expect(mocks.connectCandidate).not.toHaveBeenCalled();
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("shows no notice for a C64 that a visible search is already offering in the picker", async () => {
+    const c64 = found();
+    mocks.discoveryState = { phase: "complete", acknowledged: false, candidates: [c64] };
+    mocks.startDeviceDiscovery.mockResolvedValue(searchResult([c64]));
+    render(<Harness state="DEMO_ACTIVE" />);
+    await runFirstSearch();
+
+    expect(screen.queryByTestId("app-toast")).toBeNull();
+  });
+
+  it("shows the notice when the picker's results were dismissed", async () => {
+    const c64 = found();
+    mocks.discoveryState = { phase: "complete", acknowledged: true, candidates: [c64] };
+    mocks.startDeviceDiscovery.mockResolvedValue(searchResult([c64]));
+    render(<Harness state="DEMO_ACTIVE" />);
+    await runFirstSearch();
+
+    expect(screen.getByTestId("app-toast-title")).toHaveTextContent("Found your C64. Connect?");
   });
 
   it("connects to the one C64 that was found when the action is pressed", async () => {

@@ -33,6 +33,8 @@ const writeAnnounced = (ids: Set<string>) => {
 export type DemoModeSearchDeps = {
   chosenDeliberately: () => boolean;
   mayRun: () => boolean;
+  /** True while a picker or the wizard already shows this C64 to the user. */
+  isShownElsewhere: (candidate: DeviceDiscoveryCandidate) => boolean;
   search: () => Promise<DeviceDiscoveryCandidate[]>;
   announce: (found: DeviceDiscoveryCandidate[]) => void;
 };
@@ -53,7 +55,7 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
 
   const announceNew = (found: DeviceDiscoveryCandidate[]) => {
     const announced = readAnnounced();
-    const fresh = found.filter((candidate) => !announced.has(candidate.id));
+    const fresh = found.filter((candidate) => !announced.has(candidate.id) && !deps.isShownElsewhere(candidate));
     if (fresh.length === 0) return;
     fresh.forEach((candidate) => announced.add(candidate.id));
     writeAnnounced(announced);
