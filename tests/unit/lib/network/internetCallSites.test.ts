@@ -17,8 +17,29 @@ const GLOBAL_OBJECTS = new Set(["window", "globalThis", "self", "global"]);
 const GUARDED_GLOBALS = new Set(["fetch", "XMLHttpRequest", "CapacitorHttp", "importScripts"]);
 const GUARDED_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "Image", "Audio", "Request"]);
 const WORKER_CONSTRUCTORS = new Set(["Worker", "SharedWorker"]);
-const MEDIA_TAGS = new Set(["img", "audio", "video", "iframe", "script", "source", "embed", "link"]);
-const URL_ATTRIBUTES: Record<string, string[]> = { link: ["href"], video: ["src", "poster"] };
+const MEDIA_TAGS = new Set([
+  "img",
+  "audio",
+  "video",
+  "iframe",
+  "script",
+  "source",
+  "embed",
+  "link",
+  "track",
+  "object",
+  "form",
+]);
+const URL_ATTRIBUTES: Record<string, string[]> = {
+  link: ["href"],
+  video: ["src", "poster"],
+  object: ["data"],
+  form: ["action"],
+  img: ["src", "srcSet"],
+  source: ["src", "srcSet"],
+};
+const HTTP_LIBRARIES = new Set(["axios"]);
+const URL_ATTRIBUTE_NAMES = new Set(["src", "href"]);
 const ABSOLUTE_URL = /^(https?:)?\/\//i;
 
 type Finding = { symbol: string; line: number };
@@ -205,7 +226,10 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   const visit = (node: ts.Node) => {
     if (ts.isIdentifier(node) && GUARDED_GLOBALS.has(node.text)) {
       if (!isNamePosition(node) && !isDeclarationName(node) && !isShadowed(node, node.text)) add(node.text, node);
-    } else if (ts.isObjectBindingPattern(node) && ts.isVariableDeclaration(node.parent)) {
+    } else if (
+      ts.isObjectBindingPattern(node) &&
+      (ts.isVariableDeclaration(node.parent) || ts.isParameter(node.parent))
+    ) {
       const initializer = node.parent.initializer;
       for (const element of node.elements) {
         const key = (element.propertyName ?? element.name).getText(source);
@@ -215,6 +239,8 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       if (GUARDED_GLOBALS.has(node.name.text)) add(node.name.text, node);
     } else if (ts.isPropertyAccessExpression(node)) {
       if (node.name.text === "sendBeacon") add("sendBeacon", node);
+      if (node.name.text === "CapacitorHttp") add("CapacitorHttp", node);
+      if (node.name.text === "nativePromise") add("nativePromise", node);
       if (
         node.name.text === "downloadFile" &&
         ts.isIdentifier(node.expression) &&
@@ -237,11 +263,39 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       if (method === "createElement" && tag !== null && MEDIA_TAGS.has(tag.toLowerCase()))
         add(`createElement(${tag})`, node);
       if (callee.kind === ts.SyntaxKind.ImportKeyword && isAbsoluteUrl(node.arguments[0])) add("import(url)", node);
+      if (callee.kind === ts.SyntaxKind.ImportKeyword && HTTP_LIBRARIES.has(tag ?? "")) add(`import(${tag})`, node);
+      if (ts.isIdentifier(callee) && callee.text === "require" && HTTP_LIBRARIES.has(tag ?? ""))
+        add(`require(${tag})`, node);
+      if (ts.isIdentifier(callee) && callee.text === "registerPlugin" && tag === "CapacitorHttp") {
+        add("registerPlugin(CapacitorHttp)", node);
+      }
+      if (
+        method === "setAttribute" &&
+        URL_ATTRIBUTE_NAMES.has(tag?.toLowerCase() ?? "") &&
+        isAbsoluteUrl(node.arguments[1])
+      ) {
+        add(`setAttribute(${tag})`, node);
+      }
+      if (ts.isPropertyAccessExpression(callee) && callee.expression.getText(source) === "Reflect") {
+        const [target, key] = node.arguments;
+        const name = literalText(key);
+        if (target && holdsGlobal(target) && name !== null && GUARDED_GLOBALS.has(name))
+          add(`Reflect.${method}(${name})`, node);
+      }
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const target = node.left;
       if (ts.isPropertyAccessExpression(target) && target.name.text === "src" && isAbsoluteUrl(node.right)) {
         add(".src =", node);
       }
+      if (ts.isObjectLiteralExpression(target) && holdsGlobal(node.right)) {
+        for (const property of target.properties) {
+          if (ts.isPropertyAssignment(property) && GUARDED_GLOBALS.has(property.name.getText(source))) {
+            add(property.name.getText(source), property);
+          }
+        }
+      }
+    } else if (ts.isImportDeclaration(node) && HTTP_LIBRARIES.has(literalText(node.moduleSpecifier) ?? "")) {
+      add(`import ${literalText(node.moduleSpecifier)}`, node);
     } else if (ts.isJsxOpeningLikeElement(node)) {
       visitJsx(node);
     }
@@ -408,6 +462,45 @@ describe("findInternetCallSites", () => {
     ],
     ["a Worker from a url without the module base", 'new Worker(new URL("./w.js", base));', ["new Worker"]],
     ["a SharedWorker", "new SharedWorker(url);", ["new SharedWorker"]],
+    ["Capacitor.Plugins.CapacitorHttp", "await Capacitor.Plugins.CapacitorHttp.request({ url });", ["CapacitorHttp"]],
+    ["a plugin looked up by name", 'const http = registerPlugin("CapacitorHttp");', ["registerPlugin(CapacitorHttp)"]],
+    ["Capacitor.nativePromise", 'Capacitor.nativePromise("CapacitorHttp", "request", { url });', ["nativePromise"]],
+    ["a track with an absolute source", '<track src="https://example.com/a.vtt" />', ["<track src>"]],
+    ["an object with an absolute data", '<object data="https://example.com/a.svg" />', ["<object data>"]],
+    ["a form with an absolute action", '<form action="https://example.com/post" />', ["<form action>"]],
+    ["an image with an absolute srcSet", '<img srcSet="https://example.com/a.png 2x" />', ["<img srcSet>"]],
+    [
+      "a source with an absolute template srcSet",
+      "<source srcSet={`https://example.com/${id}.png 1x`} />",
+      ["<source srcSet>"],
+    ],
+    [
+      "an absolute src set by setAttribute",
+      'el.setAttribute("src", "https://example.com/a.js");',
+      ["setAttribute(src)"],
+    ],
+    [
+      "an absolute href set by setAttribute",
+      'el.setAttribute("href", `https://${host}/a.css`);',
+      ["setAttribute(href)"],
+    ],
+    [
+      "a destructured global object in a default parameter",
+      "const run = ({ fetch } = globalThis) => fetch(url);",
+      ["fetch"],
+    ],
+    ["a renamed global fetch in a default parameter", "const run = ({ fetch: f } = window) => f(url);", ["fetch"]],
+    ["the global fetch as a default parameter value", "const run = (load = window.fetch) => load(url);", ["fetch"]],
+    ["a destructuring assignment from a global object", "let f; ({ fetch: f } = globalThis);", ["fetch"]],
+    ["Reflect.get on a global object", 'Reflect.get(globalThis, "fetch")(url);', ["Reflect.get(fetch)"]],
+    [
+      "Reflect.get on a variable that holds a global object",
+      'const g = window; Reflect.get(g, "XMLHttpRequest");',
+      ["Reflect.get(XMLHttpRequest)"],
+    ],
+    ["an import of axios", 'import axios from "axios";', ["import axios"]],
+    ["a dynamic import of axios", 'const a = await import("axios");', ["import(axios)"]],
+    ["a require of axios", 'const a = require("axios");', ["require(axios)"]],
     ["a dynamic import of an absolute url", 'await import("https://example.com/m.js");', ["import(url)"]],
     ["a dynamic import of an absolute template", "await import(`https://example.com/${name}.js`);", ["import(url)"]],
     ["a protocol-relative dynamic import", 'await import("//example.com/m.js");', ["import(url)"]],
@@ -475,6 +568,18 @@ describe("findInternetCallSites", () => {
     ["a switch case that declares fetch", "switch (x) { case 1: { const fetch = f; fetch(url); } }"],
     ["a named function expression", "const a = function fetch() { return fetch(); };"],
     ["a variable that does not hold a global object", "const g = other; g.fetch(url);"],
+    ["a plugin that is not CapacitorHttp", 'const n = registerPlugin("NetworkRouting");'],
+    ["Reflect.get on another object", 'Reflect.get(config, "fetch");'],
+    ["Reflect.get of another key", 'Reflect.get(globalThis, "location");'],
+    ["a track with a relative source", '<track src="/a.vtt" />'],
+    ["a form with a relative action", '<form action="/post" />'],
+    ["an image with a relative srcSet", '<img srcSet="/a.png 2x" />'],
+    ["a relative src set by setAttribute", 'el.setAttribute("src", "/a.js");'],
+    [
+      "an absolute value set by setAttribute on another attribute",
+      'el.setAttribute("data-url", "https://example.com/");',
+    ],
+    ["an import of another package", 'import clsx from "clsx";'],
     ["a worker bundled with the app", 'new Worker(new URL("./a.worker.ts", import.meta.url), { type: "module" });'],
     ["a dynamic import of a relative path", 'await import("./page");'],
     ["a dynamic import of a template under a relative path", "await import(`./pages/${name}`);"],
