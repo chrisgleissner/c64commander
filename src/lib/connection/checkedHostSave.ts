@@ -13,6 +13,7 @@ import {
   probeDeviceReachability,
   type DiscoveryTrigger,
 } from "@/lib/connection/connectionManager";
+import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { isUntouchedBootstrapDefault } from "@/lib/home/offlineArrangement";
@@ -62,7 +63,7 @@ const DEFAULT_TELNET_PORT = 23;
 const verdictOf = (
   probe: ProbeInfoResult,
 ): "c64" | "needs-password" | "not-a-c64" | "busy" | "refused" | "no-answer" => {
-  if (probe.ok) return "c64";
+  if (probe.ok) return isUltimateProduct(probe.deviceInfo?.product) ? "c64" : "not-a-c64";
   if (probe.authRequired || probe.restOutcome === "auth") return "needs-password";
   if (probe.restOutcome === "not-ultimate") return "not-a-c64";
   if (probe.restOutcome === "http-error") return "busy";

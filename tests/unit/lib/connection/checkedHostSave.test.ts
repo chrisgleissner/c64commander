@@ -104,6 +104,36 @@ describe("checking a typed address before saving it", () => {
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
   });
 
+  it.each([["an unrelated product"], [""]])(
+    "changes nothing when a server answers with %j as its product",
+    async (product) => {
+      const { save, store, api } = await load();
+      seedConnectedDevice(store);
+      const before = snapshotOf(store);
+      const runtimeBefore = api.getC64APIConfigSnapshot();
+      mocks.probe.mockResolvedValue(answered({ product, hostname: "web", unique_id: "WEB" }));
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
+
+      expect(outcome).toEqual({ status: "not-a-c64", host: "192.0.2.99" });
+      expect(snapshotOf(store)).toBe(before);
+      expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
+      expect(mocks.discoverConnection).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([["Ultimate 64"], ["C64U"], ["Ultimate-II+L"], ["Ultimate 128 Future"]])(
+    "accepts %j as a product of an Ultimate",
+    async (product) => {
+      const { save } = await load();
+      mocks.probe.mockResolvedValue(answered({ product, hostname: "x", unique_id: "X1" }));
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
+
+      expect(outcome).toMatchObject({ status: "saved" });
+    },
+  );
+
   it("saves nothing and starts no connection when the check is canceled while the address is still being probed", async () => {
     const { save, store, api } = await load();
     seedConnectedDevice(store);
