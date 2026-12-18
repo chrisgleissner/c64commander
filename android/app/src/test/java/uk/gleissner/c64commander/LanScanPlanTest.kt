@@ -138,10 +138,27 @@ class LanScanPlanTest {
         ),
       )
 
-    assertEquals(LanScanPlan.OWN_HOSTS_LIMIT, plan.size)
+    assertEquals(506, plan.size)
     assertEquals(253, plan.count { it.startsWith("192.168.2.") })
     assertEquals(253, plan.count { it.startsWith("192.168.1.") })
     assertEquals(0, plan.count { it.startsWith("192.168.42.") || it.startsWith("172.16.0.") })
+  }
+
+  @Test
+  fun aNetworkThatDoesNotFitTheLimitWholeIsLeftOutInsteadOfBeingSearchedInPart() {
+    val plan =
+      LanScanPlan.lanHosts(
+        listOf(
+          lan("eth0", "10.0.5.9", 22, LanLinkKind.ETHERNET),
+          lan("wlan0", "10.1.5.9", 22, LanLinkKind.WIFI),
+          lan("usb0", "192.168.42.2", 24, LanLinkKind.UNKNOWN),
+        ),
+      )
+
+    assertEquals(510, plan.size)
+    assertEquals(255, plan.count { it.startsWith("10.0.5.") })
+    assertEquals(255, plan.count { it.startsWith("10.1.5.") })
+    assertEquals(0, plan.count { it.startsWith("192.168.42.") })
   }
 
   @Test
@@ -196,21 +213,34 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash22IsSearchedInTheBlockOfThePhoneOnly() {
+  fun aSlash22IsSearchedInTheBlockOfThePhoneOnlyAndKeepsTheAddressesAtTheEdgesOfThatBlock() {
     val plan = hostsOf("10.0.5.9", 22)
 
-    assertEquals(253, plan.size)
+    assertEquals(255, plan.size)
     assertEquals(true, plan.all { it.startsWith("10.0.5.") })
-    assertEquals("10.0.5.1", plan.first())
-    assertEquals("10.0.5.254", plan.last())
+    assertEquals("10.0.5.0", plan.first())
+    assertEquals("10.0.5.255", plan.last())
     assertEquals(false, plan.contains("10.0.5.9"))
+  }
+
+  @Test
+  fun aSlash22LeavesOutItsOwnNetworkAndBroadcastAddressesOnly() {
+    val first = hostsOf("10.0.4.9", 22)
+    val last = hostsOf("10.0.7.9", 22)
+
+    assertEquals(false, first.contains("10.0.4.0"))
+    assertEquals(true, first.contains("10.0.4.1"))
+    assertEquals(true, first.contains("10.0.4.255"))
+    assertEquals(true, last.contains("10.0.7.0"))
+    assertEquals(true, last.contains("10.0.7.254"))
+    assertEquals(false, last.contains("10.0.7.255"))
   }
 
   @Test
   fun aSlash16AndAHugeNetworkAreSearchedInTheBlockOfThePhoneOnly() {
     assertEquals(true, hostsOf("172.16.40.7", 16).all { it.startsWith("172.16.40.") })
     assertEquals(true, hostsOf("10.20.30.40", 8).all { it.startsWith("10.20.30.") })
-    assertEquals(253, hostsOf("10.20.30.40", 8).size)
+    assertEquals(255, hostsOf("10.20.30.40", 8).size)
   }
 
   @Test
