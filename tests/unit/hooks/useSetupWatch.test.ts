@@ -23,11 +23,19 @@ const relocateMock = vi.hoisted(() => vi.fn(async (find: () => Promise<unknown[]
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ startDeviceDiscovery: discoveryMock }));
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({ relocateSelectedDevice: relocateMock }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
-vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => "foreground" }));
+const lifecycle = vi.hoisted(() => ({ state: "foreground" as "foreground" | "background" }));
+vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => lifecycle.state }));
 const addLogMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
-import { useFirstSetupWatch, useSetupWatch, useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
+import {
+  FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
+  useFirstSetupWatch,
+  useSetupWatch,
+  useWelcomeConnectWatch,
+} from "@/hooks/useSetupWatch";
+import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
+import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import {
   SETUP_WATCH_DISCOVERY_INTERVAL_MS,
   SETUP_WATCH_MAX_MS,
@@ -45,8 +53,13 @@ describe("useSetupWatch", () => {
     relocateMock.mockImplementation(async (find: () => Promise<unknown[]>) => (await find()).length > 0);
     addLogMock.mockClear();
     connectionStateMock.state = "OFFLINE_NO_DEMO";
+    lifecycle.state = "foreground";
+    resetNetworkStatusWatchForTests();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    closeConnectionHelp();
+    vi.useRealTimers();
+  });
 
   it("watches only for the setup situations", () => {
     const { result } = renderHook(() => useSetupWatch("password-needed", "c64u"));
@@ -322,6 +335,96 @@ describe("useSetupWatch", () => {
 
       expect(result.current).toBe(true);
       expect(probeMock.mock.calls.length).toBeGreaterThan(probesAtLimit);
+    });
+
+    describe("its foreground time limit", () => {
+      const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      const changeLifecycle = (state: "foreground" | "background") => {
+        lifecycle.state = state;
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      };
+      const watchUntilGivenUp = async () => {
+        const hook = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+        await advance(FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS);
+        expect(hook.result.current).toBe(false);
+        return hook;
+      };
+
+      it("stops looking once the app has been in the foreground for 15 minutes", async () => {
+        const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+        await advance(FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS - SETUP_WATCH_PROBE_INTERVAL_MS);
+        expect(result.current).toBe(true);
+
+        await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+        const probesAtLimit = probeMock.mock.calls.length;
+        await advance(SETUP_WATCH_MAX_MS);
+
+        expect(result.current).toBe(false);
+        expect(probeMock.mock.calls.length).toBe(probesAtLimit);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("does not count the time in the background, and starts again when the app returns", async () => {
+        const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+        await advance(10 * 60_000);
+        changeLifecycle("background");
+        const probesWhenHidden = probeMock.mock.calls.length;
+        await advance(60 * 60_000);
+        expect(probeMock.mock.calls.length).toBe(probesWhenHidden);
+
+        changeLifecycle("foreground");
+        await advance(14 * 60_000);
+        expect(result.current).toBe(true);
+
+        await advance(60_000);
+        expect(result.current).toBe(false);
+      });
+
+      it("looks again when the phone gets a network", async () => {
+        const { result } = await watchUntilGivenUp();
+
+        recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+        recordNetworkStatus({ online: false, supported: true, transport: "none" });
+        act(() => recordNetworkStatus({ online: true, supported: true, transport: "wifi" }));
+
+        expect(result.current).toBe(true);
+      });
+
+      it("looks again when the phone moves to another network type", async () => {
+        recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+        const { result } = await watchUntilGivenUp();
+
+        act(() => recordNetworkStatus({ online: true, supported: true, transport: "wifi" }));
+
+        expect(result.current).toBe(true);
+      });
+
+      it("looks again when the user opens the connection help", async () => {
+        const { result } = await watchUntilGivenUp();
+
+        act(() => openConnectionHelp());
+
+        expect(result.current).toBe(true);
+      });
+
+      it("does not look again when the connection help is closed", async () => {
+        const { result } = await watchUntilGivenUp();
+        act(() => openConnectionHelp());
+        await advance(FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS);
+        expect(result.current).toBe(false);
+
+        act(() => closeConnectionHelp());
+
+        expect(result.current).toBe(false);
+      });
+
+      it("does not limit the setup card of a user who connected before, which has its own time limit", async () => {
+        const { result } = renderHook(() => useSetupWatch("c64-not-answering", "c64u"));
+        await advance(SETUP_WATCH_MAX_MS - 1);
+        expect(result.current).toBe(true);
+      });
     });
 
     it("connects through the same search when the saved address itself answers", async () => {

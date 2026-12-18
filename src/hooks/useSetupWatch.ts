@@ -7,8 +7,11 @@
  */
 
 import { useEffect, useState } from "react";
+import { useForegroundBudget } from "@/hooks/useForegroundBudget";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { getLifecycleState } from "@/lib/appLifecycle";
+import { getConnectionHelpSheet, subscribeConnectionHelpSheet } from "@/lib/connection/connectionHelpSheet";
+import { subscribeNetworkEdges, subscribeNetworkTransport } from "@/lib/connection/networkStatusWatch";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import {
   discoverConnection,
@@ -47,6 +50,25 @@ type WatchMode = {
   connectWith: Extract<DiscoveryTrigger, "manual" | "resume">;
   /** The welcome's connect step is where the user asked to connect, so it leaves Demo Mode for a C64 that answers. */
   connectFromDemoMode: boolean;
+  /** Stops watching once the app has been in the foreground this long; undefined keeps watching without a limit. */
+  foregroundBudgetMs?: number;
+};
+
+/** Stops the never-connected watch after this much foreground time, so an idle phone does not search for ever. */
+export const FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
+
+/** A new network, or help the user opened, is a reason to look again after the watch gave up. */
+const subscribeSetupWatchRestarts = (restart: () => void) => {
+  const unsubscribers = [
+    subscribeNetworkEdges((edge) => {
+      if (edge === "online") restart();
+    }),
+    subscribeNetworkTransport(restart),
+    subscribeConnectionHelpSheet(() => {
+      if (getConnectionHelpSheet().open) restart();
+    }),
+  ];
+  return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
 };
 
 const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: WatchMode): SetupWatchDeps => ({
@@ -75,11 +97,17 @@ const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMod
 };
 
 function useWatch(active: boolean, host: string | null, mode: WatchMode): boolean {
-  const { publishDiscovery, restartOnExpiry, restartAfterFind } = mode;
+  const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  const budgetUsedUp = useForegroundBudget(
+    active && foregroundBudgetMs !== undefined,
+    foregroundBudgetMs ?? 0,
+    subscribeSetupWatchRestarts,
+  );
+  const mayWatch = active && !budgetUsedUp;
   useEffect(() => {
-    if (!active) return undefined;
+    if (!mayWatch) return undefined;
     let stopped = false;
     const watch = startSetupWatch({
       host,
@@ -110,7 +138,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
       watch.stop();
       setWatching(false);
     };
-  }, [active, host, mode, epoch]);
+  }, [mayWatch, host, mode, epoch]);
   return watching;
 }
 
@@ -137,6 +165,7 @@ const FIRST_SETUP_WATCH: WatchMode = {
   searchWithoutIdentity: true,
   connectWith: "resume",
   connectFromDemoMode: false,
+  foregroundBudgetMs: FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
 };
 
 /** Runs the background setup watch while a setup card for one of the watched situations is visible. */
