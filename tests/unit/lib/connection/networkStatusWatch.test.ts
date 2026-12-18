@@ -103,6 +103,30 @@ describe("networkStatusWatch phone network transport", () => {
       expect(changes).toEqual([{ from: "cellular", to: "wifi", wasOnline: true, isOnline: true }]);
     });
 
+    it("keeps the last known type as the departure across a report that says unknown", () => {
+      record("cellular");
+      const changes = watch();
+
+      record("unknown");
+      record("wifi");
+
+      expect(changes).toEqual([
+        { from: "cellular", to: "unknown", wasOnline: true, isOnline: true },
+        { from: "cellular", to: "wifi", wasOnline: true, isOnline: true },
+      ]);
+    });
+
+    it("forgets the last known type once the phone has been offline", () => {
+      record("cellular");
+      record("none", false);
+      record("unknown");
+      const changes = watch();
+
+      record("wifi");
+
+      expect(changes).toEqual([{ from: "unknown", to: "wifi", wasOnline: true, isOnline: true }]);
+    });
+
     it("reports a switch from Wi-Fi to mobile data", () => {
       record("wifi");
       const changes = watch();

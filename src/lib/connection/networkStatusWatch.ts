@@ -31,6 +31,7 @@ type TransportListener = (change: NetworkTransportChange) => void;
 
 let lastStatus: NativeNetworkStatus | null = null;
 let onlineSinceMs: number | null = null;
+let lastTypedTransport: NativeNetworkTransport | null = null;
 const listeners = new Set<EdgeListener>();
 const transportListeners = new Set<TransportListener>();
 
@@ -65,9 +66,12 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     listeners.forEach((listener) => listener(edge));
   }
   if (transport !== previousTransport) {
-    const change = { from: previousTransport, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
+    const from = previousTransport === "unknown" && lastTypedTransport ? lastTypedTransport : previousTransport;
+    const change = { from, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
     transportListeners.forEach((listener) => listener(change));
   }
+  if (nowOffline) lastTypedTransport = null;
+  else if (transport !== "none" && transport !== "unknown") lastTypedTransport = transport;
 };
 
 /** Reports every change of the network type, including changes that leave the phone online throughout. */
@@ -88,6 +92,7 @@ export const subscribeNetworkEdges = (listener: EdgeListener) => {
 export const resetNetworkStatusWatchForTests = () => {
   lastStatus = null;
   onlineSinceMs = null;
+  lastTypedTransport = null;
   listeners.clear();
   transportListeners.clear();
 };
