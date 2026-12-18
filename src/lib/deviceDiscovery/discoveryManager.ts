@@ -74,6 +74,8 @@ let state: DeviceDiscoveryState = Object.freeze({
 });
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
 let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates>>> | null = null;
+let silentScanFound: DeviceDiscoveryCandidate[] = [];
+let silentScanListener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null = null;
 let scanEpoch = 0;
 const listeners = new Set<() => void>();
 
@@ -124,6 +126,8 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
   activeSilentScan = null;
+  silentScanFound = [];
+  silentScanListener = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -408,12 +412,33 @@ const scanAndResolveCandidates = async (
 type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
 
 const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
-  const scan = scanAndResolveCandidates(options);
+  silentScanFound = [];
+  silentScanListener = null;
+  const scan = scanAndResolveCandidates({
+    ...options,
+    onCandidates: (found) => {
+      silentScanFound = found;
+      silentScanListener?.(found);
+    },
+  });
   activeSilentScan = scan;
   const release = () => {
-    if (activeSilentScan === scan) activeSilentScan = null;
+    if (activeSilentScan === scan) {
+      activeSilentScan = null;
+      silentScanListener = null;
+    }
   };
   scan.then(release, release);
+  return scan;
+};
+
+/** A visible search that takes over a silent scan shows what it has found so far and what it finds next. */
+const followSilentScan = (
+  scan: Promise<ScanOutcome>,
+  onCandidates: (candidates: DeviceDiscoveryCandidate[]) => void,
+): Promise<ScanOutcome> => {
+  silentScanListener = onCandidates;
+  if (silentScanFound.length > 0) onCandidates(silentScanFound);
   return scan;
 };
 
@@ -475,13 +500,12 @@ export async function startDeviceDiscovery(
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
       // A visible search takes over a silent scan that is running instead of scanning the network again.
-      const { resolved, lastSeenAt } = await (activeSilentScan ??
-        scanAndResolveCandidates({
-          ...options,
-          onCandidates: (found) => {
-            if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
-          },
-        }));
+      const publishFound = (found: DeviceDiscoveryCandidate[]) => {
+        if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
+      };
+      const { resolved, lastSeenAt } = await (activeSilentScan
+        ? followSilentScan(activeSilentScan, publishFound)
+        : scanAndResolveCandidates({ ...options, onCandidates: publishFound }));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,

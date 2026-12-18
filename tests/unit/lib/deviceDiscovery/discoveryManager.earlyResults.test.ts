@@ -141,14 +141,44 @@ describe("device discovery results while the search is running", () => {
     expect(state.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.40", "192.0.2.20", "192.0.2.60"]);
   });
 
-  it("does not report early for a silent scan and passes no scan id", async () => {
-    discover.mockResolvedValueOnce({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false });
+  it("does not publish what a silent scan finds to the shared store", async () => {
+    const finish = answeredLater();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    await manager.startDeviceDiscovery({ trigger: "settings", silent: true });
+    const silent = manager.startDeviceDiscovery({ trigger: "settings", silent: true });
+    await flush();
+    emitFound({ scanId: discover.mock.calls[0][0].scanId, candidate: ultimate("192.0.2.40", "BBB", "attic") });
+    finish([ultimate("192.0.2.40", "BBB", "attic")]);
+    await silent;
 
-    expect(addListener).not.toHaveBeenCalled();
-    expect(discover.mock.calls[0][0]).not.toHaveProperty("scanId");
+    expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
+    expect(manager.getDeviceDiscoveryState().candidates).toEqual([]);
+  });
+
+  it("shows a visible search that took over a silent scan what the scan had found and what it finds next", async () => {
+    const finish = answeredLater();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const silent = manager.startDeviceDiscovery({ trigger: "resume", silent: true });
+    await flush();
+    const scanId = discover.mock.calls[0][0].scanId;
+    emitFound({ scanId, candidate: ultimate("192.0.2.40", "BBB", "attic") });
+    const visible = manager.startDeviceDiscovery({ trigger: "startup" });
+    await flush();
+
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(manager.getDeviceDiscoveryState().phase).toBe("scanning");
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.40"]);
+
+    emitFound({ scanId, candidate: ultimate("192.0.2.20", "AAA", "desk") });
+
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.address)).toEqual([
+      "192.0.2.40",
+      "192.0.2.20",
+    ]);
+    finish([ultimate("192.0.2.40", "BBB", "attic"), ultimate("192.0.2.20", "AAA", "desk")]);
+    await Promise.all([silent, visible]);
+    expect(manager.getDeviceDiscoveryState().phase).toBe("complete");
   });
 
   it("stops listening when the search ends and when it fails", async () => {
