@@ -153,4 +153,41 @@ test.describe("another saved C64 answers while the selected one does not", () =>
     await expect(dialog).toHaveCount(0);
     expect(await selectedDeviceId(page)).toBe("desk");
   });
+
+  test("asks, and keeps the picker closed, when the search lists the machine that answered", async ({ page }) => {
+    const atticPort = Number(new URL(attic.baseUrl).port);
+    await page.addInitScript((port) => {
+      const candidate = {
+        id: "lan-attic",
+        address: "localhost",
+        host: "localhost",
+        httpPort: port,
+        product: "C64 Ultimate",
+        hostname: "attic",
+        uniqueId: "ATTIC1",
+        source: ["lan-scan"],
+        firmwareVersion: "1.2.1",
+        coreVersion: null,
+        fpgaVersion: null,
+        requiresPassword: false,
+        alreadySavedDeviceId: "attic",
+        confidence: "verified",
+        lastSeenAt: new Date().toISOString(),
+      };
+      (window as Window & { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        supported: true,
+        scannedHosts: 254,
+        elapsedMs: 1_500,
+        unsupported: false,
+        candidates: [candidate],
+        early: [{ afterMs: 100, candidate }],
+      };
+    }, atticPort);
+    await page.reload({ waitUntil: "domcontentloaded" });
+
+    const dialog = page.getByTestId("machine-switch-offer-dialog");
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("startup-device-discovery-list")).toHaveCount(0);
+    expect(await selectedDeviceId(page)).toBe("desk");
+  });
 });

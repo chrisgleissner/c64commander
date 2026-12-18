@@ -142,8 +142,10 @@ vi.mock("@/lib/connection/relocateSavedDevice", () => ({
   relocateSelectedDevice: (find: () => Promise<unknown[]>) => relocateSelectedDeviceMock(find),
 }));
 
+const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
+  acknowledgeDeviceDiscoveryResults: () => acknowledgeDeviceDiscoveryResultsMock(),
 }));
 
 vi.mock("@/lib/connection/deviceRetarget", () => ({
@@ -369,6 +371,43 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
       expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("asks when the search finds the held-back machine itself, and keeps the picker closed", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(acknowledgeDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("does not ask when the search finds the selected machine among its candidates", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "198.51.100.77", host: "198.51.100.77", uniqueId: "DESK01", hostname: "ultimate-desk" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
     });
 
     it("follows the selected device to its new address and drops the offer when the search finds it", async () => {

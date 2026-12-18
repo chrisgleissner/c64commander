@@ -82,7 +82,7 @@ import {
   resolveCanonicalProductFamilyCode,
   selectSavedDevice,
 } from "@/lib/savedDevices/store";
-import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
 import {
   isDeviceConfirmedOffline,
@@ -836,20 +836,19 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   setSnapshot({ lastProbeAtMs: Date.now(), lastProbeError: thisAppConnectionSurfaceCopy().notices.searching });
   addLog("info", "Automatic device discovery fallback started", { trigger });
 
-  const result = await startDeviceDiscovery({
+  const search = startDeviceDiscovery({
     trigger: toDeviceDiscoveryTrigger(trigger),
     includeLanScan: true,
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
   });
+  if (machineSwitch.hasPendingMachineSwitchOffer()) acknowledgeDeviceDiscoveryResults();
+  const result = await search;
 
   if (!isCurrentRun()) return false;
 
   if (result.candidates.length === 0) {
-    addLog("info", "Automatic device discovery fallback found no devices", {
-      trigger,
-      scannedHosts: result.scannedHosts,
-      unsupported: result.unsupported,
-    });
+    const { scannedHosts, unsupported } = result;
+    addLog("info", "Automatic device discovery fallback found no devices", { trigger, scannedHosts, unsupported });
     return machineSwitch.publishPendingMachineSwitchOffer() && transitionToOfflineNoDemo(trigger).then(() => true);
   }
 
@@ -861,6 +860,9 @@ const tryAutomaticDeviceDiscoveryFallback = async (
       await transitionToRealConnected(trigger);
       return true;
     }
+  }
+  if (machineSwitch.publishPendingMachineSwitchOfferUnlessSelectedFound(result.candidates)) {
+    return transitionToOfflineNoDemo(trigger).then(() => true);
   }
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),

@@ -12,6 +12,7 @@ import {
   isMachineSwitchDeclined,
   rememberMachineSwitchDeclined,
 } from "@/lib/connection/machineSwitchDeclined";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isSameMachine, savedEntryMachineIdentity, type MachineIdentity } from "@/lib/savedDevices/machineIdentity";
 
@@ -89,6 +90,28 @@ export const publishPendingMachineSwitchOffer = (): boolean => {
   offerMachineSwitch(pendingOffer);
   pendingOffer = null;
   return true;
+};
+
+export const hasPendingMachineSwitchOffer = () => pendingOffer !== null;
+
+/**
+ * Like publishPendingMachineSwitchOffer, for a search that found machines. A phone's scan includes every saved
+ * address, so the held-back machine is itself a candidate; only the selected machine among the candidates
+ * makes the question moot.
+ */
+export const publishPendingMachineSwitchOfferUnlessSelectedFound = (
+  candidates: readonly DeviceDiscoveryCandidate[],
+): boolean => {
+  const snapshot = getSavedDevicesSnapshot();
+  const selected = snapshot.devices.find((device) => device.id === snapshot.selectedDeviceId);
+  const identity = selected ? savedEntryMachineIdentity(snapshot, selected.id) : {};
+  const selectedFound = candidates.some(
+    (candidate) =>
+      candidate.address === selected?.host ||
+      (Boolean(identity.uniqueId) &&
+        isSameMachine(identity, { uniqueId: candidate.uniqueId, hostname: candidate.hostname })),
+  );
+  return !selectedFound && publishPendingMachineSwitchOffer();
 };
 
 /**
