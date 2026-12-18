@@ -15,15 +15,28 @@ import java.net.URL
 
 /**
  * Connections to the internet. While the app is bound to a local network (see [LocalNetworkBinder]) a plain
- * `URL.openConnection` goes there and finds no internet, so the connection is opened on the network Android
- * uses by default. Without a binding it is the plain call.
+ * `URL.openConnection` goes there and finds no internet, so a connection is opened on the network Android uses by
+ * default, whether the app is bound or not and so also when it becomes bound while the connection is made. A
+ * destination on the local network or on loopback (a configured mirror or the demo server) stays on the app's
+ * own route, which is the bound local network or loopback, and never goes over mobile data.
  */
 internal object InternetConnections {
   fun open(manager: ConnectivityManager?, url: URL): HttpURLConnection {
-    val defaultNetwork = if (manager?.boundNetworkForProcess != null) manager.activeNetwork else null
+    val defaultNetwork = if (isLocalDestination(url)) null else manager?.activeNetwork
     return (defaultNetwork?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
   }
 
   fun open(context: Context?, url: URL): HttpURLConnection =
     open(context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager, url)
+
+  private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home.arpa", ".internal", ".localdomain")
+
+  /** Loopback, private and link-local IPv4 literals, `localhost`, and names that no public DNS knows. */
+  fun isLocalDestination(url: URL): Boolean {
+    val host = url.host.lowercase().removeSurrounding("[", "]")
+    if (host == "localhost" || host == "::1" || !host.contains('.') && !host.contains(':')) return true
+    if (LOCAL_SUFFIXES.any { host.endsWith(it) }) return true
+    val address = C64Addresses.literal(host) ?: return false
+    return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress
+  }
 }

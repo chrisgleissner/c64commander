@@ -26,9 +26,10 @@ internal interface NetworkSystem<N> {
 
 /**
  * Binds the app's traffic to the local network that contains the C64's address while Android uses mobile data
- * by default. All calls come from the main thread. A host name is looked up on the local networks through
- * [resolve]. A failed lookup is not repeated by network callbacks; [schedule] repeats it after 5 s, 15 s and then
- * every 60 s, until the host or the set of networks changes or the app resumes, which start afresh.
+ * by default or has no default. All calls come from the main thread. A host name is looked up on the local
+ * networks through [resolve]. An answer is kept for [ANSWER_TTL_MS] and while some local network contains it. A
+ * failed lookup or a refused bind is repeated through [schedule] after 5 s, 15 s and then every 60 s; a changed
+ * host, set of networks or target and a resume start afresh. [dispose] ends all of it for good.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
@@ -39,39 +40,79 @@ internal class LocalNetworkBinder<N>(
   private val warn: (String, Throwable?) -> Unit,
 ) {
   private var host: String? = null
+  private var disposed = false
   private var cached: Pair<Set<N>, Inet4Address>? = null
+  private var cacheDue = false
+  private var cancelExpiry: (() -> Unit)? = null
   private var resolvingOn: Set<N>? = null
-  private var failedOn: Set<N>? = null
-  private var failures = 0
-  private var cancelRetry: (() -> Unit)? = null
   private var request = 0
+  private val lookupRetry = Retry()
+  private var failedOn: Set<N>? = null
   private var warnedFor: String? = null
+  private var warnedAmbiguity: Pair<Inet4Address, Set<N>>? = null
   private var target: Inet4Address? = null
-  private var failedFor: N? = null
+  private val bindRetry = Retry()
+  private var bindFailedFor: N? = null
+
+  /** One timer that repeats a failed step after a growing delay; at most one is pending. */
+  private inner class Retry {
+    private var cancel: (() -> Unit)? = null
+    private var failures = 0
+
+    fun later(task: () -> Unit) {
+      cancel?.invoke()
+      val delay = RETRY_DELAYS_MS[minOf(failures, RETRY_DELAYS_MS.size - 1)]
+      failures++
+      cancel = schedule(delay) {
+        cancel = null
+        task()
+      }
+    }
+
+    fun forget() {
+      cancel?.invoke()
+      cancel = null
+      failures = 0
+    }
+  }
 
   /** The host or dotted address of the C64 the app is to reach, or null while none is wanted. */
   fun setC64Host(value: String?) {
+    if (disposed) return
     val next = value?.trim()?.takeIf { it.isNotEmpty() }
     if (next != host) {
       host = next
-      cached = null
+      forgetAnswer()
       resolvingOn = null
-      forgetFailure()
+      forgetLookupFailure()
+      forgetBindFailure()
       warnedFor = null
     }
     reconcile()
   }
 
-  /** Back in the foreground: a binding that is no longer right is repaired, and a refused bind is tried again. */
+  /** Back in the foreground: a binding that is no longer right is repaired, and a failure is tried again. */
   fun onResume() {
-    failedFor = null
-    forgetFailure()
+    if (disposed) return
+    forgetBindFailure()
+    forgetLookupFailure()
     reconcile()
   }
 
   fun release() = setC64Host(null)
 
+  /** Releases the binding and ignores every later call and answer, for the end of the plugin's life. */
+  fun dispose() {
+    release()
+    disposed = true
+    cancelExpiry?.invoke()
+    cancelExpiry = null
+    lookupRetry.forget()
+    bindRetry.forget()
+  }
+
   fun reconcile() {
+    if (disposed) return
     val snapshot =
       try {
         system.snapshot()
@@ -86,65 +127,133 @@ internal class LocalNetworkBinder<N>(
     }
     val desired = desiredBinding(address, snapshot)
     if (desired == null) {
-      if (snapshot.bound != null && !releaseBinding(snapshot.bound)) return
-      failedFor = null
+      forgetBindFailure()
+      if (snapshot.bound != null) releaseBinding(snapshot.bound)
       return
     }
-    if (failedFor == desired && snapshot.bound != desired) return
-    if (snapshot.bound != desired) bindTo(desired)
+    if (bindFailedFor != null && bindFailedFor != desired) forgetBindFailure()
+    warnWhenAmbiguous(address, snapshot)
+    if (snapshot.bound == desired) {
+      forgetBindFailure()
+      return
+    }
+    if (bindFailedFor == desired) return
+    bindTo(desired)
   }
 
   private fun addressOf(snapshot: NetworkSnapshot<N>): Inet4Address? {
     val name = host ?: return null
     C64Addresses.literal(name)?.let { return it }
     val networks = LocalNetworks.candidates(snapshot.all).map { it.network }.toSet()
-    if (failedOn != null && failedOn != networks) forgetFailure()
+    if (failedOn != null && failedOn != networks) forgetLookupFailure()
     cached?.let { (knownOn, address) ->
-      if (knownOn == networks) return address
-      cached = null
+      if (knownOn == networks && lies(address, snapshot)) {
+        if (cacheDue && resolvingOn == null) startLookup(name, networks)
+        return address
+      }
+      forgetAnswer()
     }
-    if (networks.isEmpty() || resolvingOn == networks || failedOn == networks || !LocalNetworks.isMobile(snapshot.default)) return null
-    resolvingOn = networks
-    val token = ++request
-    resolve(name, networks.toList()) { resolution -> onResolved(token, name, networks, resolution) }
+    if (networks.isEmpty() || resolvingOn == networks || failedOn == networks || !LocalNetworks.needsLocalBinding(snapshot.default)) return null
+    startLookup(name, networks)
     return null
   }
 
+  private fun startLookup(name: String, networks: Set<N>) {
+    resolvingOn = networks
+    val token = ++request
+    resolve(name, networks.toList()) { resolution -> onResolved(token, name, networks, resolution) }
+  }
+
+  private fun lies(address: Inet4Address, snapshot: NetworkSnapshot<N>) =
+    LocalNetworks.candidatesContaining(snapshot.all, address).isNotEmpty()
+
   private fun onResolved(token: Int, name: String, networks: Set<N>, resolution: C64Addresses.Resolution) {
-    if (token != request || name != host) return
+    if (disposed || token != request || name != host) return
     resolvingOn = null
-    val address = resolution.address
+    cacheDue = false
+    val answer = resolution.address
+    val outside = answer != null && readSnapshot()?.let { !lies(answer, it) } == true
+    val usable =
+      if (outside) C64Addresses.Resolution(null, resolution.problems + C64Addresses.Problem("all", "answered ${answer?.hostAddress}, which no local network contains"))
+      else resolution
+    logProblems(name, usable)
+    val address = usable.address
     if (address != null) {
-      forgetFailure()
-      cached = networks to address
+      forgetLookupFailure()
+      keepAnswer(networks, address)
       reconcile()
       return
     }
+    forgetAnswer()
     failedOn = networks
-    retryLater()
-    if (warnedFor == name) return
-    warnedFor = name
-    warn("Found no IPv4 address for $name on a local network; the app does not bind to one for this C64: " +
-      resolution.problems.joinToString("; ").ifEmpty { "no network knows the name" }, null)
+    lookupRetry.later {
+      failedOn = null
+      reconcile()
+    }
+    reconcile()
   }
 
-  private fun forgetFailure() {
-    cancelRetry?.invoke()
-    cancelRetry = null
-    failedOn = null
-    failures = 0
-  }
-
-  private fun retryLater() {
-    cancelRetry?.invoke()
-    val delay = RETRY_DELAYS_MS[minOf(failures, RETRY_DELAYS_MS.size - 1)]
-    failures++
-    cancelRetry =
-      schedule(delay) {
-        cancelRetry = null
-        failedOn = null
+  private fun keepAnswer(networks: Set<N>, address: Inet4Address) {
+    cached = networks to address
+    cancelExpiry?.invoke()
+    cancelExpiry =
+      schedule(ANSWER_TTL_MS) {
+        cancelExpiry = null
+        cacheDue = true
         reconcile()
       }
+  }
+
+  private fun forgetAnswer() {
+    cached = null
+    cacheDue = false
+    cancelExpiry?.invoke()
+    cancelExpiry = null
+  }
+
+  private fun forgetLookupFailure() {
+    lookupRetry.forget()
+    failedOn = null
+  }
+
+  private fun forgetBindFailure() {
+    bindRetry.forget()
+    bindFailedFor = null
+  }
+
+  private fun readSnapshot(): NetworkSnapshot<N>? =
+    try {
+      system.snapshot()
+    } catch (error: Exception) {
+      warn("Could not read the networks", error)
+      null
+    }
+
+  private fun logProblems(name: String, resolution: C64Addresses.Resolution) {
+    if (warnedFor == name || (resolution.address != null && resolution.problems.isEmpty())) return
+    warnedFor = name
+    val outcome = if (resolution.address == null) "found no usable IPv4 address" else "found an address, with problems"
+    warn("Looking up $name on the local networks $outcome${if (resolution.problems.isEmpty()) "; no network knows the name" else ""}", null)
+    resolution.problems.forEach { problem ->
+      warn("Looking up $name on network ${problem.network}: ${problem.message}", problem.error)
+    }
+  }
+
+  private fun warnWhenAmbiguous(address: Inet4Address?, snapshot: NetworkSnapshot<N>) {
+    if (address == null) return
+    val holders = LocalNetworks.candidatesContaining(snapshot.all, address)
+    if (holders.size < 2) {
+      warnedAmbiguity = null
+      return
+    }
+    val key = address to holders.map { it.network }.toSet()
+    if (warnedAmbiguity == key) return
+    warnedAmbiguity = key
+    warn(
+      "${holders.size} local networks contain ${address.hostAddress}; the app binds to the first, " +
+        "${holders.first().network}, which cannot be told apart from the others by address",
+      null,
+    )
   }
 
   private fun bindTo(network: N) {
@@ -156,12 +265,17 @@ internal class LocalNetworkBinder<N>(
         false
       }
     if (bound) {
-      failedFor = null
+      forgetBindFailure()
       onBindingChanged()
       return
     }
-    failedFor = network
-    warn("Android refused to bind the app to the local network; traffic stays on the default network", null)
+    bindFailedFor = network
+    warn("Android refused to bind the app to the local network; it is tried again", null)
+    readSnapshot()?.bound?.takeIf { it != network }?.let { releaseBinding(it) }
+    bindRetry.later {
+      bindFailedFor = null
+      reconcile()
+    }
   }
 
   private fun releaseBinding(bound: N): Boolean {
@@ -178,10 +292,11 @@ internal class LocalNetworkBinder<N>(
 
   companion object {
     private val RETRY_DELAYS_MS = longArrayOf(5_000, 15_000, 60_000)
+    const val ANSWER_TTL_MS = 300_000L
 
     /** Bind only to the local network that holds the C64's address, and only while mobile data is the default. */
     fun <N> desiredBinding(c64: Inet4Address?, snapshot: NetworkSnapshot<N>): N? {
-      if (c64 == null || !LocalNetworks.isMobile(snapshot.default)) return null
+      if (c64 == null || !LocalNetworks.needsLocalBinding(snapshot.default)) return null
       return LocalNetworks.candidatesContaining(snapshot.all, c64).firstOrNull()?.network
     }
   }

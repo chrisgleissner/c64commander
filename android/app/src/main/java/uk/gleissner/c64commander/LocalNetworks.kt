@@ -45,6 +45,9 @@ internal object LocalNetworks {
   fun <N> candidatesContaining(all: List<NetworkFacts<N>>, c64: Inet4Address): List<NetworkFacts<N>> =
     candidates(all).filter { facts -> facts.subnets.any { it.contains(c64) } }
 
+  /** Mobile data is the default, or Android has no default at all, so that nothing else carries local traffic. */
+  fun <N> needsLocalBinding(default: NetworkFacts<N>?) = default == null || isMobile(default)
+
   fun <N> isMobile(facts: NetworkFacts<N>?) =
     facts != null && !facts.flags.vpn && facts.flags.cellular && !facts.flags.wifi && !facts.flags.ethernet
 

@@ -1,0 +1,52 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LogRedactionTest {
+  @Test
+  fun aUrlKeepsOnlySchemeHostAndPort() {
+    assertEquals(
+      "https://hvsc.example:8443/...",
+      LogRedaction.url("https://user:password@hvsc.example:8443/hvsc/secret-token/file.7z?key=value#frag"),
+    )
+    assertEquals("http://192.168.1.5/...", LogRedaction.url("http://192.168.1.5/a"))
+  }
+
+  @Test
+  fun textThatIsNotAUrlIsReportedAsUnreadable() {
+    assertEquals("(unreadable URL)", LogRedaction.url("not a url"))
+    assertEquals("(unreadable URL)", LogRedaction.url("/relative/only"))
+  }
+
+  @Test
+  fun everyUrlInsideAMessageIsReducedAndOtherTextStays() {
+    val text = LogRedaction.text("Unable to fetch http://x.example/p/secret?token=1 and https://u:p@y.example/z: refused")
+
+    assertEquals("Unable to fetch http://x.example/... and https://y.example/...: refused", text)
+  }
+
+  @Test
+  fun aMissingMessageStaysMissing() {
+    assertEquals(null, LogRedaction.text(null))
+  }
+
+  @Test
+  fun anErrorKeepsItsTypeAndStackTraceAndLosesTheUrlDetailsOfItsMessage() {
+    val original = java.io.FileNotFoundException("http://x.example/p/secret?token=1")
+
+    val clean = LogRedaction.error(original)
+
+    assertEquals("java.io.FileNotFoundException: http://x.example/...", clean.message)
+    assertTrue(clean.stackTrace.contentEquals(original.stackTrace))
+  }
+}

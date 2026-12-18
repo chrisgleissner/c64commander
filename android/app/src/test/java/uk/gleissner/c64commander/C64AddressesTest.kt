@@ -9,6 +9,7 @@
 package uk.gleissner.c64commander
 
 import java.net.Inet6Address
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
@@ -31,7 +32,13 @@ class C64AddressesTest {
     name: String,
     timeoutMs: Long = 2000,
     vararg lookups: (String) -> List<InetAddress>,
-  ) = C64Addresses.resolve(name, lookups.toList(), executor, timeoutMs)
+  ) = C64Addresses.resolve(name, lookups.mapIndexed { index, lookup -> network("net$index", lookup = lookup) }, executor, timeoutMs)
+
+  private fun network(
+    label: String,
+    accepts: (Inet4Address) -> Boolean = { true },
+    lookup: (String) -> List<InetAddress>,
+  ) = C64Addresses.NetworkLookup(label, accepts, lookup)
 
   private fun answering(ip: String) = { _: String -> listOf(InetAddress.getByName(ip)) }
 
@@ -71,7 +78,8 @@ class C64AddressesTest {
     val withAnswer = resolve("c64u", 2000, failing, answering("10.0.0.7"))
 
     assertNull(failedAlone.address)
-    assertEquals(listOf("java.net.UnknownHostException: c64u"), failedAlone.problems)
+    assertEquals(listOf("java.net.UnknownHostException: c64u"), failedAlone.problems.map { it.message })
+    assertEquals(UnknownHostException::class.java, failedAlone.problems.single().error?.javaClass)
     assertEquals("10.0.0.7", withAnswer.address?.hostAddress)
   }
 
@@ -85,7 +93,7 @@ class C64AddressesTest {
     release.countDown()
 
     assertNull(resolution.address)
-    assertEquals(listOf("no answer within 100 ms"), resolution.problems)
+    assertEquals(listOf("no answer within 100 ms"), resolution.problems.map { it.message })
     assertEquals(true, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1500)
   }
 
@@ -108,6 +116,7 @@ class C64AddressesTest {
 
     assertNull(resolution.address)
     assertEquals(1, resolution.problems.size)
+    assertEquals(java.util.concurrent.RejectedExecutionException::class.java, resolution.problems.single().error?.javaClass)
   }
 
   @Test
@@ -157,5 +166,26 @@ class C64AddressesTest {
 
     assertEquals("10.0.0.7", resolve("c64u", 2000, slow, fast).address?.hostAddress)
     assertEquals(true, interrupted.await(2, TimeUnit.SECONDS))
+  }
+
+  @Test
+  fun anAnswerOutsideTheNetworkThatGaveItIsSkippedForALaterOneOnTheSameNetwork() {
+    val onHome = { address: Inet4Address -> address.hostAddress!!.startsWith("192.168.1.") }
+    val twoAnswers = { _: String -> listOf(InetAddress.getByName("10.9.9.9"), InetAddress.getByName("192.168.1.146")) }
+
+    val resolution = C64Addresses.resolve("c64u", listOf(network("wifi", onHome, twoAnswers)), executor, 2000)
+
+    assertEquals("192.168.1.146", resolution.address?.hostAddress)
+  }
+
+  @Test
+  fun anAnswerOutsideEveryNetworkIsNoAddressAndIsReportedWithTheNetworkThatGaveIt() {
+    val onHome = { address: Inet4Address -> address.hostAddress!!.startsWith("192.168.1.") }
+
+    val resolution = C64Addresses.resolve("c64u", listOf(network("wifi", onHome, answering("10.9.9.9"))), executor, 2000)
+
+    assertNull(resolution.address)
+    assertEquals("wifi", resolution.problems.single().network)
+    assertEquals("answered 10.9.9.9, which is not on this network", resolution.problems.single().message)
   }
 }

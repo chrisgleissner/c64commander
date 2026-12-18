@@ -37,6 +37,7 @@ class LocalNetworkBinderTest {
 
   private val homeSubnet = Ipv4Subnet(ipv4("192.168.1.20"), 24)
   private val c64Host = "192.168.1.146"
+  private val BinderTtl = LocalNetworkBinder.ANSWER_TTL_MS
 
   private val mobile = facts(1, cellular = true, siteLocalIpv4 = false)
   private val wifiWithoutInternet = facts(2, wifi = true, validated = false)
@@ -49,6 +50,7 @@ class LocalNetworkBinderTest {
     var all: List<NetworkFacts<Int>> = emptyList()
     var bound: Int? = null
     var refuseBinding = false
+    var refuseBindingTo: Int? = null
     var throwOnBinding = false
     var throwOnSnapshot = false
     val calls = mutableListOf<Int?>()
@@ -61,7 +63,7 @@ class LocalNetworkBinderTest {
     override fun bind(network: Int?): Boolean {
       calls.add(network)
       if (throwOnBinding) throw SecurityException("no permission")
-      if (refuseBinding) return false
+      if (refuseBinding || (network != null && network == refuseBindingTo)) return false
       bound = network
       return true
     }
@@ -77,8 +79,16 @@ class LocalNetworkBinderTest {
     val networks: List<Int>,
     val deliver: (C64Addresses.Resolution) -> Unit,
   ) {
-    fun answer(address: String?, vararg problems: String) =
+    fun answerWith(address: String?, vararg problems: C64Addresses.Problem) =
       deliver(C64Addresses.Resolution(address?.let { InetAddress.getByName(it) as Inet4Address }, problems.toList()))
+
+    fun answer(address: String?, vararg problems: String) =
+      deliver(
+        C64Addresses.Resolution(
+          address?.let { InetAddress.getByName(it) as Inet4Address },
+          problems.map { C64Addresses.Problem("net", it) },
+        ),
+      )
   }
 
   /** A clock that runs the tasks which are due, in order, when it is moved on. */
@@ -117,6 +127,7 @@ class LocalNetworkBinderTest {
     val clock = FakeClock()
     val events = mutableListOf<String>()
     val warnings = mutableListOf<String>()
+    val errors = mutableListOf<Throwable>()
     val targets = mutableListOf<Inet4Address?>()
     val lookups = mutableListOf<Lookup>()
     val binder =
@@ -126,7 +137,10 @@ class LocalNetworkBinderTest {
         onTargetChanged = { targets.add(it) },
         resolve = { host, networks, deliver -> lookups.add(Lookup(host, networks, deliver)) },
         schedule = clock::schedule,
-        warn = { message, _ -> warnings.add(message) },
+        warn = { message, error ->
+          warnings.add(message)
+          error?.let { errors.add(it) }
+        },
       )
   }
 
@@ -537,7 +551,7 @@ class LocalNetworkBinderTest {
     h.lookups[1].answer("192.168.1.146")
 
     assertEquals(2, h.system.bound)
-    assertEquals(emptyList<Long>(), h.clock.delays())
+    assertEquals(listOf(BinderTtl), h.clock.delays())
   }
 
   @Test
@@ -690,14 +704,14 @@ class LocalNetworkBinderTest {
       h.lookups.last().answer(null, "no answer within 3000 ms")
       h.binder.onResume()
     }
-    assertEquals(1, h.warnings.size)
-    assertEquals(true, h.warnings.single().contains("c64u"))
+    assertEquals(2, h.warnings.size)
+    assertEquals(true, h.warnings.all { it.contains("c64u") })
 
     h.binder.setC64Host("other")
     h.lookups.last().answer(null)
     h.binder.onResume()
     h.lookups.last().answer(null)
-    assertEquals(2, h.warnings.size)
+    assertEquals(3, h.warnings.size)
   }
 
   @Test
@@ -759,5 +773,220 @@ class LocalNetworkBinderTest {
 
     assertEquals(emptyList<String>(), h.lookups.map { it.host })
     assertEquals(listOf("192.168.1.146", null), h.targets.map { it?.hostAddress })
+  }
+
+  @Test
+  fun aRefusedBindIsTriedAgainAfterTheBackoffAndNotOnEveryCallback() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.system.refuseBinding = true
+    h.binder.setC64Host(c64Host)
+    repeat(3) { h.binder.reconcile() }
+
+    assertEquals(listOf<Int?>(2), h.system.calls)
+    assertEquals(listOf(5_000L), h.clock.delays())
+
+    h.system.refuseBinding = false
+    h.clock.advance(5_000)
+
+    assertEquals(2, h.system.bound)
+    assertEquals(emptyList<Long>(), h.clock.delays())
+  }
+
+  @Test
+  fun theDelaysBetweenRefusedBindsGrowAndAResumeStartsThemAgain() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.system.refuseBinding = true
+    h.binder.setC64Host(c64Host)
+    val delays = mutableListOf<Long>()
+
+    repeat(4) {
+      delays.add(h.clock.delays().single())
+      h.clock.advance(h.clock.delays().single())
+    }
+    h.binder.onResume()
+
+    assertEquals(listOf(5_000L, 15_000L, 60_000L, 60_000L), delays)
+    assertEquals(listOf(5_000L), h.clock.delays())
+  }
+
+  @Test
+  fun aRefusedHandoffReleasesTheOldBindingInsteadOfKeepingTrafficOnTheWrongNetwork() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
+    h.system.bound = 4
+    h.system.refuseBindingTo = 2
+    h.system.set(mobile, mobile, wifiWithoutInternet)
+    h.events.clear()
+
+    h.binder.setC64Host(c64Host)
+
+    assertEquals(listOf<Int?>(2, null), h.system.calls)
+    assertEquals(null, h.system.bound)
+    assertEquals(listOf("changed"), h.events)
+    assertEquals(false, h.warnings.any { it.contains("stays on the default network") })
+  }
+
+  @Test
+  fun aLocalNetworkIsUsedWhenAndroidHasNoDefaultNetworkAtAll() {
+    val h = harness { set(null, wifiWithoutInternet) }
+
+    h.binder.setC64Host(c64Host)
+
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun aNameIsLookedUpWhenAndroidHasNoDefaultNetworkAtAll() {
+    val h = harness { set(null, wifiWithoutInternet) }
+
+    h.binder.setC64Host("c64u")
+    h.lookups.single().answer(c64Host)
+
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun twoLocalNetworksWithTheAddressBindTheWiredOneAndSayWhyOnceWhateverTheNumberOfCallbacks() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
+
+    h.binder.setC64Host(c64Host)
+    repeat(3) { h.binder.reconcile() }
+
+    assertEquals(4, h.system.bound)
+    assertEquals(1, h.warnings.count { it.contains("2 local networks contain") })
+  }
+
+  @Test
+  fun aSingleMatchingNetworkIsBoundWithoutAnAmbiguityWarning() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setC64Host(c64Host)
+
+    assertEquals(emptyList<String>(), h.warnings)
+  }
+
+  @Test
+  fun anAnswerIsConfirmedAgainWhenItsTimeIsUpAndTheBindingStaysWhileItIs() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+
+    h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
+    assertEquals(2, h.lookups.size)
+    assertEquals(2, h.system.bound)
+    h.lookups[1].answer(c64Host)
+
+    assertEquals(2, h.system.bound)
+    assertEquals(listOf(LocalNetworkBinder.ANSWER_TTL_MS), h.clock.delays())
+  }
+
+  @Test
+  fun anAnswerThatChangedWhenItIsConfirmedAgainMovesTheBindingToTheNetworkThatHoldsTheNewOne() {
+    val elsewhere = facts(5, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.0.5"), 24)))
+    val h = harness { set(mobile, mobile, wifiWithoutInternet, elsewhere) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+
+    h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
+    h.lookups[1].answer("10.0.0.9")
+
+    assertEquals(5, h.system.bound)
+  }
+
+  @Test
+  fun anAnswerThatCannotBeConfirmedAgainIsDroppedAndTheBindingReleased() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+
+    h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
+    h.lookups[1].answer(null, "no answer within 3000 ms")
+
+    assertEquals(null, h.system.bound)
+    assertEquals(listOf(5_000L), h.clock.delays())
+  }
+
+  @Test
+  fun anAnswerIsDroppedWhenALinkChangeLeavesNoLocalNetworkThatContainsIt() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+    val moved = facts(2, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.0.5"), 24)))
+
+    h.system.set(mobile, mobile, moved)
+    h.binder.reconcile()
+
+    assertEquals(null, h.system.bound)
+    assertEquals(2, h.lookups.size)
+    h.lookups[1].answer("10.0.0.9")
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun anAnswerThatNoLocalNetworkContainsIsAFailureThatIsRetried() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+
+    h.lookups[0].answer("172.16.9.9")
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+    assertEquals(listOf(5_000L), h.clock.delays())
+    assertEquals(true, h.warnings.any { it.contains("answered 172.16.9.9, which no local network contains") })
+    h.clock.advance(5_000)
+    h.lookups[1].answer(c64Host)
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun everyProblemOfALookupIsLoggedWithItsStackTrace() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val failure = java.net.UnknownHostException("c64u")
+
+    h.lookups[0].answerWith(null, C64Addresses.Problem("net 2", failure.toString(), failure))
+
+    assertEquals(listOf<Throwable>(failure), h.errors)
+    assertEquals(true, h.warnings.any { it.contains("network net 2") })
+  }
+
+  @Test
+  fun aProblemOnOneNetworkIsLoggedEvenWhenAnotherNetworkAnswered() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val failure = java.net.UnknownHostException("c64u")
+
+    h.lookups[0].answerWith(c64Host, C64Addresses.Problem("net 4", failure.toString(), failure))
+
+    assertEquals(2, h.system.bound)
+    assertEquals(listOf<Throwable>(failure), h.errors)
+  }
+
+  @Test
+  fun aDisposedBinderReleasesTheBindingAndIgnoresEveryLaterCallAndAnswer() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+    assertEquals(2, h.system.bound)
+
+    h.binder.dispose()
+    h.binder.setC64Host(c64Host)
+    h.binder.onResume()
+    h.binder.reconcile()
+    h.clock.advance(1_000_000)
+
+    assertEquals(null, h.system.bound)
+    assertEquals(emptyList<Long>(), h.clock.delays())
+    assertEquals(1, h.lookups.size)
+  }
+
+  @Test
+  fun anAnswerThatArrivesAfterDisposeBindsNothing() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.binder.dispose()
+
+    h.lookups[0].answer(c64Host)
+
+    assertEquals(null, h.system.bound)
+    assertEquals(emptyList<Int?>(), h.system.calls)
   }
 }

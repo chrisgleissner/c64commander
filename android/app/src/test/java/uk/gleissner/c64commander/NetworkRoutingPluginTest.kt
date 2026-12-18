@@ -538,4 +538,235 @@ class NetworkRoutingPluginTest {
     server.close()
     pool.shutdownNow()
   }
+
+  private class RejectingExecutor : AbstractExecutorService() {
+    override fun execute(command: Runnable) = throw java.util.concurrent.RejectedExecutionException("full")
+
+    override fun shutdown() = Unit
+
+    override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+
+    override fun isShutdown() = false
+
+    override fun isTerminated() = false
+
+    override fun awaitTermination(timeout: Long, unit: TimeUnit) = true
+  }
+
+  @Test
+  fun aLookupThatCouldNotBeStartedCompletesAsAFailureThatIsRetriedInsteadOfLatchingTheBinder() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    plugin.resolver = RejectingExecutor()
+    wantC64("c64u")
+    assertNull(connectivity.bound)
+
+    plugin.resolver = resolver
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+
+    assertSame(named, connectivity.bound)
+  }
+
+  @Test
+  fun aCallThatWasPostedBeforeDestroyBindsNothingAfterDestroyButIsStillAnswered() {
+    mobileDefaultWithCaptiveWifi()
+    plugin.load()
+    val call = mock(PluginCall::class.java)
+    `when`(call.getBoolean("wanted")).thenReturn(true)
+    `when`(call.getString("host")).thenReturn(c64)
+
+    plugin.setC64Wanted(call)
+    lifecycle("handleOnDestroy")
+    idle()
+
+    assertNull(connectivity.bound)
+    assertEquals(emptyList<Any?>(), connectivity.bindCalls.filterNotNull())
+  }
+
+  @Test
+  fun aResumeThatWasPostedBeforeDestroyBindsNothingAfterDestroy() {
+    mobileDefaultWithCaptiveWifi()
+    plugin.load()
+    wantC64()
+    lifecycle("handleOnResume")
+    lifecycle("handleOnDestroy")
+    connectivity.bindCalls.clear()
+
+    idle()
+
+    assertEquals(emptyList<Any?>(), connectivity.bindCalls)
+  }
+
+  @Test
+  fun aLookupAnswerThatArrivesAfterDestroyBindsNothing() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    resolver.deferred = true
+    wantC64("c64u")
+
+    lifecycle("handleOnDestroy")
+    resolver.tasks.forEach { it.run() }
+    idle()
+
+    assertNull(connectivity.bound)
+  }
+
+  @Test
+  fun aNetworkThatIsStillLookingUpTheNameIsNotAskedAgainByAnotherLookup() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    val release = CountDownLatch(1)
+    val calls = java.util.concurrent.atomic.AtomicInteger()
+    `when`(named.getAllByName("c64u")).thenAnswer {
+      calls.incrementAndGet()
+      while (release.count > 0) {
+        try {
+          release.await()
+        } catch (_: InterruptedException) {}
+      }
+      arrayOf(InetAddress.getByName(c64))
+    }
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    val pool = Executors.newFixedThreadPool(2)
+    plugin.lookups = pool
+    plugin.lookupTimeoutMs = 100
+    plugin.resolver = Executors.newSingleThreadExecutor()
+
+    wantC64("c64u")
+    Thread.sleep(400)
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+    Thread.sleep(400)
+    release.countDown()
+    pool.shutdownNow()
+
+    assertEquals(1, calls.get())
+  }
+
+  @Test
+  fun aFullQueueRejectsTheNextInternetRequestAndACancelledWaitingRequestLeavesTheQueue() {
+    val accepted = CountDownLatch(1)
+    val server = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+    val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+    Thread {
+        try {
+          held.add(server.accept())
+          accepted.countDown()
+        } catch (_: java.io.IOException) {}
+      }
+      .apply { isDaemon = true }
+      .start()
+    plugin.load()
+    val queue = java.util.concurrent.ArrayBlockingQueue<Runnable>(1)
+    val pool = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, queue)
+    plugin.requests = pool
+    val url = "http://127.0.0.1:${server.localPort}/"
+    val running = requestCall(url, "running")
+    val waiting = requestCall(url, "waiting")
+    val refused = requestCall(url, "refused")
+
+    plugin.internetRequest(running)
+    assertTrue(accepted.await(5, TimeUnit.SECONDS))
+    plugin.internetRequest(waiting)
+    plugin.internetRequest(refused)
+
+    verify(refused).reject(org.mockito.ArgumentMatchers.contains("too many internet requests are waiting"), any<Exception>())
+    assertEquals(1, queue.size)
+    val cancel = mock(PluginCall::class.java)
+    `when`(cancel.getString("requestId")).thenReturn("waiting")
+    plugin.cancelInternetRequest(cancel)
+
+    assertEquals(0, queue.size)
+    verify(waiting).reject(org.mockito.ArgumentMatchers.contains("was cancelled"))
+    held.forEach { it.close() }
+    server.close()
+    pool.shutdownNow()
+  }
+
+  @Test
+  fun aFailedInternetRequestLogsNeitherThePathNorTheQueryOfItsUrlAndKeepsTheStackTrace() {
+    val secretUrl = "https://hvsc.example.invalid/hvsc/secret-token-1234/file?key=hunter2"
+    val connection = mock(java.net.HttpURLConnection::class.java)
+    `when`(connection.connect()).thenThrow(java.io.IOException("unexpected end of stream on $secretUrl"))
+    val internet = mock(android.net.Network::class.java)
+    `when`(internet.openConnection(any<java.net.URL>())).thenReturn(connection)
+    connectivity.default = internet
+    plugin.load()
+    org.robolectric.shadows.ShadowLog.clear()
+    val call = requestCall(secretUrl, "r1")
+    val rejections = mutableListOf<String>()
+    org.mockito.Mockito.doAnswer { rejections.add(it.arguments[0] as String) }
+      .`when`(call)
+      .reject(org.mockito.ArgumentMatchers.anyString(), any<Exception>())
+
+    plugin.internetRequest(call)
+
+    val logs = org.robolectric.shadows.ShadowLog.getLogs().filter { it.tag == "NetworkRoutingPlugin" }
+    assertTrue(logs.isNotEmpty())
+    assertTrue(logs.none { it.msg.contains("secret-token-1234") || it.msg.contains("hunter2") })
+    assertTrue(logs.any { it.msg.contains("https://hvsc.example.invalid/...") })
+    val thrown = logs.mapNotNull { it.throwable }
+    assertTrue(thrown.isNotEmpty())
+    assertTrue(thrown.none { it.message.orEmpty().contains("secret-token-1234") || it.message.orEmpty().contains("hunter2") })
+    assertTrue(thrown.any { it.stackTrace.any { frame -> frame.className.contains("InternetRequests") } })
+    assertEquals(1, rejections.size)
+    assertTrue(rejections.none { it.contains("secret-token-1234") || it.contains("hunter2") })
+  }
+
+  @Test
+  fun aRequestThatNeverAnswersIsRejectedAtItsDeadlineAndItsThreadServesTheNextRequest() {
+    val silent = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+    val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+    val requestBytes = CountDownLatch(1)
+    Thread {
+        try {
+          val client = silent.accept()
+          held.add(client)
+          client.getInputStream().read()
+          requestBytes.countDown()
+        } catch (_: java.io.IOException) {}
+      }
+      .apply { isDaemon = true }
+      .start()
+    val connections = java.util.concurrent.atomic.AtomicInteger()
+    val answering = countingServer(connections)
+    plugin.load()
+    plugin.tracker = InternetRequestTracker(plugin.deadlines, deadlineMs = 400)
+    val pool = Executors.newSingleThreadExecutor()
+    plugin.requests = pool
+    val hung = requestCall("http://127.0.0.1:${silent.localPort}/", "hung")
+    val next = requestCall("http://127.0.0.1:${answering.localPort}/", "next")
+
+    plugin.internetRequest(hung)
+    assertTrue(requestBytes.await(5, TimeUnit.SECONDS))
+
+    org.mockito.Mockito.verify(hung, org.mockito.Mockito.timeout(5_000))
+      .reject(org.mockito.ArgumentMatchers.contains("timed out"), any<Exception>())
+    plugin.internetRequest(next)
+    org.mockito.Mockito.verify(next, org.mockito.Mockito.timeout(5_000)).resolve(any<JSObject>())
+    assertEquals(1, connections.get())
+    held.forEach { it.close() }
+    silent.close()
+    answering.close()
+    pool.shutdownNow()
+  }
+
+  @Test
+  fun theQueuesOfTheRealExecutorsAreBounded() {
+    val fresh = NetworkRoutingPlugin()
+
+    val requests = fresh.requests as java.util.concurrent.ThreadPoolExecutor
+    val lookups = fresh.lookups as java.util.concurrent.ThreadPoolExecutor
+
+    assertEquals(64, requests.queue.remainingCapacity())
+    assertEquals(4, lookups.queue.remainingCapacity())
+    requests.shutdownNow()
+    lookups.shutdownNow()
+  }
 }

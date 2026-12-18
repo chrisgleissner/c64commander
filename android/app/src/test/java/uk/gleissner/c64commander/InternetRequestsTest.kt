@@ -222,7 +222,7 @@ class InternetRequestsTest {
     deadlines.shutdownNow()
   }
 
-  /** Counts the connections that reach it and answers each with 200. */
+  /** Counts the requests that reach it and answers each with 200. */
   private class CountingServer {
     val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
     val connections = AtomicInteger()
@@ -232,9 +232,10 @@ class InternetRequestsTest {
       Thread {
           while (true) {
             val client = try { server.accept() } catch (_: java.io.IOException) { return@Thread }
-            connections.incrementAndGet()
             client.use {
-              it.getInputStream().bufferedReader().readLine()
+              val requestLine = try { it.getInputStream().bufferedReader().readLine() } catch (_: java.io.IOException) { null }
+              if (requestLine == null) return@use
+              connections.incrementAndGet()
               it.getOutputStream().apply {
                 write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
                 flush()
@@ -416,6 +417,7 @@ class InternetRequestsTest {
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
 
+    tracker.queued("a")
     tracker.started("a", connection)
 
     verify(connection, timeout(2000)).disconnect()
@@ -428,10 +430,376 @@ class InternetRequestsTest {
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 100)
 
+    tracker.queued("a")
     tracker.finished("a", tracker.started("a", connection))
     deadlines.shutdown()
     deadlines.awaitTermination(2, TimeUnit.SECONDS)
 
     verify(connection, never()).disconnect()
+  }
+
+  /** Answers every request with what [respond] builds from the request head, and keeps the heads. */
+  private inner class RawServer(private val respond: (List<String>) -> ByteArray) {
+    val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).also { servers.add(it) }
+    val heads = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+    val url = URL("http://127.0.0.1:${server.localPort}/start")
+
+    init {
+      Thread {
+          while (true) {
+            val client = try { server.accept() } catch (_: java.io.IOException) { return@Thread }
+            client.use {
+              val reader = it.getInputStream().bufferedReader()
+              val head = generateSequence { reader.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+              if (head.isEmpty()) return@use
+              heads.add(head)
+              try {
+                it.getOutputStream().apply {
+                  write(respond(head))
+                  flush()
+                }
+              } catch (_: java.io.IOException) {}
+            }
+          }
+        }
+        .apply { isDaemon = true }
+        .start()
+    }
+  }
+
+  private fun redirect(status: Int, to: String) =
+    "HTTP/1.1 $status Moved\r\nLocation: $to\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()
+
+  private fun ok(body: String = "ok") =
+    "HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray()
+
+  private fun headerNames(head: List<String>) = head.drop(1).map { it.substringBefore(":").lowercase() }
+
+  private fun headersJson(vararg pairs: Pair<String, String>) = JSObject().also { o -> pairs.forEach { o.put(it.first, it.second) } }
+
+  @Test
+  fun theHeadersOfTheCallAreNotSentToAnotherOriginThatARedirectLeadsTo() {
+    val target = RawServer { ok() }
+    val origin = RawServer { redirect(302, "http://127.0.0.1:${target.server.localPort}/elsewhere") }
+
+    InternetRequests.execute(null, call(headers = headersJson("X-Mock-Token" to "secret", "X-Other" to "value")), origin.url)
+
+    assertTrue(headerNames(origin.heads.single()).containsAll(listOf("x-mock-token", "x-other")))
+    assertEquals(false, headerNames(target.heads.single()).contains("x-mock-token"))
+    assertEquals(false, headerNames(target.heads.single()).contains("x-other"))
+  }
+
+  @Test
+  fun theHeadersOfTheCallAreKeptOnARedirectWithinTheSameOrigin() {
+    lateinit var origin: RawServer
+    origin = RawServer { head ->
+      if (head.first().contains("/start")) redirect(301, "/next") else ok()
+    }
+
+    InternetRequests.execute(null, call(headers = headersJson("X-Mock-Token" to "secret")), origin.url)
+
+    assertEquals(2, origin.heads.size)
+    assertTrue(headerNames(origin.heads[1]).contains("x-mock-token"))
+  }
+
+  @Test
+  fun aSeeOtherRedirectOfAHeadRequestStaysAHeadRequest() {
+    lateinit var origin: RawServer
+    origin = RawServer { head -> if (head.first().contains("/start")) redirect(303, "/next") else ok() }
+
+    InternetRequests.execute(null, call(method = "HEAD"), origin.url)
+
+    assertTrue(origin.heads[1].first().startsWith("HEAD /next"))
+  }
+
+  @Test
+  fun moreThanFiveRedirectsFailTheRequestWithoutALoop() {
+    lateinit var origin: RawServer
+    origin = RawServer { redirect(302, "/again") }
+
+    try {
+      InternetRequests.execute(null, call(), origin.url)
+      throw AssertionError("a redirect loop must fail")
+    } catch (expected: java.io.IOException) {
+      assertTrue(expected.message!!.startsWith("Too many redirects"))
+      assertEquals(InternetRequests.MAX_REDIRECTS + 1, origin.heads.size)
+    }
+  }
+
+  @Test
+  fun aRedirectToAnotherSchemeIsRefused() {
+    val ftp = RawServer { redirect(302, "ftp://127.0.0.1/file") }
+    try {
+      InternetRequests.execute(null, call(), ftp.url)
+      throw AssertionError("a redirect to ftp must be refused")
+    } catch (expected: java.io.IOException) {
+      assertEquals("Refused a redirect to ftp", expected.message)
+    }
+  }
+
+  @Test
+  fun aRedirectWithoutALocationFails() {
+    val origin = RawServer { "HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray() }
+
+    try {
+      InternetRequests.execute(null, call(), origin.url)
+      throw AssertionError("a redirect without a location must fail")
+    } catch (expected: java.io.IOException) {
+      assertTrue(expected.message!!.contains("has no Location"))
+      assertEquals(false, expected.message!!.contains("/start"))
+    }
+  }
+
+  @Test
+  fun everyHopOfARedirectIsHandedToTheCallerSoThatACancelReachesTheCurrentConnection() {
+    val target = RawServer { ok() }
+    val origin = RawServer { redirect(302, "http://127.0.0.1:${target.server.localPort}/x") }
+    val seen = mutableListOf<HttpURLConnection>()
+
+    InternetRequests.execute(null, call(), origin.url, onOpened = { seen.add(it) })
+
+    assertEquals(2, seen.size)
+  }
+
+  @Test
+  fun aBodyBeyondTheLimitFailsTheRequestWhileItIsRead() {
+    val big = ByteArray(InternetRequests.MAX_RESPONSE_BYTES + 1) { 'a'.code.toByte() }
+    val origin = RawServer { "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray() + big }
+
+    try {
+      InternetRequests.execute(null, call(), origin.url)
+      throw AssertionError("an oversized body must fail")
+    } catch (expected: ResponseTooLargeException) {
+      assertTrue(expected.message!!.contains("${InternetRequests.MAX_RESPONSE_BYTES} bytes"))
+    }
+  }
+
+  @Test
+  fun aDeclaredLengthBeyondTheLimitFailsBeforeAnyBodyIsRead() {
+    val origin =
+      RawServer {
+        "HTTP/1.1 200 OK\r\nContent-Length: ${InternetRequests.MAX_RESPONSE_BYTES + 1}\r\nConnection: close\r\n\r\n".toByteArray()
+      }
+
+    try {
+      InternetRequests.execute(null, call(), origin.url)
+      throw AssertionError("a declared oversized body must fail")
+    } catch (expected: ResponseTooLargeException) {
+      assertTrue(expected.message!!.contains("declared ${InternetRequests.MAX_RESPONSE_BYTES + 1}"))
+    }
+  }
+
+  @Test
+  fun aBodyExactlyAtTheLimitIsAnswered() {
+    val body = "a".repeat(InternetRequests.MAX_RESPONSE_BYTES)
+    val origin = RawServer { ok(body) }
+
+    val answer = InternetRequests.execute(null, call(), origin.url)
+
+    assertEquals(InternetRequests.MAX_RESPONSE_BYTES, answer.getString("data")!!.length)
+  }
+
+  @Test
+  fun anErrorPageIsKeptOnlyUpToItsOwnSmallLimit() {
+    val page = "e".repeat(InternetRequests.MAX_ERROR_BYTES * 4)
+    val origin = RawServer { "HTTP/1.1 500 Oops\r\nContent-Length: ${page.length}\r\nConnection: close\r\n\r\n$page".toByteArray() }
+
+    val answer = InternetRequests.execute(null, call(), origin.url)
+
+    assertEquals(500, answer.getInt("status"))
+    assertEquals(InternetRequests.MAX_ERROR_BYTES, answer.getString("data")!!.length)
+  }
+
+  @Test
+  fun theConnectionIsMadeBeforeTheLastCancellationCheckAndTheCheckBeforeAnythingIsSent() {
+    val (connection, url) = mockedConnection()
+    val order = org.mockito.Mockito.inOrder(connection)
+
+    InternetRequests.execute(
+      managerOpening(connection, url),
+      call(),
+      url,
+      beforeSend = {
+        verify(connection).connect()
+        verify(connection, never()).responseCode
+      },
+    )
+
+    order.verify(connection).connect()
+    order.verify(connection).responseCode
+  }
+
+  @Test
+  fun aCancelThatArrivesAfterTheLastCheckDisconnectsAConnectionThatIsAlreadyMade() {
+    val (connection, url) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    val order = org.mockito.Mockito.inOrder(connection)
+
+    InternetRequests.execute(
+      managerOpening(connection, url),
+      call(),
+      url,
+      onOpened = { tracker.started("a", it) },
+      beforeSend = {
+        tracker.beforeSend("a")
+        tracker.cancel("a")
+      },
+    )
+
+    order.verify(connection).connect()
+    order.verify(connection).disconnect()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aCancelDoesNotWaitForADisconnectThatIsSlow() {
+    val (slow, _) = mockedConnection()
+    val (other, _) = mockedConnection()
+    val inDisconnect = java.util.concurrent.CountDownLatch(1)
+    val release = java.util.concurrent.CountDownLatch(1)
+    org.mockito.Mockito.doAnswer {
+        inDisconnect.countDown()
+        release.await(5, TimeUnit.SECONDS)
+        null
+      }
+      .`when`(slow)
+      .disconnect()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("slow")
+    tracker.started("slow", slow)
+    val canceller = Thread { tracker.cancel("slow") }.apply { isDaemon = true }
+    canceller.start()
+    assertTrue(inDisconnect.await(5, TimeUnit.SECONDS))
+
+    val done = java.util.concurrent.CountDownLatch(1)
+    Thread {
+        tracker.queued("other")
+        tracker.started("other", other)
+        tracker.beforeSend("other")
+        tracker.finished("other", null)
+        done.countDown()
+      }
+      .apply { isDaemon = true }
+      .start()
+
+    assertTrue("other requests must not wait for a slow disconnect", done.await(2, TimeUnit.SECONDS))
+    release.countDown()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aCancelAllDoesNotWaitForADisconnectThatIsSlow() {
+    val (slow, _) = mockedConnection()
+    val inDisconnect = java.util.concurrent.CountDownLatch(1)
+    val release = java.util.concurrent.CountDownLatch(1)
+    org.mockito.Mockito.doAnswer {
+        inDisconnect.countDown()
+        release.await(5, TimeUnit.SECONDS)
+        null
+      }
+      .`when`(slow)
+      .disconnect()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("slow")
+    tracker.started("slow", slow)
+    Thread { tracker.cancelAll() }.apply { isDaemon = true }.start()
+    assertTrue(inDisconnect.await(5, TimeUnit.SECONDS))
+
+    val done = java.util.concurrent.CountDownLatch(1)
+    Thread {
+        tracker.queued("late")
+        done.countDown()
+      }
+      .apply { isDaemon = true }
+      .start()
+
+    assertTrue(done.await(2, TimeUnit.SECONDS))
+    release.countDown()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun theDeadlineStartsWhenTheRequestIsAcceptedSoAWaitingRequestExpiresBeforeItStarts() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
+    tracker.queued("a")
+    Thread.sleep(300)
+
+    try {
+      tracker.started("a", connection)
+      throw AssertionError("an expired request must not start")
+    } catch (expected: RequestTimedOutException) {
+      verify(connection, never()).connect()
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aRequestThatExpiredWhileRunningStopsAtItsNextCheck() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
+    tracker.queued("a")
+    tracker.started("a", connection)
+
+    verify(connection, timeout(2000)).disconnect()
+    try {
+      tracker.beforeSend("a")
+      throw AssertionError("an expired request must not send")
+    } catch (expected: RequestTimedOutException) {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun cancellingAWaitingRequestIsReportedSoThatItsQueueEntryCanBeRemoved() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("waiting")
+    tracker.queued("running")
+    tracker.started("running", connection)
+
+    assertEquals(CancelResult.WAITING, tracker.cancel("waiting"))
+    assertEquals(CancelResult.RUNNING, tracker.cancel("running"))
+    assertEquals(CancelResult.UNKNOWN, tracker.cancel("never-seen"))
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aRequestThatWasStoppedFailsBecauseItWasStoppedAndNotBecauseItsSocketClosed() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    val socketClosed = java.net.SocketException("Socket closed")
+    tracker.queued("cancelled")
+    tracker.started("cancelled", connection)
+    tracker.cancel("cancelled")
+    tracker.queued("untouched")
+
+    assertTrue(tracker.explain("cancelled", socketClosed) is RequestCancelledException)
+    assertEquals(socketClosed, tracker.explain("cancelled", socketClosed).cause)
+    assertEquals(socketClosed, tracker.explain("untouched", socketClosed))
+    assertEquals(socketClosed, tracker.explain(null, socketClosed))
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aRedirectFromHttpsToHttpIsRefusedAndOneWithinHttpsIsFollowed() {
+    try {
+      InternetRequests.redirectTarget(URL("https://hvsc.example/a"), "http://hvsc.example/b")
+      throw AssertionError("a downgrade must be refused")
+    } catch (expected: java.io.IOException) {
+      assertEquals("Refused a redirect from https to http", expected.message)
+    }
+
+    assertEquals(URL("https://other.example/b"), InternetRequests.redirectTarget(URL("https://hvsc.example/a"), "https://other.example/b"))
+    assertEquals(URL("https://hvsc.example/c/d"), InternetRequests.redirectTarget(URL("https://hvsc.example/c/a"), "d"))
   }
 }
