@@ -251,16 +251,14 @@ class DeviceDiscoveryPlugin : Plugin() {
     try {
       val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
       val capabilities = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
-      networkTransportOf(
-        capabilities?.let {
-          NetworkTransportFlags(
-            vpn = it.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-            wifi = it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-            ethernet = it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-            cellular = it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-          )
-        },
-      )
+      val flags = capabilities?.let(::transportFlagsOf)
+      val underlying =
+        if (manager != null && capabilities != null && flags != null && flags.vpn && !flags.hasPhysicalTransport()) {
+          readUnderlyingTransportFlags(manager)
+        } else {
+          null
+        }
+      networkTransportOf(flags, underlying)
     } catch (error: Exception) {
       AppLogger.warn(
         context,
@@ -277,7 +275,31 @@ class DeviceDiscoveryPlugin : Plugin() {
     val wifi: Boolean,
     val ethernet: Boolean,
     val cellular: Boolean,
-  )
+  ) {
+    fun hasPhysicalTransport() = wifi || ethernet || cellular
+  }
+
+  private fun transportFlagsOf(capabilities: NetworkCapabilities) =
+    NetworkTransportFlags(
+      vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+      wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+      ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+      cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+    )
+
+  // A VPN reports its own transport, and Android offers no way to read which network it runs on. The phone's
+  // other networks that are validated for internet use are the candidates, Wi-Fi and Ethernet ahead of mobile
+  // data, as the system ranks them when it chooses the default network.
+  @Suppress("DEPRECATION")
+  private fun readUnderlyingTransportFlags(manager: ConnectivityManager): NetworkTransportFlags? =
+    manager.allNetworks
+      .mapNotNull { manager.getNetworkCapabilities(it) }
+      .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+      .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+      .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+      .map(::transportFlagsOf)
+      .filter { it.hasPhysicalTransport() }
+      .minByOrNull { if (it.ethernet) 0 else if (it.wifi) 1 else 2 }
 
   internal data class NetworkInterfaceSnapshot(
     val isUp: Boolean,
@@ -860,14 +882,20 @@ class DeviceDiscoveryPlugin : Plugin() {
     internal const val TRANSPORT_NONE = "none"
     internal const val TRANSPORT_UNKNOWN = "unknown"
 
-    /** A VPN is named ahead of the network beneath it; null flags mean there is no active network. */
-    internal fun networkTransportOf(flags: NetworkTransportFlags?): String =
+    /**
+     * The network the phone is on, so a change from mobile data to Wi-Fi under an always-on VPN is still a change.
+     * A VPN is named only when no network beneath it is known; null flags mean there is no active network.
+     */
+    internal fun networkTransportOf(
+      flags: NetworkTransportFlags?,
+      underlying: NetworkTransportFlags? = null,
+    ): String =
       when {
         flags == null -> TRANSPORT_NONE
-        flags.vpn -> "vpn"
         flags.wifi -> "wifi"
         flags.ethernet -> "ethernet"
         flags.cellular -> "cellular"
+        flags.vpn -> underlying?.takeIf { it.hasPhysicalTransport() }?.let { networkTransportOf(it) } ?: "vpn"
         else -> TRANSPORT_UNKNOWN
       }
 

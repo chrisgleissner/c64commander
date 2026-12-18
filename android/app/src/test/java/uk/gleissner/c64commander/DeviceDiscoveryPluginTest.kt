@@ -1405,9 +1405,33 @@ class DeviceDiscoveryPluginTest {
     assertEquals("cellular", DeviceDiscoveryPlugin.networkTransportOf(flags(cellular = true)))
     assertEquals("unknown", DeviceDiscoveryPlugin.networkTransportOf(flags()))
     assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, wifi = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, cellular = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, ethernet = true)))
+  }
+
+  @Test
+  fun `names the network beneath a VPN so a switch under an always-on VPN is seen`() {
+    fun flags(vpn: Boolean = false, wifi: Boolean = false, ethernet: Boolean = false, cellular: Boolean = false) =
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular)
+
+    assertEquals("wifi", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, wifi = true)))
+    assertEquals("cellular", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, cellular = true)))
+    assertEquals("ethernet", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, ethernet = true)))
+    assertEquals(
+      "cellular",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(cellular = true)),
+    )
+    assertEquals(
+      "wifi",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(wifi = true)),
+    )
+    assertEquals(
+      "vpn",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(vpn = true)),
+    )
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = null))
+    assertEquals(
+      "wifi",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(wifi = true), underlying = flags(cellular = true)),
+    )
   }
 
   @Test
