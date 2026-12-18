@@ -146,6 +146,15 @@ describe("pickFallbackDevice", () => {
     expect(getMachineSwitchOffer()).toBeNull();
   });
 
+  it("forgets an offer held back by an earlier pick when a later pick takes a machine instead", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+
+    expect(pickFallbackDevice("selected", [entry("unknown-id", null, "other")])?.device.id).toBe("unknown-id");
+
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
   it("does not offer that machine again once the user declined it", () => {
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
     publishPendingMachineSwitchOffer();

@@ -431,6 +431,34 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
     });
 
+    it("does not ask later about a machine an earlier sweep held back and did not need to ask about", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValueOnce({
+        candidates: [{ host: "198.51.100.77" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockResolvedValueOnce(true);
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+      getInfoMock.mockReset().mockRejectedValue(new Error("not answering"));
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk]));
+      startDeviceDiscoveryMock.mockResolvedValueOnce({
+        candidates: [],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+
     it("searches on every sweep while the offer is pending, without announcing it twice", async () => {
       getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
       const announced = vi.fn();
