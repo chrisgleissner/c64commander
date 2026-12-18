@@ -8,6 +8,8 @@
 
 package uk.gleissner.c64commander
 
+import java.net.Inet4Address
+
 /** Everything the binder decides from, read in one go so that the order of callbacks cannot matter. */
 internal data class NetworkSnapshot<N>(
   val default: NetworkFacts<N>?,
@@ -23,12 +25,9 @@ internal interface NetworkSystem<N> {
 }
 
 /**
- * Binds the app's traffic to the Wi-Fi or Ethernet network a C64 sits on while Android uses mobile data by
- * default, which it does when that network has no internet. Without the binding every request to the C64 would
- * leave over mobile data and never arrive.
- *
- * All calls come from the main thread, which owns every field here. Each call reads a fresh snapshot and
- * moves the binding to what that snapshot asks for, so repeated or reordered calls do nothing extra.
+ * Binds the app's traffic to the local network that contains the C64's address while Android uses mobile data
+ * by default, which it does when that network has no internet. All calls come from the main thread, which owns
+ * every field here. Each call reads a fresh snapshot and moves the binding to what that snapshot asks for.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
@@ -36,15 +35,16 @@ internal class LocalNetworkBinder<N>(
   private val onBindingChanged: () -> Unit,
   private val warn: (String, Throwable?) -> Unit,
 ) {
-  private var wanted = false
+  private var c64: Inet4Address? = null
   private var failedFor: N? = null
 
   /** What the app was last told. It turns true before the system is bound and false after it is released. */
   var announced = false
     private set
 
-  fun setWanted(value: Boolean) {
-    wanted = value
+  /** The address of the C64 the app is to reach, or null while none is wanted or its address is unknown. */
+  fun setC64Address(address: Inet4Address?) {
+    c64 = address
     reconcile()
   }
 
@@ -55,7 +55,7 @@ internal class LocalNetworkBinder<N>(
   }
 
   fun release() {
-    wanted = false
+    c64 = null
     reconcile()
   }
 
@@ -67,7 +67,7 @@ internal class LocalNetworkBinder<N>(
         warn("Could not read the networks; the binding stays as it is", error)
         return
       }
-    val desired = desiredBinding(wanted, snapshot)
+    val desired = desiredBinding(c64, snapshot)
     if (desired == null) {
       if (snapshot.bound != null && !releaseBinding(snapshot.bound)) return
       failedFor = null
@@ -117,10 +117,10 @@ internal class LocalNetworkBinder<N>(
   }
 
   companion object {
-    /** Bind only to a local network, only while mobile data is the default (never a VPN), and only for a C64. */
-    fun <N> desiredBinding(wanted: Boolean, snapshot: NetworkSnapshot<N>): N? {
-      if (!wanted || !LocalNetworks.isMobile(snapshot.default)) return null
-      return LocalNetworks.candidates(snapshot.all).firstOrNull()?.network
+    /** Bind only to the local network that holds the C64's address, and only while mobile data is the default. */
+    fun <N> desiredBinding(c64: Inet4Address?, snapshot: NetworkSnapshot<N>): N? {
+      if (c64 == null || !LocalNetworks.isMobile(snapshot.default)) return null
+      return LocalNetworks.candidatesContaining(snapshot.all, c64).firstOrNull()?.network
     }
   }
 }

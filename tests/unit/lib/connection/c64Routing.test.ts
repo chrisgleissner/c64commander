@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ current: "android" }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => platform.current }));
@@ -30,6 +30,12 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   },
 }));
 
+const device = vi.hoisted(() => ({ host: "192.168.1.146:80" as string | null }));
+vi.mock("@/lib/c64api", () => ({ getC64APIConfigSnapshot: () => ({ deviceHost: device.host }) }));
+vi.mock("@/lib/connection/activeReachabilityHosts", () => ({
+  normalizeReachabilityHost: (value: string | null) => value?.replace(/:\d+$/, "").toLowerCase() ?? null,
+}));
+
 const routing = vi.hoisted(() => ({
   setC64Wanted: vi.fn(),
   getRouting: vi.fn(),
@@ -45,8 +51,15 @@ vi.mock("@/lib/logging", () => ({
   buildErrorLogDetails: (error: Error) => ({ error: error.message }),
 }));
 
-import { installC64Routing, isC64Wanted } from "@/lib/connection/c64Routing";
+import { installC64Routing as install, isC64Wanted } from "@/lib/connection/c64Routing";
 import { isAppBoundToLocalNetwork, setAppBoundToLocalNetwork } from "@/lib/network/internetRequest";
+
+const uninstallers: Array<() => void> = [];
+const installC64Routing = () => {
+  const uninstall = install();
+  uninstallers.push(uninstall);
+  return uninstall;
+};
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const tellAll = (listeners: Set<() => void>) => listeners.forEach((listener) => listener());
@@ -59,6 +72,7 @@ describe("C64 routing", () => {
     connection.state = "OFFLINE_NO_DEMO";
     connection.pinned = false;
     connection.listeners.clear();
+    device.host = "192.168.1.146:80";
     routing.setC64Wanted.mockReset().mockResolvedValue(undefined);
     routing.getRouting.mockReset().mockResolvedValue({ bound: false });
     routing.remove.mockReset();
@@ -69,6 +83,8 @@ describe("C64 routing", () => {
     addLog.mockReset();
     setAppBoundToLocalNetwork(false);
   });
+
+  afterEach(() => uninstallers.splice(0).forEach((uninstall) => uninstall()));
 
   it("wants a C64 in the full app, also in Demo Mode that the app started on its own", () => {
     expect(isC64Wanted()).toBe(true);
@@ -88,7 +104,7 @@ describe("C64 routing", () => {
   it("tells the platform that a C64 is wanted as soon as it is installed", () => {
     installC64Routing();
 
-    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true });
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "192.168.1.146" });
   });
 
   it("tells the platform again when the app mode or the connection changes what is wanted, and not otherwise", () => {
@@ -105,7 +121,7 @@ describe("C64 routing", () => {
 
     mode.sidPlayer = false;
     tellAll(mode.listeners);
-    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true });
+    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
 
     connection.state = "DEMO_ACTIVE";
     connection.pinned = true;
@@ -114,8 +130,41 @@ describe("C64 routing", () => {
 
     connection.pinned = false;
     tellAll(connection.listeners);
-    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true });
+    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
     expect(routing.setC64Wanted).toHaveBeenCalledTimes(4);
+  });
+
+  it("tells the platform the address of the selected C64, and again when it changes", () => {
+    installC64Routing();
+    routing.setC64Wanted.mockClear();
+
+    device.host = "c64u.lan:8080";
+    window.dispatchEvent(new CustomEvent("c64u-connection-change", { detail: { mode: "persisted" } }));
+    window.dispatchEvent(new CustomEvent("c64u-connection-change", { detail: { mode: "runtime" } }));
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "c64u.lan" });
+  });
+
+  it("names no host while no C64 is wanted, and reports a wanted C64 without a host as it is", () => {
+    mode.sidPlayer = true;
+    installC64Routing();
+    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: false });
+
+    mode.sidPlayer = false;
+    device.host = null;
+    tellAll(mode.listeners);
+    expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true });
+  });
+
+  it("stops listening for connection changes when it is uninstalled", () => {
+    const uninstall = installC64Routing();
+    routing.setC64Wanted.mockClear();
+    uninstall();
+
+    device.host = "other.lan";
+    window.dispatchEvent(new CustomEvent("c64u-connection-change"));
+
+    expect(routing.setC64Wanted).not.toHaveBeenCalled();
   });
 
   it("does nothing on a platform that is not Android", () => {

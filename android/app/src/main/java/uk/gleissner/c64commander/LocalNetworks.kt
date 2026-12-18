@@ -13,12 +13,23 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import java.net.Inet4Address
 
+/** An IPv4 address of a network together with the length of that network's prefix. */
+internal data class Ipv4Subnet(val address: Inet4Address, val prefixLength: Int) {
+  fun contains(other: Inet4Address): Boolean {
+    val mask = if (prefixLength <= 0) 0 else -1 shl (32 - prefixLength.coerceAtMost(32))
+    return (asInt(address) and mask) == (asInt(other) and mask)
+  }
+
+  private fun asInt(value: Inet4Address) = value.address.fold(0) { acc, byte -> (acc shl 8) or (byte.toInt() and 0xff) }
+}
+
 /** What Android says about one network, without the platform handle so that the rules below run on the JVM. */
 internal data class NetworkFacts<N>(
   val network: N,
   val flags: DeviceDiscoveryPlugin.NetworkTransportFlags,
   val validated: Boolean,
   val siteLocalIpv4: Boolean,
+  val subnets: List<Ipv4Subnet> = emptyList(),
 )
 
 /** The Wi-Fi and Ethernet networks a C64 can sit on, and the one case where Android does not use them by default. */
@@ -29,6 +40,10 @@ internal object LocalNetworks {
   /** Wired before wireless, as the search orders them; a network without a private IPv4 address cannot hold a C64. */
   fun <N> candidates(all: List<NetworkFacts<N>>): List<NetworkFacts<N>> =
     all.filter { isLocalLink(it) && it.siteLocalIpv4 }.sortedBy { if (it.flags.ethernet) 0 else 1 }
+
+  /** The candidates whose own IPv4 prefix contains [c64], so a C64 is only looked for on the network it is on. */
+  fun <N> candidatesContaining(all: List<NetworkFacts<N>>, c64: Inet4Address): List<NetworkFacts<N>> =
+    candidates(all).filter { facts -> facts.subnets.any { it.contains(c64) } }
 
   fun <N> isMobile(facts: NetworkFacts<N>?) =
     facts != null && !facts.flags.vpn && facts.flags.cellular && !facts.flags.wifi && !facts.flags.ethernet
@@ -58,6 +73,7 @@ internal object LocalNetworks {
         ),
       validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
       siteLocalIpv4 = addresses.any { (it.address as? Inet4Address)?.isSiteLocalAddress == true },
+      subnets = addresses.mapNotNull { link -> (link.address as? Inet4Address)?.let { Ipv4Subnet(it, link.prefixLength) } },
     )
   }
 

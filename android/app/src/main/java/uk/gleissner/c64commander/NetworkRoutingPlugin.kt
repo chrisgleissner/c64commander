@@ -25,9 +25,11 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Tells the status reader that the binding changed, since a binding change raises no network callback. */
 internal object NetworkBindingEvents {
@@ -62,6 +64,7 @@ class NetworkRoutingPlugin : Plugin() {
   private val requests = Executors.newFixedThreadPool(INTERNET_REQUEST_THREADS)
   private var manager: ConnectivityManager? = null
   private var binder: LocalNetworkBinder<Network>? = null
+  private val c64Request = AtomicInteger()
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
 
@@ -138,10 +141,25 @@ class NetworkRoutingPlugin : Plugin() {
 
   @PluginMethod
   fun setC64Wanted(call: PluginCall) {
-    val wanted = call.getBoolean("wanted") ?: false
-    mainHandler.post {
-      binder?.setWanted(wanted)
-      call.resolve()
+    val request = c64Request.incrementAndGet()
+    val host = call.getString("host")?.trim().orEmpty()
+    val wanted = (call.getBoolean("wanted") ?: false) && host.isNotEmpty()
+    requests.execute {
+      val address = if (wanted) C64Addresses.resolve(host, localLookups(), ::warnAbout) else null
+      mainHandler.post {
+        if (c64Request.get() == request) binder?.setC64Address(address)
+        call.resolve()
+      }
+    }
+  }
+
+  private fun warnAbout(message: String, error: Throwable?) =
+    AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error)
+
+  private fun localLookups(): List<(String) -> List<InetAddress>> {
+    val connectivity = manager ?: return emptyList()
+    return LocalNetworks.candidates(LocalNetworks.readAll(connectivity)).map { facts ->
+      { name: String -> facts.network.getAllByName(name).toList() }
     }
   }
 
