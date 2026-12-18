@@ -459,9 +459,22 @@ class DeviceDiscoveryPlugin : Plugin() {
     return required.coerceIn(requested.toLong(), ceiling).toInt()
   }
 
-  /** A plain /24 keeps the caller's budget; a network with further blocks gets 2.5 times as long to search them. */
-  internal fun searchDeadlineMs(targets: List<DiscoveryTarget>, timeoutMs: Int): Int =
-    if (targets.any { it.tier > 0 }) (timeoutMs * EXTENDED_DEADLINE_PERCENT / 100).coerceAtMost(MAX_SEARCH_DEADLINE_MS) else timeoutMs
+  /** What a search whose own block stayed silent may take in all: three times the caller's budget, at most 30 s. */
+  internal fun extendedDeadlineMs(timeoutMs: Int): Int =
+    (timeoutMs * EXTENDED_DEADLINE_PERCENT / 100).coerceAtMost(MAX_SEARCH_DEADLINE_MS).coerceAtLeast(timeoutMs)
+
+  /** Sized for the whole plan inside the longest deadline it may get; further blocks never raise it beyond 32. */
+  internal fun probeWorkers(
+    targets: List<DiscoveryTarget>,
+    timeoutMs: Int,
+    connectTimeoutMs: Int,
+    maxConcurrency: Int,
+  ): Int {
+    val furtherBlocks = targets.any { it.tier > 0 }
+    val deadlineMs = if (furtherBlocks) extendedDeadlineMs(timeoutMs) else timeoutMs
+    val workers = effectiveConcurrency(targets.size, deadlineMs, connectTimeoutMs, maxConcurrency)
+    return if (furtherBlocks) workers.coerceAtMost(MAX_FURTHER_BLOCKS_CONCURRENCY.coerceAtLeast(maxConcurrency)) else workers
+  }
 
   internal fun runProbes(
     targets: List<DiscoveryTarget>,
@@ -472,8 +485,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   ): List<DiscoveryCandidate> {
     if (targets.isEmpty()) return emptyList()
 
-    val searchTimeoutMs = searchDeadlineMs(targets, timeoutMs)
-    val workers = effectiveConcurrency(targets.size, searchTimeoutMs, connectTimeoutMs, maxConcurrency)
+    val workers = probeWorkers(targets, timeoutMs, connectTimeoutMs, maxConcurrency)
     // Daemon workers: `HttpURLConnection.connect()` does not respond to the interrupt
     // that `shutdownNow()` sends, so a worker probing a dead host keeps running until its
     // own connect/read timeout elapses. Daemon threads can't keep the process alive or
@@ -484,7 +496,8 @@ class DeviceDiscoveryPlugin : Plugin() {
       }
     val outcomes = LinkedBlockingQueue<ProbeOutcome>()
     val sequence = AtomicLong()
-    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(searchTimeoutMs.toLong())
+    val startedAt = System.nanoTime()
+    var deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
     var pending = 0
 
     fun submit(target: DiscoveryTarget, attempt: Int) {
@@ -506,19 +519,38 @@ class DeviceDiscoveryPlugin : Plugin() {
 
     val candidatesByKey = linkedMapOf<String, MutableList<DiscoveryCandidate>>()
     var retried = 0
+    var firstBlockAttemptsOpen = targets.count { it.tier == 0 }
+    var extensionDecided = targets.none { it.tier > 0 }
+
+    // The further blocks only get more time when the own block has not produced a C64 by the end of its first
+    // attempts or by the caller's deadline, whichever comes first.
+    fun decideExtension() {
+      extensionDecided = true
+      if (candidatesByKey.isEmpty()) {
+        deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(extendedDeadlineMs(timeoutMs).toLong())
+      }
+    }
+
     try {
       while (pending > 0) {
         val remainingNanos = deadline - System.nanoTime()
-        if (remainingNanos <= 0L) break
-        val outcome = outcomes.poll(remainingNanos, TimeUnit.NANOSECONDS) ?: break
+        val outcome = if (remainingNanos > 0L) outcomes.poll(remainingNanos, TimeUnit.NANOSECONDS) else null
+        if (outcome == null) {
+          if (extensionDecided) break
+          decideExtension()
+          continue
+        }
         pending -= 1
         if (outcome.result.timedOut && outcome.attempt == 0) {
           submit(outcome.target, attempt = 1)
           retried += 1
         }
-        val candidate = outcome.result.candidate ?: continue
-        reportCandidate(candidate, onCandidate)
-        candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
+        if (outcome.attempt == 0 && outcome.target.tier == 0) firstBlockAttemptsOpen -= 1
+        outcome.result.candidate?.let { candidate ->
+          reportCandidate(candidate, onCandidate)
+          candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
+        }
+        if (!extensionDecided && firstBlockAttemptsOpen == 0) decideExtension()
       }
     } catch (error: Exception) {
       AppLogger.warn(context, logTag, "Device discovery probe loop failed", "DeviceDiscoveryPlugin", error)
@@ -810,7 +842,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     // Leave headroom in the deadline for probes that are slower than the connect timeout
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
-    internal const val EXTENDED_DEADLINE_PERCENT = 250
+    internal const val EXTENDED_DEADLINE_PERCENT = 300
+    internal const val MAX_FURTHER_BLOCKS_CONCURRENCY = 32
     internal const val MAX_SEARCH_DEADLINE_MS = 30_000
     private const val RETRY_RANK_STEP = 100
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"

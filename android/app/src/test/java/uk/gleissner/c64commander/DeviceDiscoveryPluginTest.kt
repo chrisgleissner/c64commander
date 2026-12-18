@@ -797,35 +797,70 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun aPlainBlockKeepsTheCallersDeadlineAndALargerNetworkGetsLonger() {
-    val own = DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.1", 80, "lan-scan")
-    val further = DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.1", 80, "lan-scan", tier = 1)
-
-    assertEquals(8_000, plugin.searchDeadlineMs(listOf(own), 8_000))
-    assertEquals(20_000, plugin.searchDeadlineMs(listOf(own, further), 8_000))
-    assertEquals(30_000, plugin.searchDeadlineMs(listOf(own, further), 30_000))
+  fun aSilentOwnBlockGetsThreeTimesTheCallersBudgetUpToThirtySeconds() {
+    assertEquals(3_000, plugin.extendedDeadlineMs(1_000))
+    assertEquals(24_000, plugin.extendedDeadlineMs(8_000))
+    assertEquals(30_000, plugin.extendedDeadlineMs(30_000))
   }
 
-  @Test
-  fun aC64InTheNextBlockIsFoundAlthoughEveryAddressOfTheOwnBlockStaysSilent() {
-    // Every duration is a tenth of the real ones (8 s budget, 650 ms connect timeout), which keeps the test short.
-    val c64 = "192.0.3.200"
+  private fun silentBlocks(c64: Set<String>, connectMs: Long) {
     plugin.httpConnectionFactory = { url ->
       ScriptedConnection(
         url,
         onConnect = {
-          if (url.host != c64) {
-            Thread.sleep(65)
+          if (url.host !in c64) {
+            Thread.sleep(connectMs)
             throw SocketTimeoutException("connect timed out")
           }
         },
         answer = infoAnswer,
       )
     }
-    val own = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan") }
-    val next = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.$it", 80, "lan-scan", tier = 1) }
+  }
 
-    val candidates = plugin.runProbes(own + next, timeoutMs = 800, connectTimeoutMs = 65, maxConcurrency = 24)
+  private fun ownBlock() = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan") }
+
+  private fun furtherBlocks() =
+    (0 until 768).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 256}.${it % 256}", 80, "lan-scan", tier = 1) }
+
+  private fun elapsedMsOf(block: () -> Unit): Long {
+    val startedAt = System.nanoTime()
+    block()
+    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+  }
+
+  // The tests below use a tenth or a fifth of the real durations (8 s budget, 650 ms connect timeout).
+
+  @Test
+  fun aSearchThatFoundAC64InTheOwnBlockEndsAtTheCallersDeadlineAlthoughFurtherBlocksArePlanned() {
+    silentBlocks(setOf("192.0.2.10"), 65)
+    val targets = ownBlock() + furtherBlocks()
+
+    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
+    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
+
+    assertEquals(1, candidates.size)
+    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
+  }
+
+  @Test
+  fun aSearchWhereEveryAddressIsSilentUsesTheExtendedDeadlineForTheFurtherBlocks() {
+    silentBlocks(emptySet(), 65)
+
+    val elapsedMs = elapsedMsOf { plugin.runProbes(ownBlock() + furtherBlocks(), 800, 65, 24) }
+
+    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
+  }
+
+  @Test
+  fun aC64AtTheEndOfTheFurtherBlocksIsFoundOnlyWithBothTheOrderAndTheExtendedDeadline() {
+    // 1,021 first attempts at 32 workers take 4.15 s here, the extended deadline is 4.8 s, and the 253
+    // retries of the own block would add 1 s if they ran ahead of the further blocks. The C64 is the 761st
+    // address of the further blocks.
+    val c64 = "192.0.5.248"
+    silentBlocks(setOf(c64), 130)
+
+    val candidates = plugin.runProbes(ownBlock() + furtherBlocks(), 1_600, 130, 24)
 
     assertEquals(listOf(c64), candidates.map { it.address })
   }
@@ -849,7 +884,26 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun aLargerNetworkSizesThePoolForItsWholePlanAndNeverBeyondTheCap() {
+  fun aPlainBlockIsSizedForTheCallersDeadlineAlone() {
+    assertEquals(26, plugin.probeWorkers(ownBlock(), 8_000, 650, 24))
+  }
+
+  @Test
+  fun aWidenedSweepOfOneBlockStillGrowsBeyondTheFurtherBlocksCap() {
+    val twoPorts = ownBlock() + ownBlock().map { it.copy(port = 8080) }
+
+    assertEquals(plugin.effectiveConcurrency(506, 8_000, 650, 24), plugin.probeWorkers(twoPorts, 8_000, 650, 24))
+    assertTrue(plugin.probeWorkers(twoPorts, 8_000, 650, 24) > DeviceDiscoveryPlugin.MAX_FURTHER_BLOCKS_CONCURRENCY)
+  }
+
+  @Test
+  fun aLargerNetworkIsSizedForItsWholePlanAndNeverAboveThirtyTwoWorkers() {
+    // 1,021 addresses at 650 ms inside 80% of 24 s would need 35 workers.
+    assertEquals(32, plugin.probeWorkers(ownBlock() + furtherBlocks(), 8_000, 650, 24))
+  }
+
+  @Test
+  fun aLargerNetworkNeverHasMoreProbesInFlightThanItsPool() {
     val inFlight = java.util.concurrent.atomic.AtomicInteger()
     val peak = java.util.concurrent.atomic.AtomicInteger()
     scriptProbes(mutableListOf()) { _, _ ->
@@ -857,14 +911,12 @@ class DeviceDiscoveryPluginTest {
       Thread.sleep(5)
       inFlight.decrementAndGet()
     }
-    val own = (1..10).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan") }
-    val extended = (1..400).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 250}.${it % 250}", 80, "lan-scan", tier = 1) }
-    val targets = own + extended
+    val targets = ownBlock() + furtherBlocks()
 
     plugin.runProbes(targets, timeoutMs = 3_000, connectTimeoutMs = 100, maxConcurrency = 4)
 
-    val pool = plugin.effectiveConcurrency(targets.size, plugin.searchDeadlineMs(targets, 3_000), 100, 4)
-    assertTrue("peak ${peak.get()} of $pool", peak.get() <= pool && pool <= DeviceDiscoveryPlugin.MAX_PROBE_CONCURRENCY)
+    val pool = plugin.probeWorkers(targets, 3_000, 100, 4)
+    assertTrue("peak ${peak.get()} of $pool", peak.get() <= pool && pool <= DeviceDiscoveryPlugin.MAX_FURTHER_BLOCKS_CONCURRENCY)
   }
 
   @Test
