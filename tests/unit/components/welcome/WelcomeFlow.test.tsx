@@ -55,7 +55,10 @@ vi.mock("@/hooks/useScreenWakeLock", () => ({
 }));
 vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => mocks.autoPending }));
 vi.mock("@/hooks/useAutoConnect", () => ({ useAutoConnect: () => mocks.autoConnect }));
-vi.mock("@/lib/connection/autoConnectSingle", () => ({ soleCandidateToAutoConnect: () => mocks.sole }));
+vi.mock("@/lib/connection/autoConnectSingle", () => ({
+  soleCandidateToAutoConnect: () => mocks.sole,
+  isAutomaticConnectionBlocked: () => false,
+}));
 vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
@@ -112,6 +115,7 @@ const renderFlow = () =>
     </MemoryRouter>,
   );
 
+const ownedAttempt = { isCurrent: expect.any(Function) };
 const next = () => fireEvent.click(screen.getByTestId("welcome-next"));
 const stepOf = () => screen.getByTestId("welcome-overlay").getAttribute("data-welcome-step");
 const toChoices = () => {
@@ -489,6 +493,16 @@ describe("WelcomeFlow", () => {
     expect(stepOf()).toBe("connect");
   });
 
+  it("Escape in the address field ends the check of the address that was typed", () => {
+    typeAddress("192.0.2.99");
+    mocks.check.cancel.mockClear();
+
+    fireEvent.keyDown(screen.getByTestId("welcome-address-input"), { key: "Escape" });
+
+    expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+    expect(mocks.check.cancel).toHaveBeenCalledTimes(1);
+  });
+
   it("Back from the connect step returns to the choices and stops watching", () => {
     toChoices();
     fireEvent.click(screen.getByTestId("welcome-choice-c64"));
@@ -565,11 +579,54 @@ describe("WelcomeFlow", () => {
     expect(screen.getByTestId("welcome-found-device-id:38c1ba")).toHaveTextContent("Ultimate 64 Elite · u64");
 
     fireEvent.click(screen.getByTestId("welcome-use-discovered-device-id:38c1ba"));
-    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, undefined);
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, undefined, ownedAttempt);
 
     act(() => mocks.onConnected.current());
     expect(stepOf()).toBe("connect");
     expect(mocks.recordChoice).toHaveBeenCalledWith("c64");
+  });
+
+  it.each(["welcome-skip", "welcome-back"])(
+    "%s ends the connection to a found C64 that is still under way",
+    async (button) => {
+      const candidate = { id: "id:38c1ba", requiresPassword: false };
+      mocks.found = {
+        devices: [{ id: "id:38c1ba", title: "Ultimate 64 Elite · u64", requiresPassword: false, candidate }],
+        searching: false,
+      };
+      toChoices();
+      fireEvent.click(screen.getByTestId("welcome-use-discovered-device-id:38c1ba"));
+      const attempt = mocks.connectCandidate.mock.calls[0][2] as unknown as { isCurrent: () => boolean };
+      expect(attempt.isCurrent()).toBe(true);
+
+      fireEvent.click(screen.getByTestId(button));
+      await act(async () => undefined);
+
+      expect(attempt.isCurrent()).toBe(false);
+    },
+  );
+
+  it("ends the connection to a found C64 when the welcome goes away", () => {
+    const candidate = { id: "id:38c1ba", requiresPassword: false };
+    mocks.found = {
+      devices: [{ id: "id:38c1ba", title: "Ultimate 64 Elite · u64", requiresPassword: false, candidate }],
+      searching: false,
+    };
+    const { unmount } = (() => {
+      const view = render(
+        <MemoryRouter>
+          <WelcomeFlow />
+        </MemoryRouter>,
+      );
+      next();
+      return view;
+    })();
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-id:38c1ba"));
+    const attempt = mocks.connectCandidate.mock.calls[0][2] as unknown as { isCurrent: () => boolean };
+
+    unmount();
+
+    expect(attempt.isCurrent()).toBe(false);
   });
 
   it("a found C64 that needs a password asks for it before it is used", () => {
@@ -584,7 +641,7 @@ describe("WelcomeFlow", () => {
 
     fireEvent.change(screen.getByTestId("welcome-found-password-address:1"), { target: { value: "secret" } });
     fireEvent.click(screen.getByTestId("welcome-use-discovered-device-address:1"));
-    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, "secret");
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(candidate, "secret", ownedAttempt);
   });
 
   it("a C64 the app already reached moves straight on", () => {

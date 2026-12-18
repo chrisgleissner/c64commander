@@ -56,19 +56,22 @@ const found = {
 } as unknown as DeviceDiscoveryCandidate;
 
 const connectAndWait = async (outcome: () => Promise<boolean>) => {
-  mocks.connectCandidate.mockImplementation(async () => {
-    addSavedDevice({
-      id: "found",
-      name: "Found",
-      host: found.address,
-      httpPort: 80,
-      ftpPort: 21,
-      telnetPort: 23,
-      hasPassword: false,
-    });
-    selectSavedDevice("found");
-    return outcome();
-  });
+  mocks.connectCandidate.mockImplementation(
+    async (_candidate: unknown, _password: unknown, attempt?: { onPersisted?: (deviceId: string) => void }) => {
+      addSavedDevice({
+        id: "found",
+        name: "Found",
+        host: found.address,
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        hasPassword: false,
+      });
+      attempt?.onPersisted?.("found");
+      selectSavedDevice("found");
+      return outcome();
+    },
+  );
   const { result } = renderHook(() => useAutoConnect());
   await act(async () => {
     result.current(found);

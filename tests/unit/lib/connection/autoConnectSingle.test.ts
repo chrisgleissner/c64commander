@@ -162,6 +162,7 @@ describe("connecting to the only C64 that was found", () => {
       const { auto, store } = await load();
       const before = auto.captureSavedDevices();
       auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("found");
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
       store.updateSavedDevice("found", { lastSuccessfulConnectionAt: "2026-12-17T10:00:00Z" });
       store.selectSavedDevice("found");
@@ -181,9 +182,8 @@ describe("connecting to the only C64 that was found", () => {
       store.selectSavedDevice("mine");
       const before = auto.captureSavedDevices();
       auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("mine");
       store.updateSavedDevice("mine", { host: "192.0.2.10", lastKnownUniqueId: "AAAAAA" });
-      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
-      store.selectSavedDevice("found");
 
       auto.takeBackAutoConnected();
 
@@ -192,6 +192,64 @@ describe("connecting to the only C64 that was found", () => {
       expect(after.selectedDeviceId).toBe("mine");
       expect(after.devices.find((device) => device.id === "mine")).toMatchObject({ host: "192.0.2.50" });
       expect(after.devices.find((device) => device.id === "mine")?.lastKnownUniqueId ?? null).toBeNull();
+    });
+  });
+
+  describe("taking the C64 back while other saved-device changes were made", () => {
+    it("keeps an entry another action added after the connection began, and removes only the one the connection added", async () => {
+      const { auto, store } = await load();
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("found");
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.selectSavedDevice("found");
+      store.addSavedDevice({ ...draft, id: "typed", name: "Attic", host: "192.0.2.77" });
+
+      auto.takeBackAutoConnected();
+
+      const ids = store.getSavedDevicesSnapshot().devices.map((device) => device.id);
+      expect(ids).toContain("typed");
+      expect(ids).not.toContain("found");
+    });
+
+    it("does not select the earlier device again when the user selected another one since", async () => {
+      const { auto, store } = await load();
+      const earlierId = store.getSavedDevicesSnapshot().selectedDeviceId;
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("found");
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.selectSavedDevice("found");
+      store.addSavedDevice({ ...draft, id: "typed", name: "Attic", host: "192.0.2.77" });
+      store.selectSavedDevice("typed");
+
+      auto.takeBackAutoConnected();
+
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("typed");
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).not.toBe(earlierId);
+    });
+
+    it("leaves other entries alone that changed since the connection began", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "mine", name: "Desk", host: "192.0.2.50" });
+      const before = auto.captureSavedDevices();
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("found");
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.updateSavedDevice("mine", { name: "Renamed", nameSource: "USER" });
+
+      auto.takeBackAutoConnected();
+
+      expect(store.getSavedDeviceById("mine")?.name).toBe("Renamed");
+      expect(before.devices.find((device) => device.id === "mine")?.name).toBe("Desk");
+    });
+
+    it("changes nothing when the connection never wrote an entry", async () => {
+      const { auto, store } = await load();
+      auto.beginAutoConnect(candidate());
+      store.addSavedDevice({ ...draft, id: "typed", name: "Attic", host: "192.0.2.77" });
+
+      auto.takeBackAutoConnected();
+
+      expect(store.getSavedDeviceById("typed")).not.toBeNull();
     });
   });
 
@@ -207,6 +265,7 @@ describe("connecting to the only C64 that was found", () => {
       );
       const before = auto.captureSavedDevices();
       auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectAttempt("mine");
       store.updateSavedDevice("mine", { host: "192.0.2.10" });
       store.completeSavedDeviceVerification(
         "mine",

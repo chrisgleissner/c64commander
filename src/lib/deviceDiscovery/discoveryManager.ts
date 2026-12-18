@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
@@ -218,11 +219,6 @@ const findSavedDeviceId = (candidate: SavedDeviceMatchInput) => {
     (device) => addresses.has(normalizeToken(device.host)) || Boolean(host && normalizeToken(device.host) === host),
   );
   return match?.id ?? null;
-};
-
-const isUltimateProduct = (product: string | null | undefined) => {
-  const normalized = normalizeToken(product).replace(/[^a-z0-9]+/g, "");
-  return normalized.includes("ultimate") || normalized === "c64u";
 };
 
 const normalizeCandidate = (

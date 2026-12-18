@@ -56,7 +56,12 @@ let activeSavedDeviceSwitch: { deviceId: string; promise: Promise<unknown> } | n
 // The switch waiting behind the active one. A newer request retargets it rather than queueing
 // behind it, so rapid picks never run every intermediate switch in turn. Callers waiting for the
 // retargeted-away device are resolved as superseded, never with another device's result.
-type QueuedSavedDeviceSwitch = { deviceId: string; supersedeWaiters: Array<() => void> };
+type SavedDeviceSwitchOptions = { isCurrent?: () => boolean };
+type QueuedSavedDeviceSwitch = {
+  deviceId: string;
+  isCurrent: (() => boolean) | undefined;
+  supersedeWaiters: Array<() => void>;
+};
 let queuedSavedDeviceSwitchTarget: QueuedSavedDeviceSwitch | null = null;
 
 const awaitQueuedSavedDeviceSwitch = (target: QueuedSavedDeviceSwitch, queuedPromise: Promise<unknown>) =>
@@ -70,7 +75,7 @@ export function useSavedDeviceSwitching() {
   const currentPath = useCurrentPathReader();
 
   const executeSavedDeviceSwitch = useCallback(
-    async (deviceId: string) => {
+    async (deviceId: string, isCurrent: () => boolean = () => true) => {
       const fromDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
       const device = getSavedDeviceById(deviceId);
       if (!device) {
@@ -236,6 +241,14 @@ export function useSavedDeviceSwitching() {
           deviceHost: nextDeviceHost,
           password,
         });
+        if (!isCurrent()) {
+          invalidateForSavedDeviceSwitch(queryClient);
+          completeSavedDeviceSwitchAttempt(attemptId, {
+            outcome: "error",
+            errorMessage: "The connection attempt was given up before its verification finished",
+          });
+          return verification;
+        }
         if (verification.ok && verification.deviceInfo) {
           completeSavedDeviceVerification(deviceId, verification.deviceInfo);
           invalidateForSavedDeviceSwitch(queryClient);
@@ -266,7 +279,7 @@ export function useSavedDeviceSwitching() {
   );
 
   return useCallback(
-    async (deviceId: string) => {
+    async (deviceId: string, options: SavedDeviceSwitchOptions = {}) => {
       if (activeSavedDeviceSwitch) {
         const queued = queuedSavedDeviceSwitchTarget;
         if (activeSavedDeviceSwitch.deviceId === deviceId) {
@@ -282,15 +295,16 @@ export function useSavedDeviceSwitching() {
         if (queued) {
           const supersededWaiters = queued.supersedeWaiters.splice(0);
           queued.deviceId = deviceId;
+          queued.isCurrent = options.isCurrent;
           supersededWaiters.forEach((resolveSuperseded) => resolveSuperseded());
           activeSavedDeviceSwitch = { deviceId, promise: activeSavedDeviceSwitch.promise };
           return awaitQueuedSavedDeviceSwitch(queued, activeSavedDeviceSwitch.promise);
         }
-        const target: QueuedSavedDeviceSwitch = { deviceId, supersedeWaiters: [] };
+        const target: QueuedSavedDeviceSwitch = { deviceId, isCurrent: options.isCurrent, supersedeWaiters: [] };
         queuedSavedDeviceSwitchTarget = target;
         const runQueued = () => {
           if (queuedSavedDeviceSwitchTarget === target) queuedSavedDeviceSwitchTarget = null;
-          return executeSavedDeviceSwitch(target.deviceId);
+          return executeSavedDeviceSwitch(target.deviceId, target.isCurrent);
         };
         const queuedPromise = activeSavedDeviceSwitch.promise.then(runQueued, runQueued);
         activeSavedDeviceSwitch = { deviceId, promise: queuedPromise };
@@ -302,7 +316,7 @@ export function useSavedDeviceSwitching() {
         queuedPromise.then(releaseActiveSlot, releaseActiveSlot);
         return awaitQueuedSavedDeviceSwitch(target, queuedPromise);
       }
-      const switchPromise = executeSavedDeviceSwitch(deviceId);
+      const switchPromise = executeSavedDeviceSwitch(deviceId, options.isCurrent);
       activeSavedDeviceSwitch = { deviceId, promise: switchPromise };
       return await switchPromise.finally(() => {
         if (activeSavedDeviceSwitch?.promise === switchPromise) {

@@ -13,6 +13,7 @@ import {
   beginAutoConnect,
   getAutoConnect,
   markAutoConnected,
+  recordAutoConnectAttempt,
   takeBackAutoConnected,
 } from "@/lib/connection/autoConnectSingle";
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
@@ -51,6 +52,7 @@ export function useAutoConnect() {
         failureIsNotShown: true,
         onPersisted: (deviceId) => {
           attemptedDeviceId = deviceId;
+          recordAutoConnectAttempt(deviceId);
         },
       })
         .then(async (connected) => {
