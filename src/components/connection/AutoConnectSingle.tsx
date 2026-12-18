@@ -24,6 +24,7 @@ import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import {
   getAutoConnect,
   keepAutoConnected,
+  isAutomaticResultFresh,
   soleCandidateToAutoConnect,
   subscribeAutoConnect,
   takeBackAutoConnected,
@@ -49,7 +50,8 @@ export function AutoConnectSingle() {
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const autoConnect = useAutoConnect();
 
-  const candidate = discovery.acknowledged ? null : soleCandidateToAutoConnect(discovery.candidates, discovery.phase);
+  const eligible = !discovery.acknowledged && isAutomaticResultFresh(discovery);
+  const candidate = eligible ? soleCandidateToAutoConnect(discovery.candidates, discovery.phase) : null;
   const ready = candidate !== null && !welcomeActive && connection.state === "OFFLINE_NO_DEMO" && auto.phase === "idle";
 
   useEffect(() => {

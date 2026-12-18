@@ -52,7 +52,13 @@ describe("AutoConnectSingle", () => {
     localStorage.clear();
     sessionStorage.clear();
     resetAutoConnectForTests();
-    mocks.discovery = { phase: "complete", acknowledged: false, candidates: [found] };
+    mocks.discovery = {
+      phase: "complete",
+      acknowledged: false,
+      candidates: [found],
+      trigger: "startup",
+      completedAt: new Date().toISOString(),
+    };
     mocks.connection = { state: "OFFLINE_NO_DEMO" };
     mocks.welcomeActive = false;
     mocks.autoConnect.mockReset();
@@ -72,6 +78,11 @@ describe("AutoConnectSingle", () => {
     ],
     ["the search is still running", () => (mocks.discovery.phase = "scanning")],
     ["the results were dismissed", () => (mocks.discovery.acknowledged = true)],
+    ["the search was started from Settings", () => (mocks.discovery.trigger = "settings")],
+    [
+      "the finished search is older than a minute, as after a stay in Demo Mode",
+      () => (mocks.discovery.completedAt = new Date(Date.now() - 61_000).toISOString()),
+    ],
     ["the wizard is open and connects by itself", () => (mocks.welcomeActive = true)],
     ["the app is connected", () => (mocks.connection.state = "REAL_CONNECTED")],
     ["the app is in Demo Mode", () => (mocks.connection.state = "DEMO_ACTIVE")],

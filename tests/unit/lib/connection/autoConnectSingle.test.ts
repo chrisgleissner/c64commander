@@ -267,3 +267,37 @@ describe("connecting to the only C64 that was found", () => {
     });
   });
 });
+
+describe("isAutomaticResultFresh", () => {
+  const completedAgo = (ms: number, nowMs: number) => new Date(nowMs - ms).toISOString();
+  const NOW = 1_800_000_000_000;
+
+  it.each(["startup", "resume"])("accepts a %s search that ended a moment ago", async (trigger) => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(
+      auto.isAutomaticResultFresh({ trigger, phase: "complete", completedAt: completedAgo(5_000, NOW) }, NOW),
+    ).toBe(true);
+  });
+
+  it("accepts a search that is still running", async () => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "scanning", completedAt: null }, NOW)).toBe(true);
+  });
+
+  it.each(["settings", "manual", "background", null])("refuses a search started by %s", async (trigger) => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(
+      auto.isAutomaticResultFresh(
+        { trigger: trigger as never, phase: "complete", completedAt: completedAgo(1_000, NOW) },
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a result that ended more than a minute ago, and one without an end time", async () => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    const old = completedAgo(auto.AUTO_CONNECT_RESULT_MAX_AGE_MS + 1, NOW);
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "complete", completedAt: old }, NOW)).toBe(false);
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "complete", completedAt: null }, NOW)).toBe(false);
+  });
+});

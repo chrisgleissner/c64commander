@@ -10,7 +10,12 @@ import { getAppMode, loadStartupMode } from "@/lib/appMode/appModeStore";
 import type { ConnectionState } from "@/lib/connection/connectionManager";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
-import type { DeviceDiscoveryCandidate, DeviceDiscoveryPhase } from "@/lib/deviceDiscovery/types";
+import {
+  isAutomaticDiscoveryTrigger,
+  type DeviceDiscoveryCandidate,
+  type DeviceDiscoveryPhase,
+  type DeviceDiscoveryState,
+} from "@/lib/deviceDiscovery/types";
 import { restoreSavedDeviceEntry } from "@/lib/savedDevices/restoreSavedDeviceEntry";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
@@ -71,6 +76,22 @@ export const soleCandidateToAutoConnect = (
   candidates: readonly DeviceDiscoveryCandidate[],
   phase: DeviceDiscoveryPhase,
 ): DeviceDiscoveryCandidate | null => (phase === "complete" ? onlyCandidateWithoutPassword(candidates) : null);
+
+export const AUTO_CONNECT_RESULT_MAX_AGE_MS = 60_000;
+
+/**
+ * Whether a search result may be connected to without asking: the app started the search itself, and an ended
+ * search ended recently. A result from the Settings search, or one left over from before Demo Mode, is not.
+ */
+export const isAutomaticResultFresh = (
+  discovery: Pick<DeviceDiscoveryState, "trigger" | "phase" | "completedAt">,
+  nowMs = Date.now(),
+): boolean => {
+  if (!isAutomaticDiscoveryTrigger(discovery.trigger)) return false;
+  if (discovery.phase !== "complete") return true;
+  const completedAtMs = Date.parse(discovery.completedAt ?? "");
+  return Number.isFinite(completedAtMs) && nowMs - completedAtMs <= AUTO_CONNECT_RESULT_MAX_AGE_MS;
+};
 
 /**
  * Whether a found C64 is about to be connected, or will be once the search ends if no other C64 answers, so the
