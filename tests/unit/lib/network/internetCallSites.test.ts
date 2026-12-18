@@ -15,13 +15,22 @@ const SOURCE_ROOT = join(__dirname, "../../../../src");
 
 const GLOBAL_OBJECTS = new Set(["window", "globalThis", "self", "global"]);
 const GUARDED_GLOBALS = new Set(["fetch", "XMLHttpRequest", "CapacitorHttp", "importScripts"]);
-const GUARDED_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "Image", "Audio"]);
+const GUARDED_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "Image", "Audio", "Request"]);
+const WORKER_CONSTRUCTORS = new Set(["Worker", "SharedWorker"]);
 const MEDIA_TAGS = new Set(["img", "audio", "video", "iframe", "script", "source", "embed", "link"]);
+const URL_ATTRIBUTES: Record<string, string[]> = { link: ["href"], video: ["src", "poster"] };
 const ABSOLUTE_URL = /^(https?:)?\/\//i;
 
 type Finding = { symbol: string; line: number };
 
-const isGlobalObject = (node: ts.Node) => ts.isIdentifier(node) && GLOBAL_OBJECTS.has(node.text);
+const unwrap = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) ||
+  ts.isAsExpression(node) ||
+  ts.isTypeAssertionExpression(node) ||
+  ts.isNonNullExpression(node) ||
+  ts.isSatisfiesExpression(node)
+    ? unwrap(node.expression)
+    : node;
 
 const isNamePosition = (node: ts.Identifier): boolean => {
   const parent = node.parent;
@@ -42,18 +51,106 @@ const isNamePosition = (node: ts.Identifier): boolean => {
   );
 };
 
+const isDeclarationName = (node: ts.Identifier): boolean => {
+  const parent = node.parent;
+  return (
+    (ts.isParameter(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isClassExpression(parent)) &&
+    parent.name === node
+  );
+};
+
+const bindingNames = (name: ts.BindingName, into: Set<string>) => {
+  if (ts.isIdentifier(name)) into.add(name.text);
+  else name.elements.forEach((element) => !ts.isOmittedExpression(element) && bindingNames(element.name, into));
+};
+
+const declaredIn = (statements: readonly ts.Statement[], into: Set<string>) => {
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      statement.declarationList.declarations.forEach((declaration) => bindingNames(declaration.name, into));
+    } else if (
+      ts.isFunctionDeclaration(statement) ||
+      ts.isClassDeclaration(statement) ||
+      ts.isEnumDeclaration(statement)
+    ) {
+      if (statement.name) into.add(statement.name.text);
+    }
+  }
+};
+
+const hoistedVars = (node: ts.Node, into: Set<string>) => {
+  if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) {
+    node.declarations.forEach((declaration) => bindingNames(declaration.name, into));
+  }
+  if (!ts.isFunctionLike(node)) ts.forEachChild(node, (child) => hoistedVars(child, into));
+};
+
+const namesDeclaredBy = (scope: ts.Node): Set<string> => {
+  const names = new Set<string>();
+  if (ts.isFunctionLike(scope)) {
+    scope.parameters.forEach((parameter) => bindingNames(parameter.name, names));
+    if (ts.isFunctionExpression(scope) && scope.name) names.add(scope.name.text);
+    if ("body" in scope && scope.body && ts.isBlock(scope.body)) hoistedVars(scope.body, names);
+  } else if (ts.isClassExpression(scope) && scope.name) {
+    names.add(scope.name.text);
+  } else if (ts.isSourceFile(scope)) {
+    declaredIn(scope.statements, names);
+    hoistedVars(scope, names);
+  } else if (ts.isBlock(scope) || ts.isModuleBlock(scope)) {
+    declaredIn(scope.statements, names);
+  } else if (ts.isCaseBlock(scope)) {
+    scope.clauses.forEach((clause) => declaredIn(clause.statements, names));
+  } else if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
+    const initializer = scope.initializer;
+    if (initializer && ts.isVariableDeclarationList(initializer)) {
+      initializer.declarations.forEach((declaration) => bindingNames(declaration.name, names));
+    }
+  } else if (ts.isCatchClause(scope) && scope.variableDeclaration) {
+    bindingNames(scope.variableDeclaration.name, names);
+  }
+  return names;
+};
+
+const isShadowed = (node: ts.Node, name: string): boolean => {
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (namesDeclaredBy(scope).has(name)) return true;
+  }
+  return false;
+};
+
 const literalText = (node: ts.Node | undefined): string | null =>
   node && (ts.isStringLiteralLike(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null;
 
-const constructorName = (expression: ts.Expression): string | null => {
-  if (ts.isIdentifier(expression)) return expression.text;
-  if (ts.isPropertyAccessExpression(expression) && isGlobalObject(expression.expression)) return expression.name.text;
-  return null;
+const urlPrefix = (node: ts.Node | undefined): string | null => {
+  if (node && ts.isJsxExpression(node)) return urlPrefix(node.expression);
+  if (node && ts.isTemplateExpression(node)) return node.head.text;
+  return literalText(node);
+};
+
+const isAbsoluteUrl = (node: ts.Node | undefined) => ABSOLUTE_URL.test(urlPrefix(node) ?? "");
+
+const isBundledWorkerUrl = (node: ts.Expression | undefined): boolean => {
+  if (!node || !ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== "URL")
+    return false;
+  const [path, base] = node.arguments ?? [];
+  return (
+    path !== undefined &&
+    literalText(path) !== null &&
+    !isAbsoluteUrl(path) &&
+    base !== undefined &&
+    base.getText() === "import.meta.url"
+  );
 };
 
 /**
- * Every reference to `fetch`, `XMLHttpRequest` or `CapacitorHttp` in any form (call, alias, argument,
- * `window.fetch`, `globalThis["fetch"]`) and every constructor or element that loads a URL by itself.
+ * Every unshadowed reference to `fetch`, `XMLHttpRequest` or `CapacitorHttp`, also through a global object, and
+ * every constructor, element, assignment or dynamic import that loads a URL by itself.
  */
 export const findInternetCallSites = (fileName: string, text: string): Finding[] => {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -66,10 +163,55 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   const add = (symbol: string, node: ts.Node) =>
     findings.push({ symbol, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 });
 
+  const globalHolders = new Set(GLOBAL_OBJECTS);
+  const holdsGlobal = (expression: ts.Expression): boolean => {
+    const inner = unwrap(expression);
+    if (ts.isIdentifier(inner)) return globalHolders.has(inner.text);
+    if (ts.isConditionalExpression(inner)) return holdsGlobal(inner.whenTrue) || holdsGlobal(inner.whenFalse);
+    if (ts.isBinaryExpression(inner)) return holdsGlobal(inner.left) || holdsGlobal(inner.right);
+    return false;
+  };
+  const collectHolders = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      holdsGlobal(node.initializer)
+    ) {
+      globalHolders.add(node.name.text);
+    }
+    ts.forEachChild(node, collectHolders);
+  };
+  collectHolders(source);
+
+  const constructorName = (expression: ts.Expression): string | null => {
+    if (ts.isIdentifier(expression)) return expression.text;
+    if (ts.isPropertyAccessExpression(expression) && holdsGlobal(expression.expression)) return expression.name.text;
+    return null;
+  };
+
+  const visitJsx = (node: ts.JsxOpeningLikeElement) => {
+    const tag = node.tagName.getText(source);
+    if (!MEDIA_TAGS.has(tag)) return;
+    for (const attribute of node.attributes.properties) {
+      if (!ts.isJsxAttribute(attribute)) continue;
+      const name = attribute.name.getText(source);
+      if ((URL_ATTRIBUTES[tag] ?? ["src"]).includes(name) && isAbsoluteUrl(attribute.initializer)) {
+        add(`<${tag} ${name}>`, node);
+      }
+    }
+  };
+
   const visit = (node: ts.Node) => {
-    if (ts.isIdentifier(node) && GUARDED_GLOBALS.has(node.text) && !isNamePosition(node)) {
-      add(node.text, node);
-    } else if (ts.isPropertyAccessExpression(node) && isGlobalObject(node.expression)) {
+    if (ts.isIdentifier(node) && GUARDED_GLOBALS.has(node.text)) {
+      if (!isNamePosition(node) && !isDeclarationName(node) && !isShadowed(node, node.text)) add(node.text, node);
+    } else if (ts.isObjectBindingPattern(node) && ts.isVariableDeclaration(node.parent)) {
+      const initializer = node.parent.initializer;
+      for (const element of node.elements) {
+        const key = (element.propertyName ?? element.name).getText(source);
+        if (initializer && holdsGlobal(initializer) && GUARDED_GLOBALS.has(key)) add(key, element);
+      }
+    } else if (ts.isPropertyAccessExpression(node) && holdsGlobal(node.expression)) {
       if (GUARDED_GLOBALS.has(node.name.text)) add(node.name.text, node);
     } else if (ts.isPropertyAccessExpression(node)) {
       if (node.name.text === "sendBeacon") add("sendBeacon", node);
@@ -79,25 +221,29 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
         node.expression.text === "Filesystem"
       )
         add("Filesystem.downloadFile", node);
-    } else if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) {
+    } else if (ts.isElementAccessExpression(node) && holdsGlobal(node.expression)) {
       const key = literalText(node.argumentExpression);
       if (key !== null && GUARDED_GLOBALS.has(key)) add(key, node);
     } else if (ts.isNewExpression(node)) {
       const name = constructorName(node.expression);
       if (name !== null && GUARDED_CONSTRUCTORS.has(name)) add(`new ${name}`, node);
+      if (name !== null && WORKER_CONSTRUCTORS.has(name) && !isBundledWorkerUrl(node.arguments?.[0])) {
+        add(`new ${name}`, node);
+      }
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
       const tag = literalText(node.arguments[0]);
       if (method === "createElement" && tag !== null && MEDIA_TAGS.has(tag.toLowerCase()))
         add(`createElement(${tag})`, node);
-    } else if (ts.isJsxOpeningLikeElement(node) && MEDIA_TAGS.has(node.tagName.getText(source))) {
-      for (const attribute of node.attributes.properties) {
-        if (!ts.isJsxAttribute(attribute) || attribute.name.getText(source) !== "src") continue;
-        const value = attribute.initializer;
-        const literal = value && ts.isJsxExpression(value) ? literalText(value.expression) : literalText(value);
-        if (literal !== null && ABSOLUTE_URL.test(literal)) add(`<${node.tagName.getText(source)} src>`, node);
+      if (callee.kind === ts.SyntaxKind.ImportKeyword && isAbsoluteUrl(node.arguments[0])) add("import(url)", node);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const target = node.left;
+      if (ts.isPropertyAccessExpression(target) && target.name.text === "src" && isAbsoluteUrl(node.right)) {
+        add(".src =", node);
       }
+    } else if (ts.isJsxOpeningLikeElement(node)) {
+      visitJsx(node);
     }
     ts.forEachChild(node, visit);
   };
@@ -232,7 +378,53 @@ describe("findInternetCallSites", () => {
     ["self.fetch", "self.fetch(url);", ["fetch"]],
     ["a bracket access", 'globalThis["fetch"](url);', ["fetch"]],
     ["an alias", "const f = fetch; f(url);", ["fetch"]],
-    ["a destructured alias", "const { fetch: f } = window; const { fetch } = globalThis;", ["fetch"]],
+    ["a destructured alias", "const { fetch: f } = window; const { fetch } = globalThis;", ["fetch", "fetch"]],
+    ["a variable that holds globalThis", "const g = globalThis; g.fetch(url);", ["fetch"]],
+    ["a variable that holds window, read by bracket", 'const g = window as any; g["fetch"](url);', ["fetch"]],
+    ["a cast global object", "(globalThis as any).fetch(url);", ["fetch"]],
+    [
+      "a variable that holds one of two global objects",
+      'const g = typeof window !== "undefined" ? window : globalThis; g.fetch(url);',
+      ["fetch"],
+    ],
+    [
+      "a chain of variables that hold a global object",
+      "const a = self; const b = a; b.XMLHttpRequest;",
+      ["XMLHttpRequest"],
+    ],
+    [
+      "a destructuring of a variable that holds a global object",
+      "const g = window; const { fetch: f } = g;",
+      ["fetch"],
+    ],
+    ["a Request", "new Request(url);", ["new Request"]],
+    ["a Request on a global object", "new globalThis.Request(url);", ["new Request"]],
+    ["a Worker with a variable url", "new Worker(url);", ["new Worker"]],
+    ["a Worker with an absolute url", 'new Worker("https://example.com/w.js");', ["new Worker"]],
+    [
+      "a Worker whose bundled url is absolute",
+      'new Worker(new URL("https://example.com/w.js", import.meta.url));',
+      ["new Worker"],
+    ],
+    ["a Worker from a url without the module base", 'new Worker(new URL("./w.js", base));', ["new Worker"]],
+    ["a SharedWorker", "new SharedWorker(url);", ["new SharedWorker"]],
+    ["a dynamic import of an absolute url", 'await import("https://example.com/m.js");', ["import(url)"]],
+    ["a dynamic import of an absolute template", "await import(`https://example.com/${name}.js`);", ["import(url)"]],
+    ["a protocol-relative dynamic import", 'await import("//example.com/m.js");', ["import(url)"]],
+    ["a link with an absolute href", '<link rel="stylesheet" href="https://example.com/a.css" />', ["<link href>"]],
+    ["a link with a template href", "<link href={`https://${host}/a.css`} />", ["<link href>"]],
+    ["a video with an absolute poster", '<video poster="https://example.com/p.png" />', ["<video poster>"]],
+    ["an image with an absolute template source", "<img src={`https://example.com/${id}.png`} />", ["<img src>"]],
+    ["an audio with an absolute template source", "<audio src={`//example.com/${id}.mp3`} />", ["<audio src>"]],
+    ["an assignment of an absolute source", 'el.src = "https://example.com/a.js";', [".src ="]],
+    ["an assignment of an absolute template source", "el.src = `https://${host}/a.js`;", [".src ="]],
+    ["a reference outside the function that has a parameter named fetch", "function a(fetch) {} fetch(u);", ["fetch"]],
+    ["a reference outside the block that declares fetch", "{ const fetch = 1; } fetch(u);", ["fetch"]],
+    [
+      "a reference after a variable named fetch in another function",
+      "function a() { const fetch = 1; } fetch(u);",
+      ["fetch"],
+    ],
     ["a shorthand property", "run({ fetch });", ["fetch"]],
     ["fetch passed as an argument", "retry(fetch, url);", ["fetch"]],
     ["XMLHttpRequest", "const x = new XMLHttpRequest();", ["XMLHttpRequest"]],
@@ -241,7 +433,7 @@ describe("findInternetCallSites", () => {
     ["CapacitorHttp.get", "await CapacitorHttp.get({ url });", ["CapacitorHttp"]],
     ["an alias of CapacitorHttp", "const http = CapacitorHttp;", ["CapacitorHttp"]],
     ["an import of CapacitorHttp", 'import { CapacitorHttp as H } from "@capacitor/core";', ["CapacitorHttp"]],
-    ["an Image whose source is set", 'new Image().src = "https://example.com/a.png";', ["new Image"]],
+    ["an Image whose source is set", 'new Image().src = "https://example.com/a.png";', [".src =", "new Image"]],
     ["an Audio with a URL", 'new Audio("https://example.com/a.mp3");', ["new Audio"]],
     ["a WebSocket", "new WebSocket(url);", ["new WebSocket"]],
     ["an EventSource", "new EventSource(url);", ["new EventSource"]],
@@ -266,6 +458,33 @@ describe("findInternetCallSites", () => {
     ["a relative image source", '<img src="/icons/a.png" />'],
     ["an image whose source is a variable", "<img src={url} />"],
     ["an ordinary element", 'document.createElement("div");'],
+    ["a parameter named fetch", "function run(fetch) { return fetch(url); }"],
+    ["an arrow parameter named fetch", "const run = (fetch) => fetch(url);"],
+    ["a parameter named fetch with a default", "const run = (fetch = defaultFetch) => fetch(url);"],
+    ["a destructured parameter named fetch", "const run = ({ fetch }) => fetch(url);"],
+    ["a destructured parameter that renames to fetch", "const run = ({ impl: fetch }) => fetch(url);"],
+    ["a constructor parameter named fetch", "class A { constructor(fetch) { this.f = fetch; } }"],
+    ["a method parameter named fetch", "class A { load(fetch) { return fetch(url); } }"],
+    ["a variable named fetch", "const fetch = makeFetch(); fetch(url);"],
+    ["a variable named fetch in a block", "{ let fetch = makeFetch(); fetch(url); }"],
+    ["a var named fetch declared in a nested block", "function a() { if (x) { var fetch = f; } fetch(url); }"],
+    ["a function named fetch", "function fetch() {} fetch(url);"],
+    ["a class named XMLHttpRequest", "class XMLHttpRequest {} new XMLHttpRequest();"],
+    ["a catch variable named fetch", "try { x(); } catch (fetch) { fetch(url); }"],
+    ["a loop variable named fetch", "for (const fetch of fetchers) { fetch(url); }"],
+    ["a switch case that declares fetch", "switch (x) { case 1: { const fetch = f; fetch(url); } }"],
+    ["a named function expression", "const a = function fetch() { return fetch(); };"],
+    ["a variable that does not hold a global object", "const g = other; g.fetch(url);"],
+    ["a worker bundled with the app", 'new Worker(new URL("./a.worker.ts", import.meta.url), { type: "module" });'],
+    ["a dynamic import of a relative path", 'await import("./page");'],
+    ["a dynamic import of a template under a relative path", "await import(`./pages/${name}`);"],
+    ["a dynamic import of a variable", "await import(name);"],
+    ["a link with a relative href", '<link rel="icon" href="/a.ico" />'],
+    ["a link with a variable href", "<link href={href} />"],
+    ["a video with a relative poster", '<video poster="/p.png" />'],
+    ["a template source that starts with a variable", "<img src={`${base}/a.png`} />"],
+    ["an assignment of a blob source", 'el.src = "blob:abc";'],
+    ["an assignment of a variable source", "el.src = url;"],
   ])("does not flag %s", (_name, code) => {
     expect(symbols(code)).toEqual([]);
   });
