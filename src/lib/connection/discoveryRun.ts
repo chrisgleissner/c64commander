@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { addLog } from "@/lib/logging";
 import { discardDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 
 /**
@@ -44,5 +45,42 @@ export const awaitSearchOwnedByRun = async <Result>(search: Promise<Result>): Pr
     return await search;
   } finally {
     if (ownedScan === mine) ownedScan = null;
+  }
+};
+
+export const RUN_TIME_LIMIT_MS = 60_000;
+
+export type RunClaim = { isCurrent: () => boolean };
+
+/**
+ * Every foreground run ends in a settled state. A run that throws, or that has not finished within the limit, is
+ * handed to `settle` while it still owns the connection, so the connection never stays in DISCOVERING.
+ */
+export const runWithTerminalOutcome = async (
+  label: string,
+  run: (claim: RunClaim) => Promise<void>,
+  settle: (isCurrent: () => boolean) => Promise<void>,
+): Promise<void> => {
+  const claim: RunClaim = { isCurrent: () => false };
+  const expired = Symbol("expired");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<typeof expired>((resolve) => {
+    timer = setTimeout(() => resolve(expired), RUN_TIME_LIMIT_MS);
+  });
+  try {
+    if ((await Promise.race([run(claim), limit])) === expired) {
+      addLog("warn", "A connection run did not finish in time; settling it", { run: label });
+      await settle(claim.isCurrent);
+    }
+  } catch (error) {
+    addLog("warn", "A connection run failed; settling it", {
+      run: label,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    await settle(claim.isCurrent);
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 };

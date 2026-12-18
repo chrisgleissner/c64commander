@@ -60,12 +60,13 @@ vi.mock("@/lib/connection/offlineStartup", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/connection/offlineStartup")>();
   const { gate, world } = await import("./world");
   const read = async () => {
-    try {
-      await gate("network-status");
-    } catch {
-      return { online: true, supported: false };
-    }
-    return { online: world.networkOnline, supported: true };
+    const unknown = { online: true, supported: false };
+    const answered = gate("network-status").then(
+      () => ({ online: world.networkOnline, supported: true }),
+      () => unknown,
+    );
+    const noAnswer = new Promise<typeof unknown>((resolve) => setTimeout(() => resolve(unknown), 1500));
+    return Promise.race([answered, noAnswer]);
   };
   return {
     ...original,
@@ -498,12 +499,14 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "network-status",
     "network-status",
     "network-status",
-    "password",
-    "demo-server-stop",
+    "network-status",
+    "demo-server-start",
+    "fetch:127.0.0.1",
+    "network-status",
   ],
 };
 
-const apiConsistentWithState = (report: Report) => {
+const apiConsistentWithState = (report: Report, demoServerStarted: boolean) => {
   const state = getConnectionSnapshot().state;
   const config = getC64APIConfigSnapshot();
   if (state === "REAL_CONNECTED" || state === "OFFLINE_NO_DEMO") {
@@ -513,8 +516,9 @@ const apiConsistentWithState = (report: Report) => {
       );
     }
   }
-  if (state === "DEMO_ACTIVE" && !config.baseUrl.startsWith(DEMO_URL)) {
-    report.problems.push(`DEMO_ACTIVE: API target is ${config.baseUrl}`);
+  const expectedDemoTarget = demoServerStarted ? DEMO_URL : `http://${selectedHost()}`;
+  if (state === "DEMO_ACTIVE" && !config.baseUrl.startsWith(expectedDemoTarget)) {
+    report.problems.push(`DEMO_ACTIVE: API target is ${config.baseUrl}, expected ${expectedDemoTarget}`);
   }
   if (state === "REAL_CONNECTED") {
     const identity = getConnectionSnapshot().deviceInfo?.hostname;
@@ -589,24 +593,25 @@ const play = async (
 
 type Pause = { name: string; outcome: Outcome } | null;
 
+/** Rows with a different expected result: the simulated device did not start, or the search another caller started failed. */
 const settledChecks = (report: Report, interference: Interference | null, scenario: Scenario, pause: Pause) => {
   if (getConnectionSnapshot().state === "DISCOVERING") report.problems.push("the connection is still DISCOVERING");
   if (getDeviceDiscoveryState().phase === "scanning") report.problems.push("a search is still scanning");
-  const demoStartFailed = pause?.name === "demo-server-start" && pause.outcome === "fail";
+  const userStartedDemoMode =
+    interference?.name === "the user chooses Demo Mode" ||
+    interference?.name === "the user chooses a found C64 that does not answer";
+  const demoServerStarted = userStartedDemoMode || !(pause?.name === "demo-server-start" && pause.outcome !== "ok");
+  apiConsistentWithState(report, demoServerStarted);
   const sharedScanFailed = pause?.name === "scan" && pause.outcome === "fail";
-  const before = report.problems.length;
-  apiConsistentWithState(report);
-  if (demoStartFailed) {
-    report.problems.splice(
-      before,
-      report.problems.length - before,
-      ...report.problems.slice(before).filter((p) => !p.startsWith("DEMO_ACTIVE")),
-    );
-  }
-  if (!sharedScanFailed) interference?.expect(report);
-  if (!sharedScanFailed && interference) {
+  if (sharedScanFailed) {
+    const phase = getDeviceDiscoveryState().phase;
+    if (interference?.name === "the user starts a search" && phase !== "error") {
+      report.problems.push(`the search that joined a failing search ended as ${phase}, not as an error`);
+    }
+  } else {
+    interference?.expect(report);
     const found = getDeviceDiscoveryState().candidates.map((candidate) => candidate.address);
-    for (const host of scenario.otherCallerFinds ?? []) {
+    for (const host of interference ? (scenario.otherCallerFinds ?? []) : []) {
       if (!found.includes(host)) report.problems.push(`the search of another caller lost its result ${host}`);
     }
   }

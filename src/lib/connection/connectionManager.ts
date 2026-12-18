@@ -20,9 +20,7 @@ import {
 } from "@/lib/c64api";
 import { buildDeviceHostWithHttpPort, hasPersistedDeviceHostConfig } from "@/lib/c64api/hostConfig";
 import { getPassword as loadStoredPassword, getPasswordForDevice } from "@/lib/secureStorage";
-import { setRuntimeFtpPasswordOverride, setRuntimeFtpPortOverride, setStoredFtpPort } from "@/lib/ftp/ftpConfig";
-import { setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
-import { setRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
+import { setRuntimeFtpPortOverride, setStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { setStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 import {
   getActiveMockBaseUrl,
@@ -88,13 +86,15 @@ import {
   selectSavedDevice,
 } from "@/lib/savedDevices/store";
 import {
-  acknowledgeDeviceDiscoveryResults,
+  holdBackDeviceDiscoveryResults,
   reopenDeviceDiscoveryResults,
   startDeviceDiscovery,
 } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
+import { boundedStep } from "@/lib/connection/boundedStep";
 import {
   PASSWORD_UNREADABLE_MESSAGE,
+  pointServicesAtMock,
   clearDemoRouting,
   isDemoServerStarted,
   markDemoServerStarted,
@@ -106,7 +106,9 @@ import {
   awaitSearchOwnedByRun,
   beginNewDiscoveryRun,
   joinCurrentDiscoveryRun,
+  runWithTerminalOutcome,
   supersedeDiscoveryRuns,
+  type RunClaim,
 } from "@/lib/connection/discoveryRun";
 import {
   isDeviceConfirmedOffline,
@@ -213,7 +215,7 @@ const shouldAttemptAutomaticDeviceDiscovery = (trigger: DiscoveryTrigger) =>
 // The app performs no custom name resolution; DHCP-aware routers may make the
 // firmware hostname reachable through normal LAN DNS.
 const loadPersistedConnectionConfig = async () => {
-  const password = await loadStoredPassword();
+  const password = await boundedStep("Reading the saved password", loadStoredPassword());
   const deviceHost = resolveDeviceHostFromStorage();
   return {
     baseUrl: buildBaseUrlFromDeviceHost(deviceHost),
@@ -697,7 +699,7 @@ const tryReachableSavedDeviceFallback = async (
       const deviceHost = buildDeviceHostWithHttpPort(device.host, device.httpPort);
       let password: string | null = null;
       if (device.hasPassword) {
-        password = await getPasswordForDevice(device.id).catch((error) => {
+        password = await boundedStep("Reading a saved password", getPasswordForDevice(device.id)).catch((error) => {
           addLog("warn", "Failed to read saved-device password during startup sweep; probing without auth", {
             deviceId: device.id,
             error: error instanceof Error ? error.message : String(error ?? "Unknown secure-storage failure"),
@@ -772,7 +774,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
     includeLanScan: true,
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
   });
-  if (machineSwitch.hasPendingMachineSwitchOffer()) acknowledgeDeviceDiscoveryResults();
+  if (machineSwitch.hasPendingMachineSwitchOffer()) holdBackDeviceDiscoveryResults();
   const result = await awaitSearchOwnedByRun(search);
 
   if (!isCurrentRun()) return false;
@@ -843,22 +845,6 @@ export async function noteDeviceUnreachable(reason: "network-lost" | "not-answer
 
 const shouldShowDemoInterstitial = (trigger: DiscoveryTrigger) =>
   trigger !== "background" && !demoInterstitialShownThisSession;
-
-/*
- * Point every service that has to follow the mock (FTP, the online archive, HVSC) at it, in one
- * place so no caller that makes the mock the active target can miss one. All of it is session
- * state: the user's own archive host and HVSC base URL stay untouched as settings.
- */
-const pointServicesAtMock = (baseUrl: string, ftpPort: number | null | undefined, token: string | null) => {
-  if (ftpPort) setRuntimeFtpPortOverride(ftpPort);
-  getC64API().setMockToken(token ?? undefined);
-  setRuntimeFtpPasswordOverride(token);
-  setRuntimeArchiveOverride({ host: getDeviceHostFromBaseUrl(baseUrl), token });
-  // The archive is fetched by the native downloader, which cannot send the mock token, so the
-  // demo release lives behind a per-boot secret path instead of a header. Without a token there
-  // is no reachable release and HVSC keeps its ordinary "nothing installed" state.
-  setRuntimeHvscBaseUrl(token ? `${baseUrl.replace(/\/+$/, "")}/hvsc/${token}/` : null);
-};
 
 const transitionToDemoActive = async (
   trigger: DiscoveryTrigger,
@@ -931,7 +917,7 @@ const transitionToDemoActive = async (
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {
-      startedMock = await startMockServer();
+      startedMock = await boundedStep("Starting the simulated device", startMockServer());
     } catch (error) {
       // A simulated device that fails to start still enters DEMO_ACTIVE for deterministic UI/state behavior.
       setSnapshot({ lastProbeError: (error as Error).message });
@@ -1052,7 +1038,23 @@ const noteBackgroundProbeSuppressedWhileOffline = (suppressed: boolean) => {
 };
 
 /** Centralized discovery entry point: startup, manual (badge), background and settings triggers. */
-async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
+const settleFailedRun = async (trigger: DiscoveryTrigger, isCurrent: () => boolean) => {
+  if (trigger === "background" || !isCurrent()) return;
+  try {
+    await transitionToOfflineNoDemo(trigger);
+  } catch (error) {
+    addLog("warn", "Could not settle a failed connection run", { trigger, error: String(error) });
+  }
+};
+
+const runDiscoverConnection = (trigger: DiscoveryTrigger): Promise<void> =>
+  runWithTerminalOutcome(
+    trigger,
+    (claim) => runDiscoverConnectionSteps(trigger, claim),
+    (isCurrent) => settleFailedRun(trigger, isCurrent),
+  );
+
+async function runDiscoverConnectionSteps(trigger: DiscoveryTrigger, claim: RunClaim): Promise<void> {
   if (isSidPlayerActive()) {
     if (trigger !== "background") await transitionToOfflineNoDemo(trigger);
     return;
@@ -1061,6 +1063,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     clearPinnedDemoMode();
   }
   const discoveryRun = beginDiscoveryRun(trigger);
+  claim.isCurrent = discoveryRun.isCurrent;
 
   if (trigger === "background") {
     if (activeDiscovery) {
@@ -1219,7 +1222,9 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     void handleWindowExpiry().catch((error) => {
       addLog("warn", "Discovery window-expiry transition failed", {
         error: error instanceof Error ? error.message : String(error ?? "unknown error"),
+        stack: error instanceof Error ? error.stack : undefined,
       });
+      return settleFailedRun(trigger, discoveryRun.isCurrent);
     });
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const windowTimer = globalThis.setTimeout(() => {

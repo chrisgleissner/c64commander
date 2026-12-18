@@ -9,6 +9,7 @@
 import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
+import { boundedStep } from "@/lib/connection/boundedStep";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { C64API } from "@/lib/c64api";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
@@ -44,6 +45,7 @@ import {
 } from "@/lib/deviceDiscovery/types";
 
 const DEFAULT_TIMEOUT_MS = 8000;
+const NATIVE_SCAN_GRACE_MS = 5000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 650;
 const DEFAULT_MAX_CONCURRENCY = 24;
 const DEFAULT_HTTP_PORT = 80;
@@ -82,7 +84,10 @@ const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
 
+let heldBackForOffer = false;
+
 const setState = (patch: Partial<DeviceDiscoveryState>) => {
+  if (patch.acknowledged === false) heldBackForOffer = false;
   state = Object.freeze({ ...state, ...patch });
   emit();
 };
@@ -154,14 +159,23 @@ export const resetDeviceDiscoveryStateForTests = () => {
  * the picker.
  */
 export const acknowledgeDeviceDiscoveryResults = () => {
+  heldBackForOffer = false;
   if (state.phase !== "complete" && state.phase !== "scanning") return;
   if (state.acknowledged) return;
   setState({ acknowledged: true });
 };
 
-/** Shows a finished result again after it was acknowledged for another reason than the user's dismissal. */
+/** Keeps a result from the picker while an offer about the selected C64 is shown; the user has not dismissed it. */
+export const holdBackDeviceDiscoveryResults = () => {
+  if (state.phase !== "complete" && state.phase !== "scanning") return;
+  if (state.acknowledged) return;
+  setState({ acknowledged: true });
+  heldBackForOffer = true;
+};
+
+/** Shows a held back result again. A result the user dismissed stays dismissed. */
 export const reopenDeviceDiscoveryResults = () => {
-  if (state.phase === "complete" && state.acknowledged) setState({ acknowledged: false });
+  if (heldBackForOffer && state.phase === "complete" && state.acknowledged) setState({ acknowledged: false });
 };
 
 const normalizeToken = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
@@ -374,14 +388,19 @@ const scanAndResolveCandidates = async (
   const listening = listenForFoundCandidates(scanId, options.onCandidates);
   let result: Awaited<ReturnType<typeof DeviceDiscovery.discover>>;
   try {
-    result = await DeviceDiscovery.discover({
-      knownHosts: buildKnownHosts(),
-      includeLanScan: options.includeLanScan ?? true,
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
-      maxConcurrency: DEFAULT_MAX_CONCURRENCY,
-      scanId,
-    });
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    result = await boundedStep(
+      "Searching the network",
+      DeviceDiscovery.discover({
+        knownHosts: buildKnownHosts(),
+        includeLanScan: options.includeLanScan ?? true,
+        timeoutMs,
+        connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
+        maxConcurrency: DEFAULT_MAX_CONCURRENCY,
+        scanId,
+      }),
+      timeoutMs + NATIVE_SCAN_GRACE_MS,
+    );
   } finally {
     await (await listening)?.remove().catch((error: unknown) => {
       addLog("warn", "Could not stop listening for devices found during the search", {

@@ -6,11 +6,22 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { readC64APIConfigFromStorage, resolveStoredC64APITarget, type StoredC64APIConfig } from "@/lib/c64api";
+import {
+  getC64API,
+  getDeviceHostFromBaseUrl,
+  readC64APIConfigFromStorage,
+  resolveStoredC64APITarget,
+  type StoredC64APIConfig,
+} from "@/lib/c64api";
 import { boundedStep } from "@/lib/connection/boundedStep";
-import { clearRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
-import { clearRuntimeFtpPasswordOverride, clearRuntimeFtpPortOverride } from "@/lib/ftp/ftpConfig";
-import { clearRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
+import { clearRuntimeArchiveOverride, setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
+import {
+  clearRuntimeFtpPasswordOverride,
+  clearRuntimeFtpPortOverride,
+  setRuntimeFtpPasswordOverride,
+  setRuntimeFtpPortOverride,
+} from "@/lib/ftp/ftpConfig";
+import { clearRuntimeHvscBaseUrl, setRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
 import { addLog } from "@/lib/logging";
 import { stopMockServer } from "@/lib/mock/mockServer";
 
@@ -67,4 +78,20 @@ export const stopDemoServer = (): Promise<void> => {
     }
   })();
   return demoServerStopping;
+};
+
+/*
+ * Point every service that has to follow the mock (FTP, the online archive, HVSC) at it, in one
+ * place so no caller that makes the mock the active target can miss one. All of it is session
+ * state: the user's own archive host and HVSC base URL stay untouched as settings.
+ */
+export const pointServicesAtMock = (baseUrl: string, ftpPort: number | null | undefined, token: string | null) => {
+  if (ftpPort) setRuntimeFtpPortOverride(ftpPort);
+  getC64API().setMockToken(token ?? undefined);
+  setRuntimeFtpPasswordOverride(token);
+  setRuntimeArchiveOverride({ host: getDeviceHostFromBaseUrl(baseUrl), token });
+  // The archive is fetched by the native downloader, which cannot send the mock token, so the
+  // demo release lives behind a per-boot secret path instead of a header. Without a token there
+  // is no reachable release and HVSC keeps its ordinary "nothing installed" state.
+  setRuntimeHvscBaseUrl(token ? `${baseUrl.replace(/\/+$/, "")}/hvsc/${token}/` : null);
 };
