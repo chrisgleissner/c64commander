@@ -63,7 +63,7 @@ import { closeNewestToast, handBackToDeclaringElement } from "@/lib/input/backDe
 import { isDeviceBackKey } from "@/lib/input/keyEvent";
 import { holdsRingOnLoadingPage } from "@/lib/input/pageLoadingStop";
 import { DefaultStopFollower } from "@/lib/input/defaultStopFollower";
-import { claimKeyForSearchOverlay, isOutsideSearchOverlay } from "@/lib/input/searchOverlayOwnership";
+import { claimKeyForSearchOverlay } from "@/lib/input/searchOverlayOwnership";
 import { useDefaultStopReveal } from "@/hooks/useDefaultStopReveal";
 import {
   dispatchDeviceBackKey,
@@ -789,7 +789,6 @@ export const FocusNavigationProvider = ({
     const handleFocusIn = (event: FocusEvent) => {
       if (dispatchingRef.current) return;
       if (getInputModality() !== "key-navigation" || !(event.target instanceof HTMLElement)) return;
-      if (isOutsideSearchOverlay(event.target)) return;
       focusAwaitingRingRef.current = adoptActiveElement() ? null : event.target;
       notifyRing();
       if (isWithinOpenOverlay(event.target) && !event.target.matches(OPEN_OVERLAY_ANCESTOR_SELECTOR))

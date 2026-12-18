@@ -57,12 +57,15 @@ test.describe("search overlay owns focus and keys", () => {
   });
 
   for (const delayAfterTabKey of [0, 60, 250, 900, 2200]) {
-    test(`key 7 ${delayAfterTabKey} ms after key 1 leaves the focus in the field, whatever the page does next`, async ({
+    test(`key 7 ${delayAfterTabKey} ms after the jump to Home leaves the focus in the field, whatever the page does next`, async ({
       page,
     }) => {
       const cpu = await throttleCpu(page, 4);
-      for (let step = 0; step < 6; step += 1) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("2");
+      await expect(page).toHaveURL(/\/play$/);
+      await page.waitForTimeout(1500);
       await page.keyboard.press("1");
+      await expect(page).toHaveURL(/\/$/);
       await page.waitForTimeout(delayAfterTabKey);
 
       await page.keyboard.press("7");
@@ -84,7 +87,6 @@ test.describe("search overlay owns focus and keys", () => {
   }) => {
     for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowDown");
     await page.waitForTimeout(300);
-    const standingBefore = await selectedTestId(page);
     await page.keyboard.press("7");
     await expect(page.getByTestId("search-input")).toBeFocused();
 
@@ -92,13 +94,30 @@ test.describe("search overlay owns focus and keys", () => {
       (document.querySelector('[data-testid="home-search-field"]') as HTMLElement).focus();
     });
     expect(await focusedTestId(page)).toBe("home-search-field");
+    const standingBefore = await selectedTestId(page);
     await page.keyboard.press("ArrowDown");
 
     await expect(page.getByTestId("search-input")).toBeFocused();
     expect(await selectedTestId(page)).toBe(standingBefore);
   });
 
-  test("with the focus on the page behind the overlay, Escape closes the overlay and the page stays", async ({
+  test("with the focus on the page behind the overlay, the next typed character reaches the field", async ({
+    page,
+  }) => {
+    await page.keyboard.press("7");
+    await expect(page.getByTestId("search-input")).toBeFocused();
+    await page.keyboard.type("sid");
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="home-search-field"]') as HTMLElement).focus();
+    });
+
+    await page.keyboard.press("x");
+    await page.keyboard.press("y");
+
+    await expect(page.getByTestId("search-input")).toHaveValue("sidxy");
+  });
+
+  test("guard: Escape closes the overlay and the page stays when the focus is on the page behind it (the overlay's own listener also does this)", async ({
     page,
   }) => {
     await page.keyboard.press("7");

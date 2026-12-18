@@ -38,18 +38,31 @@ export const returnFocusToSearchOverlay = (): boolean => {
   return document.activeElement === field;
 };
 
+const hasShortcutModifier = (event: KeyboardEvent): boolean => event.ctrlKey || event.metaKey || event.altKey;
+
+/** A character that is typed into a field, as opposed to a command; `key` is one character long for these. */
+const isTextCharacter = (event: KeyboardEvent): boolean => event.key.length === 1 && !hasShortcutModifier(event);
+
+const isBrowserShortcut = (event: KeyboardEvent): boolean => hasShortcutModifier(event) || /^F\d{1,2}$/.test(event.key);
+
 /**
  * Takes a key that reached the page while the search overlay is open.
  *
- * The key does nothing on the page. Back closes the overlay, which is what Back means there; any other key
- * brings focus back to the field, so the next key goes where the user is looking. Returns whether the key
- * was taken.
+ * The page does not see the key. Back closes the overlay, which is what Back means there. Any other key brings
+ * focus back to the field. A typed character keeps its default action, so the browser types it into the field
+ * that now has focus instead of losing it; browser shortcuts keep theirs too. Every other key, such as a
+ * direction key or Enter, is stopped so it cannot scroll the page or press a button beneath. Returns whether
+ * the key was taken.
  */
 export const claimKeyForSearchOverlay = (event: KeyboardEvent, isBack: boolean): boolean => {
   if (!isOutsideSearchOverlay(event.target)) return false;
-  event.preventDefault();
   event.stopPropagation();
-  if (isBack) requestSearchClose();
-  else returnFocusToSearchOverlay();
+  if (isBack) {
+    event.preventDefault();
+    requestSearchClose();
+    return true;
+  }
+  if (!isTextCharacter(event) && !isBrowserShortcut(event)) event.preventDefault();
+  returnFocusToSearchOverlay();
   return true;
 };

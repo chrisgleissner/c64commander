@@ -31,8 +31,8 @@ const mountOverlay = () => {
   return { overlay, field };
 };
 
-const keyDownOn = (target: HTMLElement, key: string) => {
-  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+const keyDownOn = (target: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
   Object.defineProperty(event, "target", { value: target });
   return event;
 };
@@ -79,6 +79,43 @@ describe("search overlay ownership", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(stop).toHaveBeenCalled();
     expect(document.activeElement).toBe(field);
+  });
+
+  it("moves focus to the field for a typed character and leaves the key's default action so the browser types it", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+    const event = keyDownOn(page, "x");
+
+    expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+    expect(document.activeElement).toBe(field);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("leaves a browser shortcut its default action while keeping it from the page", () => {
+    const page = mountPageButton();
+    mountOverlay();
+    const reload = keyDownOn(page, "r", { ctrlKey: true });
+    const functionKey = keyDownOn(page, "F5");
+    const stop = vi.spyOn(reload, "stopPropagation");
+
+    expect(claimKeyForSearchOverlay(reload, false)).toBe(true);
+    expect(claimKeyForSearchOverlay(functionKey, false)).toBe(true);
+
+    expect(reload.defaultPrevented).toBe(false);
+    expect(functionKey.defaultPrevented).toBe(false);
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("stops Enter so it cannot press the button it was aimed at", () => {
+    const page = mountPageButton();
+    mountOverlay();
+    const event = keyDownOn(page, "Enter");
+
+    claimKeyForSearchOverlay(event, false);
+
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("closes the overlay on a Back key aimed at the page instead of leaving the page", () => {

@@ -622,6 +622,31 @@ describe("SearchOverlay", () => {
       expect(document.activeElement).toBe(input);
     });
 
+    it("types a character that reaches the page beneath into the field instead of losing it", async () => {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <FocusNavigationProvider enabled>
+              <button type="button" data-testid="page-stop">
+                Page stop
+              </button>
+              <SearchOverlayHost />
+            </FocusNavigationProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await open();
+      const input = screen.getByTestId("search-input");
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      const pageStop = screen.getByTestId("page-stop");
+      pageStop.focus();
+
+      const notCancelled = fireEvent.keyDown(pageStop, { key: "x", code: "KeyX" });
+
+      expect(notCancelled).toBe(true);
+      expect(document.activeElement).toBe(input);
+    });
+
     it("closes the overlay on Back when the key reaches the page beneath", async () => {
       render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
