@@ -90,9 +90,25 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.67" }), {
       timeoutMs: 1500,
       signal: canceled.signal,
+      skipRecordWhenAborted: true,
     });
 
     expect(getProbeRecord("192.0.2.67")).toBeNull();
+  });
+
+  it("records the outcome of a probe whose run was ended, because the selected C64 still did not answer", async () => {
+    const ended = new AbortController();
+    vi.mocked(CapacitorHttp.request).mockImplementation(async () => {
+      ended.abort();
+      throw new Error("failed to connect to /192.0.2.69 (port 80) from /192.0.2.9 (port 40422) after 1500ms");
+    });
+
+    await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.69" }), {
+      timeoutMs: 1500,
+      signal: ended.signal,
+    });
+
+    expect(getProbeRecord("192.0.2.69")?.outcome).toBe("timeout");
   });
 
   it("still records the outcome of a probe that was not canceled", async () => {

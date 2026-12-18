@@ -131,10 +131,17 @@ const classifyProbeFailure = (error: unknown, config: ProbeConnectionConfig): Pr
 
 export const runProbeInfo = async (
   config: ProbeConnectionConfig,
-  options: { signal?: AbortSignal; timeoutMs?: number; recordOutcome?: boolean } = {},
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    recordOutcome?: boolean;
+    /** For a check the user can cancel: its failure says nothing about the host, so it is not recorded. */
+    skipRecordWhenAborted?: boolean;
+  } = {},
 ): Promise<ProbeOutcome> => {
   const outcome = await probeInfoOutcome(config, options);
-  if (options.recordOutcome !== false && !options.signal?.aborted) {
+  const canceled = options.skipRecordWhenAborted === true && options.signal?.aborted === true;
+  if (options.recordOutcome !== false && !canceled) {
     recordProbeOutcome(config.deviceHost, outcome.result.restOutcome, outcome.result.deviceInfo?.product ?? null);
   }
   return outcome;
@@ -169,7 +176,7 @@ const probeInfoOutcome = async (
 
 export const probeInfoWithConnectionConfig = async (
   config: ProbeConnectionConfig,
-  options: { signal?: AbortSignal; timeoutMs?: number; recordOutcome?: boolean } = {},
+  options: { signal?: AbortSignal; timeoutMs?: number; recordOutcome?: boolean; skipRecordWhenAborted?: boolean } = {},
 ): Promise<ProbeInfoResult> => (await runProbeInfo(config, options)).result;
 
 export const isProbePayloadHealthy = (payload: unknown) => {

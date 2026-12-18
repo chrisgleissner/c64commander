@@ -167,6 +167,7 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import { getProbeRecord } from "@/lib/connection/connectionHelpState";
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -235,6 +236,18 @@ describe("probeDeviceReachability (lines 262-267)", () => {
     const result = await probeDeviceReachability({ deviceHost: "c64u", password: null, timeoutMs: 500 });
     expect(result.ok).toBe(true);
     expect(getInfoMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 500 }));
+  });
+
+  it("records nothing for a typed-address check that was canceled while it ran", async () => {
+    const canceled = new AbortController();
+    getInfoMock.mockImplementationOnce(async () => {
+      canceled.abort();
+      throw new Error("request timed out");
+    });
+
+    await probeDeviceReachability({ deviceHost: "198.51.100.77:80", signal: canceled.signal });
+
+    expect(getProbeRecord("198.51.100.77:80")).toBeNull();
   });
 
   it("reports unreachable when the host does not answer /v1/info", async () => {

@@ -272,6 +272,7 @@ export async function probeDeviceReachability(options: {
   const config = loadSwitchConnectionConfig({ deviceHost: options.deviceHost, password: options.password ?? null });
   return probeInfoWithConnectionConfig(config, {
     signal: options.signal,
+    skipRecordWhenAborted: true,
     recordOutcome: options.recordOutcome,
     timeoutMs: options.timeoutMs ?? Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
   });
