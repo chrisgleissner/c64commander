@@ -38,7 +38,7 @@ class C64AddressesTest {
     label: String,
     accepts: (Inet4Address) -> Boolean = { true },
     lookup: (String) -> List<InetAddress>,
-  ) = C64Addresses.NetworkLookup(label, accepts, lookup)
+  ) = C64Addresses.NetworkLookup(label, accepts, lookup = lookup)
 
   private fun answering(ip: String) = { _: String -> listOf(InetAddress.getByName(ip)) }
 
@@ -81,6 +81,18 @@ class C64AddressesTest {
     assertEquals(listOf("java.net.UnknownHostException: c64u"), failedAlone.problems.map { it.message })
     assertEquals(UnknownHostException::class.java, failedAlone.problems.single().error?.javaClass)
     assertEquals("10.0.0.7", withAnswer.address?.hostAddress)
+  }
+
+  @Test
+  fun aFailureThatFinishedAfterTheAnswerButBeforeItWasReadIsStillReported() {
+    val failing = { name: String -> throw UnknownHostException(name) }
+    val lookups = listOf(network("answers", lookup = answering("10.0.0.7")), network("fails", lookup = failing))
+
+    val resolution = C64Addresses.resolve("c64u", lookups, { it.run() }, 2000)
+
+    assertEquals("10.0.0.7", resolution.address?.hostAddress)
+    assertEquals(listOf("fails"), resolution.problems.map { it.network })
+    assertEquals(UnknownHostException::class.java, resolution.problems.single().error?.javaClass)
   }
 
   @Test

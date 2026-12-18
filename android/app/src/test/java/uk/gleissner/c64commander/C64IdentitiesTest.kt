@@ -1,0 +1,104 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import android.net.Network
+import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URL
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class C64IdentitiesTest {
+  private val servers = mutableListOf<ServerSocket>()
+  private val address = InetAddress.getByName("192.168.1.146") as Inet4Address
+
+  @After
+  fun tearDown() = servers.forEach { it.close() }
+
+  private fun networkAnswering(response: String?): Network {
+    val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).also { servers.add(it) }
+    Thread {
+        while (true) {
+          val client = try { server.accept() } catch (_: IOException) { return@Thread }
+          client.use {
+            val reader = it.getInputStream().bufferedReader()
+            generateSequence { reader.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+            if (response != null) it.getOutputStream().apply { write(response.toByteArray()); flush() }
+          }
+        }
+      }
+      .apply { isDaemon = true }
+      .start()
+    val network = mock(Network::class.java)
+    `when`(network.openConnection(any<URL>())).thenAnswer {
+      assertEquals("http://192.168.1.146/v1/info", (it.arguments[0] as URL).toString())
+      URL("http://127.0.0.1:${server.localPort}/v1/info").openConnection()
+    }
+    return network
+  }
+
+  private fun http(status: String, body: String) =
+    "HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+
+  @Test
+  fun aSuccessfulInfoAnswerGivesTheUniqueIdOfTheC64() {
+    val identity = C64Identities.read(networkAnswering(http("200 OK", """{"product":"C64 Ultimate","unique_id":"A1B2C3"}""")), address)
+
+    assertEquals(C64Identity(true, "A1B2C3"), identity)
+  }
+
+  @Test
+  fun aPasswordProtectedC64AnswersWithoutAnIdentityButDoesAnswer() {
+    val identity = C64Identities.read(networkAnswering(http("403 Forbidden", "")), address)
+
+    assertTrue(identity.answered)
+    assertNull(identity.id)
+  }
+
+  @Test
+  fun aReplyWithoutAUniqueIdAnswersWithoutAnIdentity() {
+    val identity = C64Identities.read(networkAnswering(http("200 OK", """{"product":"C64 Ultimate"}""")), address)
+
+    assertEquals(C64Identity(true, null), identity)
+  }
+
+  @Test
+  fun aReplyThatIsNotJsonFailsWithTheAddressAndTheCause() {
+    try {
+      C64Identities.read(networkAnswering(http("200 OK", "<html>")), address)
+      throw AssertionError("a reply that is not JSON must fail")
+    } catch (expected: IOException) {
+      assertTrue(expected.message!!.contains("192.168.1.146"))
+      assertTrue(expected.cause is org.json.JSONException)
+    }
+  }
+
+  @Test
+  fun aMachineThatClosesTheConnectionWithoutAnswerFails() {
+    try {
+      C64Identities.read(networkAnswering(null), address)
+      throw AssertionError("an empty reply must fail")
+    } catch (expected: IOException) {
+      assertFalse(expected.message.isNullOrEmpty())
+    }
+  }
+}

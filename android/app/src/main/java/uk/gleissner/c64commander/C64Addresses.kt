@@ -33,10 +33,11 @@ internal object C64Addresses {
     return InetAddress.getByAddress(bytes) as Inet4Address
   }
 
-  /** One local network's DNS: [lookup] asks it, and [accepts] says whether an answer lies on that network. */
+  /** One local network's DNS: [lookup] asks it, and [accepts] says whether an answer lies on that network. [network] is handed back as the network that answered. */
   class NetworkLookup(
     val label: String,
     val accepts: (Inet4Address) -> Boolean = { true },
+    val network: Any? = null,
     val lookup: (String) -> List<InetAddress>,
   )
 
@@ -72,7 +73,11 @@ internal object C64Addresses {
         val entry = running.getValue(finished)
         try {
           val answers = finished.get().filterIsInstance<Inet4Address>()
-          answers.firstOrNull(entry.accepts)?.let { return Resolution(it, problems) }
+          val accepted = answers.firstOrNull(entry.accepts)
+          if (accepted != null) {
+            problems.addAll(failuresAlreadyFinished(done, running))
+            return Resolution(accepted, problems, entry.network)
+          }
           if (answers.isNotEmpty()) {
             problems.add(Problem(entry.label, "answered ${answers.joinToString { it.hostAddress.orEmpty() }}, which is not on this network"))
           }
@@ -86,6 +91,21 @@ internal object C64Addresses {
     return Resolution(null, problems)
   }
 
+  private fun failuresAlreadyFinished(
+    done: ExecutorCompletionService<List<InetAddress>>,
+    running: Map<Future<List<InetAddress>>, NetworkLookup>,
+  ): List<Problem> {
+    val failures = mutableListOf<Problem>()
+    while (true) {
+      val finished = done.poll() ?: return failures
+      try {
+        finished.get()
+      } catch (error: ExecutionException) {
+        failures.add(Problem(running.getValue(finished).label, error.cause?.toString() ?: error.toString(), error.cause ?: error))
+      }
+    }
+  }
+
   /** An IPv4 address, or why none was found. */
-  data class Resolution(val address: Inet4Address?, val problems: List<Problem>)
+  data class Resolution(val address: Inet4Address?, val problems: List<Problem>, val answeredOn: Any? = null)
 }

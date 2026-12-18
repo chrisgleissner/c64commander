@@ -24,12 +24,24 @@ internal interface NetworkSystem<N> {
   fun bind(network: N?): Boolean
 }
 
+/** What a C64 on one network said when asked who it is: [answered] is whether anything answered, [id] its unique id. */
+internal data class C64Identity(val answered: Boolean, val id: String?) {
+  companion object {
+    val NOT_ANSWERING = C64Identity(false, null)
+  }
+}
+
 /**
  * Binds the app's traffic to the local network that contains the C64's address while Android uses mobile data
  * by default or has no default. All calls come from the main thread. A host name is looked up on the local
  * networks through [resolve]. An answer is kept for [ANSWER_TTL_MS] and while some local network contains it. A
  * failed lookup or a refused bind is repeated through [schedule] after 5 s, 15 s and then every 60 s; a changed
  * host, set of networks or target and a resume start afresh. [dispose] ends all of it for good.
+ *
+ * When several local networks contain the C64's address, the app does not guess: a name is bound to the network
+ * whose DNS answered it, and a typed address is bound to the network on which [identify] finds the C64 with the
+ * expected unique id, else the only one on which a C64 answers. Two different C64s that cannot be told apart bind
+ * nothing, so that no command reaches the wrong machine.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
@@ -38,6 +50,8 @@ internal class LocalNetworkBinder<N>(
   private val resolve: (host: String, networks: List<N>, deliver: (C64Addresses.Resolution) -> Unit) -> Unit,
   private val schedule: (delayMs: Long, task: () -> Unit) -> () -> Unit,
   private val warn: (String, Throwable?) -> Unit,
+  private val identify: (network: N, address: Inet4Address, deliver: (C64Identity) -> Unit) -> Unit =
+    { _, _, deliver -> deliver(C64Identity.NOT_ANSWERING) },
 ) {
   private var host: String? = null
   private var disposed = false
@@ -49,10 +63,22 @@ internal class LocalNetworkBinder<N>(
   private val lookupRetry = Retry()
   private var failedOn: Set<N>? = null
   private var warnedFor: String? = null
-  private var warnedAmbiguity: Pair<Inet4Address, Set<N>>? = null
+  private val loggedProblems = mutableSetOf<String>()
   private var target: Inet4Address? = null
   private val bindRetry = Retry()
+  private val releaseRetry = Retry()
   private var bindFailedFor: N? = null
+  private var answeredOn: N? = null
+  private var expectedIdentity: String? = null
+  private var verification: Verification<N>? = null
+
+  /** The identities that the networks holding [address] gave; [chosen] is set once all have answered. */
+  private class Verification<N>(val address: Inet4Address, val holders: List<N>, val expected: String?) {
+    val answers = mutableMapOf<N, C64Identity>()
+    var finished = false
+    var starting = true
+    var chosen: N? = null
+  }
 
   /** Called when a started lookup has ended, with or without an address. */
   var onLookupEnded: (() -> Unit)? = null
@@ -63,6 +89,7 @@ internal class LocalNetworkBinder<N>(
   fun lookupState(): LookupState =
     when {
       disposed || host == null -> LookupState.NOT_NEEDED
+      verification?.finished == false -> LookupState.PENDING
       target != null -> LookupState.FOUND
       resolvingOn != null -> LookupState.PENDING
       failedOn != null -> LookupState.FAILED
@@ -92,16 +119,22 @@ internal class LocalNetworkBinder<N>(
   }
 
   /** The host or dotted address of the C64 the app is to reach, or null while none is wanted. */
-  fun setC64Host(value: String?) {
+  fun setC64Host(value: String?, identity: String? = null) {
     if (disposed) return
     val next = value?.trim()?.takeIf { it.isNotEmpty() }
+    if (identity != expectedIdentity) {
+      expectedIdentity = identity
+      verification = null
+    }
     if (next != host) {
       host = next
       forgetAnswer()
+      verification = null
       resolvingOn = null
       forgetLookupFailure()
       forgetBindFailure()
       warnedFor = null
+      loggedProblems.clear()
     }
     reconcile()
   }
@@ -111,6 +144,14 @@ internal class LocalNetworkBinder<N>(
     if (disposed) return
     forgetBindFailure()
     forgetLookupFailure()
+    verification = null
+    reconcile()
+  }
+
+  /** The link properties of [network] changed, which can change its DNS or its addresses: its answer is asked again. */
+  fun onLinkPropertiesChanged(network: N) {
+    if (disposed || network != answeredOn || cached == null) return
+    cacheDue = true
     reconcile()
   }
 
@@ -124,6 +165,7 @@ internal class LocalNetworkBinder<N>(
     cancelExpiry = null
     lookupRetry.forget()
     bindRetry.forget()
+    releaseRetry.forget()
   }
 
   fun reconcile() {
@@ -140,14 +182,15 @@ internal class LocalNetworkBinder<N>(
       target = address
       onTargetChanged(address)
     }
-    val desired = desiredBinding(address, snapshot)
+    val desired = chooseNetwork(address, snapshot)
     if (desired == null) {
       forgetBindFailure()
-      if (snapshot.bound != null) releaseBinding(snapshot.bound)
+      val bound = snapshot.bound
+      if (bound == null) releaseRetry.forget() else if (!releaseBinding(bound)) releaseRetry.later { reconcile() }
       return
     }
+    releaseRetry.forget()
     if (bindFailedFor != null && bindFailedFor != desired) forgetBindFailure()
-    warnWhenAmbiguous(address, snapshot)
     if (snapshot.bound == desired) {
       forgetBindFailure()
       return
@@ -195,6 +238,8 @@ internal class LocalNetworkBinder<N>(
     val address = usable.address
     if (address != null) {
       forgetLookupFailure()
+      @Suppress("UNCHECKED_CAST")
+      answeredOn = usable.answeredOn as? N
       keepAnswer(networks, address)
       reconcile()
       onLookupEnded?.invoke()
@@ -223,6 +268,7 @@ internal class LocalNetworkBinder<N>(
 
   private fun forgetAnswer() {
     cached = null
+    answeredOn = null
     cacheDue = false
     cancelExpiry?.invoke()
     cancelExpiry = null
@@ -246,31 +292,80 @@ internal class LocalNetworkBinder<N>(
       null
     }
 
+  /**
+   * One summary line per host, and each distinct problem once with its stack trace, so that a retry every minute
+   * does not fill the log and a different failure of a later lookup is still reported. A clean answer starts over.
+   */
   private fun logProblems(name: String, resolution: C64Addresses.Resolution) {
-    if (warnedFor == name || (resolution.address != null && resolution.problems.isEmpty())) return
-    warnedFor = name
-    val outcome = if (resolution.address == null) "found no usable IPv4 address" else "found an address, with problems"
-    warn("Looking up $name on the local networks $outcome${if (resolution.problems.isEmpty()) "; no network knows the name" else ""}", null)
+    if (resolution.address != null && resolution.problems.isEmpty()) {
+      warnedFor = null
+      loggedProblems.clear()
+      return
+    }
+    if (warnedFor != name) {
+      warnedFor = name
+      val outcome = if (resolution.address == null) "found no usable IPv4 address" else "found an address, with problems"
+      warn("Looking up $name on the local networks $outcome${if (resolution.problems.isEmpty()) "; no network knows the name" else ""}", null)
+    }
     resolution.problems.forEach { problem ->
-      warn("Looking up $name on network ${problem.network}: ${problem.message}", problem.error)
+      val key = "${problem.network}|${problem.error?.javaClass?.name}|${problem.message}"
+      if (loggedProblems.add(key)) warn("Looking up $name on network ${problem.network}: ${problem.message}", problem.error)
     }
   }
 
-  private fun warnWhenAmbiguous(address: Inet4Address?, snapshot: NetworkSnapshot<N>) {
-    if (address == null) return
-    val holders = LocalNetworks.candidatesContaining(snapshot.all, address)
-    if (holders.size < 2) {
-      warnedAmbiguity = null
-      return
+  /** The network to bind to, or null for none: the one that holds the address, decided by identity if several do. */
+  private fun chooseNetwork(address: Inet4Address?, snapshot: NetworkSnapshot<N>): N? {
+    if (address == null || !LocalNetworks.needsLocalBinding(snapshot.default)) return null
+    val holders = LocalNetworks.candidatesContaining(snapshot.all, address).map { it.network }
+    if (holders.size < 2) return holders.firstOrNull()
+    answeredOn?.takeIf { it in holders }?.let { return it }
+    val current = verification?.takeIf { it.address == address && it.holders == holders && it.expected == expectedIdentity }
+    val checked = current ?: startVerification(address, holders)
+    return if (checked.finished) checked.chosen else snapshot.bound?.takeIf { it in holders }
+  }
+
+  private fun startVerification(address: Inet4Address, holders: List<N>): Verification<N> {
+    val started = Verification(address, holders, expectedIdentity)
+    verification = started
+    holders.forEach { holder ->
+      identify(holder, address) { identity -> onIdentified(started, holder, identity) }
     }
-    val key = address to holders.map { it.network }.toSet()
-    if (warnedAmbiguity == key) return
-    warnedAmbiguity = key
-    warn(
-      "${holders.size} local networks contain ${address.hostAddress}; the app binds to the first, " +
-        "${holders.first().network}, which cannot be told apart from the others by address",
-      null,
-    )
+    started.starting = false
+    return started
+  }
+
+  private fun onIdentified(started: Verification<N>, holder: N, identity: C64Identity) {
+    if (disposed || verification !== started || started.finished) return
+    started.answers[holder] = identity
+    if (started.answers.size < started.holders.size) return
+    started.finished = true
+    started.chosen = decide(started)
+    if (started.starting) return
+    reconcile()
+    onLookupEnded?.invoke()
+  }
+
+  private fun decide(started: Verification<N>): N? {
+    val answering = started.answers.filterValues { it.answered }
+    val describe = "${started.address.hostAddress} lies on ${started.holders.size} local networks"
+    started.expected?.let { expected ->
+      val matching = answering.filterValues { it.id == expected }.keys
+      if (matching.isNotEmpty()) {
+        warn("$describe; the app binds to ${matching.first()}, where the saved C64 answers", null)
+        return matching.first()
+      }
+    }
+    val identities = answering.values.map { it.id }.toSet()
+    if (answering.isEmpty()) {
+      warn("$describe and no C64 answers on any of them; the app binds to the first", null)
+      return started.holders.first()
+    }
+    if (identities.size > 1 || identities.contains(null) && answering.size > 1) {
+      warn("$describe and ${answering.size} different C64s answer, so the app binds to none of them", null)
+      return null
+    }
+    warn("$describe; the app binds to ${answering.keys.first()}, the only one where a C64 answers", null)
+    return answering.keys.first()
   }
 
   private fun bindTo(network: N) {
@@ -310,11 +405,5 @@ internal class LocalNetworkBinder<N>(
   companion object {
     private val RETRY_DELAYS_MS = longArrayOf(5_000, 15_000, 60_000)
     const val ANSWER_TTL_MS = 300_000L
-
-    /** Bind only to the local network that holds the C64's address, and only while mobile data is the default. */
-    fun <N> desiredBinding(c64: Inet4Address?, snapshot: NetworkSnapshot<N>): N? {
-      if (c64 == null || !LocalNetworks.needsLocalBinding(snapshot.default)) return null
-      return LocalNetworks.candidatesContaining(snapshot.all, c64).firstOrNull()?.network
-    }
   }
 }
