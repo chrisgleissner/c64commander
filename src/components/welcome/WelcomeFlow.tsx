@@ -98,7 +98,10 @@ export default function WelcomeFlow() {
   const sidPlayerGate = shown === "connect" && mode === "manual" && sidPlayerOn;
   const { devices: foundDevices, searching } = useWelcomeFoundDevices();
   const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
-  const autoConnecting = useAutoConnectPending(foundCandidates) && shown === "connect" && !sidPlayerGate;
+  const check = useWelcomeConnectCheck();
+  const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
+  const autoConnecting =
+    useAutoConnectPending(foundCandidates) && shown === "connect" && !sidPlayerGate && !userIsEnteringAnAddress;
   const connectedInfo = connected ? connection.deviceInfo : null;
   const connectedHost = getConfiguredHost();
   const devices = useMemo(
@@ -120,7 +123,6 @@ export default function WelcomeFlow() {
   useEffect(() => {
     if (autoConnectReady) autoConnect(onlyCandidate);
   }, [autoConnect, autoConnectReady, onlyCandidate]);
-  const check = useWelcomeConnectCheck();
   const checkHostSave = useCheckedHostSave();
   const choosingDevice = shown === "connect" && !sidPlayerGate && devices.length > 0;
   const configuredHost = getConfiguredHost();

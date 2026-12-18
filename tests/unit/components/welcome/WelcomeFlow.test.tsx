@@ -826,6 +826,30 @@ describe("WelcomeFlow", () => {
         expect(mocks.autoConnect).not.toHaveBeenCalled();
       });
 
+      it("connects to nothing while a typed address is being checked", () => {
+        mocks.check.phase = "checking";
+        renderFlow();
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+        expect(screen.getByTestId("welcome-found-device-id:found")).toBeInTheDocument();
+      });
+
+      it("connects to nothing once the address field is open, even when the only C64 shows up afterwards", () => {
+        mocks.autoPending = false;
+        mocks.sole = null;
+        const view = renderFlow();
+        next();
+        mocks.autoPending = true;
+        mocks.sole = only;
+        view.rerender(
+          <MemoryRouter>
+            <WelcomeFlow />
+          </MemoryRouter>,
+        );
+
+        expect(mocks.autoConnect).not.toHaveBeenCalled();
+      });
+
       it("connects to nothing while SID Player is on", () => {
         mocks.appMode = "sid-player";
         renderFlow();
