@@ -931,6 +931,43 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
+  fun everyAddressOfTheCustomPortPassInTheOwnBlockIsFlaggedAsTheOwnBlock() {
+    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
+
+    val targets = plugin.buildTargets(listOf("192.0.2.50:8080"), true)
+
+    val customPort = targets.filter { it.port == 8080 }
+    assertEquals(253, customPort.size)
+    assertTrue(customPort.all { it.ownBlock })
+    assertEquals("hostname", customPort.single { it.host == "192.0.2.50" }.source)
+    assertTrue(targets.filter { it.tier == 1 }.none { it.ownBlock })
+  }
+
+  @Test
+  fun aC64AnsweringOnTheSavedCustomPortInTheOwnBlockEndsTheSearchAtTheCallersDeadline() {
+    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          if (!(url.host == "192.0.2.60" && url.port == 8080)) {
+            Thread.sleep(65)
+            throw SocketTimeoutException("connect timed out")
+          }
+        },
+        answer = infoAnswer,
+      )
+    }
+    val targets = plugin.buildTargets(listOf("192.0.2.50:8080"), true)
+
+    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
+    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
+
+    assertEquals(1, candidates.size)
+    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
+  }
+
+  @Test
   fun aC64OfAFurtherBlockDoesNotEndTheExtensionEarly() {
     // The C64 is the first address of the further blocks, so it answers while the own block is still being probed.
     silentBlocks(setOf("192.0.3.0"), 65)
