@@ -30,12 +30,12 @@ export const isOutsideSearchOverlay = (target: EventTarget | null): boolean => {
   return overlay !== null && !(target instanceof Node && overlay.contains(target));
 };
 
-/** Puts DOM focus back in the overlay's field; false when there is no overlay or no field. */
-export const returnFocusToSearchOverlay = (): boolean => {
+/** Puts DOM focus back in the overlay's field and returns it; null when there is no overlay or no field. */
+export const returnFocusToSearchOverlay = (): HTMLInputElement | null => {
   const field = openSearchOverlay()?.querySelector<HTMLInputElement>("input");
-  if (!field) return false;
+  if (!field) return null;
   field.focus({ preventScroll: true });
-  return document.activeElement === field;
+  return document.activeElement === field ? field : null;
 };
 
 const hasShortcutModifier = (event: KeyboardEvent): boolean => event.ctrlKey || event.metaKey || event.altKey;
@@ -43,16 +43,31 @@ const hasShortcutModifier = (event: KeyboardEvent): boolean => event.ctrlKey || 
 /** A character that is typed into a field, as opposed to a command; `key` is one character long for these. */
 const isTextCharacter = (event: KeyboardEvent): boolean => event.key.length === 1 && !hasShortcutModifier(event);
 
-const isBrowserShortcut = (event: KeyboardEvent): boolean => hasShortcutModifier(event) || /^F\d{1,2}$/.test(event.key);
+const COMPOSING_KEYS: ReadonlySet<string> = new Set(["Process", "Unidentified", "Dead"]);
+
+const keepsDefaultAction = (event: KeyboardEvent): boolean =>
+  isTextCharacter(event) || hasShortcutModifier(event) || /^F\d{1,2}$/.test(event.key) || COMPOSING_KEYS.has(event.key);
+
+/** The T9 listener composes only a key aimed at the field, so a key claimed from the page is re-sent to it. */
+const forwardToField = (event: KeyboardEvent, field: HTMLInputElement): boolean => {
+  const forwarded = new KeyboardEvent("keydown", {
+    key: event.key,
+    code: event.code,
+    keyCode: event.keyCode,
+    location: event.location,
+    repeat: event.repeat,
+    shiftKey: event.shiftKey,
+    bubbles: true,
+    cancelable: true,
+  });
+  field.dispatchEvent(forwarded);
+  return forwarded.defaultPrevented;
+};
 
 /**
- * Takes a key that reached the page while the search overlay is open.
- *
- * The page does not see the key. Back closes the overlay, which is what Back means there. Any other key brings
- * focus back to the field. A typed character keeps its default action, so the browser types it into the field
- * that now has focus instead of losing it; browser shortcuts keep theirs too. Every other key, such as a
- * direction key or Enter, is stopped so it cannot scroll the page or press a button beneath. Returns whether
- * the key was taken.
+ * Takes a key that reached the page while the search overlay is open: Back closes the overlay, any other key
+ * returns focus to the field. Typed characters go through the field's own key path; shortcuts and the keys of
+ * an input method or a dead accent keep their default action; everything else is stopped.
  */
 export const claimKeyForSearchOverlay = (event: KeyboardEvent, isBack: boolean): boolean => {
   if (!isOutsideSearchOverlay(event.target)) return false;
@@ -62,7 +77,8 @@ export const claimKeyForSearchOverlay = (event: KeyboardEvent, isBack: boolean):
     requestSearchClose();
     return true;
   }
-  if (!isTextCharacter(event) && !isBrowserShortcut(event)) event.preventDefault();
-  returnFocusToSearchOverlay();
+  const field = returnFocusToSearchOverlay();
+  if (field && isTextCharacter(event) && forwardToField(event, field)) event.preventDefault();
+  else if (!keepsDefaultAction(event)) event.preventDefault();
   return true;
 };

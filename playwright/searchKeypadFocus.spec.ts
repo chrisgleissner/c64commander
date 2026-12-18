@@ -117,6 +117,26 @@ test.describe("search overlay owns focus and keys", () => {
     await expect(page.getByTestId("search-input")).toHaveValue("sidxy");
   });
 
+  test("a digit claimed from the page types what the same digit types in the field, whichever edition runs", async ({
+    page,
+  }) => {
+    await page.keyboard.press("7");
+    const field = page.getByTestId("search-input");
+    await expect(field).toBeFocused();
+    await page.keyboard.press("2");
+    const typedInField = await field.inputValue();
+    await field.fill("");
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="home-search-field"]') as HTMLElement).focus();
+    });
+
+    await page.keyboard.press("2");
+
+    await expect(field).toHaveValue(typedInField);
+    expect(typedInField).toMatch(/^(2|a)$/);
+  });
+
   test("guard: Escape closes the overlay and the page stays when the focus is on the page behind it (the overlay's own listener also does this)", async ({
     page,
   }) => {

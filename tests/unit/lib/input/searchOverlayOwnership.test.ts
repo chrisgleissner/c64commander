@@ -58,13 +58,13 @@ describe("search overlay ownership", () => {
     const { field } = mountOverlay();
     page.focus();
 
-    expect(returnFocusToSearchOverlay()).toBe(true);
+    expect(returnFocusToSearchOverlay()).toBe(field);
 
     expect(document.activeElement).toBe(field);
   });
 
   it("reports that it could not return focus when there is no overlay", () => {
-    expect(returnFocusToSearchOverlay()).toBe(false);
+    expect(returnFocusToSearchOverlay()).toBeNull();
   });
 
   it("takes a direction key aimed at the page, brings focus back to the field and stops the key", () => {
@@ -106,6 +106,36 @@ describe("search overlay ownership", () => {
     expect(reload.defaultPrevented).toBe(false);
     expect(functionKey.defaultPrevented).toBe(false);
     expect(stop).toHaveBeenCalled();
+  });
+
+  it("leaves the keys of an input method and a dead accent their default action", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+    const events = ["Process", "Unidentified", "Dead"].map((key) => keyDownOn(page, key));
+
+    for (const event of events) expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+    expect(events.map((event) => event.defaultPrevented)).toEqual([false, false, false]);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("sends a typed character to the field as a key, and stops the original when the field's listeners took it", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    const seen: string[] = [];
+    field.addEventListener("keydown", (forwarded) => {
+      seen.push(`${forwarded.key}:${forwarded.code}`);
+      forwarded.preventDefault();
+    });
+    page.focus();
+    const event = new KeyboardEvent("keydown", { key: "2", code: "Digit2", bubbles: true, cancelable: true });
+    Object.defineProperty(event, "target", { value: page });
+
+    claimKeyForSearchOverlay(event, false);
+
+    expect(seen).toEqual(["2:Digit2"]);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("stops Enter so it cannot press the button it was aimed at", () => {
