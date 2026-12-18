@@ -81,8 +81,40 @@ class LocalNetworkBinderTest {
       deliver(C64Addresses.Resolution(address?.let { InetAddress.getByName(it) as Inet4Address }, problems.toList()))
   }
 
+  /** A clock that runs the tasks which are due, in order, when it is moved on. */
+  private class FakeClock {
+    class Task(val dueAt: Long, val run: () -> Unit) {
+      var cancelled = false
+    }
+
+    var now = 0L
+    val tasks = mutableListOf<Task>()
+
+    fun schedule(delayMs: Long, run: () -> Unit): () -> Unit {
+      val task = Task(now + delayMs, run)
+      tasks.add(task)
+      return { task.cancelled = true }
+    }
+
+    fun pending() = tasks.filter { !it.cancelled }
+
+    fun delays() = pending().map { it.dueAt - now }
+
+    fun advance(ms: Long) {
+      val end = now + ms
+      while (true) {
+        val next = pending().filter { it.dueAt <= end }.minByOrNull { it.dueAt } ?: break
+        now = next.dueAt
+        tasks.remove(next)
+        next.run()
+      }
+      now = end
+    }
+  }
+
   private class Harness {
     val system = FakeSystem()
+    val clock = FakeClock()
     val events = mutableListOf<String>()
     val warnings = mutableListOf<String>()
     val targets = mutableListOf<Inet4Address?>()
@@ -93,6 +125,7 @@ class LocalNetworkBinderTest {
         onBindingChanged = { events.add("changed") },
         onTargetChanged = { targets.add(it) },
         resolve = { host, networks, deliver -> lookups.add(Lookup(host, networks, deliver)) },
+        schedule = clock::schedule,
         warn = { message, _ -> warnings.add(message) },
       )
   }
@@ -484,9 +517,130 @@ class LocalNetworkBinderTest {
 
     h.lookups[0].answer(null, "no answer within 3000 ms")
     repeat(3) { h.binder.reconcile() }
+    assertEquals(listOf(5_000L), h.clock.delays())
+    h.clock.advance(4_999)
 
     assertEquals(1, h.lookups.size)
+    assertEquals(1, h.clock.pending().size)
     assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun aLookupWithoutAnAddressIsRepeatedAfterFiveSecondsAndThenBinds() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+    assertEquals(listOf(5_000L), h.clock.delays())
+
+    h.clock.advance(5_000)
+    assertEquals(2, h.lookups.size)
+    h.lookups[1].answer("192.168.1.146")
+
+    assertEquals(2, h.system.bound)
+    assertEquals(emptyList<Long>(), h.clock.delays())
+  }
+
+  @Test
+  fun theDelayBetweenRepeatedLookupsGrowsToOneMinuteAndStaysThere() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val delays = mutableListOf<Long>()
+
+    repeat(6) {
+      h.lookups.last().answer(null)
+      delays.add(h.clock.delays().single())
+      h.clock.advance(h.clock.delays().single())
+    }
+
+    assertEquals(listOf(5_000L, 15_000L, 60_000L, 60_000L, 60_000L, 60_000L), delays)
+    assertEquals(7, h.lookups.size)
+  }
+
+  @Test
+  fun aFailureAfterAnAnswerStartsTheDelaysAgainAtFiveSeconds() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+    h.clock.advance(5_000)
+    h.lookups[1].answer("192.168.1.146")
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+    h.lookups[2].answer(null)
+
+    assertEquals(listOf(5_000L), h.clock.delays())
+  }
+
+  @Test
+  fun noRepeatIsScheduledWhileALookupIsStillRunning() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+
+    h.clock.advance(120_000)
+
+    assertEquals(1, h.lookups.size)
+    assertEquals(emptyList<Long>(), h.clock.delays())
+  }
+
+  @Test
+  fun theRepeatIsCancelledWhenTheHostChangesOrTheC64IsNoLongerWanted() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+
+    h.binder.setC64Host("other")
+    assertEquals(emptyList<Long>(), h.clock.delays())
+    h.lookups[1].answer(null)
+    assertEquals(listOf(5_000L), h.clock.delays())
+    h.binder.release()
+    h.clock.advance(120_000)
+
+    assertEquals(listOf("c64u", "other"), h.lookups.map { it.host })
+    assertEquals(emptyList<Long>(), h.clock.delays())
+  }
+
+  @Test
+  fun theRepeatIsCancelledAndStartedAgainWhenTheSetOfNetworksChanges() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+    assertEquals(2, h.lookups.size)
+    h.clock.advance(5_000)
+
+    assertEquals(2, h.lookups.size)
+    h.lookups[1].answer(null)
+    assertEquals(listOf(5_000L), h.clock.delays())
+  }
+
+  @Test
+  fun aRepeatThatIsDueWhileTheWifiIsTheDefaultNetworkStartsNoLookup() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+    h.system.set(wifiWithInternet, mobile, wifiWithInternet)
+
+    h.clock.advance(5_000)
+
+    assertEquals(1, h.lookups.size)
+  }
+
+  @Test
+  fun resumingRepeatsTheLookupAtOnceAndStartsTheDelaysAgain() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+    h.clock.advance(5_000)
+    h.lookups[1].answer(null)
+    assertEquals(listOf(15_000L), h.clock.delays())
+
+    h.binder.onResume()
+    assertEquals(3, h.lookups.size)
+    h.lookups[2].answer(null)
+
+    assertEquals(listOf(5_000L), h.clock.delays())
   }
 
   @Test

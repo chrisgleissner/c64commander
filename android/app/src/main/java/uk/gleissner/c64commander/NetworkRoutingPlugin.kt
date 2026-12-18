@@ -87,6 +87,7 @@ class NetworkRoutingPlugin : Plugin() {
           NetworkBindingEvents.fire()
         },
         resolve = ::resolveOnLocalNetworks,
+        schedule = ::scheduleOnMainThread,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error) },
       )
     registerCallbacks(connectivity)
@@ -162,6 +163,12 @@ class NetworkRoutingPlugin : Plugin() {
       binder?.setC64Host(if (wanted) host else null)
       call.resolve()
     }
+  }
+
+  private fun scheduleOnMainThread(delayMs: Long, task: () -> Unit): () -> Unit {
+    val runnable = Runnable { task() }
+    mainHandler.postDelayed(runnable, delayMs)
+    return { mainHandler.removeCallbacks(runnable) }
   }
 
   private fun resolveOnLocalNetworks(host: String, networks: List<Network>, deliver: (C64Addresses.Resolution) -> Unit) {

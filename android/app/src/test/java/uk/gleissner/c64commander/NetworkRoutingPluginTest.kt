@@ -25,6 +25,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -461,5 +462,41 @@ class NetworkRoutingPluginTest {
     assertEquals(0, connections.get())
     verify(call).reject(startsWith("Internet request failed: "), any<Exception>())
     assertTrue(plugin.deadlines.isShutdown)
+  }
+
+  private fun wifiThatDoesNotKnowTheName(): android.net.Network {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    `when`(named.getAllByName("c64u")).thenThrow(java.net.UnknownHostException("c64u"))
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    return named
+  }
+
+  @Test
+  fun aNameThatTheWifiLearnsLaterIsBoundAfterTheRetryDelay() {
+    val named = wifiThatDoesNotKnowTheName()
+    plugin.load()
+    wantC64("c64u")
+    assertNull(connectivity.bound)
+
+    org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+    assertNull(connectivity.bound)
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+
+    assertSame(named, connectivity.bound)
+  }
+
+  @Test
+  fun destroyingLeavesNoRetryOfAFailedLookupOnTheMainThread() {
+    wifiThatDoesNotKnowTheName()
+    plugin.load()
+    wantC64("c64u")
+    assertNotEquals(java.time.Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
+
+    lifecycle("handleOnDestroy")
+    idle()
+
+    assertEquals(java.time.Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
   }
 }
