@@ -156,6 +156,8 @@ const urlPrefix = (node: ts.Node | undefined): string | null => {
 
 const isAbsoluteUrl = (node: ts.Node | undefined) => ABSOLUTE_URL.test(urlPrefix(node) ?? "");
 
+const MAX_CONSTANT_HOPS = 4;
+
 const isBundledWorkerUrl = (node: ts.Expression | undefined): boolean => {
   if (!node || !ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== "URL")
     return false;
@@ -174,7 +176,11 @@ const isBundledWorkerUrl = (node: ts.Expression | undefined): boolean => {
  * every constructor, element, assignment or dynamic import that loads a URL by itself.
  */
 export const findInternetCallSites = (fileName: string, text: string): Finding[] => {
-  const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const kind = fileName.endsWith(".tsx")
+    ? ts.ScriptKind.TSX
+    : /\.m?js$/.test(fileName)
+      ? ts.ScriptKind.JS
+      : ts.ScriptKind.TS;
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
   const syntaxErrors = (source as unknown as { parseDiagnostics: ts.Diagnostic[] }).parseDiagnostics;
   if (syntaxErrors.length > 0) {
@@ -183,6 +189,40 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   const findings: Finding[] = [];
   const add = (symbol: string, node: ts.Node) =>
     findings.push({ symbol, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 });
+
+  const constants = new Map<string, ts.Expression | null>();
+  const collectConstants = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      ts.isVariableDeclarationList(node.parent) &&
+      node.parent.flags & ts.NodeFlags.Const
+    ) {
+      constants.set(node.name.text, constants.has(node.name.text) ? null : node.initializer);
+    }
+    ts.forEachChild(node, collectConstants);
+  };
+  collectConstants(source);
+
+  /** The text start of a URL that is a literal, or a constant of this file that holds one, as far as is plain to see. */
+  const resolvedUrlPrefix = (node: ts.Node | undefined, hops = 0): string | null => {
+    if (!node || hops > MAX_CONSTANT_HOPS) return null;
+    if (ts.isJsxExpression(node)) return resolvedUrlPrefix(node.expression, hops);
+    if (ts.isExpression(node)) {
+      const inner = unwrap(node);
+      if (ts.isIdentifier(inner)) return resolvedUrlPrefix(constants.get(inner.text) ?? undefined, hops + 1);
+      if (ts.isTemplateExpression(inner) && inner.head.text === "") {
+        return resolvedUrlPrefix(inner.templateSpans[0]?.expression, hops + 1);
+      }
+      if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+        return resolvedUrlPrefix(inner.left, hops);
+      }
+      return urlPrefix(inner);
+    }
+    return urlPrefix(node);
+  };
+  const absolute = (node: ts.Node | undefined) => ABSOLUTE_URL.test(resolvedUrlPrefix(node) ?? "");
 
   const globalHolders = new Set(GLOBAL_OBJECTS);
   const holdsGlobal = (expression: ts.Expression): boolean => {
@@ -208,6 +248,9 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   const constructorName = (expression: ts.Expression): string | null => {
     if (ts.isIdentifier(expression)) return expression.text;
     if (ts.isPropertyAccessExpression(expression) && holdsGlobal(expression.expression)) return expression.name.text;
+    if (ts.isElementAccessExpression(expression) && holdsGlobal(expression.expression)) {
+      return literalText(expression.argumentExpression);
+    }
     return null;
   };
 
@@ -217,7 +260,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
     for (const attribute of node.attributes.properties) {
       if (!ts.isJsxAttribute(attribute)) continue;
       const name = attribute.name.getText(source);
-      if ((URL_ATTRIBUTES[tag] ?? ["src"]).includes(name) && isAbsoluteUrl(attribute.initializer)) {
+      if ((URL_ATTRIBUTES[tag] ?? ["src"]).includes(name) && absolute(attribute.initializer)) {
         add(`<${tag} ${name}>`, node);
       }
     }
@@ -262,7 +305,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       const tag = literalText(node.arguments[0]);
       if (method === "createElement" && tag !== null && MEDIA_TAGS.has(tag.toLowerCase()))
         add(`createElement(${tag})`, node);
-      if (callee.kind === ts.SyntaxKind.ImportKeyword && isAbsoluteUrl(node.arguments[0])) add("import(url)", node);
+      if (callee.kind === ts.SyntaxKind.ImportKeyword && absolute(node.arguments[0])) add("import(url)", node);
       if (callee.kind === ts.SyntaxKind.ImportKeyword && HTTP_LIBRARIES.has(tag ?? "")) add(`import(${tag})`, node);
       if (ts.isIdentifier(callee) && callee.text === "require" && HTTP_LIBRARIES.has(tag ?? ""))
         add(`require(${tag})`, node);
@@ -272,7 +315,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       if (
         method === "setAttribute" &&
         URL_ATTRIBUTE_NAMES.has(tag?.toLowerCase() ?? "") &&
-        isAbsoluteUrl(node.arguments[1])
+        absolute(node.arguments[1])
       ) {
         add(`setAttribute(${tag})`, node);
       }
@@ -284,7 +327,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       }
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const target = node.left;
-      if (ts.isPropertyAccessExpression(target) && target.name.text === "src" && isAbsoluteUrl(node.right)) {
+      if (ts.isPropertyAccessExpression(target) && target.name.text === "src" && absolute(node.right)) {
         add(".src =", node);
       }
       if (ts.isObjectLiteralExpression(target) && holdsGlobal(node.right)) {
@@ -304,6 +347,13 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   visit(source);
   return findings;
 };
+
+const REMOTE_URL_IN_STYLESHEET = /(?:url\(\s*|@import\s+)['"]?((?:https?:)?\/\/[^'")\s]*)/gi;
+const REMOTE_URL_IN_MARKUP = /\b(?:src|href|poster|action|data)\s*=\s*["']((?:https?:)?\/\/[^"']*)/gi;
+
+/** The absolute URLs that a stylesheet or a page loads by itself: `url(...)`, `@import`, and element attributes. */
+export const findRemoteUrls = (text: string): string[] =>
+  [...text.matchAll(REMOTE_URL_IN_STYLESHEET), ...text.matchAll(REMOTE_URL_IN_MARKUP)].map((match) => match[1]);
 
 type Counts = Record<string, Record<string, number>>;
 
@@ -417,6 +467,95 @@ describe("internet call sites", () => {
     const existing = new Set(sourceFiles(SOURCE_ROOT).map((path) => relative(SOURCE_ROOT, path)));
 
     expect(NOT_INTERNET.filter((entry) => !existing.has(entry.file))).toEqual([]);
+  });
+});
+
+const PROJECT_ROOT = join(__dirname, "../../../..");
+
+const filesBelow = (directory: string, pattern: RegExp): string[] =>
+  readdirSync(directory).flatMap((name) => {
+    const path = join(directory, name);
+    if (statSync(path).isDirectory()) return name === "node_modules" ? [] : filesBelow(path, pattern);
+    return pattern.test(name) ? [path] : [];
+  });
+
+/** Scripts that the app serves as they are: nothing here is checked by the compiler or goes through the helper. */
+const SERVED_SCRIPT_ALLOWANCES: Allowance[] = [
+  {
+    file: "public/sw.js",
+    symbols: { fetch: 3 },
+    reason: "The service worker answers only requests to the app's own origin, and returns early for any other.",
+  },
+  {
+    file: "public/wasm/libsidplayfp/dist/libsidplayfp.js",
+    symbols: { XMLHttpRequest: 5, fetch: 3 },
+    reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
+  },
+  {
+    file: "public/wasm/libsidplayfp/dist/sidlite/libsidplayfp.js",
+    symbols: { XMLHttpRequest: 5, fetch: 3 },
+    reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
+  },
+];
+
+describe("executable assets", () => {
+  const servedScripts = () =>
+    filesBelow(join(PROJECT_ROOT, "public"), /\.m?js$/).map((path) => relative(PROJECT_ROOT, path));
+
+  it("finds no internet request in the scripts that the app serves, other than the allowlisted ones", () => {
+    const found: Counts = {};
+    for (const file of servedScripts()) {
+      for (const { symbol } of findInternetCallSites(file, readFileSync(join(PROJECT_ROOT, file), "utf8"))) {
+        const bySymbol = (found[file] ??= {});
+        bySymbol[symbol] = (bySymbol[symbol] ?? 0) + 1;
+      }
+    }
+
+    const expected = Object.fromEntries(SERVED_SCRIPT_ALLOWANCES.map(({ file, symbols }) => [file, symbols]));
+    expect(found).toEqual(expected);
+    SERVED_SCRIPT_ALLOWANCES.forEach(({ reason, file }) => expect(reason.length, file).toBeGreaterThan(0));
+  });
+
+  it("loads no remote URL from a stylesheet or from the page", () => {
+    const files = [
+      ...filesBelow(join(PROJECT_ROOT, "src"), /\.css$/),
+      ...filesBelow(join(PROJECT_ROOT, "public"), /\.(css|html)$/),
+      join(PROJECT_ROOT, "index.html"),
+    ];
+
+    const remote = Object.fromEntries(
+      files
+        .map((path) => [relative(PROJECT_ROOT, path), findRemoteUrls(readFileSync(path, "utf8"))] as const)
+        .filter(([, urls]) => urls.length > 0),
+    );
+
+    expect(remote).toEqual({});
+  });
+
+  it.each([
+    ["a url() of a stylesheet", "a { background: url(https://example.com/a.png); }", ["https://example.com/a.png"]],
+    ["a quoted url()", 'a { background: url( "//example.com/a.png" ); }', ["//example.com/a.png"]],
+    ["an @import", '@import "https://example.com/a.css";', ["https://example.com/a.css"]],
+    ["an @import url()", "@import url(http://example.com/a.css);", ["http://example.com/a.css"]],
+    ["a script tag", '<script src="https://example.com/a.js"></script>', ["https://example.com/a.js"]],
+    ["a link tag", "<link rel='stylesheet' href='//example.com/a.css'>", ["//example.com/a.css"]],
+  ])("finds %s", (_name, text, expected) => {
+    expect(findRemoteUrls(text)).toEqual(expected);
+  });
+
+  it.each([
+    ["a relative url()", "a { background: url(/icons/a.png); }"],
+    ["a data url", 'a { background: url("data:image/png;base64,AAAA"); }'],
+    ["a relative @import", '@import "./a.css";'],
+    ["a relative script", '<script type="module" src="/src/main.tsx"></script>'],
+  ])("does not find %s", (_name, text) => {
+    expect(findRemoteUrls(text)).toEqual([]);
+  });
+
+  it("scans a script served as it is, also when it is JavaScript", () => {
+    expect(findInternetCallSites("public/sw.js", "self.addEventListener('fetch', () => {}); fetch(u);")).toEqual([
+      { symbol: "fetch", line: 1 },
+    ]);
   });
 });
 
@@ -543,6 +682,42 @@ describe("findInternetCallSites", () => {
     ["an image element with an absolute source", '<img src="https://example.com/a.png" />', ["<img src>"]],
     ["an iframe with an absolute source", '<iframe src={"//example.com/"} />', ["<iframe src>"]],
     ["importScripts", 'importScripts("https://example.com/a.js");', ["importScripts"]],
+    [
+      "an image whose source is a constant that holds an absolute URL",
+      'const url = "https://example.com/a.png"; const View = () => <img src={url} />;',
+      ["<img src>"],
+    ],
+    [
+      "an image whose source is a constant that holds an absolute template",
+      "const url = `https://${host}/a.png`; const View = () => <img src={url} />;",
+      ["<img src>"],
+    ],
+    [
+      "an image whose source starts with a constant that holds an absolute URL",
+      'const base = "https://example.com"; const View = () => <img src={`${base}/a.png`} />;',
+      ["<img src>"],
+    ],
+    [
+      "a source assigned from a constant that holds an absolute URL",
+      'const url = "//example.com/a.js"; el.src = url;',
+      [".src ="],
+    ],
+    [
+      "a constant of a constant that holds an absolute URL",
+      'const a = "https://example.com/a.png"; const b = a; el.setAttribute("src", b);',
+      ["setAttribute(src)"],
+    ],
+    [
+      "a source concatenated from a constant",
+      'const base = "https://example.com"; el.src = base + "/a.js";',
+      [".src ="],
+    ],
+    ["a WebSocket read by bracket from a global object", 'new globalThis["WebSocket"](url);', ["new WebSocket"]],
+    [
+      "an EventSource read by bracket from a variable that holds a global object",
+      'const g = window; new g["EventSource"](url);',
+      ["new EventSource"],
+    ],
   ])("flags %s", (_name, code, expected) => {
     expect(symbols(code)).toEqual(expected);
   });
@@ -599,6 +774,13 @@ describe("findInternetCallSites", () => {
     ["a template source that starts with a variable", "<img src={`${base}/a.png`} />"],
     ["an assignment of a blob source", 'el.src = "blob:abc";'],
     ["an assignment of a variable source", "el.src = url;"],
+    ["an image whose source is a let variable", 'let url = "https://example.com/a.png"; <img src={url} />;'],
+    ["an image whose source is a constant with a relative path", 'const url = "/a.png"; <img src={url} />;'],
+    [
+      "an image whose source is a constant declared twice",
+      'function a() { const url = "https://example.com/a.png"; } function b() { const url = "/a.png"; <img src={url} />; }',
+    ],
+    ["a constructor read by bracket from another object", 'new config["WebSocket"](url);'],
   ])("does not flag %s", (_name, code) => {
     expect(symbols(code)).toEqual([]);
   });
