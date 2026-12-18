@@ -1779,7 +1779,7 @@ of it is left to open a picker or the Demo Mode offer. Close, Back and a new add
 typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
 overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
 button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
-changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Connect your C64 in Diagnostics
+changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Its background search for a C64 stops after 15 minutes in the foreground and starts again on the next touch or key press. Connect your C64 in Diagnostics
 closes the Diagnostics sheet first.
 
 **Other entries into connection help**
