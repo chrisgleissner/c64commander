@@ -12,6 +12,7 @@ import { seedUiMocks } from "./uiMocks";
 import { allowWarnings } from "./testArtifacts";
 import { disableTraceAssertions } from "./traceUtils";
 import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
+import { variant } from "../src/generated/variant";
 import { KEY_SELECTED_ATTRIBUTE as SELECTED, enableKeypad, ringFocus } from "./focusRing";
 import { TAB_ROUTES } from "../src/lib/navigation/tabRoutes";
 import { installAudioFxMock } from "./audioFxMock";
@@ -58,8 +59,47 @@ const settle = async (page: Page) => {
 const guidanceBarTop = (page: Page) =>
   page.getByTestId("keypad-guidance-bar").evaluate((element) => element.getBoundingClientRect().top);
 
-/** "soft-keys" where the bar draws the key row's picture and no breadcrumb, "legend" where it draws both. */
-const guidanceLayout = (page: Page) => page.getByTestId("keypad-guidance-bar").getAttribute("data-layout");
+/** The layout the edition under test is specified to draw, known without reading what the app rendered. */
+const EXPECTED_GUIDANCE_LAYOUT = variant.appId === "c64commander" ? "legend" : "soft-keys";
+
+/**
+ * "soft-keys" where the bar draws the key row's picture and no breadcrumb, "legend" where it draws both. The
+ * answer comes from the edition; the rendered layout must agree, or the test stops before it checks anything else.
+ */
+const guidanceLayout = async (page: Page) => {
+  const rendered = await page.getByTestId("keypad-guidance-bar").getAttribute("data-layout");
+  expect(rendered, `The ${variant.appId} edition draws the ${EXPECTED_GUIDANCE_LAYOUT} guidance bar`).toBe(
+    EXPECTED_GUIDANCE_LAYOUT,
+  );
+  return EXPECTED_GUIDANCE_LAYOUT;
+};
+
+/** Every soft key the bar shows names its action whole, and the keys together fit inside the bar. */
+const expectSoftKeyLabelsWhole = async (page: Page) => {
+  const keys = await page.getByTestId("keypad-guidance-bar").evaluate((bar) => {
+    const barRight = bar.getBoundingClientRect().right;
+    return Array.from(bar.querySelectorAll<HTMLElement>(".keypad-guidance-key"))
+      .filter((key) => key.getClientRects().length > 0)
+      .map((key) => {
+        const action = key.querySelector<HTMLElement>(".keypad-guidance-action");
+        return {
+          soft: key.getAttribute("data-soft") ?? "",
+          label: action?.textContent ?? "",
+          whole: action ? action.scrollWidth <= action.clientWidth + 1 : false,
+          inside: key.getBoundingClientRect().right <= barRight + 1,
+        };
+      });
+  });
+  expect(keys.length, "The soft-key layout draws at least the left and the OK key").toBeGreaterThanOrEqual(2);
+  expect(
+    keys.find((key) => key.soft === "center")?.label,
+    "The OK key names an action wherever the ring has a selection",
+  ).toBeTruthy();
+  for (const key of keys) {
+    expect(key.whole, `The ${key.soft} key's label "${key.label}" is drawn whole`).toBe(true);
+    expect(key.inside, `The ${key.soft} key lies inside the bar`).toBe(true);
+  }
+};
 
 /** Sheets and menus open with a slide or zoom, so a box measured mid-animation is not where it settles. */
 const waitForAnimations = (page: Page) =>
@@ -1038,7 +1078,7 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     }
   });
 
-  test("the guidance bar names Home's controls by what they act on, and the badge without cutting it @layout", async ({
+  test("the guidance bar names Home's controls by what they act on, and the badge without cutting it, or keeps its soft-key labels whole @layout", async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -1054,7 +1094,8 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
       await page.keyboard.press("ArrowUp");
     }
     await expect(badge).toHaveAttribute(SELECTED, "true");
-    await expect(crumb).toHaveText(/^C64U: /);
+    const softKeys = (await guidanceLayout(page)) === "soft-keys";
+    if (!softKeys) await expect(crumb).toHaveText(/^C64U: /);
     const spare = await page.locator(".keypad-guidance-breadcrumb").evaluate((box) => {
       const text = box.querySelector(".keypad-guidance-breadcrumb-text") as HTMLElement;
       const range = document.createRange();
@@ -1064,8 +1105,9 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
         px: box.getBoundingClientRect().width - range.getBoundingClientRect().width,
       };
     });
-    if ((await guidanceLayout(page)) === "soft-keys") {
+    if (softKeys) {
       await expect(page.getByTestId("keypad-guidance-breadcrumb")).toBeHidden();
+      await expectSoftKeyLabelsWhole(page);
     } else {
       expect(spare.whole, "The badge's name is drawn whole in the guidance bar").toBe(true);
       expect(
@@ -1082,7 +1124,12 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     ];
     for (const [testId, name] of expected) {
       expect(await ringFocus(page, home.getByTestId(testId), 160), `The ring could not reach ${testId}`).toBe(true);
-      await expect(crumb, testId).toHaveText(name);
+      if (softKeys) {
+        await expect(home.getByTestId(testId), testId).toHaveAttribute(SELECTED, "true");
+        await expectSoftKeyLabelsWhole(page);
+      } else {
+        await expect(crumb, testId).toHaveText(name);
+      }
     }
   });
 
@@ -1216,13 +1263,16 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     await expect(page.getByTestId("keypad-guidance-breadcrumb")).toHaveText("Docs");
   });
 
-  test("a breadcrumb squeezed to a few characters shows nothing rather than a fragment @layout", async ({ page }) => {
+  test("a breadcrumb squeezed to a few characters shows nothing rather than a fragment, and soft keys keep whole labels @layout", async ({
+    page,
+  }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await settle(page);
     await page.keyboard.press("ArrowDown");
     const crumb = page.getByTestId("keypad-guidance-breadcrumb").locator(".keypad-guidance-breadcrumb-text");
     if ((await guidanceLayout(page)) === "soft-keys") {
       await expect(page.getByTestId("keypad-guidance-breadcrumb")).toBeHidden();
+      await expectSoftKeyLabelsWhole(page);
       return;
     }
     await expect(crumb).toBeVisible();
