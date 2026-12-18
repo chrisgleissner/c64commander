@@ -120,6 +120,7 @@ const answer = (address: string, uniqueId: string, hostname: string) => ({
 describe("the welcome connect step with the real discovery store", () => {
   let emit: (event: FoundEvent) => void;
   let finish: (result: unknown) => void;
+  let fail: (error: Error) => void;
   let scanId: string;
   let scanning: Promise<unknown>;
 
@@ -148,7 +149,13 @@ describe("the welcome connect step with the real discovery store", () => {
       emit = listener;
       return { remove: async () => undefined };
     });
-    mocks.nativeDiscover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    mocks.nativeDiscover.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
     render(
       <MemoryRouter>
         <WelcomeFlow />
@@ -175,6 +182,18 @@ describe("the welcome connect step with the real discovery store", () => {
 
     expect(mocks.autoConnect).not.toHaveBeenCalled();
     expect(screen.getAllByTestId(/^welcome-found-device-/)).toHaveLength(2);
+  });
+
+  it("offers the C64 that answered when the search then fails, instead of hiding it for good", async () => {
+    await startSearch();
+    await act(async () => emit({ scanId, candidate: answer("192.0.2.20", "AAA", "desk") }));
+    await act(async () => {
+      fail(new Error("native search failed"));
+      await scanning;
+    });
+
+    expect(mocks.autoConnect).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId(/^welcome-found-device-/)).toHaveLength(1);
   });
 
   it("connects to the only C64 once the search has ended", async () => {

@@ -72,7 +72,7 @@ describe("connecting to the only C64 that was found", () => {
     it("still holds the found C64 back from other screens while the search runs", async () => {
       const { auto } = await load();
 
-      expect(auto.isAutoConnectPending([candidate()], "OFFLINE_NO_DEMO")).toBe(true);
+      expect(auto.isAutoConnectPending([candidate()], "OFFLINE_NO_DEMO", "scanning")).toBe(true);
     });
 
     it.each([
@@ -125,23 +125,36 @@ describe("connecting to the only C64 that was found", () => {
       async (state) => {
         const { auto } = await load();
 
-        expect(auto.isAutoConnectPending([candidate()], state)).toBe(true);
+        expect(auto.isAutoConnectPending([candidate()], state, "complete")).toBe(true);
       },
     );
 
     it.each(["REAL_CONNECTED", "DEMO_ACTIVE"] as const)("is not pending while the connection is %s", async (state) => {
       const { auto } = await load();
 
-      expect(auto.isAutoConnectPending([candidate()], state)).toBe(false);
+      expect(auto.isAutoConnectPending([candidate()], state, "complete")).toBe(false);
     });
 
     it("is not pending when two C64s were found", async () => {
       const { auto } = await load();
 
       expect(
-        auto.isAutoConnectPending([candidate(), candidate({ id: "id:B", uniqueId: "B" })], "OFFLINE_NO_DEMO"),
+        auto.isAutoConnectPending(
+          [candidate(), candidate({ id: "id:B", uniqueId: "B" })],
+          "OFFLINE_NO_DEMO",
+          "complete",
+        ),
       ).toBe(false);
     });
+
+    it.each(["idle", "error"] as const)(
+      "is not pending in the %s phase, because nothing will connect",
+      async (phase) => {
+        const { auto } = await load();
+
+        expect(auto.isAutoConnectPending([candidate()], "OFFLINE_NO_DEMO", phase)).toBe(false);
+      },
+    );
   });
 
   describe("taking the C64 back", () => {

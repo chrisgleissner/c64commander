@@ -101,7 +101,10 @@ export default function WelcomeFlow() {
   const check = useWelcomeConnectCheck();
   const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
   const autoConnecting =
-    useAutoConnectPending(foundCandidates) && shown === "connect" && !sidPlayerGate && !userIsEnteringAnAddress;
+    useAutoConnectPending(foundCandidates, discoveryPhase) &&
+    shown === "connect" &&
+    !sidPlayerGate &&
+    !userIsEnteringAnAddress;
   const connectedInfo = connected ? connection.deviceInfo : null;
   const connectedHost = getConfiguredHost();
   const devices = useMemo(

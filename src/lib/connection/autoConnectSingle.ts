@@ -74,12 +74,16 @@ export const soleCandidateToAutoConnect = (
 
 /**
  * Whether a found C64 is about to be connected, or will be once the search ends if no other C64 answers, so the
- * screens that would ask about it keep quiet.
+ * screens that would ask about it keep quiet. A search that failed connects nothing, so it holds nothing back.
  */
 export const isAutoConnectPending = (
   candidates: readonly DeviceDiscoveryCandidate[],
   state: ConnectionState,
-): boolean => WAITING_STATES.has(state) && onlyCandidateWithoutPassword(candidates) !== null;
+  phase: DeviceDiscoveryPhase,
+): boolean =>
+  (phase === "scanning" || phase === "complete") &&
+  WAITING_STATES.has(state) &&
+  onlyCandidateWithoutPassword(candidates) !== null;
 
 export type SavedDevicesBefore = Readonly<{
   selectedDeviceId: string;
