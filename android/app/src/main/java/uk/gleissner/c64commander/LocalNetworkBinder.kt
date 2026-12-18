@@ -54,6 +54,21 @@ internal class LocalNetworkBinder<N>(
   private val bindRetry = Retry()
   private var bindFailedFor: N? = null
 
+  /** Called when a started lookup has ended, with or without an address. */
+  var onLookupEnded: (() -> Unit)? = null
+
+  enum class LookupState { PENDING, FOUND, FAILED, NOT_NEEDED }
+
+  /** What the lookup of the current host has come to: still running, an address, no address, or none was needed. */
+  fun lookupState(): LookupState =
+    when {
+      disposed || host == null -> LookupState.NOT_NEEDED
+      target != null -> LookupState.FOUND
+      resolvingOn != null -> LookupState.PENDING
+      failedOn != null -> LookupState.FAILED
+      else -> LookupState.NOT_NEEDED
+    }
+
   /** One timer that repeats a failed step after a growing delay; at most one is pending. */
   private inner class Retry {
     private var cancel: (() -> Unit)? = null
@@ -182,6 +197,7 @@ internal class LocalNetworkBinder<N>(
       forgetLookupFailure()
       keepAnswer(networks, address)
       reconcile()
+      onLookupEnded?.invoke()
       return
     }
     forgetAnswer()
@@ -191,6 +207,7 @@ internal class LocalNetworkBinder<N>(
       reconcile()
     }
     reconcile()
+    onLookupEnded?.invoke()
   }
 
   private fun keepAnswer(networks: Set<N>, address: Inet4Address) {

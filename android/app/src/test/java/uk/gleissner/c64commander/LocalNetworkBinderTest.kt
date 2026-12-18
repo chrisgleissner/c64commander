@@ -989,4 +989,44 @@ class LocalNetworkBinderTest {
     assertEquals(null, h.system.bound)
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
+
+  @Test
+  fun theLookupStateTellsWhetherTheLookupIsRunningFoundFailedOrNotNeeded() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    assertEquals(LocalNetworkBinder.LookupState.NOT_NEEDED, h.binder.lookupState())
+
+    h.binder.setC64Host("c64u")
+    assertEquals(LocalNetworkBinder.LookupState.PENDING, h.binder.lookupState())
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+    assertEquals(LocalNetworkBinder.LookupState.FAILED, h.binder.lookupState())
+    h.clock.advance(5_000)
+    assertEquals(LocalNetworkBinder.LookupState.PENDING, h.binder.lookupState())
+    h.lookups[1].answer(c64Host)
+    assertEquals(LocalNetworkBinder.LookupState.FOUND, h.binder.lookupState())
+    h.binder.dispose()
+    assertEquals(LocalNetworkBinder.LookupState.NOT_NEEDED, h.binder.lookupState())
+  }
+
+  @Test
+  fun aNameIsNotLookedUpWhileTheWifiIsTheDefaultNetworkSoNoLookupIsNeeded() {
+    val h = harness { set(wifiWithInternet, wifiWithInternet) }
+
+    h.binder.setC64Host("c64u")
+
+    assertEquals(LocalNetworkBinder.LookupState.NOT_NEEDED, h.binder.lookupState())
+  }
+
+  @Test
+  fun everyEndOfALookupIsReported() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    var ended = 0
+    h.binder.onLookupEnded = { ended++ }
+    h.binder.setC64Host("c64u")
+
+    h.lookups[0].answer(null, "no answer")
+    h.clock.advance(5_000)
+    h.lookups[1].answer(c64Host)
+
+    assertEquals(2, ended)
+  }
 }

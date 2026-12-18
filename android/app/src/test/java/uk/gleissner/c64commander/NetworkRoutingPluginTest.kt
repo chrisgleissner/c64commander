@@ -769,4 +769,105 @@ class NetworkRoutingPluginTest {
     requests.shutdownNow()
     lookups.shutdownNow()
   }
+
+  private fun settleCall(host: String, settleWithinMs: Int = 4_000): PluginCall {
+    val call = mock(PluginCall::class.java)
+    `when`(call.getBoolean("wanted")).thenReturn(true)
+    `when`(call.getString("host")).thenReturn(host)
+    `when`(call.getInt("settleWithinMs")).thenReturn(settleWithinMs)
+    plugin.setC64Wanted(call)
+    idle()
+    return call
+  }
+
+  private fun answerOf(call: PluginCall): JSObject {
+    val captor = org.mockito.ArgumentCaptor.forClass(JSObject::class.java)
+    verify(call).resolve(captor.capture())
+    return captor.value
+  }
+
+  private fun namedWifi(): android.net.Network {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    return named
+  }
+
+  @Test
+  fun aCallThatSettlesWaitsForTheLookupAndThenNamesTheAddressAndBindsFirst() {
+    val named = namedWifi()
+    plugin.load()
+    resolver.deferred = true
+
+    val call = settleCall("c64u")
+    verify(call, never()).resolve(any<JSObject>())
+    resolver.tasks.forEach { it.run() }
+    idle()
+
+    val answer = answerOf(call)
+    assertEquals("found", answer.getString("state"))
+    assertEquals(c64, answer.getString("address"))
+    assertSame(named, connectivity.bound)
+  }
+
+  @Test
+  fun aCallThatSettlesIsAnsweredAtOnceForADottedAddress() {
+    namedWifi()
+    plugin.load()
+
+    val call = settleCall(c64)
+
+    assertEquals("found", answerOf(call).getString("state"))
+    assertSame(connectivity.networks[1], connectivity.bound)
+  }
+
+  @Test
+  fun aCallThatSettlesIsAnsweredAsFailedWhenNoLocalNetworkKnowsTheName() {
+    wifiThatDoesNotKnowTheName()
+    plugin.load()
+
+    val call = settleCall("c64u")
+
+    assertEquals("failed", answerOf(call).getString("state"))
+  }
+
+  @Test
+  fun aLookupThatNeverAnswersEndsTheWaitAsPendingAtTheTimeGiven() {
+    namedWifi()
+    plugin.load()
+    resolver.deferred = true
+
+    val call = settleCall("c64u", 1_500)
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1_400))
+    verify(call, never()).resolve(any<JSObject>())
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+
+    assertEquals("pending", answerOf(call).getString("state"))
+  }
+
+  @Test
+  fun aCallThatWaitsIsAnsweredWhenAnotherCallSupersedesItAndWhenThePluginIsDestroyed() {
+    namedWifi()
+    plugin.load()
+    resolver.deferred = true
+    val first = settleCall("c64u")
+    val second = settleCall("other")
+
+    assertEquals("pending", answerOf(first).getString("state"))
+    verify(second, never()).resolve(any<JSObject>())
+    lifecycle("handleOnDestroy")
+
+    assertEquals("pending", answerOf(second).getString("state"))
+  }
+
+  @Test
+  fun aCallWithoutASettleTimeIsAnsweredWithoutWaitingForTheLookup() {
+    namedWifi()
+    plugin.load()
+    resolver.deferred = true
+
+    val call = wantC64("c64u")
+
+    verify(call).resolve()
+  }
 }

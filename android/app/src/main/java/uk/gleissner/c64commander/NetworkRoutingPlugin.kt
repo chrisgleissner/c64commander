@@ -16,6 +16,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
@@ -102,6 +103,7 @@ class NetworkRoutingPlugin : Plugin() {
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
   @Volatile private var destroyed = false
+  private val settling = mutableListOf<Pair<PluginCall, Runnable>>()
 
   override fun load() {
     super.load()
@@ -119,6 +121,7 @@ class NetworkRoutingPlugin : Plugin() {
         schedule = ::scheduleOnMainThread,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error) },
       )
+    binder?.onLookupEnded = ::answerSettledCalls
     registerCallbacks(connectivity)
   }
 
@@ -175,6 +178,7 @@ class NetworkRoutingPlugin : Plugin() {
     callbacks = emptyList()
     destroyed = true
     mainHandler.removeCallbacksAndMessages(null)
+    answerSettlingCalls()
     binder?.dispose()
     binder = null
     C64Target.address = null
@@ -186,14 +190,54 @@ class NetworkRoutingPlugin : Plugin() {
     super.handleOnDestroy()
   }
 
+  /**
+   * `settleWithinMs` makes the call wait until the lookup of the host has ended, so that a probe that follows
+   * goes over the network that resolved the name. The answer says what the lookup came to, and a call that
+   * still waits when the time is up is answered as pending.
+   */
   @PluginMethod
   fun setC64Wanted(call: PluginCall) {
     val host = call.getString("host")?.trim().orEmpty()
     val wanted = (call.getBoolean("wanted") ?: false) && host.isNotEmpty()
+    val settleWithinMs = (call.getInt("settleWithinMs") ?: 0).coerceIn(0, MAX_SETTLE_MS)
     mainHandler.post {
+      answerSettlingCalls()
       if (!destroyed) binder?.setC64Host(if (wanted) host else null)
-      call.resolve()
+      if (settleWithinMs > 0 && wanted) settleOrWait(call, settleWithinMs) else call.resolve()
     }
+  }
+
+  private fun settleOrWait(call: PluginCall, settleWithinMs: Int) {
+    var state = binder?.lookupState() ?: LocalNetworkBinder.LookupState.NOT_NEEDED
+    if (state == LocalNetworkBinder.LookupState.FAILED) {
+      binder?.onResume()
+      state = binder?.lookupState() ?: state
+    }
+    if (state != LocalNetworkBinder.LookupState.PENDING) {
+      call.resolve(settledAnswer())
+      return
+    }
+    val timeout = Runnable { answerSettlingCalls() }
+    settling.add(call to timeout)
+    mainHandler.postDelayed(timeout, settleWithinMs.toLong())
+  }
+
+  private fun answerSettledCalls() {
+    if (binder?.lookupState() != LocalNetworkBinder.LookupState.PENDING) answerSettlingCalls()
+  }
+
+  private fun answerSettlingCalls() {
+    val answered = settling.toList()
+    settling.clear()
+    answered.forEach { (call, timeout) ->
+      mainHandler.removeCallbacks(timeout)
+      call.resolve(settledAnswer())
+    }
+  }
+
+  private fun settledAnswer(): JSObject {
+    val state = binder?.lookupState() ?: LocalNetworkBinder.LookupState.NOT_NEEDED
+    return JSObject().put("state", state.name.lowercase().replace('_', '-')).put("address", C64Target.address?.hostAddress)
   }
 
   private fun scheduleOnMainThread(delayMs: Long, task: () -> Unit): () -> Unit {
@@ -312,6 +356,7 @@ class NetworkRoutingPlugin : Plugin() {
     private const val LOOKUP_THREADS = 2
     private const val LOOKUP_QUEUE = 4
     private const val LOOKUP_TIMEOUT_MS = 3_000L
+    private const val MAX_SETTLE_MS = 10_000
 
     private fun daemonThreads(name: String) = ThreadFactory { task -> Thread(task, name).apply { isDaemon = true } }
   }
