@@ -14,6 +14,7 @@ import { addErrorLog, addLog } from "@/lib/logging";
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: vi.fn(() => false) },
   CapacitorHttp: { request: vi.fn() },
+  registerPlugin: vi.fn(() => ({})),
 }));
 
 vi.mock("@/lib/logging", async (importOriginal) => ({
