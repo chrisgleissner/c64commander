@@ -9,9 +9,9 @@
 let heldBackClosedOverlay = false;
 
 /**
- * Holding Back repeats its keydown. Once a keydown of the press closes an overlay, the repeats that follow must not
- * go on to leave the page beneath it. The closing keydown is the first one, or a repeat that arrives after an
- * overlay opened during the hold. Every fresh press decides again, so a lost key release cannot stick.
+ * Holding Back repeats its keydown. One press closes at most one overlay, and once it has, its repeats must not close
+ * the next overlay or leave the page. The closing keydown is the first one, or the first repeat that finds an overlay
+ * that opened during the hold. Every fresh press decides again, so a lost key release cannot stick.
  */
 export const swallowRepeatOfBackThatClosedOverlay = (
   event: Pick<KeyboardEvent, "repeat">,
@@ -23,11 +23,9 @@ export const swallowRepeatOfBackThatClosedOverlay = (
     heldBackClosedOverlay = overlayOpen;
     return false;
   }
-  if (overlayOpen) {
-    heldBackClosedOverlay = true;
-    return false;
-  }
-  return heldBackClosedOverlay;
+  if (heldBackClosedOverlay) return true;
+  heldBackClosedOverlay = overlayOpen;
+  return false;
 };
 
 export const resetHeldBackGuardForTests = () => {
