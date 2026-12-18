@@ -22,21 +22,19 @@ vi.mock("@/lib/native/networkRouting", () => ({
   NetworkRouting: { internetRequest: nativeRequest },
 }));
 
-import { internetFetch, internetRequest, setAppBoundToLocalNetwork } from "@/lib/network/internetRequest";
+import { internetFetch, internetRequest } from "@/lib/network/internetRequest";
 
 const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
 
 describe("internetRequest", () => {
   beforeEach(() => {
     platform.current = "android";
-    setAppBoundToLocalNetwork(false);
     capacitorRequest.mockReset().mockResolvedValue({ status: 200, data: "plain", headers: {}, url: "u" });
     nativeRequest.mockReset();
   });
 
-  afterEach(() => setAppBoundToLocalNetwork(false));
-
-  it("is CapacitorHttp itself while the app is not bound", async () => {
+  it("is CapacitorHttp itself on a platform that is not Android", async () => {
+    platform.current = "ios";
     const options = { url: "https://hvsc.example/index", headers: { Accept: "text/html" }, readTimeout: 5000 };
 
     const response = await internetRequest(options);
@@ -46,9 +44,8 @@ describe("internetRequest", () => {
     expect(response.data).toBe("plain");
   });
 
-  it("asks the default network through the platform while the app is bound", async () => {
+  it("asks the platform on Android, whether or not the app is bound to a local network", async () => {
     nativeRequest.mockResolvedValue({ status: 200, headers: { "content-type": "text/html" }, data: "<html>" });
-    setAppBoundToLocalNetwork(true);
 
     const response = await internetRequest({
       url: "https://hvsc.example/index",
@@ -74,9 +71,8 @@ describe("internetRequest", () => {
     });
   });
 
-  it("keeps the arraybuffer response type and the method while bound", async () => {
+  it("keeps the arraybuffer response type and the method on Android", async () => {
     nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("bytes") });
-    setAppBoundToLocalNetwork(true);
 
     await internetRequest({ url: "https://archive.example/a", method: "head", responseType: "arraybuffer" });
 
@@ -85,19 +81,7 @@ describe("internetRequest", () => {
     );
   });
 
-  it("does not use the platform when bound on a platform that is not Android", async () => {
-    platform.current = "ios";
-    setAppBoundToLocalNetwork(true);
-
-    await internetRequest({ url: "https://hvsc.example/index" });
-
-    expect(capacitorRequest).toHaveBeenCalledTimes(1);
-    expect(nativeRequest).not.toHaveBeenCalled();
-  });
-
-  it("refuses a request body while bound instead of dropping it", async () => {
-    setAppBoundToLocalNetwork(true);
-
+  it("refuses a request body on Android instead of dropping it", async () => {
     await expect(internetRequest({ url: "https://x.example/", method: "POST", data: { a: 1 } })).rejects.toThrow(
       "Internet request with a body is not supported: https://x.example/",
     );
@@ -109,7 +93,6 @@ describe("internetFetch", () => {
 
   beforeEach(() => {
     platform.current = "android";
-    setAppBoundToLocalNetwork(false);
     nativeRequest.mockReset();
     fetchSpy.mockReset().mockResolvedValue(new Response("plain"));
     vi.stubGlobal("fetch", fetchSpy);
@@ -117,10 +100,10 @@ describe("internetFetch", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    setAppBoundToLocalNetwork(false);
   });
 
-  it("is fetch itself while the app is not bound", async () => {
+  it("is fetch itself on a platform that is not Android", async () => {
+    platform.current = "web";
     const init = { cache: "no-store" as const };
 
     const response = await internetFetch("https://hvsc.example/a", init);
@@ -129,9 +112,8 @@ describe("internetFetch", () => {
     expect(await response.text()).toBe("plain");
   });
 
-  it("returns a Response built from the platform's answer while the app is bound", async () => {
+  it("returns a Response built from the platform's answer on Android", async () => {
     nativeRequest.mockResolvedValue({ status: 200, headers: { "content-type": "text/plain" }, data: base64("hello") });
-    setAppBoundToLocalNetwork(true);
 
     const response = await internetFetch("https://hvsc.example/a", { headers: { Range: "bytes=1-" } });
 
@@ -146,7 +128,6 @@ describe("internetFetch", () => {
 
   it("builds a Response without a body for a status that cannot carry one", async () => {
     nativeRequest.mockResolvedValue({ status: 204, headers: {}, data: "" });
-    setAppBoundToLocalNetwork(true);
 
     const response = await internetFetch("https://hvsc.example/a", { method: "HEAD" });
 
@@ -156,7 +137,6 @@ describe("internetFetch", () => {
 
   it("keeps the not-found status of the platform's answer", async () => {
     nativeRequest.mockResolvedValue({ status: 404, headers: {}, data: base64("nope") });
-    setAppBoundToLocalNetwork(true);
 
     const response = await internetFetch("https://hvsc.example/missing");
 
@@ -166,7 +146,6 @@ describe("internetFetch", () => {
 
   it("rejects with an abort error as soon as the signal aborts, without waiting for the platform", async () => {
     nativeRequest.mockReturnValue(new Promise(() => {}));
-    setAppBoundToLocalNetwork(true);
     const controller = new AbortController();
 
     const pending = internetFetch("https://hvsc.example/slow", { signal: controller.signal });
@@ -175,16 +154,15 @@ describe("internetFetch", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("refuses a request body while bound instead of dropping it", async () => {
-    setAppBoundToLocalNetwork(true);
-
+  it("refuses a request body on Android instead of dropping it", async () => {
     await expect(internetFetch("https://x.example/upload", { method: "POST", body: "payload" })).rejects.toThrow(
       "Internet request with a body is not supported: https://x.example/upload",
     );
     expect(nativeRequest).not.toHaveBeenCalled();
   });
 
-  it("passes a request body to fetch while the app is not bound", async () => {
+  it("passes a request body to fetch on a platform that is not Android", async () => {
+    platform.current = "web";
     const init = { method: "POST", body: "payload" };
 
     await internetFetch("https://x.example/upload", init);
@@ -193,7 +171,6 @@ describe("internetFetch", () => {
   });
 
   it("rejects at once for a signal that is already aborted", async () => {
-    setAppBoundToLocalNetwork(true);
     const controller = new AbortController();
     controller.abort();
 

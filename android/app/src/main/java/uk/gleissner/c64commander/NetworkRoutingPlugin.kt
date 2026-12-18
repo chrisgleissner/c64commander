@@ -76,7 +76,6 @@ class NetworkRoutingPlugin : Plugin() {
     binder =
       LocalNetworkBinder(
         system = AndroidNetworkSystem(connectivity),
-        announceBound = { bound -> notifyListeners(ROUTING_EVENT, JSObject().put("bound", bound)) },
         onBindingChanged = { NetworkBindingEvents.fire() },
         warn = { message, error -> AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error) },
       )
@@ -165,11 +164,6 @@ class NetworkRoutingPlugin : Plugin() {
   }
 
   @PluginMethod
-  fun getRouting(call: PluginCall) {
-    mainHandler.post { call.resolve(JSObject().put("bound", binder?.announced == true)) }
-  }
-
-  @PluginMethod
   fun internetRequest(call: PluginCall) {
     val url = call.getString("url")
     if (url.isNullOrBlank()) {
@@ -187,7 +181,6 @@ class NetworkRoutingPlugin : Plugin() {
   }
 
   companion object {
-    const val ROUTING_EVENT = "routingChange"
     private const val INTERNET_REQUEST_THREADS = 4
   }
 }

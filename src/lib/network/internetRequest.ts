@@ -13,16 +13,7 @@ import { NetworkRouting, type NativeInternetRequest } from "@/lib/native/network
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-let appBoundToLocalNetwork = false;
-
-/** Fed by the platform: while the app is bound to a local network, internet requests must name the default one. */
-export const setAppBoundToLocalNetwork = (bound: boolean) => {
-  appBoundToLocalNetwork = bound;
-};
-
-export const isAppBoundToLocalNetwork = () => appBoundToLocalNetwork;
-
-const mustNameTheDefaultNetwork = () => appBoundToLocalNetwork && getPlatform() === "android";
+const usesPlatformRequests = () => getPlatform() === "android";
 
 const headersOf = (init: HeadersInit | undefined): Record<string, string> => {
   const headers: Record<string, string> = {};
@@ -42,12 +33,12 @@ const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal | null | undefine
 };
 
 /**
- * Every request that leaves for the internet goes through here, so that it follows the phone's default network
- * even while the rest of the app is bound to a Wi-Fi that has no internet. With no binding it is the call it
- * replaces, unchanged.
+ * Every request that leaves for the internet goes through here. On Android the platform opens it on the phone's
+ * default network, also while the app is bound to a Wi-Fi without internet, and decides at that moment whether a
+ * binding exists. Other platforms make the call that this replaces.
  */
 export const internetRequest = async (options: HttpOptions): Promise<HttpResponse> => {
-  if (!mustNameTheDefaultNetwork()) return CapacitorHttp.request(options);
+  if (!usesPlatformRequests()) return CapacitorHttp.request(options);
   if (options.data !== undefined) throw new Error(`Internet request with a body is not supported: ${options.url}`);
   const request: NativeInternetRequest = {
     url: options.url,
@@ -63,7 +54,7 @@ export const internetRequest = async (options: HttpOptions): Promise<HttpRespons
 
 /** The `fetch` counterpart of {@link internetRequest}, for callers that read a `Response`. */
 export const internetFetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
-  if (!mustNameTheDefaultNetwork()) return fetch(url, init);
+  if (!usesPlatformRequests()) return fetch(url, init);
   if (init.body !== undefined && init.body !== null)
     throw new Error(`Internet request with a body is not supported: ${url}`);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");

@@ -31,16 +31,11 @@ internal interface NetworkSystem<N> {
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
-  private val announceBound: (Boolean) -> Unit,
   private val onBindingChanged: () -> Unit,
   private val warn: (String, Throwable?) -> Unit,
 ) {
   private var c64: Inet4Address? = null
   private var failedFor: N? = null
-
-  /** What the app was last told. It turns true before the system is bound and false after it is released. */
-  var announced = false
-    private set
 
   /** The address of the C64 the app is to reach, or null while none is wanted or its address is unknown. */
   fun setC64Address(address: Inet4Address?) {
@@ -71,17 +66,9 @@ internal class LocalNetworkBinder<N>(
     if (desired == null) {
       if (snapshot.bound != null && !releaseBinding(snapshot.bound)) return
       failedFor = null
-      if (announced) {
-        announced = false
-        announceBound(false)
-      }
       return
     }
     if (failedFor == desired && snapshot.bound != desired) return
-    if (!announced) {
-      announced = true
-      announceBound(true)
-    }
     if (snapshot.bound != desired) bindTo(desired)
   }
 
@@ -99,8 +86,6 @@ internal class LocalNetworkBinder<N>(
       return
     }
     failedFor = network
-    announced = false
-    announceBound(false)
     warn("Android refused to bind the app to the local network; traffic stays on the default network", null)
   }
 

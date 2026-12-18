@@ -28,7 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.startsWith
 import org.mockito.Mockito.mock
@@ -266,24 +265,6 @@ class NetworkRoutingPluginTest {
     idle()
 
     assertSame(wifi, connectivity.bound)
-  }
-
-  @Test
-  fun getRoutingAnswersWhetherTheAppHasBeenToldItIsBound() {
-    mobileDefaultWithCaptiveWifi()
-    plugin.load()
-    val before = mock(PluginCall::class.java)
-    plugin.getRouting(before)
-    idle()
-    wantC64()
-    val after = mock(PluginCall::class.java)
-    plugin.getRouting(after)
-    idle()
-
-    val answers = ArgumentCaptor.forClass(JSObject::class.java)
-    verify(before).resolve(answers.capture())
-    verify(after).resolve(answers.capture())
-    assertEquals(listOf(false, true), answers.allValues.map { it.getBool("bound") })
   }
 
   @Test

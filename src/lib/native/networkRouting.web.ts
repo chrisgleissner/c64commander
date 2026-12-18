@@ -7,20 +7,11 @@
  */
 
 import { WebPlugin } from "@capacitor/core";
-import type {
-  NativeInternetRequest,
-  NativeInternetResponse,
-  NativeRouting,
-  NetworkRoutingPlugin,
-} from "@/lib/native/networkRouting";
+import type { NativeInternetRequest, NativeInternetResponse, NetworkRoutingPlugin } from "@/lib/native/networkRouting";
 
 /** A browser has one network and no binding, so there is nothing to route. */
-export class NetworkRoutingWeb extends WebPlugin implements Pick<NetworkRoutingPlugin, "setC64Wanted" | "getRouting"> {
+export class NetworkRoutingWeb extends WebPlugin implements Pick<NetworkRoutingPlugin, "setC64Wanted"> {
   async setC64Wanted(_options: { wanted: boolean; host?: string }): Promise<void> {}
-
-  async getRouting(): Promise<NativeRouting> {
-    return { bound: false };
-  }
 
   async internetRequest(_options: NativeInternetRequest): Promise<NativeInternetResponse> {
     throw new Error("Internet requests on the default network are only available in the Android app");

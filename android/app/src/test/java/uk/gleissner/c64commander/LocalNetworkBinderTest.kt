@@ -79,7 +79,6 @@ class LocalNetworkBinderTest {
     val binder =
       LocalNetworkBinder(
         system = system,
-        announceBound = { events.add("announce:$it") },
         onBindingChanged = { events.add("changed") },
         warn = { message, _ -> warnings.add(message) },
       )
@@ -95,25 +94,6 @@ class LocalNetworkBinderTest {
 
     assertEquals(listOf<Int?>(2), h.system.calls)
     assertEquals(2, h.system.bound)
-  }
-
-  @Test
-  fun theAppIsToldItIsBoundBeforeTheSystemBindsAndToldItIsUnboundOnlyAfterTheSystemReleased() {
-    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    val order = mutableListOf<String>()
-    val binder =
-      LocalNetworkBinder(
-        system = h.system,
-        announceBound = { order.add("announce:$it at bound=${h.system.bound}") },
-        onBindingChanged = {},
-        warn = { _, _ -> },
-      )
-
-    binder.setC64Address(c64)
-    h.system.set(wifiWithInternet, mobile, wifiWithInternet)
-    binder.reconcile()
-
-    assertEquals(listOf("announce:true at bound=null", "announce:false at bound=null"), order)
   }
 
   @Test
@@ -156,7 +136,6 @@ class LocalNetworkBinderTest {
 
     assertEquals(listOf<Int?>(2, null), h.system.calls)
     assertNull(h.system.bound)
-    assertEquals(false, h.binder.announced)
   }
 
   @Test
@@ -180,7 +159,6 @@ class LocalNetworkBinderTest {
     h.binder.reconcile()
 
     assertNull(h.system.bound)
-    assertEquals(false, h.binder.announced)
   }
 
   @Test
@@ -223,7 +201,6 @@ class LocalNetworkBinderTest {
     h.binder.setC64Address(ipv4("10.0.0.5"))
 
     assertEquals(emptyList<Int?>(), h.system.calls)
-    assertEquals(false, h.binder.announced)
   }
 
   @Test
@@ -341,7 +318,6 @@ class LocalNetworkBinderTest {
       h.binder.reconcile()
       val expected = if (last.first == wifiWithInternet || last.second == listOf(mobile)) null else 2
       assertEquals("order $order", expected, h.system.bound)
-      assertEquals("order $order", expected != null, h.binder.announced)
     }
   }
 
@@ -367,7 +343,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedBindIsAnnouncedAsNotBoundAndNotRetriedUntilTheNextResume() {
+  fun aRefusedBindIsNotRetriedUntilTheNextResume() {
     val h = harness {
       set(mobile, mobile, wifiWithoutInternet)
       refuseBinding = true
@@ -378,13 +354,11 @@ class LocalNetworkBinderTest {
     h.binder.reconcile()
 
     assertEquals(listOf<Int?>(2), h.system.calls)
-    assertEquals(false, h.binder.announced)
-    assertEquals(listOf("announce:true", "announce:false"), h.events)
+    assertEquals(emptyList<String>(), h.events)
 
     h.system.refuseBinding = false
     h.binder.onResume()
     assertEquals(2, h.system.bound)
-    assertEquals(true, h.binder.announced)
   }
 
   @Test
@@ -396,12 +370,11 @@ class LocalNetworkBinderTest {
 
     h.binder.setC64Address(c64)
 
-    assertEquals(false, h.binder.announced)
     assertEquals(true, h.warnings.any { it.contains("failed") })
   }
 
   @Test
-  fun aSnapshotThatCannotBeReadLeavesTheBindingAndTheAnnouncementAlone() {
+  fun aSnapshotThatCannotBeReadLeavesTheBindingAlone() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Address(c64)
     h.system.throwOnSnapshot = true
@@ -409,24 +382,22 @@ class LocalNetworkBinderTest {
     h.binder.reconcile()
 
     assertEquals(2, h.system.bound)
-    assertEquals(true, h.binder.announced)
     assertEquals(1, h.warnings.size)
   }
 
   @Test
-  fun aReleaseThatIsRefusedKeepsTheAppToldItIsBound() {
+  fun aReleaseThatIsRefusedKeepsTheBinding() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Address(c64)
     h.system.refuseBinding = true
 
     h.binder.setC64Address(null)
 
-    assertEquals(true, h.binder.announced)
     assertEquals(2, h.system.bound)
   }
 
   @Test
-  fun releasingOnDestroyUnbindsAndAnnouncesAndStopsWantingAC64() {
+  fun releasingOnDestroyUnbindsAndStopsWantingAC64() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Address(c64)
 
@@ -434,7 +405,6 @@ class LocalNetworkBinderTest {
     h.binder.reconcile()
 
     assertNull(h.system.bound)
-    assertEquals(false, h.binder.announced)
     assertEquals(listOf<Int?>(2, null), h.system.calls)
   }
 
@@ -445,6 +415,6 @@ class LocalNetworkBinderTest {
     h.binder.setC64Address(c64)
     h.binder.setC64Address(null)
 
-    assertEquals(listOf("announce:true", "changed", "changed", "announce:false"), h.events)
+    assertEquals(listOf("changed", "changed"), h.events)
   }
 }

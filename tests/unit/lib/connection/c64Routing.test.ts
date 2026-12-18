@@ -36,13 +36,7 @@ vi.mock("@/lib/connection/activeReachabilityHosts", () => ({
   normalizeReachabilityHost: (value: string | null) => value?.replace(/:\d+$/, "").toLowerCase() ?? null,
 }));
 
-const routing = vi.hoisted(() => ({
-  setC64Wanted: vi.fn(),
-  getRouting: vi.fn(),
-  addListener: vi.fn(),
-  emit: null as null | ((value: { bound: boolean }) => void),
-  remove: vi.fn(),
-}));
+const routing = vi.hoisted(() => ({ setC64Wanted: vi.fn() }));
 vi.mock("@/lib/native/networkRouting", () => ({ NetworkRouting: routing }));
 
 const addLog = vi.hoisted(() => vi.fn());
@@ -52,7 +46,6 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 import { installC64Routing as install, isC64Wanted } from "@/lib/connection/c64Routing";
-import { isAppBoundToLocalNetwork, setAppBoundToLocalNetwork } from "@/lib/network/internetRequest";
 
 const uninstallers: Array<() => void> = [];
 const installC64Routing = () => {
@@ -74,14 +67,7 @@ describe("C64 routing", () => {
     connection.listeners.clear();
     device.host = "192.168.1.146:80";
     routing.setC64Wanted.mockReset().mockResolvedValue(undefined);
-    routing.getRouting.mockReset().mockResolvedValue({ bound: false });
-    routing.remove.mockReset();
-    routing.addListener.mockReset().mockImplementation(async (_name, listener) => {
-      routing.emit = listener;
-      return { remove: routing.remove };
-    });
     addLog.mockReset();
-    setAppBoundToLocalNetwork(false);
   });
 
   afterEach(() => uninstallers.splice(0).forEach((uninstall) => uninstall()));
@@ -165,6 +151,8 @@ describe("C64 routing", () => {
     window.dispatchEvent(new CustomEvent("c64u-connection-change"));
 
     expect(routing.setC64Wanted).not.toHaveBeenCalled();
+    expect(mode.listeners.size).toBe(0);
+    expect(connection.listeners.size).toBe(0);
   });
 
   it("does nothing on a platform that is not Android", () => {
@@ -174,42 +162,6 @@ describe("C64 routing", () => {
     uninstall();
 
     expect(routing.setC64Wanted).not.toHaveBeenCalled();
-    expect(routing.addListener).not.toHaveBeenCalled();
-    expect(routing.getRouting).not.toHaveBeenCalled();
-  });
-
-  it("follows the platform's report of the binding, at start and on every change", async () => {
-    routing.getRouting.mockResolvedValue({ bound: true });
-    installC64Routing();
-    await flush();
-    expect(isAppBoundToLocalNetwork()).toBe(true);
-
-    routing.emit?.({ bound: false });
-    expect(isAppBoundToLocalNetwork()).toBe(false);
-
-    routing.emit?.({ bound: true });
-    expect(isAppBoundToLocalNetwork()).toBe(true);
-  });
-
-  it("forgets the binding and stops listening when it is uninstalled", async () => {
-    const uninstall = installC64Routing();
-    await flush();
-    routing.emit?.({ bound: true });
-
-    uninstall();
-
-    expect(isAppBoundToLocalNetwork()).toBe(false);
-    expect(routing.remove).toHaveBeenCalledTimes(1);
-    expect(mode.listeners.size).toBe(0);
-    expect(connection.listeners.size).toBe(0);
-  });
-
-  it("removes a listener that arrives after it was uninstalled", async () => {
-    const uninstall = installC64Routing();
-    uninstall();
-    await flush();
-
-    expect(routing.remove).toHaveBeenCalledTimes(1);
   });
 
   it("logs a refused report of what is wanted, and reports it again at the next change", async () => {
@@ -225,25 +177,5 @@ describe("C64 routing", () => {
 
     tellAll(connection.listeners);
     expect(routing.setC64Wanted).toHaveBeenCalledTimes(2);
-  });
-
-  it("logs when the binding cannot be read or listened for, and assumes none", async () => {
-    routing.getRouting.mockRejectedValue(new Error("no plugin"));
-    routing.addListener.mockRejectedValue(new Error("no events"));
-
-    installC64Routing();
-    await flush();
-
-    expect(addLog).toHaveBeenCalledWith(
-      "warn",
-      expect.stringContaining("Could not read the network routing"),
-      expect.objectContaining({ error: "no plugin" }),
-    );
-    expect(addLog).toHaveBeenCalledWith(
-      "warn",
-      expect.stringContaining("Could not listen for network routing changes"),
-      expect.objectContaining({ error: "no events" }),
-    );
-    expect(isAppBoundToLocalNetwork()).toBe(false);
   });
 });
