@@ -7,7 +7,7 @@
  */
 
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
+import { DEMO_SEARCH_RETRY_AFTER_SKIP_MS, nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const ANNOUNCED_SESSION_KEY = "c64u_demo_mode_found_announced";
@@ -46,9 +46,9 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
   let searchesRun = 0;
   let epoch = 0;
 
-  const arm = () => {
+  const arm = (delayMs = nextDemoSearchDelayMs(searchesRun, deps.chosenDeliberately())) => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void tick(), nextDemoSearchDelayMs(searchesRun, deps.chosenDeliberately()));
+    timer = setTimeout(() => void tick(), delayMs);
   };
 
   const announceNew = (found: DeviceDiscoveryCandidate[]) => {
@@ -64,14 +64,18 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
     timer = null;
     const runEpoch = epoch;
     if (!deps.mayRun()) {
-      arm();
+      arm(DEMO_SEARCH_RETRY_AFTER_SKIP_MS);
       return;
     }
     try {
       const found = await deps.search();
       if (runEpoch !== epoch) return;
+      if (!deps.mayRun()) {
+        arm(DEMO_SEARCH_RETRY_AFTER_SKIP_MS);
+        return;
+      }
       searchesRun += 1;
-      if (deps.mayRun()) announceNew(found);
+      announceNew(found);
     } catch (error) {
       if (runEpoch !== epoch) return;
       searchesRun += 1;

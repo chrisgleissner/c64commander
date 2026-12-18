@@ -67,7 +67,7 @@ describe("createDemoModeSearch", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it("announces nothing when searching stopped being allowed while the search ran, and announces it with the next search", async () => {
+  it("announces nothing when searching stopped being allowed while the search ran, and tries again within 30 s", async () => {
     results = [[candidate("c64-a")], [candidate("c64-a")]];
     search.mockImplementationOnce(async () => {
       allowed = false;
@@ -80,8 +80,39 @@ describe("createDemoModeSearch", () => {
     expect(announce).not.toHaveBeenCalled();
 
     allowed = true;
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
     expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count a search whose result was dropped as a run, so the next gap after it is still the first one", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")], [candidate("c64-a"), candidate("c64-b")]];
+    search.mockImplementationOnce(async () => {
+      allowed = false;
+      return results.shift() ?? [];
+    });
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(search).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries within 30 s when a search came due while searching was not allowed, after a long gap", async () => {
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    allowed = false;
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it("searches again after 5 minutes when Demo Mode was only accepted, then after 10", async () => {
