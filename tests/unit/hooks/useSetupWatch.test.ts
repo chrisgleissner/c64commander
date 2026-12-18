@@ -34,6 +34,7 @@ vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
 import {
   FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
+  WELCOME_WATCH_FOREGROUND_BUDGET_MS,
   useFirstSetupWatch,
   useSetupWatch,
   useWelcomeConnectWatch,
@@ -299,6 +300,48 @@ describe("useSetupWatch", () => {
 
       expect(result.current).toBe(true);
       expect(probeMock.mock.calls.length).toBeGreaterThan(probesAtLimit);
+    });
+  });
+
+  describe("the welcome's connect step and its foreground time limit", () => {
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    it("stops searching once the step has been open for 15 minutes of foreground time", async () => {
+      const { result } = renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+      await advance(WELCOME_WATCH_FOREGROUND_BUDGET_MS - SETUP_WATCH_PROBE_INTERVAL_MS);
+      expect(result.current).toBe(true);
+
+      await advance(SETUP_WATCH_PROBE_INTERVAL_MS);
+      const probesAtLimit = probeMock.mock.calls.length;
+      await advance(SETUP_WATCH_MAX_MS);
+
+      expect(result.current).toBe(false);
+      expect(probeMock.mock.calls.length).toBe(probesAtLimit);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(["pointerdown", "keydown"])("searches again when the user %s after it stopped", async (type) => {
+      const { result } = renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+      await advance(WELCOME_WATCH_FOREGROUND_BUDGET_MS);
+      expect(result.current).toBe(false);
+
+      act(() => {
+        document.dispatchEvent(new Event(type));
+      });
+
+      expect(result.current).toBe(true);
+    });
+
+    it("keeps searching while the user keeps touching the screen", async () => {
+      const { result } = renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+      for (let minute = 0; minute < 30; minute += 10) {
+        await advance(10 * 60_000);
+        act(() => {
+          document.dispatchEvent(new Event("pointerdown"));
+        });
+      }
+
+      expect(result.current).toBe(true);
     });
   });
 

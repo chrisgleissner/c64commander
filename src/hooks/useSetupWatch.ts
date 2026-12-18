@@ -46,6 +46,8 @@ type WatchMode = {
   restartAfterFind: boolean;
   /** Watch again when the discovery that follows a find ends without connecting and without any C64 to choose from. */
   restartWhenFindLeadsNowhere?: boolean;
+  /** What counts as the user being active: it gives a watch that used up its foreground time another budget. */
+  subscribeRestarts?: (restart: () => void) => () => void;
   /** Treat any C64 the search finds as the one to connect to, although the saved entry has no identity to match. */
   searchWithoutIdentity: boolean;
   /** The discovery that follows a find; the search that opens the picker lets the user choose among several. */
@@ -59,6 +61,9 @@ type WatchMode = {
 /** Stops the never-connected watch after this much foreground time, so an idle phone does not search for ever. */
 export const FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
 
+/** Stops the welcome's watch after this much foreground time without the user doing anything. */
+export const WELCOME_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
+
 /** A new network, or help the user opened, is a reason to look again after the watch gave up. */
 const subscribeSetupWatchRestarts = (restart: () => void) => {
   const unsubscribers = [
@@ -71,6 +76,18 @@ const subscribeSetupWatchRestarts = (restart: () => void) => {
     }),
   ];
   return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+};
+
+const USER_ACTIVITY_EVENTS = ["pointerdown", "keydown"] as const;
+
+/** The restarts of every watch, and the user touching or pressing a key in the app. */
+const subscribeSetupWatchRestartsAndActivity = (restart: () => void) => {
+  const unsubscribe = subscribeSetupWatchRestarts(restart);
+  USER_ACTIVITY_EVENTS.forEach((type) => document.addEventListener(type, restart, true));
+  return () => {
+    unsubscribe();
+    USER_ACTIVITY_EVENTS.forEach((type) => document.removeEventListener(type, restart, true));
+  };
 };
 
 const findLeadsNowhere = () => {
@@ -112,7 +129,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
   const budgetUsedUp = useForegroundBudget(
     active && foregroundBudgetMs !== undefined,
     foregroundBudgetMs ?? 0,
-    subscribeSetupWatchRestarts,
+    mode.subscribeRestarts ?? subscribeSetupWatchRestarts,
   );
   const mayWatch = active && !budgetUsedUp;
   useEffect(() => {
@@ -168,6 +185,8 @@ const WELCOME_WATCH: WatchMode = {
   searchWithoutIdentity: false,
   connectWith: "manual",
   connectFromDemoMode: true,
+  foregroundBudgetMs: WELCOME_WATCH_FOREGROUND_BUDGET_MS,
+  subscribeRestarts: subscribeSetupWatchRestartsAndActivity,
 };
 const FIRST_SETUP_WATCH: WatchMode = {
   publishDiscovery: false,
