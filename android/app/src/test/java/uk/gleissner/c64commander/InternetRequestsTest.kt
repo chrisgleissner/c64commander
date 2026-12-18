@@ -19,6 +19,7 @@ import java.net.ServerSocket
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -201,7 +202,7 @@ class InternetRequestsTest {
     val (connection, url) = mockedConnection()
     val seen = mutableListOf<HttpURLConnection>()
 
-    InternetRequests.execute(managerOpening(connection, url), call(), url) { seen.add(it) }
+    InternetRequests.execute(managerOpening(connection, url), call(), url, onOpened = { seen.add(it) })
 
     assertEquals(listOf(connection), seen)
   }
@@ -221,17 +222,136 @@ class InternetRequestsTest {
     deadlines.shutdownNow()
   }
 
+  /** Counts the connections that reach it and answers each with 200. */
+  private class CountingServer {
+    val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+    val connections = AtomicInteger()
+    val url = URL("http://127.0.0.1:${server.localPort}/index")
+
+    init {
+      Thread {
+          while (true) {
+            val client = try { server.accept() } catch (_: java.io.IOException) { return@Thread }
+            connections.incrementAndGet()
+            client.use {
+              it.getInputStream().bufferedReader().readLine()
+              it.getOutputStream().apply {
+                write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+                flush()
+              }
+            }
+          }
+        }
+        .apply { isDaemon = true }
+        .start()
+    }
+  }
+
   @Test
-  fun aRequestCancelledBeforeItHasAConnectionIsDisconnectedAsSoonAsItHasOne() {
-    val (connection, _) = mockedConnection()
+  fun aRequestCancelledWhileItWaitedNeverReachesTheServer() {
+    val server = CountingServer().also { servers.add(it.server) }
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    tracker.cancel("a")
+
+    try {
+      InternetRequests.execute(null, call(), server.url, onOpened = { tracker.started("a", it) })
+      throw AssertionError("a cancelled request must not be answered")
+    } catch (expected: RequestCancelledException) {
+      assertEquals(0, server.connections.get())
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aRequestCancelledAfterItStartedButBeforeItSendsNeverReachesTheServer() {
+    val server = CountingServer().also { servers.add(it.server) }
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
     tracker.queued("a")
 
-    tracker.cancel("a")
-    tracker.started("a", connection)
+    try {
+      InternetRequests.execute(
+        null,
+        call(),
+        server.url,
+        onOpened = { tracker.started("a", it) },
+        beforeSend = {
+          tracker.cancel("a")
+          tracker.beforeSend("a")
+        },
+      )
+      throw AssertionError("a cancelled request must not be answered")
+    } catch (expected: RequestCancelledException) {
+      assertEquals(0, server.connections.get())
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aRequestThatWasNotCancelledIsAnsweredThroughTheTracker() {
+    val server = CountingServer().also { servers.add(it.server) }
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    var started: InternetRequestTracker.Started? = null
+
+    val answer =
+      InternetRequests.execute(
+        null,
+        call(),
+        server.url,
+        onOpened = { started = tracker.started("a", it) },
+        beforeSend = { tracker.beforeSend("a") },
+      )
+    tracker.finished("a", started)
+    deadlines.shutdownNow()
+
+    assertEquals(200, answer.getInt("status"))
+    assertEquals(1, server.connections.get())
+  }
+
+  @Test
+  fun everyRunningRequestIsDisconnectedAndEveryQueuedOneIsStoppedWhenAllAreCancelled() {
+    val (connection, _) = mockedConnection()
+    val (other, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("running")
+    tracker.started("running", connection)
+    tracker.queued("waiting")
+
+    tracker.cancelAll()
 
     verify(connection).disconnect()
+    try {
+      tracker.started("waiting", other)
+      throw AssertionError("a queued request must be stopped")
+    } catch (expected: RequestCancelledException) {
+      verify(other, never()).disconnect()
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aFinishedRequestDoesNotRemoveTheTrackingOfAnotherRequestWithTheSameId() {
+    val (first, _) = mockedConnection()
+    val (second, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    val old = tracker.started("a", first)
+    tracker.queued("a")
+    tracker.started("a", second)
+
+    tracker.finished("a", old)
+    tracker.cancel("a")
+
+    verify(second).disconnect()
     deadlines.shutdownNow()
   }
 

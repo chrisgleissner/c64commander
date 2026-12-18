@@ -382,4 +382,84 @@ class NetworkRoutingPluginTest {
     lifecycle("handleOnDestroy")
     assertNull(C64Target.address)
   }
+
+  /** Answers every connection with 200 and counts them. */
+  private fun countingServer(connections: java.util.concurrent.atomic.AtomicInteger): java.net.ServerSocket {
+    val server = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+    Thread {
+        while (true) {
+          val client = try { server.accept() } catch (_: java.io.IOException) { return@Thread }
+          connections.incrementAndGet()
+          client.use {
+            it.getInputStream().bufferedReader().readLine()
+            it.getOutputStream().apply {
+              write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+              flush()
+            }
+          }
+        }
+      }
+      .apply { isDaemon = true }
+      .start()
+    return server
+  }
+
+  private fun requestCall(url: String, id: String?): PluginCall {
+    val call = mock(PluginCall::class.java)
+    `when`(call.getString("url")).thenReturn(url)
+    `when`(call.getString("requestId")).thenReturn(id)
+    return call
+  }
+
+  @Test
+  fun anInternetRequestThatIsCancelledWhileItWaitsForAThreadNeverReachesTheServer() {
+    val connections = java.util.concurrent.atomic.AtomicInteger()
+    val server = countingServer(connections)
+    plugin.load()
+    executor.deferred = true
+    val call = requestCall("http://127.0.0.1:${server.localPort}/", "r1")
+    val cancel = mock(PluginCall::class.java)
+    `when`(cancel.getString("requestId")).thenReturn("r1")
+
+    plugin.internetRequest(call)
+    plugin.cancelInternetRequest(cancel)
+    executor.tasks.single().run()
+    server.close()
+
+    assertEquals(0, connections.get())
+    verify(call).reject(startsWith("Internet request failed: "), any<Exception>())
+    verify(call, never()).resolve(any<JSObject>())
+  }
+
+  @Test
+  fun anInternetRequestWithoutACancelIsAnswered() {
+    val connections = java.util.concurrent.atomic.AtomicInteger()
+    val server = countingServer(connections)
+    plugin.load()
+    val call = requestCall("http://127.0.0.1:${server.localPort}/", "r1")
+
+    plugin.internetRequest(call)
+    server.close()
+
+    assertEquals(1, connections.get())
+    verify(call).resolve(any<JSObject>())
+  }
+
+  @Test
+  fun destroyingStopsTheRequestsThatWaitAndTheDeadlineScheduler() {
+    val connections = java.util.concurrent.atomic.AtomicInteger()
+    val server = countingServer(connections)
+    plugin.load()
+    executor.deferred = true
+    val call = requestCall("http://127.0.0.1:${server.localPort}/", "r1")
+    plugin.internetRequest(call)
+
+    lifecycle("handleOnDestroy")
+    executor.tasks.single().run()
+    server.close()
+
+    assertEquals(0, connections.get())
+    verify(call).reject(startsWith("Internet request failed: "), any<Exception>())
+    assertTrue(plugin.deadlines.isShutdown)
+  }
 }

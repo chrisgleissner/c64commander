@@ -26,7 +26,6 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ThreadFactory
 
 /** Tells the status reader that the binding changed, since a binding change raises no network callback. */
@@ -70,7 +69,7 @@ class NetworkRoutingPlugin : Plugin() {
   internal var resolver: ExecutorService = Executors.newSingleThreadExecutor(daemonThreads("NetworkRoutingResolver"))
   internal var lookups: ExecutorService = Executors.newFixedThreadPool(LOOKUP_THREADS, daemonThreads("NetworkRoutingLookup"))
   internal var lookupTimeoutMs = LOOKUP_TIMEOUT_MS
-  private val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
+  internal val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
   internal var tracker = InternetRequestTracker(deadlines)
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
@@ -147,6 +146,7 @@ class NetworkRoutingPlugin : Plugin() {
     mainHandler.removeCallbacks(reconcile)
     binder?.release()
     C64Target.address = null
+    tracker.cancelAll()
     requests.shutdown()
     resolver.shutdown()
     lookups.shutdown()
@@ -194,14 +194,25 @@ class NetworkRoutingPlugin : Plugin() {
   }
 
   private fun runInternetRequest(call: PluginCall, url: String, id: String?) {
-    var deadline: ScheduledFuture<*>? = null
+    var started: InternetRequestTracker.Started? = null
     try {
-      call.resolve(InternetRequests.execute(manager, call, URL(url)) { deadline = tracker.started(id, it) })
+      call.resolve(
+        InternetRequests.execute(
+          manager,
+          call,
+          URL(url),
+          onOpened = { started = tracker.started(id, it) },
+          beforeSend = { tracker.beforeSend(id) },
+        ),
+      )
+    } catch (error: RequestCancelledException) {
+      AppLogger.info(context, logTag, "Internet request to $url was cancelled", "NetworkRoutingPlugin")
+      call.reject("Internet request failed: ${error.message}", error)
     } catch (error: Exception) {
       AppLogger.warn(context, logTag, "Internet request to $url failed", "NetworkRoutingPlugin", error)
       call.reject("Internet request failed: ${error.message}", error)
     } finally {
-      tracker.finished(id, deadline)
+      tracker.finished(id, started)
     }
   }
 

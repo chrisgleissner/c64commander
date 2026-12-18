@@ -13,6 +13,7 @@ import android.util.Base64
 import com.getcapacitor.JSObject
 import com.getcapacitor.PluginCall
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,14 +21,22 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+/** The request was cancelled before it had sent anything. */
+internal class RequestCancelledException(id: String?) : IOException("Internet request ${id ?: ""} was cancelled")
+
 /**
  * Knows which internet requests are waiting, running or cancelled, and ends a request that outlives its deadline.
  * A request that JavaScript no longer waits for must not hold a pool thread until the server answers.
+ * Disconnecting a connection that has not connected yet does nothing, so a cancelled request is stopped by
+ * [started] and [beforeSend] throwing, and a running one by disconnecting.
  */
 internal class InternetRequestTracker(
   private val deadlines: ScheduledExecutorService,
   private val deadlineMs: Long = InternetRequests.MAX_REQUEST_MS,
 ) {
+  /** The connection and the deadline of a request that [started] accepted. */
+  class Started(val connection: HttpURLConnection, val deadline: ScheduledFuture<*>)
+
   private val queued = mutableSetOf<String>()
   private val cancelled = mutableSetOf<String>()
   private val running = mutableMapOf<String, HttpURLConnection>()
@@ -40,33 +49,63 @@ internal class InternetRequestTracker(
   @Synchronized
   fun cancel(id: String) {
     val connection = running[id]
-    if (connection != null) connection.disconnect() else if (id in queued) cancelled.add(id)
+    if (connection != null) {
+      cancelled.add(id)
+      connection.disconnect()
+    } else if (id in queued) {
+      cancelled.add(id)
+    }
   }
 
-  /** The request has a connection: it is ended at once when it was cancelled, and otherwise at its deadline. */
+  /** Ends every request: running ones are disconnected, queued ones are stopped when they start. */
   @Synchronized
-  fun started(id: String?, connection: HttpURLConnection): ScheduledFuture<*> {
+  fun cancelAll() {
+    cancelled.addAll(queued)
+    cancelled.addAll(running.keys)
+    running.values.forEach { it.disconnect() }
+  }
+
+  /** Throws when the request was cancelled while it waited; otherwise the request runs and is ended at its deadline. */
+  @Synchronized
+  fun started(id: String?, connection: HttpURLConnection): Started {
     if (id != null) {
+      if (id in cancelled) throw RequestCancelledException(id)
       queued.remove(id)
       running[id] = connection
-      if (cancelled.remove(id)) connection.disconnect()
     }
-    return deadlines.schedule({ connection.disconnect() }, deadlineMs, TimeUnit.MILLISECONDS)
+    return Started(connection, deadlines.schedule({ connection.disconnect() }, deadlineMs, TimeUnit.MILLISECONDS))
   }
 
+  /** Throws when the request was cancelled after it started and before it sent anything. */
   @Synchronized
-  fun finished(id: String?, deadline: ScheduledFuture<*>?) {
-    deadline?.cancel(false)
+  fun beforeSend(id: String?) {
+    if (id != null && id in cancelled) throw RequestCancelledException(id)
+  }
+
+  /** Forgets the request. Another request that reuses the id and has its own connection is left alone. */
+  @Synchronized
+  fun finished(id: String?, started: Started?) {
+    started?.deadline?.cancel(false)
     if (id == null) return
-    queued.remove(id)
-    cancelled.remove(id)
-    running.remove(id)
+    if (started == null) {
+      queued.remove(id)
+      cancelled.remove(id)
+    } else if (running[id] === started.connection) {
+      running.remove(id)
+      cancelled.remove(id)
+    }
   }
 }
 
 internal object InternetRequests {
-  /** [onOpened] sees the connection before anything is sent, so that it can be ended from another thread. */
-  fun execute(manager: ConnectivityManager?, call: PluginCall, url: URL, onOpened: (HttpURLConnection) -> Unit = {}): JSObject {
+  /** [onOpened] sees the connection and [beforeSend] runs once the request is set up, so that both can stop it. */
+  fun execute(
+    manager: ConnectivityManager?,
+    call: PluginCall,
+    url: URL,
+    onOpened: (HttpURLConnection) -> Unit = {},
+    beforeSend: () -> Unit = {},
+  ): JSObject {
     val connection = InternetConnections.open(manager, url)
     try {
       onOpened(connection)
@@ -76,6 +115,7 @@ internal object InternetRequests {
       call.getObject("headers")?.let { headers ->
         headers.keys().forEach { name -> connection.setRequestProperty(name, headers.getString(name)) }
       }
+      beforeSend()
       val status = connection.responseCode
       val body = readAll(if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream)
       val data =
