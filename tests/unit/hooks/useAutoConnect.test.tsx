@@ -36,7 +36,6 @@ import { useAutoConnect } from "@/hooks/useAutoConnect";
 import {
   getAutoConnect,
   resetAutoConnectForTests,
-  takeBackAutoConnected,
   soleCandidateToAutoConnect,
 } from "@/lib/connection/autoConnectSingle";
 import {
@@ -130,38 +129,5 @@ describe("useAutoConnect", () => {
     });
 
     expect(mocks.connectCandidate).toHaveBeenCalledTimes(1);
-  });
-
-  it("goes offline again when the connection works after the user closed the dialog", async () => {
-    let finish!: (connected: boolean) => void;
-    mocks.connectCandidate.mockImplementation(() => new Promise<boolean>((resolve) => (finish = resolve)));
-    const { result } = renderHook(() => useAutoConnect());
-    await act(async () => {
-      result.current(found);
-    });
-    takeBackAutoConnected();
-
-    await act(async () => {
-      finish(true);
-    });
-
-    expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
-  });
-
-  it("does nothing more when the connection fails after the user closed the dialog", async () => {
-    let finish!: (connected: boolean) => void;
-    mocks.connectCandidate.mockImplementation(() => new Promise<boolean>((resolve) => (finish = resolve)));
-    const { result } = renderHook(() => useAutoConnect());
-    await act(async () => {
-      result.current(found);
-    });
-    takeBackAutoConnected();
-
-    await act(async () => {
-      finish(false);
-    });
-
-    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
   });
 });

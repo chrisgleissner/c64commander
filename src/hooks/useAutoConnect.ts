@@ -41,16 +41,26 @@ export function useAutoConnect() {
   return useCallback(
     (candidate: DeviceDiscoveryCandidate) => {
       if (!beginAutoConnect(candidate)) return;
-      connectCandidate(candidate)
+      let attemptedDeviceId: string | null = null;
+      const isWaiting = () => {
+        const { phase, candidate: current } = getAutoConnect();
+        return phase === "connecting" && current === candidate;
+      };
+      connectCandidate(candidate, undefined, {
+        isCurrent: isWaiting,
+        onPersisted: (deviceId) => {
+          attemptedDeviceId = deviceId;
+        },
+      })
         .then(async (connected) => {
-          const { phase, candidate: current } = getAutoConnect();
-          const stillWaiting = phase === "connecting" && current === candidate;
+          const stillWaiting = isWaiting();
           if (connected && stillWaiting) {
             markAutoConnected();
             return;
           }
           if (stillWaiting) takeBackAutoConnected();
-          if (stillWaiting || connected) await returnToOffline();
+          const attemptIsStillSelected = getSavedDevicesSnapshot().selectedDeviceId === attemptedDeviceId;
+          if (stillWaiting || (connected && attemptIsStillSelected)) await returnToOffline();
         })
         .catch((error: unknown) => {
           addLog("warn", "Connecting to the only C64 that was found failed", buildErrorLogDetails(error as Error));
