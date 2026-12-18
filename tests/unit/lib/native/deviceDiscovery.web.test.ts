@@ -96,6 +96,28 @@ describe("DeviceDiscoveryWeb", () => {
     }
   });
 
+  it("replays injected early candidates with an empty scan id when the scan was started without one", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: string[] = [];
+      await plugin.addListener("candidateFound", (event) => found.push(event.scanId));
+
+      const pending = plugin.discover({});
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+
+      expect(found).toEqual([""]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
   // A browser reports "offline" reliably and "online" only as "an interface exists", so the way back
   // is reported as unknown. The current answer comes first, or the first real change would be taken
   // for a starting value and never counted as leaving the network.

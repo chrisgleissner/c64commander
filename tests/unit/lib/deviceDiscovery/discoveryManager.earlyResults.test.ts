@@ -91,6 +91,37 @@ describe("device discovery results while the search is running", () => {
     await scanning;
   });
 
+  it("ignores a found event whose device is not an Ultimate, and keeps showing the ones that are", async () => {
+    const finish = answeredLater();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const scanning = manager.startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+    await flush();
+    const scanId = (discover.mock.calls[0][0] as { scanId: string }).scanId;
+
+    emitFound({ scanId, candidate: { ...ultimate("192.0.2.30", "CCC", "router"), product: "Home router" } });
+    expect(manager.getDeviceDiscoveryState().candidates).toEqual([]);
+
+    emitFound({ scanId, candidate: ultimate("192.0.2.20", "AAA", "desk") });
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.20"]);
+    finish([]);
+    await scanning;
+  });
+
+  it("gives every scan its own id, listens for that id, and passes it to the native scan", async () => {
+    discover.mockResolvedValue({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false });
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    await manager.startDeviceDiscovery({ trigger: "startup" });
+    await manager.startDeviceDiscovery({ trigger: "manual" });
+
+    const ids = discover.mock.calls.map((call) => (call[0] as { scanId?: string }).scanId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(ids[1]).toEqual(expect.any(String));
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(addListener).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores a C64 reported for another scan", async () => {
     const finish = answeredLater();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
@@ -208,6 +239,26 @@ describe("device discovery results while the search is running", () => {
 
     expect(result.candidates).toHaveLength(1);
     expect(addLog).toHaveBeenCalledWith("warn", expect.stringContaining("Could not listen"), expect.anything());
+  });
+
+  it("still returns the complete result, and logs a warning, when the listener cannot be removed", async () => {
+    remove.mockRejectedValueOnce(new Error("bridge closed"));
+    discover.mockResolvedValueOnce({
+      candidates: [ultimate("192.0.2.20", "AAA", "desk")],
+      scannedHosts: 254,
+      elapsedMs: 100,
+      unsupported: false,
+    });
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const result = await manager.startDeviceDiscovery({ trigger: "startup" });
+
+    expect(result.candidates).toHaveLength(1);
+    expect(addLog).toHaveBeenCalledWith(
+      "warn",
+      "Could not stop listening for devices found during the search",
+      expect.objectContaining({ error: "bridge closed" }),
+    );
   });
 
   it("lets the user dismiss the picker while the search is still running", async () => {
