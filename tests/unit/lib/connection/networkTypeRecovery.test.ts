@@ -219,6 +219,44 @@ describe("network type recovery", () => {
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
   });
 
+  const replayedChecks = () =>
+    mocks.addLog.mock.calls.filter(
+      ([, message, details]) =>
+        message === "Network type changed; checking the connection" && (details as { replay?: boolean }).replay,
+    ).length;
+
+  it("does not start a check of a kept switch while the app is hidden", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    retry();
+    await settle();
+    expect(replayedChecks()).toBe(0);
+
+    mayRun.mockReturnValue(true);
+    retry();
+    await settle();
+    expect(replayedChecks()).toBe(1);
+  });
+
+  it("does not start a check of a kept switch while the connection is being set up", async () => {
+    mocks.state = "DISCOVERING";
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    retry();
+    await settle();
+    expect(replayedChecks()).toBe(0);
+
+    mocks.state = "OFFLINE_NO_DEMO";
+    retry();
+    await settle();
+    expect(replayedChecks()).toBe(1);
+  });
+
   it("handles a kept switch only once, and does not tell the listeners about it a second time", async () => {
     const listener = vi.fn();
     const stop = subscribeNetworkTypeSettled(listener);
