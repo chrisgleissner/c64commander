@@ -17,6 +17,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -35,11 +38,15 @@ internal enum class CancelResult { UNKNOWN, WAITING, RUNNING }
  * Knows which internet requests are waiting, running, cancelled or expired. A request that JavaScript no longer
  * waits for must not hold a pool thread until the server answers. The deadline starts in [queued], and a
  * request that is cancelled or expired stops at its next check, or at once when it is running: connections are
- * disconnected after the state is updated and outside the lock, so that a slow disconnect holds up nobody.
+ * disconnected after the state is updated, outside the lock and on [disconnector], so that a slow disconnect
+ * holds up neither the deadline thread, nor the caller, nor another request. [onExpiredWhileWaiting] lets the
+ * owner remove a request that expired before it started.
  */
 internal class InternetRequestTracker(
   private val deadlines: ScheduledExecutorService,
   private val deadlineMs: Long = InternetRequests.MAX_REQUEST_MS,
+  private val onExpiredWhileWaiting: (String) -> Unit = {},
+  private val disconnector: Executor = DISCONNECTORS,
 ) {
   /** The connection of a request that [started] accepted. */
   class Started(val connection: HttpURLConnection)
@@ -61,7 +68,11 @@ internal class InternetRequestTracker(
     }
   }
 
-  private fun expire(id: String) = stop(id, Stop.EXPIRED)
+  private fun expire(id: String) {
+    val waiting = synchronized(this) { id in queued }
+    stop(id, Stop.EXPIRED)
+    if (waiting) onExpiredWhileWaiting(id)
+  }
 
   fun cancel(id: String): CancelResult {
     val waiting = synchronized(this) { id in queued }
@@ -76,7 +87,7 @@ internal class InternetRequestTracker(
         stopped.putIfAbsent(id, reason)
         running[id]
       }
-    connection?.disconnect()
+    connection?.let { disconnectLater(it) }
     return connection
   }
 
@@ -87,7 +98,7 @@ internal class InternetRequestTracker(
         (queued + running.keys).forEach { stopped.putIfAbsent(it, Stop.CANCELLED) }
         running.values.toList()
       }
-    connections.forEach { it.disconnect() }
+    connections.forEach(::disconnectLater)
   }
 
   /** Throws when the request was stopped while it waited or on an earlier redirect; otherwise it runs. */
@@ -102,8 +113,10 @@ internal class InternetRequestTracker(
     return Started(connection)
   }
 
-  /** Throws when the request was stopped after it started and before it sent anything. */
-  fun beforeSend(id: String?) {
+  private fun disconnectLater(connection: HttpURLConnection) = disconnector.execute { connection.disconnect() }
+
+  /** Throws when the request was stopped, so that it does not go on to make a connection, send or answer. */
+  fun checkNotStopped(id: String?) {
     if (id != null) synchronized(this) { throwIfStopped(id) }
   }
 
@@ -124,6 +137,11 @@ internal class InternetRequestTracker(
       null -> error
     }
 
+  private companion object {
+    val DISCONNECTORS: Executor =
+      Executors.newCachedThreadPool { task -> Thread(task, "InternetRequestDisconnect").apply { isDaemon = true } }
+  }
+
   /** Forgets the request. Another request that reuses the id and has its own connection is left alone. */
   @Synchronized
   fun finished(id: String?, started: Started?) {
@@ -140,43 +158,48 @@ internal object InternetRequests {
   private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
   /**
-   * [onOpened] sees every connection before it is used, and [beforeSend] runs once the connection is made and
-   * before anything is sent, so that a cancellation that arrives at any point either stops the request there or
-   * finds a connection that can be disconnected. Redirects are followed here, up to [MAX_REDIRECTS]: the headers
-   * of the call go only to the origin that was asked, and a redirect to another scheme than http or https, or from
-   * https to http, is refused. A body longer than [MAX_RESPONSE_BYTES] fails the request.
+   * [onOpened] sees every connection before it is used. [checkNotStopped] runs before the connection is made, after
+   * it is made and before anything is sent, and before the answer is returned, so that a cancellation that arrives
+   * at any point either stops the request there or finds a connection that can be disconnected. Redirects are
+   * followed here, up to [MAX_REDIRECTS]: the headers of the call go only to the origin that was asked, and a
+   * redirect to another scheme than http or https, or from https to http, is refused. A body longer than
+   * [MAX_RESPONSE_BYTES] fails the request; an answer to a HEAD request has no body and so no such limit.
+   * A name that the default network does not know is looked up on the local networks before the request fails.
    */
   fun execute(
     manager: ConnectivityManager?,
     call: PluginCall,
     url: URL,
     onOpened: (HttpURLConnection) -> Unit = {},
-    beforeSend: () -> Unit = {},
+    checkNotStopped: () -> Unit = {},
   ): JSObject {
     var current = url
     var method = call.getString("method") ?: "GET"
     repeat(MAX_REDIRECTS + 1) {
-      val connection = InternetConnections.open(manager, current)
+      var connection = InternetConnections.open(manager, current)
       try {
         onOpened(connection)
-        connection.instanceFollowRedirects = false
-        connection.requestMethod = method
-        connection.connectTimeout = cappedTimeout(call.getInt("connectTimeoutMs"))
-        connection.readTimeout = cappedTimeout(call.getInt("readTimeoutMs"))
-        if (sameOrigin(url, current)) {
-          call.getObject("headers")?.let { headers ->
-            headers.keys().forEach { name -> connection.setRequestProperty(name, headers.getString(name)) }
-          }
+        configure(connection, call, url, current, method)
+        checkNotStopped()
+        try {
+          connection.connect()
+        } catch (unknown: UnknownHostException) {
+          val local = InternetConnections.openOnLocalNetwork(manager, current) ?: throw unknown
+          connection.disconnect()
+          connection = local
+          onOpened(connection)
+          configure(connection, call, url, current, method)
+          checkNotStopped()
+          connection.connect()
         }
-        connection.connect()
-        beforeSend()
+        checkNotStopped()
         val status = connection.responseCode
         if (status in REDIRECTS) {
           current = redirectTarget(current, connection.getHeaderField("Location"))
           if (status == HttpURLConnection.HTTP_SEE_OTHER && method != "HEAD") method = "GET"
           return@repeat
         }
-        return answer(call, connection, status)
+        return answer(call, connection, status, method).also { checkNotStopped() }
       } finally {
         connection.disconnect()
       }
@@ -184,11 +207,23 @@ internal object InternetRequests {
     throw IOException("Too many redirects from ${LogRedaction.url(url.toString())}")
   }
 
-  private fun answer(call: PluginCall, connection: HttpURLConnection, status: Int): JSObject {
+  private fun configure(connection: HttpURLConnection, call: PluginCall, origin: URL, current: URL, method: String) {
+    connection.instanceFollowRedirects = false
+    connection.requestMethod = method
+    connection.connectTimeout = cappedTimeout(call.getInt("connectTimeoutMs"))
+    connection.readTimeout = cappedTimeout(call.getInt("readTimeoutMs"))
+    if (sameOrigin(origin, current)) {
+      call.getObject("headers")?.let { headers ->
+        headers.keys().forEach { name -> connection.setRequestProperty(name, headers.getString(name)) }
+      }
+    }
+  }
+
+  private fun answer(call: PluginCall, connection: HttpURLConnection, status: Int, method: String): JSObject {
     val failed = status >= HttpURLConnection.HTTP_BAD_REQUEST
     val limit = if (failed) MAX_ERROR_BYTES else MAX_RESPONSE_BYTES
     val declared = connection.contentLengthLong
-    if (!failed && declared > limit) throw ResponseTooLargeException(declared, limit)
+    if (!failed && method != "HEAD" && declared > limit) throw ResponseTooLargeException(declared, limit)
     val body = readLimited(if (failed) connection.errorStream else connection.inputStream, limit, truncate = failed)
     val data =
       if (call.getString("responseType") == "arraybuffer") Base64.encodeToString(body, Base64.NO_WRAP)
@@ -254,4 +289,11 @@ internal object InternetRequests {
 }
 
 internal class ResponseTooLargeException(declared: Long?, limit: Int) :
-  IOException("The response is larger than the limit of $limit bytes" + (declared?.let { " (declared $it)" } ?: ""))
+  IOException(
+    "The response is larger than the limit of ${megabytes(limit.toLong())}" +
+      (declared?.let { " (declared ${megabytes(it)})" } ?: ""),
+  ) {
+  private companion object {
+    fun megabytes(bytes: Long) = String.format(java.util.Locale.US, "%.1f MiB", bytes / 1_048_576.0)
+  }
+}

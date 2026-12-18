@@ -97,4 +97,111 @@ class InternetConnectionsTest {
     assertTrue(InternetConnections.open(manager, url) is HttpURLConnection)
     assertTrue(InternetConnections.open(null as ConnectivityManager?, url) is HttpURLConnection)
   }
+
+  private val connectivity = FakeConnectivity()
+
+  private fun mobile() = connectivity.network(cellular = true)
+
+  private fun lan(address: String, prefix: Int = 24, names: Map<String, String> = emptyMap()) =
+    connectivity.network(wifi = true, validated = false, address = address, prefixLength = prefix, names = names)
+
+  private fun networks(default: Network, vararg all: Network) {
+    connectivity.default = default
+    connectivity.networks = all.toList()
+  }
+
+  @Test
+  fun aPrivateAddressIsOpenedOnTheLocalNetworkThatHoldsItWhileMobileDataIsTheDefault() {
+    val mobile = mobile()
+    val other = lan("10.0.0.7", 8)
+    val wifi = lan("192.168.1.20")
+    networks(mobile, mobile, other, wifi)
+    val url = URL("http://192.168.1.50/hvsc")
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(wifi.openConnection(url)).thenReturn(connection)
+
+    assertSame(connection, InternetConnections.open(connectivity.manager, url))
+    verify(mobile, never()).openConnection(url)
+  }
+
+  @Test
+  fun aPrivateAddressThatNoLocalNetworkHoldsFailsWhileMobileDataIsTheDefault() {
+    val mobile = mobile()
+    networks(mobile, mobile, lan("192.168.1.20"))
+    val url = URL("http://172.16.4.4/hvsc")
+
+    try {
+      InternetConnections.open(connectivity.manager, url)
+      throw AssertionError("a connection that could only go over mobile data must not be opened")
+    } catch (expected: java.io.IOException) {
+      assertTrue(expected.message!!.contains("172.16.4.4"))
+    }
+    verify(mobile, never()).openConnection(url)
+  }
+
+  @Test
+  fun aPrivateAddressThatNoLocalNetworkHoldsUsesTheProcessRouteWhenTheWifiIsTheDefault() {
+    val wifi = lan("192.168.1.20")
+    networks(wifi, wifi)
+    val url = URL("http://172.16.4.4:1/hvsc")
+
+    assertTrue(InternetConnections.open(connectivity.manager, url) is HttpURLConnection)
+    verify(wifi, never()).openConnection(url)
+  }
+
+  @Test
+  fun aNameThatALocalNetworksDnsResolvesToAnAddressOnThatNetworkIsOpenedThere() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20", names = mapOf("nas.local" to "192.168.1.5"))
+    networks(mobile, mobile, wifi)
+    val url = URL("http://nas.local/hvsc")
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(wifi.openConnection(url)).thenReturn(connection)
+
+    assertSame(connection, InternetConnections.open(connectivity.manager, url))
+  }
+
+  @Test
+  fun aNameThatNoLocalNetworkResolvesFailsWhileMobileDataIsTheDefault() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20")
+    `when`(wifi.getAllByName("nas.local")).thenThrow(java.net.UnknownHostException("nas.local"))
+    networks(mobile, mobile, wifi)
+
+    try {
+      InternetConnections.open(connectivity.manager, URL("http://nas.local/hvsc"))
+      throw AssertionError("an unresolved local name must not go over mobile data")
+    } catch (expected: java.io.IOException) {
+      assertTrue(expected.message!!.contains("nas.local"))
+    }
+  }
+
+  @Test
+  fun aNameWithATrailingDotAndPrivateIpv6LiteralsAreLocalDestinations() {
+    listOf("http://nas.local./a", "http://c64u./a", "http://[fd12:3456::1]/a", "http://[fe80::1]/a", "http://[::1]/a")
+      .forEach { assertTrue(it, local(it)) }
+    assertFalse(local("http://[2001:db8::1]/a"))
+    assertFalse(local("https://hvsc.example./a"))
+  }
+
+  @Test
+  fun anOrdinaryDnsNameThatOnlyALocalNetworkResolvesIsOpenedThereWhenTheDefaultNetworkDoesNotKnowIt() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20", names = mapOf("nas.example.com" to "192.168.1.5"))
+    networks(mobile, mobile, wifi)
+    val url = URL("http://nas.example.com/hvsc")
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(wifi.openConnection(url)).thenReturn(connection)
+
+    assertSame(connection, InternetConnections.openOnLocalNetwork(connectivity.manager, url))
+  }
+
+  @Test
+  fun aNameThatALocalNetworkAnswersWithAnAddressOutsideItsPrefixIsNotOpenedThere() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20", names = mapOf("nas.example.com" to "93.184.216.34"))
+    networks(mobile, mobile, wifi)
+
+    assertEquals(null, InternetConnections.openOnLocalNetwork(connectivity.manager, URL("http://nas.example.com/hvsc")))
+  }
 }

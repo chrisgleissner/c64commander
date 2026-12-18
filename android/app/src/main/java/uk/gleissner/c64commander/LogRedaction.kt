@@ -24,7 +24,19 @@ internal object LogRedaction {
 
   fun text(message: String?): String? = message?.let { URL_IN_TEXT.replace(it) { match -> url(match.value) } }
 
-  /** A copy of [error] that has the same type name and stack trace and a message without URL details. */
-  fun error(error: Throwable): Throwable =
-    Exception("${error::class.java.name}: ${text(error.message)}").also { it.stackTrace = error.stackTrace }
+  /**
+   * A copy of [error] and of its causes, up to [MAX_CAUSES] deep, that has the same type names and stack traces
+   * and messages without URL details.
+   */
+  fun error(error: Throwable): Exception = copyOf(error, MAX_CAUSES)
+
+  private fun copyOf(error: Throwable, causesLeft: Int): Exception {
+    val copy = Exception("${error::class.java.name}: ${text(error.message)}")
+    copy.stackTrace = error.stackTrace
+    val cause = error.cause
+    if (cause != null && cause !== error && causesLeft > 0) copy.initCause(copyOf(cause, causesLeft - 1))
+    return copy
+  }
+
+  private const val MAX_CAUSES = 8
 }

@@ -87,6 +87,7 @@ class NetworkRoutingPluginTest {
     plugin.requests = executor
     plugin.resolver = resolver
     plugin.lookups = lookups
+    plugin.cancellableDns = false
     NetworkBindingEvents.subscribe(bindingListener)
   }
 
@@ -364,7 +365,7 @@ class NetworkRoutingPluginTest {
 
     plugin.cancelInternetRequest(call)
 
-    verify(connection).disconnect()
+    verify(connection, org.mockito.Mockito.timeout(2_000)).disconnect()
     verify(call).resolve()
   }
 
@@ -701,7 +702,11 @@ class NetworkRoutingPluginTest {
     org.robolectric.shadows.ShadowLog.clear()
     val call = requestCall(secretUrl, "r1")
     val rejections = mutableListOf<String>()
-    org.mockito.Mockito.doAnswer { rejections.add(it.arguments[0] as String) }
+    val rejectedWith = mutableListOf<Throwable>()
+    org.mockito.Mockito.doAnswer {
+        rejections.add(it.arguments[0] as String)
+        rejectedWith.add(it.arguments[1] as Throwable)
+      }
       .`when`(call)
       .reject(org.mockito.ArgumentMatchers.anyString(), any<Exception>())
 
@@ -717,6 +722,9 @@ class NetworkRoutingPluginTest {
     assertTrue(thrown.any { it.stackTrace.any { frame -> frame.className.contains("InternetRequests") } })
     assertEquals(1, rejections.size)
     assertTrue(rejections.none { it.contains("secret-token-1234") || it.contains("hunter2") })
+    val chain = generateSequence(rejectedWith.single()) { it.cause }.toList()
+    assertTrue(chain.none { it.message.orEmpty().contains("secret-token-1234") || it.message.orEmpty().contains("hunter2") })
+    assertTrue(rejectedWith.single().stackTrace.any { frame -> frame.className.contains("InternetRequests") })
   }
 
   @Test
@@ -758,6 +766,31 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
+  fun aRequestThatExpiresWhileItWaitsForAThreadIsRejectedAtOnceAndLeavesItsQueuePlace() {
+    plugin.load()
+    plugin.tracker = InternetRequestTracker(plugin.deadlines, deadlineMs = 300, onExpiredWhileWaiting = plugin::expireWaiting)
+    val pool = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, java.util.concurrent.LinkedBlockingQueue(4))
+    plugin.requests = pool
+    val release = CountDownLatch(1)
+    val busy = CountDownLatch(1)
+    pool.execute {
+      busy.countDown()
+      release.await(10, TimeUnit.SECONDS)
+    }
+    assertTrue(busy.await(5, TimeUnit.SECONDS))
+    val waiting = requestCall("http://127.0.0.1:1/", "waiting")
+
+    plugin.internetRequest(waiting)
+    assertEquals(1, pool.queue.size)
+
+    org.mockito.Mockito.verify(waiting, org.mockito.Mockito.timeout(5_000))
+      .reject(org.mockito.ArgumentMatchers.contains("timed out"))
+    assertEquals(0, pool.queue.size)
+    release.countDown()
+    pool.shutdownNow()
+  }
+
+  @Test
   fun theQueuesOfTheRealExecutorsAreBounded() {
     val fresh = NetworkRoutingPlugin()
 
@@ -768,6 +801,28 @@ class NetworkRoutingPluginTest {
     assertEquals(4, lookups.queue.remainingCapacity())
     requests.shutdownNow()
     lookups.shutdownNow()
+  }
+
+  @Test
+  fun aNewHostLookupReplacesTheOneWaitingBehindARunningLookupInsteadOfJoiningIt() {
+    val fresh = NetworkRoutingPlugin()
+    val running = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val ran = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    fresh.resolver.execute {
+      running.countDown()
+      release.await()
+      ran.add("running")
+    }
+    assertTrue(running.await(2, TimeUnit.SECONDS))
+    fresh.resolver.execute { ran.add("obsolete") }
+    fresh.resolver.execute { ran.add("current") }
+    release.countDown()
+    fresh.resolver.shutdown()
+
+    assertTrue(fresh.resolver.awaitTermination(2, TimeUnit.SECONDS))
+    assertEquals(listOf("running", "current"), ran.toList())
   }
 
   private fun settleCall(host: String, settleWithinMs: Int = 4_000): PluginCall {
@@ -869,5 +924,35 @@ class NetworkRoutingPluginTest {
     val call = wantC64("c64u")
 
     verify(call).resolve()
+  }
+
+  @Test
+  fun twoNetworksThatHoldTheAddressAreAskedWhoTheC64IsAndTheSavedIdentityDecides() {
+    val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
+    val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, wired, wireless)
+    val answers = mapOf(wired to "ID-ETHERNET", wireless to "ID-WIFI")
+    val asked = mutableListOf<android.net.Network>()
+    answers.forEach { (network, id) ->
+      val connection = mock(java.net.HttpURLConnection::class.java)
+      `when`(connection.responseCode).thenReturn(200)
+      `when`(connection.inputStream).thenAnswer { """{"unique_id":"$id"}""".byteInputStream() }
+      `when`(network.openConnection(any<java.net.URL>())).thenAnswer {
+        asked.add(network)
+        connection
+      }
+    }
+    plugin.load()
+
+    val call = mock(PluginCall::class.java)
+    `when`(call.getBoolean("wanted")).thenReturn(true)
+    `when`(call.getString("host")).thenReturn(c64)
+    `when`(call.getString("identity")).thenReturn("ID-WIFI")
+    plugin.setC64Wanted(call)
+    idle()
+
+    assertEquals(setOf(wired, wireless), asked.toSet())
+    assertSame(wireless, connectivity.bound)
   }
 }

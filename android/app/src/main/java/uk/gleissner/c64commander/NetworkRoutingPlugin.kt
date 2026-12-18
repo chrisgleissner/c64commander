@@ -86,7 +86,18 @@ class NetworkRoutingPlugin : Plugin() {
   private val lookupsInFlight = ConcurrentHashMap.newKeySet<Network>()
   private var manager: ConnectivityManager? = null
   private var binder: LocalNetworkBinder<Network>? = null
-  internal var resolver: ExecutorService = Executors.newSingleThreadExecutor(daemonThreads("NetworkRoutingResolver"))
+  /** One lookup at a time and one more behind it: a lookup that a newer one replaced is dropped, not run. */
+  internal var resolver: ExecutorService =
+    ThreadPoolExecutor(
+      1,
+      1,
+      0L,
+      TimeUnit.MILLISECONDS,
+      LinkedBlockingQueue(1),
+      daemonThreads("NetworkRoutingResolver"),
+      ThreadPoolExecutor.DiscardOldestPolicy(),
+    )
+  internal var cancellableDns = CancellableDns.supported
   internal var lookups: ExecutorService =
     ThreadPoolExecutor(
       LOOKUP_THREADS,
@@ -98,7 +109,7 @@ class NetworkRoutingPlugin : Plugin() {
     )
   internal var lookupTimeoutMs = LOOKUP_TIMEOUT_MS
   internal val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
-  internal var tracker = InternetRequestTracker(deadlines)
+  internal var tracker = InternetRequestTracker(deadlines, onExpiredWhileWaiting = ::expireWaiting)
   private val anonymousRequests = AtomicInteger()
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
@@ -120,6 +131,7 @@ class NetworkRoutingPlugin : Plugin() {
         resolve = ::resolveOnLocalNetworks,
         schedule = ::scheduleOnMainThread,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error) },
+        identify = ::identifyOnNetwork,
       )
     binder?.onLookupEnded = ::answerSettledCalls
     registerCallbacks(connectivity)
@@ -138,7 +150,10 @@ class NetworkRoutingPlugin : Plugin() {
 
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = scheduleReconcile()
 
-      override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = scheduleReconcile()
+      override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+        mainHandler.post { if (!destroyed) binder?.onLinkPropertiesChanged(network) }
+        scheduleReconcile()
+      }
     }
 
   // The default-network callback is there because a change of default raises no callback of its own on the
@@ -200,9 +215,10 @@ class NetworkRoutingPlugin : Plugin() {
     val host = call.getString("host")?.trim().orEmpty()
     val wanted = (call.getBoolean("wanted") ?: false) && host.isNotEmpty()
     val settleWithinMs = (call.getInt("settleWithinMs") ?: 0).coerceIn(0, MAX_SETTLE_MS)
+    val identity = call.getString("identity")?.trim()?.takeIf { it.isNotEmpty() }
     mainHandler.post {
       answerSettlingCalls()
-      if (!destroyed) binder?.setC64Host(if (wanted) host else null)
+      if (!destroyed) binder?.setC64Host(if (wanted) host else null, identity)
       if (settleWithinMs > 0 && wanted) settleOrWait(call, settleWithinMs) else call.resolve()
     }
   }
@@ -268,21 +284,50 @@ class NetworkRoutingPlugin : Plugin() {
   }
 
   /**
-   * One network's DNS. Android has no way to cancel `getAllByName` before API 29, so an earlier call that still
-   * waits on the same network is not joined by another, and a queue that is full rejects the lookup.
+   * One network's DNS. From API 29 the query is cancelled when the lookup is abandoned. Before that, `getAllByName`
+   * cannot be cancelled, so an earlier call that still waits on the same network is not joined by another, and a
+   * queue that is full rejects the lookup.
    */
   private fun lookupOn(network: Network): C64Addresses.NetworkLookup {
     val subnets = manager?.let { LocalNetworks.read(it, network) }?.subnets.orEmpty()
     return C64Addresses.NetworkLookup(
       label = network.toString(),
       accepts = { address -> subnets.any { it.contains(address) } },
+      network = network,
     ) { name ->
-      if (!lookupsInFlight.add(network)) throw IOException("an earlier lookup on this network has not finished")
-      try {
-        network.getAllByName(name).toList()
-      } finally {
-        lookupsInFlight.remove(network)
+      if (cancellableDns) {
+        CancellableDns.lookup(network, name)
+      } else {
+        if (!lookupsInFlight.add(network)) throw IOException("an earlier lookup on this network has not finished")
+        try {
+          network.getAllByName(name).toList()
+        } finally {
+          lookupsInFlight.remove(network)
+        }
       }
+    }
+  }
+
+  /** Asks the C64 at [address] on [network] for `/v1/info`; [deliver] runs on the main thread exactly once. */
+  private fun identifyOnNetwork(network: Network, address: Inet4Address, deliver: (C64Identity) -> Unit) {
+    val delivered = AtomicBoolean(false)
+    val deliverOnce = { identity: C64Identity ->
+      if (delivered.compareAndSet(false, true)) mainHandler.post { if (!destroyed) deliver(identity) }
+    }
+    try {
+      lookups.execute {
+        deliverOnce(
+          try {
+            C64Identities.read(network, address)
+          } catch (error: IOException) {
+            AppLogger.warn(context, logTag, "Asking ${address.hostAddress} on $network who it is failed", "NetworkRoutingPlugin", error)
+            C64Identity.NOT_ANSWERING
+          },
+        )
+      }
+    } catch (error: RejectedExecutionException) {
+      AppLogger.warn(context, logTag, "Asking ${address.hostAddress} on $network who it is could not start", "NetworkRoutingPlugin", error)
+      deliverOnce(C64Identity.NOT_ANSWERING)
     }
   }
 
@@ -319,16 +364,17 @@ class NetworkRoutingPlugin : Plugin() {
           call,
           URL(url),
           onOpened = { started = tracker.started(id, it) },
-          beforeSend = { tracker.beforeSend(id) },
+          checkNotStopped = { tracker.checkNotStopped(id) },
         ),
       )
     } catch (error: RequestCancelledException) {
       AppLogger.info(context, logTag, "Internet request to ${LogRedaction.url(url)} was cancelled", "NetworkRoutingPlugin")
       call.reject("Internet request failed: ${error.message}", error)
     } catch (failure: Exception) {
-      val error = tracker.explain(id, failure)
-      AppLogger.warn(context, logTag, "Internet request to ${LogRedaction.url(url)} failed", "NetworkRoutingPlugin", LogRedaction.error(error))
-      call.reject("Internet request failed: ${LogRedaction.text(error.message)}", error)
+      val explained = tracker.explain(id, failure)
+      val redacted = LogRedaction.error(explained)
+      AppLogger.warn(context, logTag, "Internet request to ${LogRedaction.url(url)} failed", "NetworkRoutingPlugin", redacted)
+      call.reject("Internet request failed: ${LogRedaction.text(explained.message)}", redacted)
     } finally {
       tracker.finished(id, started)
     }
@@ -342,12 +388,14 @@ class NetworkRoutingPlugin : Plugin() {
     call.resolve()
   }
 
-  private fun removeWaiting(id: String) {
+  internal fun expireWaiting(id: String) = removeWaiting(id, RequestTimedOutException(id))
+
+  private fun removeWaiting(id: String, reason: IOException = RequestCancelledException(id)) {
     val waiting = waitingRequests[id] ?: return
     if ((requests as? ThreadPoolExecutor)?.remove(waiting.task) != true) return
     waitingRequests.remove(id)
     tracker.finished(id, null)
-    waiting.call.reject("Internet request failed: ${RequestCancelledException(id).message}")
+    waiting.call.reject("Internet request failed: ${reason.message}")
   }
 
   companion object {

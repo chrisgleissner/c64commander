@@ -217,7 +217,7 @@ class InternetRequestsTest {
 
     tracker.cancel("a")
 
-    verify(connection).disconnect()
+    verify(connection, timeout(2000)).disconnect()
     tracker.finished("a", deadline)
     deadlines.shutdownNow()
   }
@@ -279,9 +279,9 @@ class InternetRequestsTest {
         call(),
         server.url,
         onOpened = { tracker.started("a", it) },
-        beforeSend = {
+        checkNotStopped = {
           tracker.cancel("a")
-          tracker.beforeSend("a")
+          tracker.checkNotStopped("a")
         },
       )
       throw AssertionError("a cancelled request must not be answered")
@@ -306,7 +306,7 @@ class InternetRequestsTest {
         call(),
         server.url,
         onOpened = { started = tracker.started("a", it) },
-        beforeSend = { tracker.beforeSend("a") },
+        checkNotStopped = { tracker.checkNotStopped("a") },
       )
     tracker.finished("a", started)
     deadlines.shutdownNow()
@@ -327,7 +327,7 @@ class InternetRequestsTest {
 
     tracker.cancelAll()
 
-    verify(connection).disconnect()
+    verify(connection, timeout(2000)).disconnect()
     try {
       tracker.started("waiting", other)
       throw AssertionError("a queued request must be stopped")
@@ -349,7 +349,7 @@ class InternetRequestsTest {
     tracker.cancelAll()
 
     try {
-      tracker.beforeSend("running")
+      tracker.checkNotStopped("running")
       throw AssertionError("a request cancelled while running must not send")
     } catch (expected: RequestCancelledException) {
       deadlines.shutdownNow()
@@ -371,7 +371,7 @@ class InternetRequestsTest {
 
     tracker.queued("a")
     tracker.started("a", connection)
-    tracker.beforeSend("a")
+    tracker.checkNotStopped("a")
 
     deadlines.shutdownNow()
   }
@@ -390,7 +390,7 @@ class InternetRequestsTest {
     tracker.finished("a", old)
     tracker.cancel("a")
 
-    verify(second).disconnect()
+    verify(second, timeout(2000)).disconnect()
     deadlines.shutdownNow()
   }
 
@@ -570,7 +570,7 @@ class InternetRequestsTest {
       InternetRequests.execute(null, call(), origin.url)
       throw AssertionError("an oversized body must fail")
     } catch (expected: ResponseTooLargeException) {
-      assertTrue(expected.message!!.contains("${InternetRequests.MAX_RESPONSE_BYTES} bytes"))
+      assertEquals("The response is larger than the limit of 8.0 MiB", expected.message)
     }
   }
 
@@ -585,8 +585,34 @@ class InternetRequestsTest {
       InternetRequests.execute(null, call(), origin.url)
       throw AssertionError("a declared oversized body must fail")
     } catch (expected: ResponseTooLargeException) {
-      assertTrue(expected.message!!.contains("declared ${InternetRequests.MAX_RESPONSE_BYTES + 1}"))
+      assertEquals("The response is larger than the limit of 8.0 MiB (declared 8.0 MiB)", expected.message)
     }
+  }
+
+  @Test
+  fun aHeadAnswerThatDeclaresAnArchiveLengthBeyondTheLimitIsAnsweredWithItsHeaders() {
+    val archiveBytes = 81L * 1024 * 1024
+    val origin = RawServer { "HTTP/1.1 200 OK\r\nContent-Length: $archiveBytes\r\nConnection: close\r\n\r\n".toByteArray() }
+
+    val answer = InternetRequests.execute(null, call(method = "HEAD"), origin.url)
+
+    assertEquals(200, answer.getInt("status"))
+    assertEquals("", answer.getString("data"))
+    assertEquals(archiveBytes.toString(), answer.getJSONObject("headers").getString("Content-Length"))
+  }
+
+  @Test
+  fun aHeadAnswerAfterARedirectDeclaresItsLengthWithoutTheLimitApplying() {
+    val archiveBytes = 81L * 1024 * 1024
+    val origin =
+      RawServer { head ->
+        if (head.first().contains("/start")) redirect(302, "/archive")
+        else "HTTP/1.1 200 OK\r\nContent-Length: $archiveBytes\r\nConnection: close\r\n\r\n".toByteArray()
+      }
+
+    val answer = InternetRequests.execute(null, call(method = "HEAD"), origin.url)
+
+    assertEquals(archiveBytes.toString(), answer.getJSONObject("headers").getString("Content-Length"))
   }
 
   @Test
@@ -611,46 +637,104 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theConnectionIsMadeBeforeTheLastCancellationCheckAndTheCheckBeforeAnythingIsSent() {
+  fun theCancellationIsCheckedBeforeTheConnectionIsMadeAfterItAndBeforeTheAnswerIsReturned() {
     val (connection, url) = mockedConnection()
-    val order = org.mockito.Mockito.inOrder(connection)
+    val seen = mutableListOf<String>()
 
     InternetRequests.execute(
       managerOpening(connection, url),
       call(),
       url,
-      beforeSend = {
-        verify(connection).connect()
-        verify(connection, never()).responseCode
+      checkNotStopped = {
+        val connected = try { verify(connection).connect(); true } catch (_: AssertionError) { false }
+        val answered = try { verify(connection).responseCode; true } catch (_: AssertionError) { false }
+        seen.add(if (answered) "answered" else if (connected) "connected" else "not connected")
       },
     )
 
-    order.verify(connection).connect()
-    order.verify(connection).responseCode
+    assertEquals(listOf("not connected", "connected", "answered"), seen)
   }
 
   @Test
-  fun aCancelThatArrivesAfterTheLastCheckDisconnectsAConnectionThatIsAlreadyMade() {
+  fun aCancelThatArrivesBeforeTheConnectionIsMadeStopsTheRequestWithoutConnecting() {
+    val (connection, url) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+
+    try {
+      InternetRequests.execute(
+        managerOpening(connection, url),
+        call(),
+        url,
+        onOpened = {
+          tracker.started("a", it)
+          tracker.cancel("a")
+        },
+        checkNotStopped = { tracker.checkNotStopped("a") },
+      )
+      throw AssertionError("a cancelled request must not connect")
+    } catch (expected: RequestCancelledException) {
+      verify(connection, never()).connect()
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aCancelThatArrivesWhileTheBodyIsReadIsReportedAsCancelledAndNotAsAnAnswer() {
+    val (connection, url) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    val checks = java.util.concurrent.atomic.AtomicInteger()
+
+    try {
+      InternetRequests.execute(
+        managerOpening(connection, url),
+        call(),
+        url,
+        onOpened = { tracker.started("a", it) },
+        checkNotStopped = {
+          if (checks.incrementAndGet() == 3) tracker.cancel("a")
+          tracker.checkNotStopped("a")
+        },
+      )
+      throw AssertionError("a request cancelled before it answered must not answer")
+    } catch (expected: RequestCancelledException) {
+      assertEquals(3, checks.get())
+    } finally {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aCancelThatArrivesAfterTheConnectionIsMadeDisconnectsItAndEndsTheRequestAtTheNextCheck() {
     val (connection, url) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
     tracker.queued("a")
     val order = org.mockito.Mockito.inOrder(connection)
+    val checks = java.util.concurrent.atomic.AtomicInteger()
 
-    InternetRequests.execute(
-      managerOpening(connection, url),
-      call(),
-      url,
-      onOpened = { tracker.started("a", it) },
-      beforeSend = {
-        tracker.beforeSend("a")
-        tracker.cancel("a")
-      },
-    )
-
-    order.verify(connection).connect()
-    order.verify(connection).disconnect()
-    deadlines.shutdownNow()
+    try {
+      InternetRequests.execute(
+        managerOpening(connection, url),
+        call(),
+        url,
+        onOpened = { tracker.started("a", it) },
+        checkNotStopped = {
+          tracker.checkNotStopped("a")
+          if (checks.incrementAndGet() == 2) tracker.cancel("a")
+        },
+      )
+      throw AssertionError("a request cancelled after it connected must end")
+    } catch (expected: RequestCancelledException) {
+      order.verify(connection).connect()
+      order.verify(connection, timeout(2000).atLeastOnce()).disconnect()
+    } finally {
+      deadlines.shutdownNow()
+    }
   }
 
   @Test
@@ -678,7 +762,7 @@ class InternetRequestsTest {
     Thread {
         tracker.queued("other")
         tracker.started("other", other)
-        tracker.beforeSend("other")
+        tracker.checkNotStopped("other")
         tracker.finished("other", null)
         done.countDown()
       }
@@ -750,7 +834,7 @@ class InternetRequestsTest {
 
     verify(connection, timeout(2000)).disconnect()
     try {
-      tracker.beforeSend("a")
+      tracker.checkNotStopped("a")
       throw AssertionError("an expired request must not send")
     } catch (expected: RequestTimedOutException) {
       deadlines.shutdownNow()
@@ -801,5 +885,48 @@ class InternetRequestsTest {
 
     assertEquals(URL("https://other.example/b"), InternetRequests.redirectTarget(URL("https://hvsc.example/a"), "https://other.example/b"))
     assertEquals(URL("https://hvsc.example/c/d"), InternetRequests.redirectTarget(URL("https://hvsc.example/c/a"), "d"))
+  }
+
+  @Test
+  fun aRequestThatExpiresWhileWaitingIsReportedToItsOwnerButARunningOneIsNot() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val expired = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 50, onExpiredWhileWaiting = { expired.add(it) })
+    tracker.queued("waiting")
+    tracker.queued("running")
+    tracker.started("running", connection)
+
+    verify(connection, timeout(2000)).disconnect()
+    Thread.sleep(200)
+
+    assertEquals(listOf("waiting"), expired.toList())
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aSlowDisconnectOfOneExpiredRequestDoesNotDelayTheDeadlineOfAnother() {
+    val (slow, _) = mockedConnection()
+    val (other, _) = mockedConnection()
+    val inDisconnect = java.util.concurrent.CountDownLatch(1)
+    val release = java.util.concurrent.CountDownLatch(1)
+    org.mockito.Mockito.doAnswer {
+        inDisconnect.countDown()
+        release.await(5, TimeUnit.SECONDS)
+        null
+      }
+      .`when`(slow)
+      .disconnect()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
+    tracker.queued("slow")
+    tracker.started("slow", slow)
+    assertTrue(inDisconnect.await(5, TimeUnit.SECONDS))
+    tracker.queued("other")
+    tracker.started("other", other)
+
+    verify(other, timeout(2000)).disconnect()
+    release.countDown()
+    deadlines.shutdownNow()
   }
 }

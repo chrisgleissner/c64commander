@@ -49,4 +49,30 @@ class LogRedactionTest {
     assertEquals("java.io.FileNotFoundException: http://x.example/...", clean.message)
     assertTrue(clean.stackTrace.contentEquals(original.stackTrace))
   }
+
+  @Test
+  fun theCausesOfAnErrorAreKeptWithTheirStackTracesAndWithoutUrlDetails() {
+    val root = java.io.IOException("reset by peer for https://host.example/secret/path?key=1")
+    val outer = IllegalStateException("could not fetch https://host.example/other/secret", root)
+
+    val clean = LogRedaction.error(outer)
+
+    val cause = clean.cause
+    assertTrue(cause != null)
+    assertTrue(cause!!.message!!.startsWith("java.io.IOException: reset by peer for https://host.example/..."))
+    assertTrue(!cause.message!!.contains("secret"))
+    assertTrue(!clean.message!!.contains("secret"))
+    assertEquals(root.stackTrace.toList(), cause.stackTrace.toList())
+  }
+
+  @Test
+  fun aCauseThatPointsBackAtItsErrorDoesNotLoopTheCopy() {
+    val error = Exception("loop")
+    val other = Exception("other", error)
+    error.initCause(other)
+
+    val clean = LogRedaction.error(error)
+
+    assertTrue(generateSequence<Throwable>(clean) { it.cause }.take(100).count() <= 10)
+  }
 }
