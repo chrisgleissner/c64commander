@@ -52,10 +52,8 @@ const constructorName = (expression: ts.Expression): string | null => {
 };
 
 /**
- * Every place a file reaches for a way to leave the phone other than the helpers in
- * `@/lib/network/internetRequest`: a reference to `fetch`, `XMLHttpRequest` or `CapacitorHttp` in any form
- * (call, alias, argument, array element, `window.fetch`, `globalThis["fetch"]`), and the constructors and
- * elements that load a URL by themselves.
+ * Every reference to `fetch`, `XMLHttpRequest` or `CapacitorHttp` in any form (call, alias, argument,
+ * `window.fetch`, `globalThis["fetch"]`) and every constructor or element that loads a URL by itself.
  */
 export const findInternetCallSites = (fileName: string, text: string): Finding[] => {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
