@@ -9,12 +9,26 @@ import { addLog, buildErrorLogDetails } from "@/lib/logging";
 
 const DECLINED_STORAGE_KEY = "c64u_machine_switch_declined_by_device";
 
-type DeclinedByDevice = Record<string, string[]>;
+/** An answer about `machineKey`, given from a saved device that was `fromMachineKey` at the time. */
+type Answer = { from: string; machine: string };
+type DeclinedByDevice = Record<string, Answer[]>;
+
+const isAnswer = (value: unknown): value is Answer =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as Answer).from === "string" &&
+  typeof (value as Answer).machine === "string";
 
 const readDeclined = (): DeclinedByDevice => {
   try {
     const raw = localStorage.getItem(DECLINED_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as DeclinedByDevice) : {};
+    const stored = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    return Object.fromEntries(
+      Object.entries(stored).map(([deviceId, answers]) => [
+        deviceId,
+        Array.isArray(answers) ? answers.filter(isAnswer) : [],
+      ]),
+    );
   } catch (error) {
     addLog("warn", "Could not read the C64s whose switch was declined", buildErrorLogDetails(error as Error));
     return {};
@@ -29,26 +43,39 @@ const writeDeclined = (declined: DeclinedByDevice) => {
   }
 };
 
-const dismissedThisSession = new Map<string, Set<string>>();
+const dismissedThisSession = new Map<string, Answer[]>();
 
-export const isMachineSwitchDeclined = (fromDeviceId: string, machineKey: string) =>
-  (readDeclined()[fromDeviceId] ?? []).includes(machineKey);
+const hasAnswer = (answers: readonly Answer[] | undefined, from: string, machine: string) =>
+  (answers ?? []).some((answer) => answer.from === from && answer.machine === machine);
 
-export const rememberMachineSwitchDeclined = (fromDeviceId: string, machineKey: string) => {
+const withAnswer = (answers: readonly Answer[] | undefined, from: string, machine: string): Answer[] =>
+  hasAnswer(answers, from, machine) ? [...(answers ?? [])] : [...(answers ?? []), { from, machine }];
+
+/**
+ * An answer applies only while the saved device is still the machine it was when the answer was given
+ * (`fromMachineKey`). A device edited to another machine, or one whose machine is not known yet, is asked again.
+ */
+export const isMachineSwitchDeclined = (fromDeviceId: string, fromMachineKey: string, machineKey: string) =>
+  hasAnswer(readDeclined()[fromDeviceId], fromMachineKey, machineKey);
+
+export const rememberMachineSwitchDeclined = (fromDeviceId: string, fromMachineKey: string, machineKey: string) => {
   const declined = readDeclined();
-  declined[fromDeviceId] = [...new Set([...(declined[fromDeviceId] ?? []), machineKey])];
+  declined[fromDeviceId] = withAnswer(declined[fromDeviceId], fromMachineKey, machineKey);
   writeDeclined(declined);
 };
 
 /** A question closed without an answer is not asked again until the app restarts. */
-export const dismissMachineSwitchForSession = (fromDeviceId: string, machineKey: string) => {
-  dismissedThisSession.set(fromDeviceId, (dismissedThisSession.get(fromDeviceId) ?? new Set()).add(machineKey));
+export const dismissMachineSwitchForSession = (fromDeviceId: string, fromMachineKey: string, machineKey: string) => {
+  dismissedThisSession.set(
+    fromDeviceId,
+    withAnswer(dismissedThisSession.get(fromDeviceId), fromMachineKey, machineKey),
+  );
 };
 
-export const isMachineSwitchDismissed = (fromDeviceId: string, machineKey: string) =>
-  dismissedThisSession.get(fromDeviceId)?.has(machineKey) ?? false;
+export const isMachineSwitchDismissed = (fromDeviceId: string, fromMachineKey: string, machineKey: string) =>
+  hasAnswer(dismissedThisSession.get(fromDeviceId), fromMachineKey, machineKey);
 
-/** The saved device was deleted or now points at another machine: its answers belonged to the machine it had. */
+/** The saved device was deleted: nothing it answered applies any more. */
 export const forgetMachineSwitchDeclined = (fromDeviceId: string) => {
   dismissedThisSession.delete(fromDeviceId);
   const declined = readDeclined();
@@ -60,12 +87,17 @@ export const forgetMachineSwitchDeclined = (fromDeviceId: string) => {
 /** The machine's saved entry was deleted: a machine that later has the same identity key is asked about again. */
 export const forgetMachineSwitchDeclinedAbout = (machineKey: string | null) => {
   if (!machineKey) return;
-  dismissedThisSession.forEach((keys) => keys.delete(machineKey));
+  dismissedThisSession.forEach((answers, deviceId) =>
+    dismissedThisSession.set(
+      deviceId,
+      answers.filter((answer) => answer.machine !== machineKey),
+    ),
+  );
   const declined = readDeclined();
   let changed = false;
-  for (const [fromDeviceId, keys] of Object.entries(declined)) {
-    const kept = keys.filter((key) => key !== machineKey);
-    if (kept.length === keys.length) continue;
+  for (const [fromDeviceId, answers] of Object.entries(declined)) {
+    const kept = answers.filter((answer) => answer.machine !== machineKey);
+    if (kept.length === answers.length) continue;
     changed = true;
     if (kept.length > 0) declined[fromDeviceId] = kept;
     else delete declined[fromDeviceId];

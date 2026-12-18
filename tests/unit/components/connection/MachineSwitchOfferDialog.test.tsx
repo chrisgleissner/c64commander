@@ -185,7 +185,7 @@ describe("MachineSwitchOfferDialog", () => {
     await waitFor(() => expect(getMachineSwitchOffer()).toBeNull());
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem("c64u_machine_switch_declined_by_device") ?? "{}")).toEqual({
-      desk: ["attic1"],
+      desk: [{ from: "", machine: "attic1" }],
     });
   });
 

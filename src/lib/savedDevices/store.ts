@@ -801,7 +801,6 @@ export const addSavedDevice = (
 
 const forgetVerifiedIdentityAfterHostEdit = (updated: SavedDevicesSnapshot, deviceId: string | null) => {
   if (deviceId === null) return updated;
-  forgetMachineSwitchDeclined(deviceId);
   return updateRuntime((current) => ({
     ...current,
     verifiedByDeviceId: { ...current.verifiedByDeviceId, [deviceId]: null },
@@ -951,10 +950,18 @@ export const selectSavedDevice = (deviceId: string) => {
   return nextSnapshot;
 };
 
+const forgetDeclinesAboutRemovedMachine = (snapshot: SavedDevicesSnapshot, deviceId: string) => {
+  const machineKey = machineOfferKey(savedEntryMachineIdentity(snapshot, deviceId));
+  const stillSaved = snapshot.devices.some(
+    (device) =>
+      device.id !== deviceId && machineOfferKey(savedEntryMachineIdentity(snapshot, device.id)) === machineKey,
+  );
+  if (machineKey && !stillSaved) forgetMachineSwitchDeclinedAbout(machineKey);
+};
+
 export const removeSavedDevice = (deviceId: string) => {
   forgetMachineSwitchDeclined(deviceId);
-  const removedIdentity = savedEntryMachineIdentity(getSavedDevicesSnapshot(), deviceId);
-  forgetMachineSwitchDeclinedAbout(machineOfferKey(removedIdentity) || null);
+  forgetDeclinesAboutRemovedMachine(getSavedDevicesSnapshot(), deviceId);
   return updateSnapshot((envelope) => {
     const remaining = envelope.devices.filter((device) => device.id !== deviceId);
     const nextSummaries = { ...envelope.summaries };

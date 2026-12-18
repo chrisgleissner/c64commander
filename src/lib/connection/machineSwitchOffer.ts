@@ -75,10 +75,13 @@ export const clearMachineSwitchOffer = () => {
   if (offer) publish(null);
 };
 
+const currentMachineKeyOf = (deviceId: string) =>
+  machineOfferKey(savedEntryMachineIdentity(getSavedDevicesSnapshot(), deviceId));
+
 /** The user said no: this machine is not offered again for that saved device, also after a restart. */
 export const declineMachineSwitchOffer = () => {
   if (!offer) return;
-  rememberMachineSwitchDeclined(offer.fromDeviceId, offer.machineKey);
+  rememberMachineSwitchDeclined(offer.fromDeviceId, currentMachineKeyOf(offer.fromDeviceId), offer.machineKey);
   addLog("info", "Switching to another C64 was declined", { deviceId: offer.deviceId });
   publish(null);
 };
@@ -86,7 +89,7 @@ export const declineMachineSwitchOffer = () => {
 /** The user closed the question without answering: it is not asked again until the app restarts. */
 export const dismissMachineSwitchOffer = () => {
   if (!offer) return;
-  dismissMachineSwitchForSession(offer.fromDeviceId, offer.machineKey);
+  dismissMachineSwitchForSession(offer.fromDeviceId, currentMachineKeyOf(offer.fromDeviceId), offer.machineKey);
   addLog("info", "The question about switching to another C64 was closed without an answer", {
     deviceId: offer.deviceId,
   });
@@ -99,15 +102,19 @@ export const dismissMachineSwitchOffer = () => {
  */
 export const offerMachineSwitch = (next: MachineSwitchOffer): boolean => {
   if (offer?.deviceId === next.deviceId) return true;
-  if (isMachineSwitchDismissed(next.fromDeviceId, next.machineKey)) return false;
+  if (isMachineSwitchDismissed(next.fromDeviceId, currentMachineKeyOf(next.fromDeviceId), next.machineKey))
+    return false;
   addLog("info", "Another C64 answered; asking before switching to it", { deviceId: next.deviceId });
   publish(next);
   return true;
 };
 
-const isTurnedDown = (fromDeviceId: string, identity: MachineIdentity) => {
+const isTurnedDown = (fromDeviceId: string, fromMachineKey: string, identity: MachineIdentity) => {
   const machineKey = machineOfferKey(identity);
-  return isMachineSwitchDismissed(fromDeviceId, machineKey) || isMachineSwitchDeclined(fromDeviceId, machineKey);
+  return (
+    isMachineSwitchDismissed(fromDeviceId, fromMachineKey, machineKey) ||
+    isMachineSwitchDeclined(fromDeviceId, fromMachineKey, machineKey)
+  );
 };
 
 /** The candidate is the saved device: the same machine, or its address and port when no identity says otherwise. */
@@ -189,7 +196,9 @@ export const pickFallbackDevice = <T extends AnsweredDevice>(
   }));
   const taken = comparisons.find(({ kind }) => kind === "same") ?? comparisons.find(({ kind }) => kind === "unknown");
   if (taken) return taken.entry;
-  const candidate = comparisons.find(({ entry }) => selectedId && !isTurnedDown(selectedId, entry.identity));
+  const candidate = comparisons.find(
+    ({ entry }) => selectedId && !isTurnedDown(selectedId, machineOfferKey(selectedIdentity), entry.identity),
+  );
   if (!candidate || !selectedId) {
     clearMachineSwitchOffer();
     return null;
