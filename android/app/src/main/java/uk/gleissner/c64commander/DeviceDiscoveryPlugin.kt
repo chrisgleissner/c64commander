@@ -66,6 +66,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     val source: String,
     /** The network an ident answer came from; its address is asked through that network and no other. */
     val network: Network? = null,
+    /** A name the app made up, not one a person saved or typed: it is asked only where it resolves inside a private network. */
+    val privateOnly: Boolean = false,
   )
 
   internal data class ProbeResult(
@@ -99,8 +101,8 @@ class DeviceDiscoveryPlugin : Plugin() {
   @PluginMethod
   fun discover(call: PluginCall) {
     val requestedAt = System.nanoTime()
-    val knownHosts = parseKnownHosts(call)
-    // A sweep of the network's addresses happens only when the caller asks for it.
+    val knownHosts = parseHostList(call, "knownHosts")
+    val builtInHosts = parseHostList(call, "builtInHosts")
     val includeLanScan = call.getBoolean("includeLanScan") ?: false
     val timeoutMs = (call.getInt("timeoutMs") ?: 8_000).coerceIn(1_000, 30_000)
     // A single probe must never be allowed to outlive the whole scan budget, otherwise
@@ -142,7 +144,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         try {
           val remainingMs = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)
           val run =
-            runDiscovery(knownHosts, includeLanScan, remainingMs.toInt(), connectTimeoutMs, maxConcurrency, handle) { found ->
+            runDiscovery(knownHosts, includeLanScan, remainingMs.toInt(), connectTimeoutMs, maxConcurrency, handle, builtInHosts) { found ->
               if (scanId != null) candidateEventPublisher(scanId, found)
             }
           val payload = JSObject()
@@ -197,10 +199,11 @@ class DeviceDiscoveryPlugin : Plugin() {
     connectTimeoutMs: Int,
     maxConcurrency: Int,
     scan: ScanHandle?,
+    builtInHosts: List<String> = emptyList(),
     onCandidate: (DiscoveryCandidate) -> Unit,
   ): ProbeRun {
     val collector = CandidateCollector(onCandidate)
-    val targets = buildTargets(knownHosts, includeLanScan)
+    val targets = buildTargets(knownHosts, includeLanScan, builtInHosts)
     val budgetMs = if (includeLanScan) maxOf(timeoutMs, sweepBudgetMs(targets.size, connectTimeoutMs)) else timeoutMs
     val plannedKeys = targets.map { targetKey(it) }.toSet()
     val identPorts = listOf(DEFAULT_HTTP_PORT) + savedCustomPorts(knownHosts)
@@ -223,7 +226,7 @@ class DeviceDiscoveryPlugin : Plugin() {
           try {
             ident.find(minOf(IdentBroadcast.IDENT_WINDOW_MS, budgetMs), { scan?.isCancelled == true }) { hint ->
               val ports = identPorts.filter { port -> hint.network != null || "${hint.address}:$port" !in plannedKeys }
-              if (ports.isEmpty()) return@find
+              if (ports.isEmpty() || hintPool.isShutdown) return@find
               hintProbes.add(
                 hintPool.submit {
                   confirmIdentHint(hint, ports, connectTimeoutMs, scan)?.let { collector.add(it) }
@@ -508,8 +511,8 @@ class DeviceDiscoveryPlugin : Plugin() {
       true
     }
 
-  internal fun parseKnownHosts(call: PluginCall): List<String> {
-    val array = call.getArray("knownHosts") ?: return emptyList()
+  internal fun parseHostList(call: PluginCall, name: String): List<String> {
+    val array = call.getArray(name) ?: return emptyList()
     val hosts = mutableListOf<String>()
     for (index in 0 until array.length()) {
       try {
@@ -551,7 +554,7 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   private fun parsePort(value: String): Int? = value.toIntOrNull()?.takeIf { it in 1..65535 }
 
-  internal fun buildTargets(knownHosts: List<String>, includeLanScan: Boolean): List<DiscoveryTarget> {
+  internal fun buildTargets(knownHosts: List<String>, includeLanScan: Boolean, builtInHosts: List<String> = emptyList()): List<DiscoveryTarget> {
     val targets = linkedMapOf<String, DiscoveryTarget>()
     val savedCustomPorts = linkedSetOf<Int>()
     knownHosts.forEach { spec ->
@@ -561,6 +564,7 @@ class DeviceDiscoveryPlugin : Plugin() {
       val target = DiscoveryTarget(host = host, port = port, source = "hostname")
       targets[targetKey(target)] = target
     }
+    builtInHosts.map { DiscoveryTarget(host = it, source = "hostname", privateOnly = true) }.forEach { targets.putIfAbsent(targetKey(it), it) }
     if (includeLanScan) {
       // Port 80 covers every stock device and is submitted first: runProbes drains the
       // pool in submission order under one deadline, so widening the sweep to a saved
@@ -781,6 +785,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     var connected = false
     val hardDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeBudgetMs(connectTimeoutMs))
     return try {
+      if (target.privateOnly && !resolvesInsideAPrivateNetwork(target.host)) return null
       val url = URL("http://${target.host}:${target.port}/v1/info")
       val connection = target.network?.let { networkConnectionFactory(it, url) } ?: httpConnectionFactory(url)
       openedConnection = connection
@@ -907,8 +912,16 @@ class DeviceDiscoveryPlugin : Plugin() {
     return (0 until errors.length()).any { errors.optString(it) == ULTIMATE_FORBIDDEN_MESSAGE }
   }
 
+  internal var hostResolver: (String) -> InetAddress? = { host -> runCatching { InetAddress.getByName(host) }.getOrNull() }
+
+  /** A name nobody typed is asked only when it points into a private or link-local network, never to a public host. */
+  internal fun resolvesInsideAPrivateNetwork(host: String): Boolean {
+    val address = hostResolver(host) ?: return false
+    return address.isSiteLocalAddress || address.isLinkLocalAddress
+  }
+
   internal fun resolveHostAddress(host: String): String =
-    runCatching { InetAddress.getByName(host).hostAddress }.getOrNull()?.takeIf { it.isNotBlank() } ?: host
+    hostResolver(host)?.hostAddress?.takeIf { it.isNotBlank() } ?: host
 
   internal fun isUltimateProduct(product: String?): Boolean {
     val normalized = product?.trim()?.lowercase() ?: return false

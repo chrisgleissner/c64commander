@@ -237,7 +237,6 @@ const buildKnownHosts = () => {
       hosts.add(buildDeviceHostWithHttpPort(stripPortFromDeviceHost(device.lastKnownHostname), httpPort));
     }
   }
-  for (const host of PRODUCT_HOST_CANDIDATES) hosts.add(host);
   return Array.from(hosts);
 };
 
@@ -307,6 +306,7 @@ const scanAndResolveCandidates = async (
   try {
     result = await DeviceDiscovery.discover({
       knownHosts: buildKnownHosts(),
+      builtInHosts: PRODUCT_HOST_CANDIDATES,
       includeLanScan: options.includeLanScan ?? false,
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
@@ -594,6 +594,9 @@ export async function startDeviceDiscovery(
  */
 export const searchNetworkAddresses = (trigger: DeviceDiscoveryTrigger): Promise<DeviceDiscoveryResult> =>
   startDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: SWEEP_TIMEOUT_MS });
+
+/** Only the Android app can ask the network's addresses; iOS and the browser have no native search. */
+export const networkSearchAvailable = () => getPlatform() === "android";
 
 const PASSWORD_IDENTITY_TIMEOUT_MS = 3000;
 

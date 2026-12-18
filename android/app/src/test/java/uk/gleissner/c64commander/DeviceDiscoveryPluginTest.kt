@@ -805,7 +805,7 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun parseKnownHostsTrimsAndDropsBlanks() {
+  fun parseHostListTrimsAndDropsBlanks() {
     val call = mock(PluginCall::class.java)
     val array = JSArray().apply {
       put(" u64 ")
@@ -814,14 +814,14 @@ class DeviceDiscoveryPluginTest {
       put("192.0.2.9")
     }
     `when`(call.getArray("knownHosts")).thenReturn(array)
-    assertEquals(listOf("u64", "192.0.2.9"), plugin.parseKnownHosts(call))
+    assertEquals(listOf("u64", "192.0.2.9"), plugin.parseHostList(call, "knownHosts"))
   }
 
   @Test
-  fun parseKnownHostsReturnsEmptyWhenArrayMissing() {
+  fun parseHostListReturnsEmptyWhenArrayMissing() {
     val call = mock(PluginCall::class.java)
     `when`(call.getArray("knownHosts")).thenReturn(null)
-    assertTrue(plugin.parseKnownHosts(call).isEmpty())
+    assertTrue(plugin.parseHostList(call, "knownHosts").isEmpty())
   }
 
   // ---- candidatesToJson ----------------------------------------------------

@@ -35,6 +35,8 @@ export type NativeDeviceDiscoveryOptions = {
    * also sweeps the LAN on every distinct non-default port seen here (HARD27-020).
    */
   knownHosts?: string[];
+  /** Names the app made up, such as `c64u`: asked only where they resolve to a private or link-local address. */
+  builtInHosts?: string[];
   includeLanScan?: boolean;
   timeoutMs?: number;
   connectTimeoutMs?: number;

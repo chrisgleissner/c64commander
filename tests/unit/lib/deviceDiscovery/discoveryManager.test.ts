@@ -866,8 +866,10 @@ describe("device discovery manager", () => {
     const knownHosts = discover.mock.calls[0][0].knownHosts as string[];
     expect(knownHosts).toContain("192.0.2.50:8080");
     expect(knownHosts).toContain("c64u-fwd:8080");
-    // The stock product hostnames stay on the default port and carry no suffix.
-    expect(knownHosts).toContain("c64u");
+    // The stock product hostnames are not saved names: they travel apart, so the native side asks them only
+    // where they resolve inside a private network.
+    expect(knownHosts).not.toContain("u64");
+    expect(discover.mock.calls[0][0].builtInHosts).toEqual(expect.arrayContaining(["c64u", "u64", "Ultimate"]));
     expect(knownHosts).not.toContain("192.0.2.50");
   });
 
