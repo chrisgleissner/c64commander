@@ -1435,6 +1435,44 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
+  fun `names no network beneath a VPN when the phone's validated networks differ in kind`() {
+    fun flags(wifi: Boolean = false, ethernet: Boolean = false, cellular: Boolean = false) =
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = false, wifi = wifi, ethernet = ethernet, cellular = cellular)
+
+    assertEquals(
+      flags(wifi = true),
+      DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(wifi = true), flags(wifi = true))),
+    )
+    assertEquals(flags(cellular = true), DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(cellular = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(wifi = true), flags(cellular = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(ethernet = true), flags(wifi = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags())))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(emptyList()))
+  }
+
+  @Test
+  fun `a capability change of a network schedules one network status check after the settle time`() {
+    var reads = 0
+    plugin.onlineReader = { true }
+    plugin.transportReader = {
+      reads += 1
+      if (reads == 1) "cellular" else "wifi"
+    }
+    plugin.publishNetworkStatusIfChanged()
+    val published = mutableListOf<Pair<Boolean, String>>()
+    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+    val callback = plugin.networkChangeCallback()
+    val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+
+    callback.onCapabilitiesChanged(mock(android.net.Network::class.java), mock(android.net.NetworkCapabilities::class.java))
+    callback.onCapabilitiesChanged(mock(android.net.Network::class.java), mock(android.net.NetworkCapabilities::class.java))
+    assertTrue(published.isEmpty())
+    looper.idleFor(DeviceDiscoveryPlugin.NETWORK_STATUS_SETTLE_MS, TimeUnit.MILLISECONDS)
+
+    assertEquals(listOf(true to "wifi"), published)
+  }
+
+  @Test
   fun `a transport change alone publishes network status`() {
     var transport = "wifi"
     val published = mutableListOf<Pair<Boolean, String>>()
