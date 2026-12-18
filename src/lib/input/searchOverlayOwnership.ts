@@ -21,13 +21,39 @@ const openSearchOverlay = (): HTMLElement | null => {
   return document.querySelector<HTMLElement>(SEARCH_OVERLAY_SELECTOR);
 };
 
+const MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"]';
+
+/** The z-index of the nearest element at or above `element` that sets one; 0 when none does. */
+const stackingLevelOf = (element: Element): number => {
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const level = Number.parseInt(getComputedStyle(current).zIndex, 10);
+    if (Number.isFinite(level)) return level;
+  }
+  return 0;
+};
+
+/** A dialog that opened above the search, such as a question raised by an automatic connection. */
+const isInModalAbove = (target: EventTarget | null, overlay: HTMLElement): boolean => {
+  const modal = target instanceof Element ? target.closest(MODAL_SELECTOR) : null;
+  if (!modal || overlay.contains(modal)) return false;
+  const modalLevel = stackingLevelOf(modal);
+  const overlayLevel = stackingLevelOf(overlay);
+  return modalLevel > overlayLevel || (modalLevel === overlayLevel && isFollowing(overlay, modal));
+};
+
+const isFollowing = (reference: Node, node: Node): boolean =>
+  Boolean(reference.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+
 /**
- * True while the search overlay is on screen and `target` lies outside it, that is, on the page beneath.
- * The overlay is modal and handles its own keys, so nothing on the page may take focus or be steered.
+ * True while the search overlay is on screen and `target` lies on the page beneath it. The overlay is modal and
+ * handles its own keys, so nothing on the page may take focus or be steered. A dialog that opened above the
+ * overlay keeps its own keys.
  */
 export const isOutsideSearchOverlay = (target: EventTarget | null): boolean => {
   const overlay = openSearchOverlay();
-  return overlay !== null && !(target instanceof Node && overlay.contains(target));
+  if (overlay === null) return false;
+  if (target instanceof Node && overlay.contains(target)) return false;
+  return !isInModalAbove(target, overlay);
 };
 
 /** Puts DOM focus back in the overlay's field and returns it; null when there is no overlay or no field. */

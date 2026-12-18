@@ -53,6 +53,51 @@ describe("search overlay ownership", () => {
     expect(isOutsideSearchOverlay(null)).toBe(true);
   });
 
+  const mountDialog = (zIndex: string, role = "alertdialog") => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", role);
+    dialog.style.zIndex = zIndex;
+    dialog.style.position = "fixed";
+    const button = document.createElement("button");
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+    return button;
+  };
+
+  it("does not treat a dialog that opened above the overlay as the page beneath it", () => {
+    const { overlay } = mountOverlay();
+    overlay.style.zIndex = "70";
+    overlay.style.position = "fixed";
+    const confirm = mountDialog("210");
+    confirm.focus();
+
+    expect(isOutsideSearchOverlay(confirm)).toBe(false);
+    const event = keyDownOn(confirm, "ArrowDown");
+    expect(claimKeyForSearchOverlay(event, false)).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(confirm);
+  });
+
+  it("lets a dialog that sets no stacking level but comes later in the document keep its keys", () => {
+    mountOverlay();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "alertdialog");
+    const button = document.createElement("button");
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+
+    expect(isOutsideSearchOverlay(button)).toBe(false);
+  });
+
+  it("still treats a dialog that lies below the overlay as the page beneath it", () => {
+    const { overlay } = mountOverlay();
+    overlay.style.zIndex = "70";
+    overlay.style.position = "fixed";
+    const beneath = mountDialog("50", "dialog");
+
+    expect(isOutsideSearchOverlay(beneath)).toBe(true);
+  });
+
   it("returns focus to the overlay's field", () => {
     const page = mountPageButton();
     const { field } = mountOverlay();
