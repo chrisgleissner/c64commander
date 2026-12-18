@@ -524,7 +524,7 @@ const loadEnvelope = () => {
   return normalized;
 };
 
-const updateSnapshot = (
+export const updateSnapshot = (
   update: (
     envelope: PersistedSavedDevicesEnvelope,
     currentSnapshot: SavedDevicesSnapshot,

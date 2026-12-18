@@ -167,6 +167,41 @@ describe("connecting to the only C64 that was found", () => {
     });
   });
 
+  describe("taking back an entry that the connection verified", () => {
+    it("keeps the entry's firmware, verification summary and identity, and does not recreate the entry", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.50" });
+      store.selectSavedDevice("mine");
+      store.completeSavedDeviceVerification(
+        "mine",
+        { product: "C64 Ultimate", hostname: "c64u-mine", unique_id: "MINE01", firmware_version: "1.1.0" },
+        "192.0.2.50",
+      );
+      const before = auto.captureSavedDevices();
+      auto.beginAutoConnect(candidate());
+      store.updateSavedDevice("mine", { host: "192.0.2.10" });
+      store.completeSavedDeviceVerification(
+        "mine",
+        { product: "C64 Ultimate", hostname: "c64u-aaaaaa", unique_id: "AAAAAA", firmware_version: "1.2.0" },
+        "192.0.2.10",
+      );
+
+      auto.takeBackAutoConnected();
+
+      const after = store.getSavedDevicesSnapshot();
+      expect(after.devices.find((device) => device.id === "mine")).toEqual(
+        before.devices.find((device) => device.id === "mine"),
+      );
+      expect(after.devices.find((device) => device.id === "mine")).toMatchObject({
+        host: "192.0.2.50",
+        lastKnownFirmware: "1.1.0",
+        lastKnownUniqueId: "MINE01",
+      });
+      expect(after.summaries.mine).toEqual(before.summaries.mine);
+      expect(after.summaries.mine).toMatchObject({ lastVerifiedFirmware: "1.1.0", lastVerifiedUniqueId: "MINE01" });
+    });
+  });
+
   describe("the confirmation", () => {
     it("moves from connecting to confirming to idle, and keeping the C64 declines nothing", async () => {
       const { auto } = await load();

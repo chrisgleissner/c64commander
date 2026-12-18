@@ -61,17 +61,19 @@ export function AutoConnectSingle() {
     );
   };
 
-  const shown = auto.phase === "confirming" ? auto.candidate : null;
+  const confirming = auto.phase === "confirming";
+  const connectingBehindWelcome = auto.phase === "connecting" && welcomeActive;
+  const shown = auto.phase === "idle" || connectingBehindWelcome ? null : auto.candidate;
   return (
     <AlertDialog
       open={shown !== null}
       onOpenChange={(next) => {
-        if (!next) keepAutoConnected();
+        if (!next && confirming) keepAutoConnected();
       }}
     >
       <AlertDialogContent data-testid="auto-connect-dialog">
         <AlertDialogHeader hideClose className="sticky top-0 z-10">
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+          <AlertDialogTitle>{confirming ? copy.title : copy.connecting}</AlertDialogTitle>
           <AlertDialogDescription className="not-sr-only">
             {shown ? (
               <>
@@ -83,23 +85,25 @@ export function AutoConnectSingle() {
             ) : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="sticky bottom-0 border-t border-border bg-background">
-          <AlertDialogAction
-            onClick={keepAutoConnected}
-            id="auto-connect-use-it"
-            data-testid="auto-connect-use-it"
-            data-open-focus
-          >
-            {copy.useIt}
-          </AlertDialogAction>
-          <AlertDialogCancel
-            onClick={notThisOne}
-            id="auto-connect-not-this-one"
-            data-testid="auto-connect-not-this-one"
-          >
-            {copy.notThisOne}
-          </AlertDialogCancel>
-        </AlertDialogFooter>
+        {confirming ? (
+          <AlertDialogFooter className="sticky bottom-0 border-t border-border bg-background">
+            <AlertDialogAction
+              onClick={keepAutoConnected}
+              id="auto-connect-use-it"
+              data-testid="auto-connect-use-it"
+              data-open-focus
+            >
+              {copy.useIt}
+            </AlertDialogAction>
+            <AlertDialogCancel
+              onClick={notThisOne}
+              id="auto-connect-not-this-one"
+              data-testid="auto-connect-not-this-one"
+            >
+              {copy.notThisOne}
+            </AlertDialogCancel>
+          </AlertDialogFooter>
+        ) : null}
       </AlertDialogContent>
     </AlertDialog>
   );

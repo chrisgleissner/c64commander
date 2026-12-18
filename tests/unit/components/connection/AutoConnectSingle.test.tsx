@@ -124,6 +124,37 @@ describe("AutoConnectSingle", () => {
     expect(soleCandidateToAutoConnect([found])).toBeNull();
   });
 
+  it("says it is connecting, without buttons, while the connection is being made", () => {
+    beginAutoConnect(found);
+
+    render(<AutoConnectSingle />);
+
+    expect(screen.getByTestId("auto-connect-dialog")).toHaveTextContent("Connecting to your C64");
+    expect(screen.queryByTestId("auto-connect-use-it")).toBeNull();
+    expect(screen.queryByTestId("auto-connect-not-this-one")).toBeNull();
+  });
+
+  it("stays out of the way of the welcome while it makes the connection", () => {
+    mocks.welcomeActive = true;
+    beginAutoConnect(found);
+
+    render(<AutoConnectSingle />);
+
+    expect(screen.queryByTestId("auto-connect-dialog")).toBeNull();
+  });
+
+  it("does not end the connection when Escape is pressed while it is being made", async () => {
+    beginAutoConnect(found);
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId("auto-connect-dialog"), { key: "Escape" });
+    });
+
+    expect(getAutoConnect().phase).toBe("connecting");
+    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+  });
+
   it("keeps the C64 when the dialog is dismissed with Escape", async () => {
     beginAutoConnect(found);
     markAutoConnected();

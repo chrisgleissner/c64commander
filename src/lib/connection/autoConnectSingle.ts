@@ -11,13 +11,14 @@ import type { ConnectionState } from "@/lib/connection/connectionManager";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+import { restoreSavedDeviceEntry } from "@/lib/savedDevices/restoreSavedDeviceEntry";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
-  addSavedDevice,
   getSavedDevicesSnapshot,
   removeSavedDevice,
   selectSavedDevice,
   updateSavedDevice,
+  type DeviceSwitchSummary,
   type SavedDevice,
 } from "@/lib/savedDevices/store";
 
@@ -71,29 +72,35 @@ export const isAutoConnectPending = (
   state: ConnectionState,
 ): boolean => WAITING_STATES.has(state) && soleCandidateToAutoConnect(candidates) !== null;
 
-export type SavedDevicesBefore = Readonly<{ selectedDeviceId: string; devices: readonly SavedDevice[] }>;
+export type SavedDevicesBefore = Readonly<{
+  selectedDeviceId: string;
+  devices: readonly SavedDevice[];
+  summaries: Readonly<Record<string, DeviceSwitchSummary>>;
+}>;
 
 export const captureSavedDevices = (): SavedDevicesBefore => {
-  const { selectedDeviceId, devices } = getSavedDevicesSnapshot();
-  return { selectedDeviceId, devices: devices.map((device) => ({ ...device })) };
+  const { selectedDeviceId, devices, summaries } = getSavedDevicesSnapshot();
+  return {
+    selectedDeviceId,
+    devices: devices.map((device) => ({ ...device })),
+    summaries: Object.fromEntries(Object.entries(summaries).map(([id, summary]) => [id, { ...summary }])),
+  };
 };
 
-const sameEntry = (a: SavedDevice, b: SavedDevice) => JSON.stringify(a) === JSON.stringify(b);
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Puts the saved devices back as they were: entries that were added are removed, entries that were changed get
  * their earlier values, and the earlier device is selected again.
  */
 export const restoreSavedDevices = (before: SavedDevicesBefore): void => {
-  const current = getSavedDevicesSnapshot().devices;
+  const { devices: current, summaries } = getSavedDevicesSnapshot();
   before.devices.forEach((earlier) => {
     const now = current.find((device) => device.id === earlier.id);
-    if (!now || sameEntry(now, earlier)) return;
-    removeSavedDevice(earlier.id);
-    const { lastSuccessfulConnectionAt, lastUsedAt, ...draft } = earlier;
-    addSavedDevice(draft);
-    if (lastSuccessfulConnectionAt || lastUsedAt)
-      updateSavedDevice(earlier.id, { lastSuccessfulConnectionAt, lastUsedAt });
+    if (!now) return;
+    const earlierSummary = before.summaries[earlier.id];
+    if (sameValue(now, earlier) && sameValue(summaries[earlier.id], earlierSummary)) return;
+    restoreSavedDeviceEntry(earlier, earlierSummary);
   });
   getSavedDevicesSnapshot()
     .devices.filter((device) => !before.devices.some((earlier) => earlier.id === device.id))

@@ -1832,15 +1832,16 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 
 Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
 Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog
-shows which one it is (`auto-connect-device`). The device picker and the wizard's found list stay quiet while
+shows which one it is (`auto-connect-device`). While the connection is being made the dialog is titled
+"Connecting to your C64", has no buttons and ignores Escape; the wizard shows no dialog until it ends. The device picker and the wizard's found list stay quiet while
 this connection is made; the wizard's connect step makes the connection itself and shows the same dialog.
 Code-verified against source; the R/I marks are omitted, as in §5.1.
 
 - Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
   Escape and closing the dialog in any other way do the same
 - Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
-  earlier device again, takes the connection back to offline and does not connect to that C64 by itself again in
-  this session
+  earlier device again with its firmware and verification summary as they were, takes the connection back to
+  offline and does not connect to that C64 by itself again in this session
 
 ---
 

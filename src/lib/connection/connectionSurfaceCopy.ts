@@ -32,6 +32,7 @@ export const connectionSurfaceCopy = (variantId: string) => {
     },
     addDevice: { addressRequired: "Enter an address." },
     autoConnect: {
+      connecting: "Connecting to your C64",
       title: "Connected to your C64",
       useIt: "Use it",
       notThisOne: "Not this one",
