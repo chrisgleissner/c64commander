@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null as Record<string, string> | null },
-  found: { devices: [] as unknown[], searching: false },
+  found: { devices: [] as unknown[], searching: false, phase: "idle" as string },
   check: {
     phase: "idle",
     message: null as string | null,
@@ -86,6 +86,8 @@ vi.mock("@/hooks/useCheckedHostSave", () => ({
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   acknowledgeDeviceDiscoveryResults: () => mocks.acknowledge(),
   startDeviceDiscovery: (...args: unknown[]) => (mocks.startDiscovery as (...a: unknown[]) => unknown)(...args),
+  searchNetworkAddresses: (trigger: string) =>
+    (mocks.startDiscovery as (...a: unknown[]) => unknown)({ trigger, includeLanScan: true, timeoutMs: 10_000 }),
 }));
 vi.mock("@/components/connection/lazyConnectionHelp", () => ({
   LazyConnectedHelpCard: (props: { testIdPrefix?: string; only?: string[]; enterAddress?: () => void }) => {
@@ -188,6 +190,66 @@ describe("WelcomeFlow", () => {
     expect(screen.getByTestId("welcome-connect-watching")).toHaveTextContent(
       "Checking every few seconds. We’ll continue when your C64 answers.",
     );
+  });
+
+  describe("Search this network on the connect step", () => {
+    const toConnect = () => {
+      toChoices();
+      fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    };
+
+    it("starts no search of the network when the step opens, and offers none while the automatic search runs", () => {
+      mocks.found = { devices: [], searching: true, phase: "scanning" };
+      toConnect();
+
+      expect(mocks.startDiscovery).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("welcome-search-network")).toBeNull();
+    });
+
+    it("offers it, with what it does, once the automatic search ended without a C64", () => {
+      mocks.found = { devices: [], searching: false, phase: "complete" };
+      toConnect();
+
+      expect(mocks.startDiscovery).not.toHaveBeenCalled();
+      expect(screen.getByTestId("welcome-search-network")).toHaveTextContent("Search this network");
+      expect(screen.getByTestId("welcome-search-network")).toHaveAccessibleDescription(
+        "Asks every address on this network. Use it only on a network you own or may search.",
+      );
+    });
+
+    it("asks every address of the network once for each tap, and shows that it is searching meanwhile", async () => {
+      mocks.found = { devices: [], searching: false, phase: "complete" };
+      let finish: (value: unknown) => void = () => undefined;
+      mocks.startDiscovery.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)) as never);
+      toConnect();
+
+      fireEvent.click(screen.getByTestId("welcome-search-network"));
+
+      expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+      expect(mocks.startDiscovery).toHaveBeenCalledWith({
+        trigger: "settings",
+        includeLanScan: true,
+        timeoutMs: 10_000,
+      });
+      expect(screen.getByTestId("welcome-search-network-running")).toHaveTextContent("Searching this network");
+      expect(screen.queryByTestId("welcome-search-network")).toBeNull();
+      await act(async () => finish({ candidates: [] }));
+      expect(screen.getByTestId("welcome-search-network")).toBeInTheDocument();
+      expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers nothing when a C64 was found", () => {
+      mocks.found = {
+        devices: [
+          { id: "a", title: "C64 Ultimate", address: "192.0.2.9", requiresPassword: false } as unknown as never,
+        ],
+        searching: false,
+        phase: "complete",
+      };
+      toConnect();
+
+      expect(screen.queryByTestId("welcome-search-network")).toBeNull();
+    });
   });
 
   it("asks first whether the C64 is on the home network, and shows no steps until one answer is chosen", () => {
@@ -716,9 +778,8 @@ describe("WelcomeFlow", () => {
       next();
       expect(stepOf()).toBe("another");
       expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Connect another C64");
-      expect(mocks.startDiscovery).toHaveBeenCalledWith(
-        expect.objectContaining({ trigger: "settings", includeLanScan: true }),
-      );
+      expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+      expect(mocks.startDiscovery).toHaveBeenCalledWith({ trigger: "settings" });
       expect(screen.getByTestId("welcome-next")).toHaveTextContent("Enter address");
       expect(screen.getByTestId("welcome-overlay")).toHaveAttribute("data-back-action", "back");
 
@@ -956,6 +1017,14 @@ describe("WelcomeFlow", () => {
       mocks.startDiscovery.mockClear();
       fireEvent.click(screen.getByTestId("welcome-search-again"));
       expect(mocks.startDiscovery).toHaveBeenCalledTimes(1);
+      expect(mocks.startDiscovery).toHaveBeenCalledWith({
+        trigger: "settings",
+        includeLanScan: true,
+        timeoutMs: 10_000,
+      });
+      expect(screen.getByTestId("welcome-search-again-help")).toHaveTextContent(
+        "Asks every address on this network. Use it only on a network you own or may search.",
+      );
     });
 
     it("does not offer the connected C64 itself as another one when the search found it by its name", () => {

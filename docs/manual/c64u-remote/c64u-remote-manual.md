@@ -77,6 +77,8 @@ You can open the guide again at any time with **Connect your C64**: first in Set
 
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
+The automatic search asks only the addresses you saved, the usual host names of an Ultimate such as `c64u` and, when your C64 has it switched on, its ident service, which answers a short broadcast on your own network. It never asks every address. If it finds nothing, the **No C64 found** prompt and the guide offer **Search this network**. That asks every address of your phone's own home network once, and the text next to the button says so. Use it only on a network you own or may search.
+
 ### Starting Without a C64
 
 Choose **Play C64 music** to open SID Player with the music collection and SID Radio. Choose **Try Demo Mode** to explore the app with a simulated C64. The **DEMO** badge identifies the simulated device.
@@ -1224,7 +1226,9 @@ Find your symptom below. If none fits, open Diagnostics. It records what the app
 
 - Check that your C64 is on and that both devices are on the same local network. Avoid guest Wi-Fi.
 - Check that Web Remote Control Service is enabled and saved to Flash. See **Before You Start** for your machine's menu.
-- If the address changed, use **Discover devices** or enter the new address manually.
+- If the address changed, use **Discover devices** or enter the new address manually. **Discover devices** and **Search this network** ask every address of your phone's own network, so use them only on a network you own or may search.
+- A new C64 Ultimate ships with its ident service and Web Remote Control Service switched off, so the automatic search cannot see it. Choose **Search this network**, or type its address.
+- Some routers drop broadcasts, and guest networks keep devices apart. On such a network only **Search this network** or a typed address can find your C64. The app searches no network on iOS or in the web version.
 
 ### Password required
 

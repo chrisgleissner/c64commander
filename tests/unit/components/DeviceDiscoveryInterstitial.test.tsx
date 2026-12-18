@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { beginWelcomeIfDue, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { MemoryRouter } from "react-router-dom";
@@ -35,6 +35,8 @@ const updateSavedDevice = vi.fn();
 const reportUserError = vi.fn();
 const toast = vi.fn();
 const acknowledgeDeviceDiscoveryResults = vi.fn();
+const discardDeviceDiscovery = vi.fn();
+const searchNetworkAddresses = vi.fn(async (_trigger: string) => ({ candidates: [] }));
 
 let neverConnected = true;
 vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => neverConnected }));
@@ -77,6 +79,8 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   resolveDiscoveredCandidateIdentity: (candidate: unknown, password?: string) =>
     resolveDiscoveredCandidateIdentity(candidate, password),
   acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),
+  discardDeviceDiscovery: (...args: unknown[]) => discardDeviceDiscovery(...args),
+  searchNetworkAddresses: (trigger: string) => searchNetworkAddresses(trigger),
 }));
 
 vi.mock("@/lib/savedDevices/store", async (importOriginal) => {
@@ -154,6 +158,8 @@ describe("DeviceDiscoveryInterstitial", () => {
     persistDiscoveredDevice.mockClear();
     resolveDiscoveredCandidateIdentity.mockClear();
     acknowledgeDeviceDiscoveryResults.mockClear();
+    discardDeviceDiscovery.mockClear();
+    searchNetworkAddresses.mockClear();
     setPasswordForDevice.mockClear();
     switchSavedDevice.mockClear();
     probeDeviceReachability.mockClear();
@@ -179,6 +185,65 @@ describe("DeviceDiscoveryInterstitial", () => {
     expect(screen.getByText("Ultimate 64 Elite · u64")).toBeInTheDocument();
     expect(screen.getByText("192.0.2.13 · fw 3.14e · ID 38C1BA")).toBeInTheDocument();
     expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).toBeInTheDocument();
+  });
+
+  describe("Search this network on No C64 found", () => {
+    const withoutResult = () => {
+      discoveryState = { ...discoveryState, candidates: [] };
+    };
+
+    it("starts no search of the network when the dialog opens, and says what the button does", () => {
+      withoutResult();
+      renderDialog();
+
+      expect(searchNetworkAddresses).not.toHaveBeenCalled();
+      expect(screen.getByTestId("startup-search-network")).toHaveAccessibleDescription(
+        "Asks every address on this network. Use it only on a network you own or may search.",
+      );
+    });
+
+    it("asks the network once per tap, as the trigger of the search that ended, and shows that it searches", async () => {
+      withoutResult();
+      let finish: (value: { candidates: never[] }) => void = () => undefined;
+      searchNetworkAddresses.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      renderDialog();
+
+      fireEvent.click(screen.getByTestId("startup-search-network"));
+
+      expect(searchNetworkAddresses).toHaveBeenCalledTimes(1);
+      expect(searchNetworkAddresses).toHaveBeenCalledWith("startup");
+      expect(screen.getByTestId("startup-search-network-running")).toHaveTextContent("Searching this network");
+      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+      await act(async () => finish({ candidates: [] }));
+      expect(screen.getByTestId("startup-search-network")).toBeInTheDocument();
+      expect(searchNetworkAddresses).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the search of the network when the user leaves the dialog", () => {
+      withoutResult();
+      searchNetworkAddresses.mockImplementationOnce(() => new Promise(() => undefined));
+      renderDialog();
+      fireEvent.click(screen.getByTestId("startup-search-network"));
+
+      fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
+
+      expect(discardDeviceDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not stop anything when no search of the network runs", () => {
+      withoutResult();
+      renderDialog();
+
+      fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
+
+      expect(discardDeviceDiscovery).not.toHaveBeenCalled();
+    });
+
+    it("is not offered next to a list of C64s", () => {
+      renderDialog();
+
+      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+    });
   });
 
   describe("while the search is still running", () => {

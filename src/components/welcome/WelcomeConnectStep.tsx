@@ -8,10 +8,12 @@
 
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { HomeNetworkQuestion } from "@/components/welcome/HomeNetworkQuestion";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
 import { asksWhetherOnHomeNetwork, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
+import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
 import type { WelcomeFoundDevice } from "@/lib/welcome/welcomeDevice";
 
@@ -29,6 +31,8 @@ export type WelcomeConnectStepProps = {
   onCloseAddress: () => void;
   onConnectAddress: (input: string) => void;
   onUseFound: (device: WelcomeFoundDevice, password?: string) => void;
+  /** The search that asks every address of the network, offered once an automatic search ended without a result. */
+  networkSearch: { available: boolean; running: boolean; onSearch: () => void };
 };
 
 /**
@@ -49,6 +53,7 @@ export function WelcomeConnectStep({
   onCloseAddress,
   onConnectAddress,
   onUseFound,
+  networkSearch,
 }: WelcomeConnectStepProps) {
   const { diagnosis } = useConnectionHelp();
   return (
@@ -75,6 +80,18 @@ export function WelcomeConnectStep({
           >
             {copy.watching}
           </p>
+          {networkSearch.running ? (
+            <p
+              className="text-base text-muted-foreground"
+              data-guided-type="caption"
+              role="status"
+              data-testid="welcome-search-network-running"
+            >
+              {SEARCH_NETWORK_COPY.searching}
+            </p>
+          ) : networkSearch.available ? (
+            <SearchNetworkAction onSearch={networkSearch.onSearch} testIdPrefix="welcome" />
+          ) : null}
           {asksWhetherOnHomeNetwork(diagnosis.id) ? (
             <HomeNetworkQuestion
               copy={copy.network}

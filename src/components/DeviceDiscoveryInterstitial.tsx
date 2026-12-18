@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
 import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -43,9 +44,13 @@ import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessage
 import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
+  discardDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
+  searchNetworkAddresses,
 } from "@/lib/deviceDiscovery/discoveryManager";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
 import { isAutomaticDiscoveryTrigger, type DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
@@ -107,6 +112,7 @@ export function DeviceDiscoveryInterstitial() {
   const [manualPasswordTarget, setManualPasswordTarget] = useState<ManualPasswordTarget | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
+  const [searchingNetwork, setSearchingNetwork] = useState(false);
 
   const discoveryKey = useMemo(
     () => buildDiscoveryDialogKey(deviceDiscovery.startedAt, deviceDiscovery.completedAt),
@@ -128,7 +134,9 @@ export function DeviceDiscoveryInterstitial() {
     !autoConnectPending &&
     !deviceDiscovery.acknowledged &&
     // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
-    (deviceDiscovery.phase === "complete" || (deviceDiscovery.phase === "scanning" && hasCandidates)) &&
+    (deviceDiscovery.phase === "complete" ||
+      ((deviceDiscovery.phase === "scanning" || deviceDiscovery.phase === "error") && hasCandidates) ||
+      (deviceDiscovery.phase === "scanning" && searchingNetwork)) &&
     isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
     connection.state !== "DEMO_ACTIVE" &&
     // A scan that found nothing must not interrupt a connected app: "No C64 found" is
@@ -148,7 +156,17 @@ export function DeviceDiscoveryInterstitial() {
     if (!open) recordManualHost(null);
   }, [open]);
 
+  const searchThisNetwork = () => {
+    setSearchingNetwork(true);
+    searchNetworkAddresses(deviceDiscovery.trigger ?? "resume")
+      .catch((error: unknown) => {
+        addLog("warn", "Searching this network failed", buildErrorLogDetails(error as Error));
+      })
+      .finally(() => setSearchingNetwork(false));
+  };
+
   const dismissCurrentDiscovery = () => {
+    if (searchingNetwork) discardDeviceDiscovery();
     recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
@@ -484,6 +502,11 @@ export function DeviceDiscoveryInterstitial() {
                 Still searching. More C64s are added below.
               </p>
             ) : null}
+            {deviceDiscovery.phase === "error" ? (
+              <p className="text-sm text-muted-foreground" data-testid="startup-device-discovery-stopped">
+                The search stopped early. Search again to look for more C64s.
+              </p>
+            ) : null}
           </div>
         ) : (
           <form
@@ -535,6 +558,13 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               )}
             </div>
+            {searchingNetwork ? (
+              <p className="text-base text-muted-foreground" role="status" data-testid="startup-search-network-running">
+                {SEARCH_NETWORK_COPY.searching}
+              </p>
+            ) : (
+              <SearchNetworkAction onSearch={searchThisNetwork} testIdPrefix="startup" disabled={manualBusy} />
+            )}
             <LazyConnectedHelpCard
               testIdPrefix="startup"
               fallback="c64-not-answering"

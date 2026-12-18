@@ -7,6 +7,7 @@
  */
 
 import { Button } from "@/components/ui/button";
+import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
@@ -78,6 +79,13 @@ export function WelcomeAnotherStep({
           >
             {copy.searchAgain}
           </Button>
+          <p
+            className="text-sm text-muted-foreground"
+            data-guided-type="caption"
+            data-testid="welcome-search-again-help"
+          >
+            {SEARCH_NETWORK_COPY.explanation}
+          </p>
         </div>
       )}
       {addressOpen ? (

@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import { variant } from "@/generated/variant";
 import { connectionAddressCopy } from "@/lib/connection/connectionAddressCopy";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
@@ -29,7 +30,7 @@ export const connectionSurfaceCopy = (variantId: string) => {
       passwordHelp: "This is the Network Password set on your C64.",
     },
     settings: {
-      discoveryHelp: "Find nearby C64s. You can still type an address above.",
+      discoveryHelp: `Find nearby C64s. ${SEARCH_NETWORK_COPY.explanation} You can still type an address above.`,
     },
     address: connectionAddressCopy,
     notices: {

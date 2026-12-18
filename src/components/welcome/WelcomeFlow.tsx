@@ -30,7 +30,11 @@ import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
-import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  acknowledgeDeviceDiscoveryResults,
+  searchNetworkAddresses,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { addErrorLog } from "@/lib/logging";
 import {
@@ -88,6 +92,7 @@ export default function WelcomeFlow() {
   const [addressOpen, setAddressOpen] = useState(false);
   const [networkAnswer, setNetworkAnswer] = useState<HomeNetworkAnswer | null>(null);
   const [searchingForAnother, setSearchingForAnother] = useState(false);
+  const [searchingNetwork, setSearchingNetwork] = useState(false);
   const identityWhenSearchStarted = useRef<string | null>(null);
   const applying = useRef(false);
   const triedByName = useRef(new Set<string>());
@@ -157,26 +162,42 @@ export default function WelcomeFlow() {
   }, [connected, mode]);
 
   const searchAgain = useCallback(() => {
-    startDeviceDiscovery({ trigger: "settings", includeLanScan: true, timeoutMs: 10_000 }).catch((error: unknown) => {
+    searchNetworkAddresses("settings").catch((error: unknown) => {
       addErrorLog("Welcome could not search for another C64", {
         error: (error as Error)?.message ?? String(error),
         stack: (error as Error)?.stack,
       });
     });
   }, []);
+  const searchThisNetwork = useCallback(() => {
+    setSearchingNetwork(true);
+    searchNetworkAddresses("settings")
+      .catch((error: unknown) => {
+        addErrorLog("Welcome could not search this network", {
+          error: (error as Error)?.message ?? String(error),
+          stack: (error as Error)?.stack,
+        });
+      })
+      .finally(() => setSearchingNetwork(false));
+  }, []);
   const startSearchingForAnother = () => {
     identityWhenSearchStarted.current = connectedIdentity;
     setSearchingForAnother(true);
-    searchAgain();
+    startDeviceDiscovery({ trigger: "settings" }).catch((error: unknown) => {
+      addErrorLog("Welcome could not search for another C64", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    });
   };
 
   useEffect(() => {
-    if (!choosingDevice || addressOpen || busyCandidateId !== null) return;
+    if (!choosingDevice || addressOpen || busyCandidateId !== null || discoveryPhase !== "complete") return;
     const match = findWelcomeDeviceForHost(devices, configuredHost);
     if (!match || triedByName.current.has(match.id)) return;
     triedByName.current.add(match.id);
     void connectCandidate(match);
-  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices]);
+  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices, discoveryPhase]);
 
   const useFoundDevice = (device: WelcomeFoundDevice, password?: string) => {
     if (device.candidate === null) {
@@ -412,6 +433,11 @@ export default function WelcomeFlow() {
           onCloseAddress={() => setAddressOpen(false)}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
+          networkSearch={{
+            available: discoveryPhase === "complete" || discoveryPhase === "error",
+            running: searchingNetwork,
+            onSearch: searchThisNetwork,
+          }}
         />
       ) : null}
       {shown === "another" ? (
