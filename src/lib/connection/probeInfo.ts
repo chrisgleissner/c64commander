@@ -134,7 +134,7 @@ export const runProbeInfo = async (
   options: { signal?: AbortSignal; timeoutMs?: number; recordOutcome?: boolean } = {},
 ): Promise<ProbeOutcome> => {
   const outcome = await probeInfoOutcome(config, options);
-  if (options.recordOutcome !== false) {
+  if (options.recordOutcome !== false && !options.signal?.aborted) {
     recordProbeOutcome(config.deviceHost, outcome.result.restOutcome, outcome.result.deviceInfo?.product ?? null);
   }
   return outcome;

@@ -7,7 +7,7 @@
  */
 
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
+import { DEMO_SEARCH_RETRY_AFTER_SKIP_MS, nextDemoSearchDelayMs } from "@/lib/connection/demoModeSearchSchedule";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const ANNOUNCED_SESSION_KEY = "c64u_demo_mode_found_announced";
@@ -33,6 +33,8 @@ const writeAnnounced = (ids: Set<string>) => {
 export type DemoModeSearchDeps = {
   chosenDeliberately: () => boolean;
   mayRun: () => boolean;
+  /** True while a picker or the wizard already shows this C64 to the user. */
+  isShownElsewhere: (candidate: DeviceDiscoveryCandidate) => boolean;
   search: () => Promise<DeviceDiscoveryCandidate[]>;
   announce: (found: DeviceDiscoveryCandidate[]) => void;
 };
@@ -47,14 +49,14 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
   let epoch = 0;
   let running = false;
 
-  const arm = () => {
+  const arm = (delayMs = nextDemoSearchDelayMs(searchesRun, deps.chosenDeliberately())) => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void tick(), nextDemoSearchDelayMs(searchesRun, deps.chosenDeliberately()));
+    timer = setTimeout(() => void tick(), delayMs);
   };
 
   const announceNew = (found: DeviceDiscoveryCandidate[]) => {
     const announced = readAnnounced();
-    const fresh = found.filter((candidate) => !announced.has(candidate.id));
+    const fresh = found.filter((candidate) => !announced.has(candidate.id) && !deps.isShownElsewhere(candidate));
     if (fresh.length === 0) return;
     fresh.forEach((candidate) => announced.add(candidate.id));
     writeAnnounced(announced);
@@ -65,15 +67,19 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
     timer = null;
     const runEpoch = epoch;
     if (!deps.mayRun()) {
-      arm();
+      arm(DEMO_SEARCH_RETRY_AFTER_SKIP_MS);
       return;
     }
     running = true;
     try {
       const found = await deps.search();
       if (runEpoch !== epoch) return;
+      if (!deps.mayRun()) {
+        arm(DEMO_SEARCH_RETRY_AFTER_SKIP_MS);
+        return;
+      }
       searchesRun += 1;
-      if (deps.mayRun()) announceNew(found);
+      announceNew(found);
     } catch (error) {
       if (runEpoch !== epoch) return;
       searchesRun += 1;
