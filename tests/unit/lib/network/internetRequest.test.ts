@@ -175,6 +175,23 @@ describe("internetFetch", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("refuses a request body while bound instead of dropping it", async () => {
+    setAppBoundToLocalNetwork(true);
+
+    await expect(internetFetch("https://x.example/upload", { method: "POST", body: "payload" })).rejects.toThrow(
+      "Internet request with a body is not supported: https://x.example/upload",
+    );
+    expect(nativeRequest).not.toHaveBeenCalled();
+  });
+
+  it("passes a request body to fetch while the app is not bound", async () => {
+    const init = { method: "POST", body: "payload" };
+
+    await internetFetch("https://x.example/upload", init);
+
+    expect(fetchSpy).toHaveBeenCalledWith("https://x.example/upload", init);
+  });
+
   it("rejects at once for a signal that is already aborted", async () => {
     setAppBoundToLocalNetwork(true);
     const controller = new AbortController();

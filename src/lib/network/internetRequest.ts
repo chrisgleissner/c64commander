@@ -64,6 +64,8 @@ export const internetRequest = async (options: HttpOptions): Promise<HttpRespons
 /** The `fetch` counterpart of {@link internetRequest}, for callers that read a `Response`. */
 export const internetFetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
   if (!mustNameTheDefaultNetwork()) return fetch(url, init);
+  if (init.body !== undefined && init.body !== null)
+    throw new Error(`Internet request with a body is not supported: ${url}`);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const response = await raceAbort(
     NetworkRouting.internetRequest({
