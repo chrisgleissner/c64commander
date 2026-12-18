@@ -338,6 +338,44 @@ class InternetRequestsTest {
   }
 
   @Test
+  fun aRequestThatWasRunningWhenAllWereCancelledDoesNotSendAfterwards() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("running")
+    tracker.started("running", connection)
+
+    tracker.cancelAll()
+
+    try {
+      tracker.beforeSend("running")
+      throw AssertionError("a request cancelled while running must not send")
+    } catch (expected: RequestCancelledException) {
+      deadlines.shutdownNow()
+    }
+  }
+
+  @Test
+  fun aCancelledIdThatNeverStartedIsForgottenWhenItsRequestEnds() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    tracker.cancel("a")
+    try {
+      tracker.started("a", connection)
+    } catch (expected: RequestCancelledException) {
+      tracker.finished("a", null)
+    }
+
+    tracker.queued("a")
+    tracker.started("a", connection)
+    tracker.beforeSend("a")
+
+    deadlines.shutdownNow()
+  }
+
+  @Test
   fun aFinishedRequestDoesNotRemoveTheTrackingOfAnotherRequestWithTheSameId() {
     val (first, _) = mockedConnection()
     val (second, _) = mockedConnection()
