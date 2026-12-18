@@ -42,6 +42,18 @@ vi.mock("@/lib/connection/activeReachabilityHosts", () => ({
   normalizeReachabilityHost: (value: string | null) => value?.trim().replace(/:\d+$/, "").toLowerCase() || null,
 }));
 
+const saved = vi.hoisted(() => ({
+  snapshot: { devices: [] as Array<{ id: string; lastKnownUniqueId: string | null }>, selectedDeviceId: "" },
+  listeners: new Set<() => void>(),
+}));
+vi.mock("@/lib/savedDevices/store", () => ({
+  getSavedDevicesSnapshot: () => saved.snapshot,
+  subscribeSavedDevices: (listener: () => void) => {
+    saved.listeners.add(listener);
+    return () => saved.listeners.delete(listener);
+  },
+}));
+
 const routing = vi.hoisted(() => ({ setC64Wanted: vi.fn() }));
 vi.mock("@/lib/native/networkRouting", () => ({ NetworkRouting: routing }));
 
@@ -52,6 +64,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 import { installC64Routing as install, isC64Wanted, withProbeRouting } from "@/lib/connection/c64Routing";
+import { clearRuntimeArchiveOverride, setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
 
 const uninstallers: Array<() => void> = [];
 const installC64Routing = () => {
@@ -75,9 +88,57 @@ describe("C64 routing", () => {
     device.saved = "192.168.1.146:80";
     routing.setC64Wanted.mockReset().mockResolvedValue(undefined);
     addLog.mockReset();
+    saved.snapshot = { devices: [{ id: "a", lastKnownUniqueId: null }], selectedDeviceId: "a" };
+    saved.listeners.clear();
+    clearRuntimeArchiveOverride();
   });
 
   afterEach(() => uninstallers.splice(0).forEach((uninstall) => uninstall()));
+
+  it("keeps the saved C64 routed while the simulated device from Demo Mode is still the runtime target", () => {
+    connection.state = "DISCOVERING";
+    device.host = "127.0.0.1:41234";
+    setRuntimeArchiveOverride({ host: "127.0.0.1:41234", token: "token" });
+
+    installC64Routing();
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "192.168.1.146" });
+  });
+
+  it("routes the runtime host once Demo Mode no longer provides the target", () => {
+    connection.state = "DISCOVERING";
+    device.host = "192.168.9.9:80";
+
+    installC64Routing();
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "192.168.9.9" });
+  });
+
+  it("tells the platform the identity of the saved C64, so that two networks with the same address can be told apart", () => {
+    saved.snapshot = { devices: [{ id: "a", lastKnownUniqueId: "ABC123" }], selectedDeviceId: "a" };
+
+    installC64Routing();
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({
+      wanted: true,
+      host: "192.168.1.146",
+      identity: "ABC123",
+    });
+  });
+
+  it("tells the platform again when the identity of the saved C64 becomes known", () => {
+    installC64Routing();
+    routing.setC64Wanted.mockClear();
+
+    saved.snapshot = { devices: [{ id: "a", lastKnownUniqueId: "ABC123" }], selectedDeviceId: "a" };
+    tellAll(saved.listeners);
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({
+      wanted: true,
+      host: "192.168.1.146",
+      identity: "ABC123",
+    });
+  });
 
   it("wants a C64 in the full app, also in Demo Mode that the app started on its own", () => {
     expect(isC64Wanted()).toBe(true);
@@ -369,6 +430,31 @@ describe("C64 routing", () => {
       await flush();
 
       expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
+    });
+
+    it("does not route the app again when the routing was released while the probe was running", async () => {
+      const uninstall = installC64Routing();
+      routing.setC64Wanted.mockClear();
+      let finish: () => void = () => undefined;
+
+      const running = withProbeRouting("192.168.7.9", () => new Promise<void>((resolve) => (finish = resolve)));
+      await flush();
+      uninstall();
+      finish();
+      await running;
+      await flush();
+
+      expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: false });
+      expect(routing.setC64Wanted.mock.calls.filter(([request]) => request.wanted)).toEqual([
+        [{ wanted: true, host: "192.168.7.9", settleWithinMs: 4_000 }],
+      ]);
+    });
+
+    it("releases the temporary routing of a probe when no routing is installed", async () => {
+      await withProbeRouting("192.168.7.9", async () => "done");
+      await flush();
+
+      expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: false });
     });
 
     it("probes in Demo Mode through the typed address", async () => {

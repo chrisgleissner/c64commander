@@ -10,7 +10,10 @@ import { isSidPlayerActive, subscribeAppMode } from "@/lib/appMode/appModeStore"
 import { getConnectionSnapshot, isDemoModePinnedByUser, subscribeConnection } from "@/lib/connection/connectionManager";
 import { getC64APIConfigSnapshot, resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { normalizeReachabilityHost } from "@/lib/connection/activeReachabilityHosts";
+import { getRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { getSavedDevicesSnapshot, subscribeSavedDevices } from "@/lib/savedDevices/store";
 import { NetworkRouting } from "@/lib/native/networkRouting";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -21,35 +24,43 @@ export const isC64Wanted = () =>
 /** The simulated device answers at a local address of its own, so a recovery probe goes to the saved C64 instead. */
 const selectedC64Host = () =>
   normalizeReachabilityHost(
-    getConnectionSnapshot().state === "DEMO_ACTIVE"
+    getConnectionSnapshot().state === "DEMO_ACTIVE" || getRuntimeArchiveOverride() !== null
       ? resolveDeviceHostFromStorage()
       : getC64APIConfigSnapshot().deviceHost,
   );
 
+const selectedC64Identity = () => {
+  const snapshot = getSavedDevicesSnapshot();
+  return savedEntryMachineIdentity(snapshot, snapshot.selectedDeviceId).uniqueId ?? undefined;
+};
+
 const warn = (message: string, error: unknown) =>
   addLog("warn", message, { ...buildErrorLogDetails(error instanceof Error ? error : new Error(String(error))) });
+
+type RoutingRequest = { wanted: boolean; host?: string; identity?: string };
 
 let told: string | null = null;
 let probeHost: string | null = null;
 let latestInstall = 0;
+let installedInstall: number | null = null;
 
-const send = (request: { wanted: boolean; host?: string }): Promise<void> => {
+const send = (request: RoutingRequest) => {
   const key = JSON.stringify(request);
-  if (key === told) return Promise.resolve();
+  if (key === told) return;
   told = key;
-  return NetworkRouting.setC64Wanted(request)
-    .then(() => undefined)
-    .catch((error) => {
-      told = null;
-      warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
-    });
+  void NetworkRouting.setC64Wanted(request).catch((error) => {
+    told = null;
+    warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
+  });
 };
 
-const tell = (): Promise<void> => {
+const tell = () => {
   if (probeHost !== null) return send({ wanted: true, host: probeHost });
   const wanted = isC64Wanted();
   const host = wanted ? selectedC64Host() : null;
-  return send(host === null ? { wanted } : { wanted, host });
+  if (host === null) return send({ wanted });
+  const identity = selectedC64Identity();
+  return send(identity === undefined ? { wanted, host } : { wanted, host, identity });
 };
 
 /**
@@ -72,7 +83,8 @@ export const withProbeRouting = async <T>(
     return await task();
   } finally {
     probeHost = null;
-    void tell();
+    if (installedInstall === null) send({ wanted: false });
+    else void tell();
   }
 };
 
@@ -80,16 +92,22 @@ export const withProbeRouting = async <T>(
 export const installC64Routing = () => {
   if (getPlatform() !== "android") return () => {};
   const install = ++latestInstall;
+  installedInstall = install;
   told = null;
   const unsubscribeMode = subscribeAppMode(() => void tell());
   const unsubscribeConnection = subscribeConnection(() => void tell());
+  const unsubscribeSaved = subscribeSavedDevices(() => void tell());
   const onChange = () => void tell();
   window.addEventListener("c64u-connection-change", onChange);
   void tell();
   return () => {
     unsubscribeMode();
     unsubscribeConnection();
+    unsubscribeSaved();
     window.removeEventListener("c64u-connection-change", onChange);
-    if (install === latestInstall) void send({ wanted: false });
+    if (install === latestInstall) {
+      installedInstall = null;
+      send({ wanted: false });
+    }
   };
 };

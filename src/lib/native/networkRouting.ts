@@ -37,7 +37,13 @@ export type NetworkRoutingPlugin = {
    * Tells the platform whether a C64 is wanted and where it is. The platform binds the app only to the local
    * network that contains that address, and only while one is wanted.
    */
-  setC64Wanted(options: { wanted: boolean; host?: string; settleWithinMs?: number }): Promise<C64Settlement | void>;
+  setC64Wanted(options: {
+    wanted: boolean;
+    host?: string;
+    /** The unique id the saved C64 reported, to tell it from another C64 at the same address on another network. */
+    identity?: string;
+    settleWithinMs?: number;
+  }): Promise<C64Settlement | void>;
   /** An internet request on the phone's default network, whatever the app is bound to. */
   internetRequest(options: NativeInternetRequest): Promise<NativeInternetResponse>;
   /** Ends the request with this id, so that a caller that gave up does not keep a platform thread busy. */
