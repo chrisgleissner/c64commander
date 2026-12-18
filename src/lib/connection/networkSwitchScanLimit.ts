@@ -10,13 +10,13 @@ export const NETWORK_SWITCH_SCAN_MIN_GAP_MS = 30_000;
 
 let lastScanAtMs: number | null = null;
 
-/** How long a scan started by a network switch has to wait; 0 when none ran in the last 30 seconds. */
+/** How long a scan started by a network switch has to wait; 0 when none ended in the last 30 seconds. */
 export const networkSwitchScanWaitMs = (now = Date.now()) =>
   lastScanAtMs === null ? 0 : Math.max(0, NETWORK_SWITCH_SCAN_MIN_GAP_MS - (now - lastScanAtMs));
 
-/** Records that a scan started by a network switch ran, so the next one waits out the gap. */
-export const noteNetworkSwitchScanRan = (startedAtMs = Date.now()) => {
-  lastScanAtMs = startedAtMs;
+/** Records that a scan started by a network switch has ended, so the next one waits out the gap from now. */
+export const noteNetworkSwitchScanRan = (endedAtMs = Date.now()) => {
+  lastScanAtMs = endedAtMs;
 };
 
 export const resetNetworkSwitchScanLimitForTests = () => {

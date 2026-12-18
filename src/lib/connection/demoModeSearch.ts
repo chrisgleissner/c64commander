@@ -103,10 +103,11 @@ export const createDemoModeSearch = (deps: DemoModeSearchDeps) => {
       }, waitMs);
       return;
     }
-    if (mayRunNow) noteNetworkSwitchScanRan();
     if (timer) clearTimeout(timer);
     searchesRun = 0;
-    void tick();
+    void tick().then(() => {
+      if (mayRunNow) noteNetworkSwitchScanRan();
+    });
   };
 
   return {
