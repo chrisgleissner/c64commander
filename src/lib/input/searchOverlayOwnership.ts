@@ -43,10 +43,17 @@ const hasShortcutModifier = (event: KeyboardEvent): boolean => event.ctrlKey || 
 /** A character that is typed into a field, as opposed to a command; `key` is one character long for these. */
 const isTextCharacter = (event: KeyboardEvent): boolean => event.key.length === 1 && !hasShortcutModifier(event);
 
+/** Backspace is how a T9 field is cleared and how any field deletes, so it belongs to the field like a character. */
+const isClearKey = (event: KeyboardEvent): boolean => event.key === "Backspace" && !hasShortcutModifier(event);
+
 const COMPOSING_KEYS: ReadonlySet<string> = new Set(["Process", "Unidentified", "Dead"]);
 
 const keepsDefaultAction = (event: KeyboardEvent): boolean =>
-  isTextCharacter(event) || hasShortcutModifier(event) || /^F\d{1,2}$/.test(event.key) || COMPOSING_KEYS.has(event.key);
+  isTextCharacter(event) ||
+  isClearKey(event) ||
+  hasShortcutModifier(event) ||
+  /^F\d{1,2}$/.test(event.key) ||
+  COMPOSING_KEYS.has(event.key);
 
 /** The T9 listener composes only a key aimed at the field, so a key claimed from the page is re-sent to it. */
 const forwardToField = (event: KeyboardEvent, field: HTMLInputElement): boolean => {
@@ -66,7 +73,7 @@ const forwardToField = (event: KeyboardEvent, field: HTMLInputElement): boolean 
 
 /**
  * Takes a key that reached the page while the search overlay is open: Back closes the overlay, any other key
- * returns focus to the field. Typed characters go through the field's own key path; shortcuts and the keys of
+ * returns focus to the field. Typed characters and Backspace go through the field's own key path; shortcuts and the keys of
  * an input method or a dead accent keep their default action; everything else is stopped.
  */
 export const claimKeyForSearchOverlay = (event: KeyboardEvent, isBack: boolean): boolean => {
@@ -78,7 +85,7 @@ export const claimKeyForSearchOverlay = (event: KeyboardEvent, isBack: boolean):
     return true;
   }
   const field = returnFocusToSearchOverlay();
-  if (field && isTextCharacter(event) && forwardToField(event, field)) event.preventDefault();
+  if (field && (isTextCharacter(event) || isClearKey(event)) && forwardToField(event, field)) event.preventDefault();
   else if (!keepsDefaultAction(event)) event.preventDefault();
   return true;
 };

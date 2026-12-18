@@ -93,6 +93,35 @@ describe("search overlay ownership", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
+  it("moves focus to the field for Backspace and leaves its default action so the field deletes a character", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+    const event = keyDownOn(page, "Backspace");
+
+    expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+    expect(document.activeElement).toBe(field);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("sends Backspace to the field as a key, so a T9 field clears, and stops the original", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    const seen: string[] = [];
+    field.addEventListener("keydown", (forwarded) => {
+      seen.push(forwarded.key);
+      forwarded.preventDefault();
+    });
+    page.focus();
+    const event = keyDownOn(page, "Backspace");
+
+    claimKeyForSearchOverlay(event, false);
+
+    expect(seen).toEqual(["Backspace"]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it("leaves a browser shortcut its default action while keeping it from the page", () => {
     const page = mountPageButton();
     mountOverlay();
