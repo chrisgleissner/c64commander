@@ -155,8 +155,12 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         title: `The app is not using your ${link}`,
         lead: `Your ${link} has no internet, so Android sends the ${phone}'s traffic over mobile data, which cannot reach your C64.`,
         steps: ["Switch mobile data off.", "Choose Try again."],
-        notes: [`Your C64 needs no internet access, so this ${link} is fine for it.`],
+        notes: [
+          `Your C64 needs no internet access, so this ${link} is fine for it.`,
+          "If you know your C64's address, choose Enter address and type it.",
+        ],
         primary: action("retry"),
+        secondary: action("enter-address"),
       };
     case "c64-forgot-settings":
       return {

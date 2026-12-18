@@ -22,6 +22,7 @@ import {
 } from "@/lib/connection/connectionHelpCopy";
 import { SETUP_WATCH_WAITING } from "@/lib/connection/connectionHelpActionMessages";
 import { getConnectionHelpState, subscribeConnectionHelpState } from "@/lib/connection/connectionHelpState";
+import { getWifiSettingsAvailable, subscribeWifiSettings } from "@/lib/connection/networkStatusWatch";
 import { isSetupWatchSituation } from "@/hooks/useSetupWatch";
 
 export type ConnectedHelpCardProps = Pick<
@@ -52,12 +53,14 @@ const withoutActions = (copy: ConnectionHelpCopy, omit: readonly ConnectionHelpA
   return { ...copy, primary, secondary };
 };
 
-const copyForSituation = (situation: SituationId, facts: ConnectionFacts) =>
+const copyForSituation = (situation: SituationId, facts: ConnectionFacts, wifiSettingsAvailable: boolean) =>
   getConnectionHelpCopy(situation, {
     variant: variant.appId,
     platform: facts.platform,
     family: facts.deviceFamily,
     address: facts.attemptedHost,
+    phoneNetwork: facts.phoneNetwork,
+    wifiSettingsAvailable,
     servicesOff: servicesOffFrom(facts.servicesFromConfig),
   });
 
@@ -68,10 +71,17 @@ export const useConnectionHelpView = (
   fallback?: SituationId,
 ) => {
   const connectionHelp = useConnectionHelp(options);
+  const wifiSettingsAvailable = useSyncExternalStore(
+    subscribeWifiSettings,
+    getWifiSettingsAvailable,
+    getWifiSettingsAvailable,
+  );
   const situation =
     override ?? (connectionHelp.diagnosis.id === "all-good" ? fallback : undefined) ?? connectionHelp.diagnosis.id;
   const copy =
-    situation === connectionHelp.diagnosis.id ? connectionHelp.copy : copyForSituation(situation, connectionHelp.facts);
+    situation === connectionHelp.diagnosis.id
+      ? connectionHelp.copy
+      : copyForSituation(situation, connectionHelp.facts, wifiSettingsAvailable);
   return { diagnosed: connectionHelp.diagnosis.id, situation, copy, facts: connectionHelp.facts };
 };
 

@@ -245,6 +245,13 @@ describe("connection help copy for a Wi-Fi without internet", () => {
     expect(copy.primary?.id).toBe("retry");
   });
 
+  it("offers Enter address, so that a C64 whose name does not resolve can still be reached by its address", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", context);
+
+    expect(copy.secondary?.id).toBe("enter-address");
+    expect(copy.notes).toContain("If you know your C64's address, choose Enter address and type it.");
+  });
+
   it("says that a Wi-Fi without internet does not matter when the app is using it and the C64 does not answer", () => {
     const withNote = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi-no-internet" });
     const without = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi" });
@@ -269,7 +276,7 @@ describe("connection help copy for an Ethernet network without internet", () => 
 
     expect(copy.title).toBe("The app is not using your wired network");
     expect(copy.lead).toContain("Your wired network has no internet");
-    expect(copy.notes).toEqual(["Your C64 needs no internet access, so this wired network is fine for it."]);
+    expect(copy.notes[0]).toBe("Your C64 needs no internet access, so this wired network is fine for it.");
     expect([copy.title, copy.lead, ...copy.steps, ...copy.notes].join(" ")).not.toContain("Wi-Fi");
   });
 

@@ -104,6 +104,7 @@ export const readNativeNetworkStatus = async (): Promise<NativeNetworkStatus> =>
       transport: status.transport,
       wifiWithoutInternet: status.wifiWithoutInternet,
       linkWithoutInternet: status.linkWithoutInternet,
+      wifiSettingsAllowed: status.wifiSettingsAllowed,
     });
     return answered;
   } catch (error) {
