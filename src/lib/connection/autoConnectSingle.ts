@@ -17,6 +17,11 @@ import {
   type DeviceDiscoveryState,
 } from "@/lib/deviceDiscovery/types";
 import { restoreSavedDeviceEntry } from "@/lib/savedDevices/restoreSavedDeviceEntry";
+import {
+  readSavedDeviceRuntime,
+  restoreSavedDeviceRuntime,
+  type SavedDeviceRuntime,
+} from "@/lib/savedDevices/runtimeVerification";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
   getSavedDevicesSnapshot,
@@ -127,17 +132,30 @@ export const captureSavedDevices = (): SavedDevicesBefore => {
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The entry the connection wrote to, with the address it wrote and the verification data the entry had then. */
+export type AutoConnectAttempt = Readonly<{
+  deviceId: string;
+  written: Readonly<{ host: string; httpPort: number }>;
+  runtimeBefore: SavedDeviceRuntime;
+}>;
+
+const NO_RUNTIME: SavedDeviceRuntime = { status: null, verified: null, actualDeviceId: null };
+
 /**
  * Undoes what the connection to the found C64 wrote: the entry it added is removed, or the entry it changed gets its
- * earlier values. The earlier device is selected again only while the attempt's entry is still the selected one, so
- * entries other actions added or a device the user selected since stay as they are.
+ * earlier values, with the verification data it had. An entry whose address was changed since by someone else is
+ * theirs and stays as it is. The earlier device is selected again only while the attempt's entry is still the
+ * selected one, so entries other actions added or a device the user selected since stay as they are.
+ * Returns whether the earlier device was selected again.
  */
-export const restoreSavedDevices = (before: SavedDevicesBefore, attemptedDeviceId: string | null): void => {
-  if (!attemptedDeviceId) return;
+export const restoreSavedDevices = (before: SavedDevicesBefore, attempt: AutoConnectAttempt | null): boolean => {
+  if (!attempt) return false;
+  const attemptedDeviceId = attempt.deviceId;
   const { devices: current, summaries, selectedDeviceId } = getSavedDevicesSnapshot();
   const attemptWasSelected = selectedDeviceId === attemptedDeviceId;
   const earlier = before.devices.find((device) => device.id === attemptedDeviceId);
   const now = current.find((device) => device.id === attemptedDeviceId);
+  if (now && (now.host !== attempt.written.host || now.httpPort !== attempt.written.httpPort)) return false;
   if (now && earlier) {
     const earlierSummary = before.summaries[earlier.id];
     if (!sameValue(now, earlier) || !sameValue(summaries[earlier.id], earlierSummary)) {
@@ -146,12 +164,14 @@ export const restoreSavedDevices = (before: SavedDevicesBefore, attemptedDeviceI
   } else if (now) {
     removeSavedDevice(attemptedDeviceId);
   }
-  if (!attemptWasSelected) return;
+  if (now) restoreSavedDeviceRuntime(attemptedDeviceId, earlier ? attempt.runtimeBefore : NO_RUNTIME);
+  if (!attemptWasSelected) return false;
   const earlierSelected = getSavedDevicesSnapshot().devices.find((device) => device.id === before.selectedDeviceId);
-  if (!earlierSelected) return;
+  if (!earlierSelected) return false;
   selectSavedDevice(earlierSelected.id);
   const lastUsedAt = before.devices.find((device) => device.id === earlierSelected.id)?.lastUsedAt ?? null;
   updateSavedDevice(earlierSelected.id, { lastUsedAt });
+  return true;
 };
 
 export type AutoConnectPhase = "idle" | "connecting" | "confirming";
@@ -160,10 +180,10 @@ export type AutoConnectSnapshot = Readonly<{
   phase: AutoConnectPhase;
   candidate: DeviceDiscoveryCandidate | null;
   before: SavedDevicesBefore | null;
-  attemptedDeviceId: string | null;
+  attempt: AutoConnectAttempt | null;
 }>;
 
-const IDLE: AutoConnectSnapshot = { phase: "idle", candidate: null, before: null, attemptedDeviceId: null };
+const IDLE: AutoConnectSnapshot = { phase: "idle", candidate: null, before: null, attempt: null };
 let snapshot: AutoConnectSnapshot = IDLE;
 const listeners = new Set<() => void>();
 
@@ -185,13 +205,16 @@ export const subscribeAutoConnect = (listener: () => void) => {
 export const beginAutoConnect = (candidate: DeviceDiscoveryCandidate): boolean => {
   if (snapshot.phase !== "idle") return false;
   addLog("info", "Connecting to the only C64 that was found", { address: candidate.address });
-  publish({ phase: "connecting", candidate, before: captureSavedDevices(), attemptedDeviceId: null });
+  publish({ phase: "connecting", candidate, before: captureSavedDevices(), attempt: null });
   return true;
 };
 
 /** The saved entry the connection is about to use, so taking the C64 back undoes only what was written to it. */
 export const recordAutoConnectAttempt = (deviceId: string) => {
-  if (snapshot.phase === "connecting") publish({ ...snapshot, attemptedDeviceId: deviceId });
+  const entry = getSavedDevicesSnapshot().devices.find((device) => device.id === deviceId);
+  if (snapshot.phase !== "connecting" || !entry) return;
+  const written = { host: entry.host, httpPort: entry.httpPort };
+  publish({ ...snapshot, attempt: { deviceId, written, runtimeBefore: readSavedDeviceRuntime(deviceId) } });
 };
 
 /** The connection worked: the user is shown which C64 it is and can keep it or take it back. */
@@ -208,17 +231,31 @@ export const keepAutoConnected = () => {
 
 /**
  * The connection did not work, or the user said it is not their C64. The saved devices go back to how they were and
- * the C64 is not connected to by itself again in this session. The caller returns the connection to offline.
+ * the C64 is not connected to by itself again in this session. Returns whether the earlier device is selected again,
+ * which is when the caller returns the connection to offline. Otherwise another connection owns it.
  */
-export const takeBackAutoConnected = (): void => {
-  const { candidate, before, attemptedDeviceId } = snapshot;
-  if (!candidate || !before) return;
+export const takeBackAutoConnected = (): boolean => {
+  const { candidate, before, attempt } = snapshot;
+  if (!candidate || !before) return false;
   const declined = readDeclined();
   declined.add(candidateKey(candidate));
   writeDeclined(declined);
-  restoreSavedDevices(before, attemptedDeviceId);
+  const restored = restoreSavedDevices(before, attempt);
   addLog("info", "The C64 that was found was taken back", { address: candidate.address });
   publish(IDLE);
+  return restored;
+};
+
+/**
+ * The screen that started the connection was left before it finished. The saved devices go back to how they were,
+ * and the C64 stays available to connect to later. Returns whether the earlier device is selected again.
+ */
+export const abandonAutoConnect = (): boolean => {
+  const { phase, before, attempt } = snapshot;
+  if (phase !== "connecting" || !before) return false;
+  const restored = restoreSavedDevices(before, attempt);
+  publish(IDLE);
+  return restored;
 };
 
 export const resetAutoConnectForTests = () => {

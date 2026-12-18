@@ -32,9 +32,11 @@ import {
   beginAutoConnect,
   getAutoConnect,
   markAutoConnected,
+  recordAutoConnectAttempt,
   resetAutoConnectForTests,
   soleCandidateToAutoConnect,
 } from "@/lib/connection/autoConnectSingle";
+import { addSavedDevice, selectSavedDevice } from "@/lib/savedDevices/store";
 
 const found = {
   id: "id:AAAAAA",
@@ -46,6 +48,21 @@ const found = {
   uniqueId: "AAAAAA",
   requiresPassword: false,
 } as unknown as DeviceDiscoveryCandidate;
+
+const connectingToASavedEntry = () => {
+  beginAutoConnect(found);
+  addSavedDevice({
+    id: "attempted",
+    name: "Attempted",
+    host: "192.0.2.10",
+    httpPort: 80,
+    ftpPort: 21,
+    telnetPort: 23,
+    hasPassword: false,
+  });
+  recordAutoConnectAttempt("attempted");
+  selectSavedDevice("attempted");
+};
 
 describe("AutoConnectSingle", () => {
   beforeEach(() => {
@@ -122,7 +139,7 @@ describe("AutoConnectSingle", () => {
   });
 
   it("takes the C64 back, returns to offline and does not take it again when the user presses Not this one", async () => {
-    beginAutoConnect(found);
+    connectingToASavedEntry();
     markAutoConnected();
     render(<AutoConnectSingle />);
 
@@ -133,6 +150,29 @@ describe("AutoConnectSingle", () => {
     expect(getAutoConnect().phase).toBe("idle");
     expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
     expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
+  });
+
+  it("leaves the connection alone when the user pressed Not this one after another C64 was selected", async () => {
+    connectingToASavedEntry();
+    markAutoConnected();
+    addSavedDevice({
+      id: "newer",
+      name: "Newer",
+      host: "192.0.2.77",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      hasPassword: false,
+    });
+    selectSavedDevice("newer");
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("auto-connect-not-this-one"));
+    });
+
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.returnToOffline).not.toHaveBeenCalled();
   });
 
   it("says it is connecting, without buttons, while the connection is being made", () => {
@@ -210,7 +250,7 @@ describe("AutoConnectSingle", () => {
     });
 
     it("shows Close after 15 s, and Close takes the C64 back and returns to offline", async () => {
-      beginAutoConnect(found);
+      connectingToASavedEntry();
       render(<AutoConnectSingle />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
@@ -224,7 +264,7 @@ describe("AutoConnectSingle", () => {
     });
 
     it("lets Escape close the dialog once Close is shown", async () => {
-      beginAutoConnect(found);
+      connectingToASavedEntry();
       render(<AutoConnectSingle />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);

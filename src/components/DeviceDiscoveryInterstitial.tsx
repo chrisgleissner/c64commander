@@ -32,6 +32,7 @@ import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
+import { useOwnedAttempt } from "@/hooks/useOwnedAttempt";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
@@ -148,7 +149,9 @@ export function DeviceDiscoveryInterstitial() {
     if (!open) recordManualHost(null);
   }, [open]);
 
+  const connectionAttempt = useOwnedAttempt();
   const dismissCurrentDiscovery = () => {
+    connectionAttempt.cancel();
     recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
@@ -219,7 +222,7 @@ export function DeviceDiscoveryInterstitial() {
       openPasswordPrompt(candidate, "use");
       return false;
     }
-    return connectCandidate(candidate, password);
+    return (await connectCandidate(candidate, password, connectionAttempt.begin())) === "connected";
   };
 
   const handleConfirmPassword = async () => {

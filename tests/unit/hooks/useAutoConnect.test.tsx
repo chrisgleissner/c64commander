@@ -55,7 +55,7 @@ const found = {
   requiresPassword: false,
 } as unknown as DeviceDiscoveryCandidate;
 
-const connectAndWait = async (outcome: () => Promise<boolean>) => {
+const connectAndWait = async (outcome: () => Promise<"connected" | "failed" | "canceled">) => {
   mocks.connectCandidate.mockImplementation(
     async (_candidate: unknown, _password: unknown, attempt?: { onPersisted?: (deviceId: string) => void }) => {
       addSavedDevice({
@@ -97,7 +97,7 @@ describe("useAutoConnect", () => {
   });
 
   it("waits for the user's answer once the connection worked, and leaves the saved device in place", async () => {
-    await connectAndWait(async () => true);
+    await connectAndWait(async () => "connected");
 
     expect(getAutoConnect().phase).toBe("confirming");
     expect(getSavedDevicesSnapshot().selectedDeviceId).toBe("found");
@@ -105,12 +105,29 @@ describe("useAutoConnect", () => {
   });
 
   it("takes the C64 back, goes offline and does not try it again when the connection did not work", async () => {
-    await connectAndWait(async () => false);
+    await connectAndWait(async () => "failed");
 
     expect(getAutoConnect().phase).toBe("idle");
     expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
     expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledWith("manual");
     expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
+  });
+
+  it("asks for no error report when the connection fails, because its own dialog is showing", async () => {
+    await connectAndWait(async () => "failed");
+
+    const attempt = mocks.connectCandidate.mock.calls[0][2] as { failureIsNotShown?: boolean };
+    expect(attempt.failureIsNotShown).toBe(true);
+  });
+
+  it("goes offline only when taking the C64 back selected the earlier device again", async () => {
+    await connectAndWait(async () => {
+      selectSavedDevice(getSavedDevicesSnapshot().devices.find((device) => device.id !== "found")!.id);
+      return "failed";
+    });
+
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
   });
 
   it("takes the C64 back when connecting throws", async () => {
@@ -123,7 +140,7 @@ describe("useAutoConnect", () => {
   });
 
   it("starts one connection at a time", async () => {
-    mocks.connectCandidate.mockImplementation(() => new Promise<boolean>(() => undefined));
+    mocks.connectCandidate.mockImplementation(() => new Promise<"connected">(() => undefined));
     const { result } = renderHook(() => useAutoConnect());
 
     await act(async () => {
