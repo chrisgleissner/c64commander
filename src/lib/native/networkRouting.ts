@@ -26,12 +26,18 @@ export type NativeInternetResponse = {
   data: string;
 };
 
+/** What the lookup of the C64's address came to when `settleWithinMs` was given. */
+export type C64Settlement = {
+  state: "found" | "failed" | "not-needed" | "pending";
+  address?: string | null;
+};
+
 export type NetworkRoutingPlugin = {
   /**
    * Tells the platform whether a C64 is wanted and where it is. The platform binds the app only to the local
    * network that contains that address, and only while one is wanted.
    */
-  setC64Wanted(options: { wanted: boolean; host?: string }): Promise<void>;
+  setC64Wanted(options: { wanted: boolean; host?: string; settleWithinMs?: number }): Promise<C64Settlement | void>;
   /** An internet request on the phone's default network, whatever the app is bound to. */
   internetRequest(options: NativeInternetRequest): Promise<NativeInternetResponse>;
   /** Ends the request with this id, so that a caller that gave up does not keep a platform thread busy. */

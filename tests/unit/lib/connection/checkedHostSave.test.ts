@@ -15,12 +15,17 @@ const mocks = vi.hoisted(() => ({
   declineDemoMode: vi.fn(),
   addLog: vi.fn(),
   routedHosts: [] as string[],
+  routedSignals: [] as (AbortSignal | undefined)[],
   routingActive: false,
+  endRoutingWait: undefined as (() => void) | undefined,
 }));
 
 vi.mock("@/lib/connection/c64Routing", () => ({
-  withProbeRouting: async <T>(host: string, task: () => Promise<T>) => {
+  withProbeRouting: async <T>(host: string, task: () => Promise<T>, signal?: AbortSignal) => {
     mocks.routedHosts.push(host);
+    mocks.routedSignals.push(signal);
+    mocks.endRoutingWait?.();
+    if (signal?.aborted) return null;
     mocks.routingActive = true;
     try {
       return await task();
@@ -86,8 +91,10 @@ const snapshotOf = (store: Awaited<ReturnType<typeof load>>["store"]) =>
 describe("checking a typed address before saving it", () => {
   beforeEach(() => {
     localStorage.clear();
-    Object.values(mocks).forEach((mock) => typeof mock === "function" && mock.mockReset());
+    mocks.endRoutingWait = undefined;
+    Object.values(mocks).forEach((mock) => vi.isMockFunction(mock) && mock.mockReset());
     mocks.routedHosts.length = 0;
+    mocks.routedSignals.length = 0;
     mocks.routingActive = false;
     mocks.probe.mockResolvedValue(answered({ product: "C64 Ultimate", hostname: "c64u-bbbbbb", unique_id: "BBBBBB" }));
   });
@@ -133,6 +140,31 @@ describe("checking a typed address before saving it", () => {
 
     expect(routedDuringProbe).toBe(true);
     expect(mocks.routedHosts).toEqual(["192.0.2.99"]);
+  });
+
+  it("hands the cancel signal to the routing, so that a cancel ends the wait for the lookup of a typed name", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    const controller = new AbortController();
+    mocks.probe.mockResolvedValue(failed("timeout"));
+
+    await save.checkAndSaveHost("c64u", "192.0.2.10", { trigger: "manual", signal: controller.signal });
+
+    expect(mocks.routedSignals).toEqual([controller.signal]);
+  });
+
+  it("probes nothing and reports the check as canceled when the cancel came during the routing wait", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    const controller = new AbortController();
+    mocks.endRoutingWait = () => controller.abort();
+    const before = snapshotOf(store);
+
+    const outcome = await save.checkAndSaveHost("c64u", "192.0.2.10", { trigger: "manual", signal: controller.signal });
+
+    expect(outcome).toEqual({ status: "cancelled", host: "c64u" });
+    expect(mocks.probe).not.toHaveBeenCalled();
+    expect(snapshotOf(store)).toBe(before);
   });
 
   it("saves nothing and starts no connection when the check is canceled while the address is still being probed", async () => {

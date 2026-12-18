@@ -37,10 +37,12 @@ const send = (request: { wanted: boolean; host?: string }): Promise<void> => {
   const key = JSON.stringify(request);
   if (key === told) return Promise.resolve();
   told = key;
-  return NetworkRouting.setC64Wanted(request).catch((error) => {
-    told = null;
-    warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
-  });
+  return NetworkRouting.setC64Wanted(request)
+    .then(() => undefined)
+    .catch((error) => {
+      told = null;
+      warn("Could not tell the platform whether a C64 is wanted; the app keeps its current network routing", error);
+    });
 };
 
 const tell = (): Promise<void> => {
@@ -52,14 +54,21 @@ const tell = (): Promise<void> => {
 
 /**
  * Runs [task], a probe of an address that is typed but not saved yet, with the app routed to the local network
- * that holds that address. The saved C64 is routed again afterwards, whatever the probe's outcome.
+ * that holds that address, also when the address is a name that a local network has to resolve first. The saved
+ * C64 is routed again afterwards, whatever the probe's outcome. Resolves to null when [signal] ended the wait.
  */
-export const withProbeRouting = async <T>(host: string, task: () => Promise<T>): Promise<T> => {
+export const withProbeRouting = async <T>(
+  host: string,
+  task: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T | null> => {
   const probe = getPlatform() === "android" ? normalizeReachabilityHost(host) : null;
   if (probe === null) return task();
   probeHost = probe;
-  await tell();
+  told = JSON.stringify({ wanted: true, host: probe });
   try {
+    const { routeProbe } = await import("@/lib/connection/probeRouting");
+    if ((await routeProbe(probe, signal)) === "cancelled") return null;
     return await task();
   } finally {
     probeHost = null;

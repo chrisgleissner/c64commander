@@ -229,7 +229,7 @@ describe("C64 routing", () => {
       await flush();
 
       expect(result).toBe("probe result");
-      expect(seen).toEqual([{ wanted: true, host: "192.168.7.9" }]);
+      expect(seen).toEqual([{ wanted: true, host: "192.168.7.9", settleWithinMs: 4_000 }]);
       expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
     });
 
@@ -246,6 +246,115 @@ describe("C64 routing", () => {
       });
 
       expect(acceptedWhenRun).toBe(true);
+    });
+
+    it("waits for the lookup of a typed name on the local networks before it runs the probe", async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      routing.setC64Wanted.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      const task = vi.fn(async () => "probe result");
+
+      const running = withProbeRouting("c64u", task);
+      await flush();
+      expect(task).not.toHaveBeenCalled();
+
+      answer({ state: "found", address: "192.168.1.146" });
+
+      await expect(running).resolves.toBe("probe result");
+      expect(task).toHaveBeenCalledTimes(1);
+      expect(addLog).not.toHaveBeenCalledWith("warn", expect.stringContaining("No local network"), expect.anything());
+    });
+
+    it("probes after the wait when the platform never answers, and says so", async () => {
+      vi.useFakeTimers();
+      try {
+        routing.setC64Wanted.mockImplementationOnce(() => new Promise(() => undefined));
+        const task = vi.fn(async () => "probe result");
+
+        const running = withProbeRouting("c64u", task);
+        await vi.advanceTimersByTimeAsync(4_400);
+        expect(task).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+
+        await expect(running).resolves.toBe("probe result");
+        expect(addLog).toHaveBeenCalledWith(
+          "warn",
+          expect.stringContaining("No local network resolved"),
+          expect.objectContaining({ host: "c64u", state: "pending" }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("probes as before and says so when no local network resolves the name", async () => {
+      routing.setC64Wanted.mockResolvedValueOnce({ state: "failed", address: null });
+      const task = vi.fn(async () => "probe result");
+
+      await expect(withProbeRouting("c64u", task)).resolves.toBe("probe result");
+
+      expect(addLog).toHaveBeenCalledWith(
+        "warn",
+        expect.stringContaining("No local network resolved"),
+        expect.objectContaining({ host: "c64u", state: "failed" }),
+      );
+    });
+
+    it("ends the wait when the signal aborts and does not run the probe", async () => {
+      routing.setC64Wanted.mockImplementationOnce(() => new Promise(() => undefined));
+      const task = vi.fn(async () => "probe result");
+      const controller = new AbortController();
+
+      const running = withProbeRouting("c64u", task, controller.signal);
+      await flush();
+      controller.abort();
+
+      await expect(running).resolves.toBeNull();
+      expect(task).not.toHaveBeenCalled();
+    });
+
+    it("does not start a wait for a signal that has already aborted", async () => {
+      const task = vi.fn(async () => "probe result");
+      const controller = new AbortController();
+      controller.abort();
+
+      await expect(withProbeRouting("c64u", task, controller.signal)).resolves.toBeNull();
+
+      expect(task).not.toHaveBeenCalled();
+    });
+
+    it("routes to the saved C64 again after the wait was aborted", async () => {
+      installC64Routing();
+      routing.setC64Wanted.mockClear();
+      routing.setC64Wanted.mockImplementationOnce(() => new Promise(() => undefined));
+      const controller = new AbortController();
+
+      const running = withProbeRouting("c64u", async () => "x", controller.signal);
+      await flush();
+      controller.abort();
+      await running;
+      await flush();
+
+      expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
+    });
+
+    it("probes without a log entry when the platform needs no lookup", async () => {
+      routing.setC64Wanted.mockResolvedValueOnce({ state: "not-needed", address: null });
+
+      await withProbeRouting("c64u", async () => "x");
+
+      expect(addLog).not.toHaveBeenCalledWith("warn", expect.stringContaining("No local network"), expect.anything());
+    });
+
+    it("logs a refused routing call and still probes", async () => {
+      routing.setC64Wanted.mockRejectedValueOnce(new Error("bridge down"));
+
+      await expect(withProbeRouting("c64u", async () => "x")).resolves.toBe("x");
+
+      expect(addLog).toHaveBeenCalledWith(
+        "warn",
+        expect.stringContaining("Could not route the check"),
+        expect.objectContaining({ error: "bridge down" }),
+      );
     });
 
     it("routes to the saved C64 again when the probe fails, and passes the failure on", async () => {
@@ -269,7 +378,11 @@ describe("C64 routing", () => {
       routing.setC64Wanted.mockClear();
 
       await withProbeRouting("192.168.7.9", async () => {
-        expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.7.9" });
+        expect(routing.setC64Wanted).toHaveBeenLastCalledWith({
+          wanted: true,
+          host: "192.168.7.9",
+          settleWithinMs: 4_000,
+        });
       });
     });
 

@@ -14,7 +14,7 @@ export class NetworkRoutingWeb
   extends WebPlugin
   implements Pick<NetworkRoutingPlugin, "setC64Wanted" | "cancelInternetRequest">
 {
-  async setC64Wanted(_options: { wanted: boolean; host?: string }): Promise<void> {}
+  async setC64Wanted(_options: { wanted: boolean; host?: string; settleWithinMs?: number }): Promise<void> {}
 
   async cancelInternetRequest(_options: { requestId: string }): Promise<void> {}
 

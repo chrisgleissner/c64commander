@@ -235,7 +235,11 @@ export const checkAndSaveHost = (
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     // A new device is another machine, so the selected device's password does not belong in the probe.
     const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await withProbeRouting(host, () => probeWithinDeadline(host, password, options.signal));
+    const probe = await withProbeRouting(
+      host,
+      () => probeWithinDeadline(host, password, options.signal),
+      options.signal,
+    );
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
