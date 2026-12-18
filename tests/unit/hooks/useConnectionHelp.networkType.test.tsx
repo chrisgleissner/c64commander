@@ -23,8 +23,14 @@ import {
   resetNetworkStatusWatchForTests,
 } from "@/lib/connection/networkStatusWatch";
 
-const report = (transport: "wifi" | "cellular" | "unknown", wifiWithoutInternet = false) =>
-  act(() => recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet }));
+const report = (
+  transport: "wifi" | "ethernet" | "cellular" | "unknown",
+  wifiWithoutInternet = false,
+  linkWithoutInternet?: "wifi" | "ethernet",
+) =>
+  act(() =>
+    recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet, linkWithoutInternet }),
+  );
 
 describe("useConnectionHelp network type", () => {
   beforeEach(() => {
@@ -66,6 +72,17 @@ describe("useConnectionHelp network type", () => {
 
     report("wifi", false);
     expect(result.current.copy.notes[0]).not.toContain("no internet");
+  });
+
+  it("calls an Ethernet network without internet a wired network, never Wi-Fi", () => {
+    report("cellular", true, "ethernet");
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.diagnosis.id).toBe("wifi-not-used");
+    expect(result.current.copy.title).toBe("The app is not using your wired network");
+
+    report("ethernet", true);
+    expect(result.current.diagnosis.id).toBe("c64-not-answering");
+    expect(result.current.copy.notes[0]).toBe("Your wired network has no internet. That does not matter for your C64.");
   });
 
   it("shows the sentence instead of the settings button when a device policy forbids changing Wi-Fi", () => {

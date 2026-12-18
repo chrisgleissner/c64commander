@@ -47,6 +47,33 @@ class LocalNetworksTest {
   }
 
   @Test
+  fun theLinkWithoutInternetIsNamedAsEthernetOrWifi() {
+    val wifi = facts(2, wifi = true, validated = false)
+    val ethernet = facts(4, ethernet = true, validated = false)
+
+    assertEquals("wifi", LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wifi)))
+    assertEquals("ethernet", LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, ethernet)))
+    assertEquals("ethernet", LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wifi, ethernet)))
+  }
+
+  @Test
+  fun aWiredNetworkWithInternetDoesNotHideAWifiWithoutInternet() {
+    val wired = facts(4, ethernet = true)
+    val wifi = facts(2, wifi = true, validated = false)
+
+    assertEquals("wifi", LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wired, wifi)))
+  }
+
+  @Test
+  fun noLinkIsNamedWhenEveryNetworkHasInternetOrTheDefaultIsNotMobileData() {
+    val wifi = facts(2, wifi = true, validated = false)
+
+    assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true))))
+    assertEquals(null, LocalNetworks.linkWithoutInternet(wifi, listOf(mobile, wifi)))
+    assertEquals(null, LocalNetworks.linkWithoutInternet<Int>(null, listOf(wifi)))
+  }
+
+  @Test
   fun aWifiWithInternetIsNotWifiWithoutInternet() {
     assertEquals(false, LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true))))
   }

@@ -15,6 +15,7 @@ import android.net.NetworkCapabilities
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.getcapacitor.Bridge
+import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import java.time.Duration
 import org.junit.Assert.assertEquals
@@ -80,6 +81,38 @@ class DeviceDiscoveryStatusCallbacksTest {
 
       assertEquals(name, listOf(wifiWithoutInternet), published)
     }
+  }
+
+  @Test
+  fun theStatusNamesTheLinkWithoutInternetOnlyWhileThereIsOne() {
+    val payloads = mutableListOf<JSObject>()
+    plugin.networkStatusPublisher = { status -> payloads.add(JSObject().also { status.writeTo(it) }) }
+    plugin.linkWithoutInternetReader = { "ethernet" }
+
+    wifiWithoutInternet = true
+    plugin.scheduleNetworkStatusCheck()
+    settle()
+    wifiWithoutInternet = false
+    plugin.scheduleNetworkStatusCheck()
+    settle()
+
+    assertEquals("ethernet", payloads[0].getString("linkWithoutInternet"))
+    assertEquals(false, payloads[1].has("linkWithoutInternet"))
+  }
+
+  @Test
+  fun aChangeOfTheLinkWithoutInternetPublishesTheStatusAgain() {
+    val links = mutableListOf<String?>()
+    plugin.networkStatusPublisher = { status -> links.add(status.linkWithoutInternet) }
+    wifiWithoutInternet = true
+    plugin.linkWithoutInternetReader = { "wifi" }
+    plugin.publishNetworkStatusIfChanged()
+
+    plugin.linkWithoutInternetReader = { "ethernet" }
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf("wifi", "ethernet"), links)
   }
 
   @Test

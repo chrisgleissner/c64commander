@@ -53,7 +53,17 @@ internal object LocalNetworks {
    * has internet, so requests that follow the default network go to mobile data.
    */
   fun <N> wifiWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>): Boolean =
-    isMobile(default) && candidates(all).any { !it.validated }
+    linkWithoutInternet(default, all) != null
+
+  /** "ethernet" or "wifi" for the network that [wifiWithoutInternet] is about, so that text can name the right one. */
+  fun <N> linkWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>): String? {
+    if (!isMobile(default)) return null
+    val unvalidated = candidates(all).firstOrNull { !it.validated } ?: return null
+    return if (unvalidated.flags.ethernet) LINK_ETHERNET else LINK_WIFI
+  }
+
+  const val LINK_WIFI = "wifi"
+  const val LINK_ETHERNET = "ethernet"
 
   @Suppress("DEPRECATION")
   fun readAll(manager: ConnectivityManager): List<NetworkFacts<Network>> =

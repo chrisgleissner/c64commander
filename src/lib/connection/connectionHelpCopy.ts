@@ -96,6 +96,9 @@ export const setupSteps = (
   return [menu, `Set ${item} to Enabled.`, SAVE_STEP];
 };
 
+const linkWordFor = (network: PhoneNetwork | undefined) =>
+  network === "ethernet-no-internet" || network === "ethernet-unused" ? "wired network" : "Wi-Fi";
+
 const OWN_WIFI_SETTINGS = "Open your phone's own settings and choose Wi-Fi.";
 
 const appName = (variant: string) => (isKeypadEdition(variant) ? "C64U Remote" : "C64 Commander");
@@ -129,6 +132,7 @@ const setupOffer = (off: ConnectionHelpCopyContext["servicesOff"]) => {
 
 export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCopyContext): ConnectionHelpCopy => {
   const phone = appDeviceName(context.variant);
+  const link = linkWordFor(context.phoneNetwork);
   const setup = setupSteps(context);
   switch (id) {
     case "phone-off-network":
@@ -148,10 +152,10 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
       };
     case "wifi-not-used":
       return {
-        title: "The app is not using your Wi-Fi",
-        lead: `Your Wi-Fi has no internet, so Android sends the ${phone}'s traffic over mobile data, which cannot reach your C64.`,
+        title: `The app is not using your ${link}`,
+        lead: `Your ${link} has no internet, so Android sends the ${phone}'s traffic over mobile data, which cannot reach your C64.`,
         steps: ["Switch mobile data off.", "Choose Try again."],
-        notes: ["Your C64 needs no internet access, so this Wi-Fi is fine for it."],
+        notes: [`Your C64 needs no internet access, so this ${link} is fine for it.`],
         primary: action("retry"),
       };
     case "c64-forgot-settings":
@@ -200,8 +204,8 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         lead: "Check that remote control is enabled:",
         steps: setup,
         notes: [
-          ...(context.phoneNetwork === "wifi-no-internet"
-            ? ["Your Wi-Fi has no internet. That does not matter for your C64."]
+          ...(context.phoneNetwork === "wifi-no-internet" || context.phoneNetwork === "ethernet-no-internet"
+            ? [`Your ${link} has no internet. That does not matter for your C64.`]
             : []),
           "Still no answer? Make sure your C64 is switched on and has finished starting.",
           `Also check that your C64 and your ${phone} are on the same local network.`,

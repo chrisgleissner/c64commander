@@ -47,8 +47,9 @@ export const getPhoneNetworkTransport = (): NativeNetworkTransport => lastStatus
 const phoneNetworkOf = (status: NativeNetworkStatus | null): PhoneNetwork => {
   const transport = status?.transport ?? "unknown";
   if (!status?.wifiWithoutInternet) return transport;
-  if (transport === "cellular") return "wifi-unused";
-  return transport === "wifi" || transport === "ethernet" ? "wifi-no-internet" : transport;
+  const link = status.linkWithoutInternet ?? (transport === "ethernet" ? "ethernet" : "wifi");
+  if (transport === "cellular") return `${link}-unused`;
+  return transport === "wifi" || transport === "ethernet" ? `${link}-no-internet` : transport;
 };
 
 /** The network the help names: the transport, or one of the two states of a Wi-Fi without internet. */
@@ -100,6 +101,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     supported: status.supported === true,
     transport,
     wifiWithoutInternet,
+    ...(wifiWithoutInternet && status.linkWithoutInternet ? { linkWithoutInternet: status.linkWithoutInternet } : {}),
     wifiSettingsAllowed: status.wifiSettingsAllowed !== false,
   };
   const typedBefore = previousTransport === "unknown" && lastTypedTransport ? lastTypedTransport : previousTransport;

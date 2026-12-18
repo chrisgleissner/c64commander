@@ -49,6 +49,18 @@ const ROWS: Row[] = [
     "c64-off-or-moved",
     ["phone-off-network"],
   ],
+  [
+    "3e Ethernet without internet that the app does not use, timeout",
+    { phoneNetwork: "ethernet-unused", restOutcome: "timeout" },
+    "wifi-not-used",
+    ["c64-not-answering"],
+  ],
+  [
+    "3f Ethernet without internet that the app uses, timeout: the C64 is what does not answer",
+    { phoneNetwork: "ethernet-no-internet", restOutcome: "timeout" },
+    "c64-not-answering",
+    [],
+  ],
   ["4 cellular but REST ok", { phoneNetwork: "cellular", restOutcome: "ok" }, "all-good", []],
   [
     "4a refused, known good before",

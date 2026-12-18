@@ -158,6 +158,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   internal var onlineReader: () -> Boolean = { hasRoutableNetworkInterface() }
   internal var transportReader: () -> String = { readNetworkTransport() }
   internal var wifiWithoutInternetReader: () -> Boolean = { readWifiWithoutInternet() }
+  internal var linkWithoutInternetReader: () -> String = { readLinkWithoutInternet() }
   internal var wifiSettingsAllowedReader: () -> Boolean = { readWifiSettingsAllowed() }
   internal var networkStatusPublisher: (NetworkStatusSnapshot) -> Unit = { status ->
     notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).also { status.writeTo(it) })
@@ -220,8 +221,15 @@ class DeviceDiscoveryPlugin : Plugin() {
   }
 
   internal fun publishNetworkStatusIfChanged() {
+    val withoutInternet = wifiWithoutInternetReader()
     val status =
-      NetworkStatusSnapshot(onlineReader(), transportReader(), wifiWithoutInternetReader(), wifiSettingsAllowedReader())
+      NetworkStatusSnapshot(
+        onlineReader(),
+        transportReader(),
+        withoutInternet,
+        wifiSettingsAllowedReader(),
+        if (withoutInternet) linkWithoutInternetReader() else "",
+      )
     if (status == lastPublished) return
     lastPublished = status
     lastPublishedOnline = status.online
@@ -240,6 +248,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         readNetworkTransport(),
         readWifiWithoutInternet(),
         wifiSettingsAllowedReader(),
+        readLinkWithoutInternet(),
       )
       .writeTo(payload)
     call.resolve(payload)
@@ -300,6 +309,22 @@ class DeviceDiscoveryPlugin : Plugin() {
       false
     }
 
+  // Empty on failure and when no network lacks internet; the text then says Wi-Fi.
+  private fun readLinkWithoutInternet(): String =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      manager?.let { LocalNetworks.linkWithoutInternet(LocalNetworks.readDefault(it), LocalNetworks.readAll(it)) }.orEmpty()
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read which network has no internet; reporting none",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      ""
+    }
+
   // A device policy can forbid changing Wi-Fi; its settings screen then only says so. Reported allowed on
   // failure, because the screen failing to open is handled where it is opened.
   private fun readWifiSettingsAllowed(): Boolean =
@@ -322,6 +347,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     val transport: String,
     val wifiWithoutInternet: Boolean,
     val wifiSettingsAllowed: Boolean,
+    val linkWithoutInternet: String = "",
   ) {
     fun writeTo(payload: JSObject) {
       payload
@@ -329,6 +355,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         .put("transport", transport)
         .put("wifiWithoutInternet", wifiWithoutInternet)
         .put("wifiSettingsAllowed", wifiSettingsAllowed)
+      if (wifiWithoutInternet && linkWithoutInternet.isNotEmpty()) payload.put("linkWithoutInternet", linkWithoutInternet)
     }
   }
 

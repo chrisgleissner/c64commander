@@ -9,11 +9,20 @@
 import type { RestProbeOutcome } from "@/lib/connection/probeInfo";
 
 /**
- * "wifi-no-internet": the phone's Wi-Fi or Ethernet has no internet and the app uses it anyway.
- * "wifi-unused": the same network is up, but the app's traffic still goes over mobile data.
+ * "wifi-no-internet" and "ethernet-no-internet": that network has no internet and the app uses it anyway.
+ * "wifi-unused" and "ethernet-unused": the same network is up, but the app's traffic still goes over mobile data.
  */
 export type PhoneNetwork =
-  "wifi" | "ethernet" | "cellular" | "vpn" | "none" | "unknown" | "wifi-no-internet" | "wifi-unused";
+  | "wifi"
+  | "ethernet"
+  | "cellular"
+  | "vpn"
+  | "none"
+  | "unknown"
+  | "wifi-no-internet"
+  | "ethernet-no-internet"
+  | "wifi-unused"
+  | "ethernet-unused";
 export type DeviceFamily = "c64u" | "u64" | "u2" | "unknown";
 export type ServiceProbe = "ok" | "refused" | "timeout" | "untested";
 export type RepairConsent = "accepted" | "declined" | "not-asked";
@@ -67,13 +76,14 @@ export type ConnectionDiagnosis = { id: SituationId; likely: SituationId[] };
 const diagnosis = (id: SituationId, likely: SituationId[] = []): ConnectionDiagnosis => ({ id, likely });
 
 const DEVICE_ANSWERED: ReadonlySet<RestProbeOutcome> = new Set(["ok", "auth", "not-ultimate", "http-error"]);
+const UNUSED_NETWORK: ReadonlySet<PhoneNetwork> = new Set(["wifi-unused", "ethernet-unused"]);
 const PHONE_OFF_HOME_NETWORK: ReadonlySet<PhoneNetwork> = new Set(["cellular", "none"]);
 
 const deviceAnswered = (facts: ConnectionFacts) =>
   facts.restOutcome !== undefined && DEVICE_ANSWERED.has(facts.restOutcome);
 
 const diagnoseUnreachable = (facts: ConnectionFacts): ConnectionDiagnosis | null => {
-  if (facts.phoneNetwork === "wifi-unused" && !deviceAnswered(facts)) {
+  if (facts.phoneNetwork && UNUSED_NETWORK.has(facts.phoneNetwork) && !deviceAnswered(facts)) {
     return diagnosis("wifi-not-used", ["c64-not-answering"]);
   }
   if (facts.phoneNetwork && PHONE_OFF_HOME_NETWORK.has(facts.phoneNetwork) && !deviceAnswered(facts)) {

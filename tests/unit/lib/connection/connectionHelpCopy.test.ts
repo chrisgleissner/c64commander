@@ -260,6 +260,32 @@ describe("connection help copy for a Wi-Fi without internet", () => {
   });
 });
 
+describe("connection help copy for an Ethernet network without internet", () => {
+  const context = { variant: "c64commander", platform: "android" as const };
+  const wired = { ...context, phoneNetwork: "ethernet-unused" as const };
+
+  it("says wired network and never Wi-Fi when the app does not use the network", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", wired);
+
+    expect(copy.title).toBe("The app is not using your wired network");
+    expect(copy.lead).toContain("Your wired network has no internet");
+    expect(copy.notes).toEqual(["Your C64 needs no internet access, so this wired network is fine for it."]);
+    expect([copy.title, copy.lead, ...copy.steps, ...copy.notes].join(" ")).not.toContain("Wi-Fi");
+  });
+
+  it("says wired network in the note for a C64 that does not answer", () => {
+    const copy = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "ethernet-no-internet" });
+
+    expect(copy.notes[0]).toBe("Your wired network has no internet. That does not matter for your C64.");
+  });
+
+  it("keeps saying Wi-Fi for a Wi-Fi without internet", () => {
+    expect(getConnectionHelpCopy("wifi-not-used", { ...context, phoneNetwork: "wifi-unused" }).title).toBe(
+      "The app is not using your Wi-Fi",
+    );
+  });
+});
+
 describe("connection help copy for the Wi-Fi settings screen", () => {
   const phoneOffNetwork = (context: Partial<Parameters<typeof getConnectionHelpCopy>[1]>) =>
     getConnectionHelpCopy("phone-off-network", { variant: "c64commander", platform: "android", ...context });

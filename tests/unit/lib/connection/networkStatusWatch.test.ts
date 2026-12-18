@@ -204,8 +204,11 @@ describe("networkStatusWatch Wi-Fi without internet", () => {
     addLog.mockClear();
   });
 
-  const report = (transport: "wifi" | "cellular" | "ethernet" | "vpn", wifiWithoutInternet?: boolean) =>
-    recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet });
+  const report = (
+    transport: "wifi" | "cellular" | "ethernet" | "vpn",
+    wifiWithoutInternet?: boolean,
+    linkWithoutInternet?: "wifi" | "ethernet",
+  ) => recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet, linkWithoutInternet });
 
   it("names the state where the app's traffic goes over mobile data although the Wi-Fi is up", () => {
     report("cellular", true);
@@ -214,12 +217,31 @@ describe("networkStatusWatch Wi-Fi without internet", () => {
     expect(getPhoneNetworkTransport()).toBe("cellular");
   });
 
-  it("names the state where the app uses a Wi-Fi or Ethernet network that has no internet", () => {
+  it("names the state where the app uses a Wi-Fi network or an Ethernet network that has no internet", () => {
     report("wifi", true);
     expect(getPhoneNetwork()).toBe("wifi-no-internet");
 
     report("ethernet", true);
-    expect(getPhoneNetwork()).toBe("wifi-no-internet");
+    expect(getPhoneNetwork()).toBe("ethernet-no-internet");
+  });
+
+  it("names an Ethernet network without internet that the app does not use, as the platform reports it", () => {
+    report("cellular", true, "ethernet");
+    expect(getPhoneNetwork()).toBe("ethernet-unused");
+
+    report("cellular", true, "wifi");
+    expect(getPhoneNetwork()).toBe("wifi-unused");
+
+    report("cellular", true);
+    expect(getPhoneNetwork()).toBe("wifi-unused");
+  });
+
+  it("forgets the kind of network once it has internet again", () => {
+    report("cellular", true, "ethernet");
+    report("cellular", false, "ethernet");
+
+    expect(getPhoneNetwork()).toBe("cellular");
+    expect(getLastNetworkStatus()).not.toHaveProperty("linkWithoutInternet");
   });
 
   it("names a VPN as it is, whatever is said about the network beneath it", () => {
