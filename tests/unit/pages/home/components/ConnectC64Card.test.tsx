@@ -71,7 +71,7 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
     seedSelectedDevice(null);
     renderCard();
 
-    expect(screen.getByRole("heading")).toHaveTextContent("Connect a C64 Ultimate");
+    expect(screen.getByRole("heading")).toHaveTextContent("Connect a C64");
     const connect = screen.getByTestId("home-connect-c64-wizard");
     expect(connect).toHaveTextContent("Connect your C64");
     expect(connect.className).toContain("bg-primary");
@@ -94,7 +94,7 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
     seedSelectedDevice("2026-09-15T10:00:00.000Z");
     renderCard();
 
-    expect(screen.getByRole("heading")).toHaveTextContent("C64 Ultimate out of reach");
+    expect(screen.getByRole("heading")).toHaveTextContent("Your C64 is out of reach");
     expect(screen.getByText(/connects again by itself/)).toBeInTheDocument();
     expect(screen.getByTestId("home-connect-c64-setup")).toHaveTextContent("Connection settings");
     expect(screen.getByTestId("home-connect-c64-wizard")).toHaveTextContent("Connect your C64");

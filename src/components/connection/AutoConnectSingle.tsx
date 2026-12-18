@@ -29,7 +29,10 @@ import {
   takeBackAutoConnected,
 } from "@/lib/connection/autoConnectSingle";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+
+const copy = thisAppConnectionSurfaceCopy().autoConnect;
 
 /**
  * Connects to the only C64 a search found, for somebody who has never connected, and shows which C64 it is.
@@ -68,7 +71,7 @@ export function AutoConnectSingle() {
     >
       <AlertDialogContent data-testid="auto-connect-dialog">
         <AlertDialogHeader hideClose className="sticky top-0 z-10">
-          <AlertDialogTitle>Connected to your C64</AlertDialogTitle>
+          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           <AlertDialogDescription className="not-sr-only">
             {shown ? (
               <>
@@ -87,14 +90,14 @@ export function AutoConnectSingle() {
             data-testid="auto-connect-use-it"
             data-open-focus
           >
-            Use it
+            {copy.useIt}
           </AlertDialogAction>
           <AlertDialogCancel
             onClick={notThisOne}
             id="auto-connect-not-this-one"
             data-testid="auto-connect-not-this-one"
           >
-            Not this one
+            {copy.notThisOne}
           </AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

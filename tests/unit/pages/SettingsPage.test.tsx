@@ -2263,7 +2263,7 @@ describe("SettingsPage", () => {
       const dialog = await screen.findByTestId("settings-add-device-dialog");
 
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
-      expect(await within(dialog).findByText("Enter a host or IP address.")).toBeInTheDocument();
+      expect(await within(dialog).findByText("Enter an address.")).toBeInTheDocument();
 
       fireEvent.change(within(dialog).getByLabelText(/c64u hostname \/ ip/i), { target: { value: "c64u" } });
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
@@ -2282,7 +2282,7 @@ describe("SettingsPage", () => {
 
       fireEvent.click(within(dialog).getByTestId("settings-add-device-confirm"));
 
-      expect(await within(dialog).findByText("Enter a host or IP address.")).toBeInTheDocument();
+      expect(await within(dialog).findByText("Enter an address.")).toBeInTheDocument();
       expect(within(dialog).queryByText("Device name must be unique.")).toBeNull();
     });
 

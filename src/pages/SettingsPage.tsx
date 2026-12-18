@@ -185,6 +185,7 @@ import {
 } from "@/lib/connection/connectionManager";
 import { DEMO_MODE_DEVICE_LABEL } from "@/lib/connection/demoModeLabels";
 import { DemoProbeNote } from "@/pages/settings/DemoProbeNote";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
@@ -236,6 +237,7 @@ type Theme = "light" | "dark" | "system";
  * closest to the app's own resolved theme, so the swatch shows what selecting the row would
  * actually produce right now rather than an arbitrary mode.
  */
+const connectionCopy = thisAppConnectionSurfaceCopy();
 const resolveAppStyleSwatchColors = (style: AppStyle, preferredMode: AppStyleMode): AppStyleColors | undefined => {
   const mode: AppStyleMode = style.modes.includes(preferredMode) ? preferredMode : style.modes[0];
   return mode === "dark" ? style.dark?.colors : style.light?.colors;
@@ -1708,7 +1710,7 @@ export default function SettingsPage() {
                 <div className="flex flex-col gap-3">
                   <div className="min-w-0 space-y-1">
                     <Label className="text-sm font-medium">Device discovery</Label>
-                    <HelperText>Find nearby C64 Ultimate devices. You can still type an address above.</HelperText>
+                    <HelperText>{connectionCopy.settings.discoveryHelp}</HelperText>
                   </div>
                   <Button
                     ref={discoverDevicesFocusRef}
@@ -1809,7 +1811,7 @@ export default function SettingsPage() {
                                 </p>
                               ) : (
                                 <p id="settings-device-password-help" className="text-xs text-muted-foreground">
-                                  This is the device network password configured on the C64 Ultimate.
+                                  {connectionCopy.picker.passwordHelp}
                                 </p>
                               )}
                               <div className="flex flex-wrap justify-end gap-2">

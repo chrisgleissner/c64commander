@@ -1703,7 +1703,7 @@ Placements, with `<prefix>`:
 - `welcome` — inline on the Connect your C64 step of the first-run welcome; it omits
   Try again because the step has its own check action
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
-  the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
+  the offline arrangement it sits inside **Connect a C64** (`home-connect-c64`)
   in place of that card's general advice
 - `live-view` — inside the Live View card when a stream could not start or stopped
   arriving (`live-view-connection-help-primary` only; none when the firmware lacks

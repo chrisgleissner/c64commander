@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import ts from "typescript";
 import { parse } from "yaml";
 import { getConnectionHelpCopy, type ConnectionHelpCopyContext } from "@/lib/connection/connectionHelpCopy";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
@@ -16,6 +17,7 @@ import * as actionMessages from "@/lib/connection/connectionHelpActionMessages";
 import * as helpMessages from "@/lib/connection/connectionHelpMessages";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { isKeypadEdition } from "@/lib/docs/deviceNames";
+import { connectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { homeNetworkHelp, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
 
@@ -32,12 +34,13 @@ type Text = { where: string; text: string; label: boolean };
 
 const flatten = (where: string, value: unknown, label: boolean, out: Text[]) => {
   if (typeof value === "string") out.push({ where, text: value, label });
-  else if (typeof value === "function") flatten(where, (value as (arg: string) => unknown)("c64u"), label, out);
+  else if (typeof value === "function")
+    flatten(where, (value as (...args: string[]) => unknown)("c64u", "u64"), label, out);
   else if (Array.isArray(value)) value.forEach((entry, index) => flatten(`${where}[${index}]`, entry, label, out));
   else if (value && typeof value === "object") {
     Object.entries(value).forEach(([key, entry]) => {
       const isLabel =
-        /^(title|titleOnUpdate|label|use|connecting|leave|searchAgain|enterAddress|addressConnect|retry|cable|wifi|unsure|question|heading|skip|close|back|next|done|liveViewHeading|primary|secondary|confirm)$/.test(
+        /^(title|titleOnUpdate|label|use|connecting|leave|searchAgain|enterAddress|addressConnect|retry|cable|wifi|unsure|question|heading|skip|close|back|next|done|liveViewHeading|primary|secondary|confirm|notThisOne|stay|switch|awayTitle|summary|errorTitle)$/.test(
           key,
         );
       flatten(`${where}.${key}`, entry, label || isLabel, out);
@@ -48,6 +51,7 @@ const flatten = (where: string, value: unknown, label: boolean, out: Text[]) => 
 const collect = (variant: string, displayName: string): Text[] => {
   const out: Text[] = [];
   flatten("welcome", welcomeCopy(variant, displayName), false, out);
+  flatten("surface", connectionSurfaceCopy(variant), false, out);
   const families = isKeypadEdition(variant) ? [undefined] : [undefined, "c64u", "u64", "u2"];
   const contexts: ConnectionHelpCopyContext[] = families.flatMap((family) =>
     (["android", "ios", "web"] as const).flatMap((platform) =>
@@ -107,7 +111,7 @@ describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, 
   it("collects texts from the intro, the situations, the Wi-Fi steps and the messages", () => {
     expect(texts.length).toBeGreaterThan(200);
     expect(new Set(texts.map((entry) => entry.where.split(/[.[]/)[0]))).toEqual(
-      new Set(["welcome", "help", "homeNetwork", "hostSave", "messages"]),
+      new Set(["welcome", "surface", "help", "homeNetwork", "hostSave", "messages"]),
     );
   });
 
@@ -138,5 +142,52 @@ describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, 
   it("explains no network term the user has to look up: DHCP, subnet, gateway, DNS, host, IP", () => {
     const unexplained = texts.filter((entry) => NETWORK_TERMS.test(entry.text));
     expect(unexplained.map((entry) => `${entry.where}: ${entry.text}`)).toEqual([]);
+  });
+});
+
+const CONNECTION_SURFACE_SOURCES = [
+  "src/pages/home/components/ConnectC64Card.tsx",
+  "src/components/DeviceDiscoveryInterstitial.tsx",
+  "src/components/connection/AutoConnectSingle.tsx",
+  "src/components/connection/MachineSwitchOfferDialog.tsx",
+  "src/components/devices/AddSavedDeviceDialog.tsx",
+  "src/pages/SettingsPage.tsx",
+];
+
+const WRONG_INLINE_WORDING = /C64 Ultimate|host or IP|\bIP address\b|\bhostname\b|\bIP\b/;
+
+/** Wording on these surfaces that predates the rule and belongs to settings, not to the connection flow. */
+const KNOWN_INLINE_TEXT = new Set([
+  "C64U hostname / IP",
+  "Name or IP shown on your device.",
+  "The phone may block a custom host for security reasons, especially on iOS.",
+]);
+
+const inlineTexts = (file: string): string[] => {
+  const source = readFileSync(join(process.cwd(), file), "utf8");
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)) {
+      const text = node.text.replace(/\s+/g, " ").trim();
+      if (/\s/.test(text) && /[A-Za-z]/.test(text) && !ts.isImportDeclaration(node.parent)) found.push(text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+};
+
+describe("inline text of the connection surfaces", () => {
+  it.each(CONNECTION_SURFACE_SOURCES)("%s has no inline text with a product name or network term", (file) => {
+    const wrong = inlineTexts(file).filter((text) => WRONG_INLINE_WORDING.test(text) && !KNOWN_INLINE_TEXT.has(text));
+
+    expect(wrong).toEqual([]);
+  });
+
+  it("finds the wording the rule is about, so an empty result means the surfaces are clean", () => {
+    const sample = inlineTexts("tests/unit/lib/connection/connectionTextEditions.test.ts");
+
+    expect(sample.some((text) => WRONG_INLINE_WORDING.test(text))).toBe(true);
   });
 });

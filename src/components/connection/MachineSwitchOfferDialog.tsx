@@ -29,11 +29,14 @@ import {
   getMachineSwitchOffer,
   subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { addLog } from "@/lib/logging";
 import { isAnyPlaybackActive, subscribeActivePlayback } from "@/lib/playback/activePlaybackSession";
 import { buildSavedDevicePrimaryLabel } from "@/lib/savedDevices/store";
 import { avMirrorSession } from "@/lib/streams/avMirrorSession";
 import { reportUserError } from "@/lib/uiErrors";
+
+const copy = thisAppConnectionSurfaceCopy().machineSwitch;
 
 const subscribeInterruptions = (listener: () => void) => {
   const stopPlayback = subscribeActivePlayback(listener);
@@ -85,13 +88,13 @@ export function MachineSwitchOfferDialog() {
     try {
       const result = await switchSavedDevice(deviceId);
       if (typeof result === "object" && result !== null && "ok" in result && result.ok === false) {
-        throw new Error((result as { error?: string | null }).error ?? "The C64 did not answer after the switch.");
+        throw new Error((result as { error?: string | null }).error ?? copy.noAnswer);
       }
     } catch (error) {
       addLog("warn", "Switching to the C64 that answered failed", { deviceId, error: (error as Error).message });
       reportUserError({
         operation: "MACHINE_SWITCH_OFFER",
-        title: "Unable to switch to the other C64",
+        title: copy.errorTitle,
         description: (error as Error).message,
         error,
       });
@@ -100,7 +103,7 @@ export function MachineSwitchOfferDialog() {
     }
   };
 
-  const label = (device: typeof target) => (device ? buildSavedDevicePrimaryLabel(device) : "The selected C64");
+  const label = (device: typeof target) => (device ? buildSavedDevicePrimaryLabel(device) : copy.fallbackLabel);
 
   return (
     <AlertDialog
@@ -111,22 +114,21 @@ export function MachineSwitchOfferDialog() {
     >
       <AlertDialogContent data-testid="machine-switch-offer-dialog">
         <AlertDialogHeader hideClose>
-          <AlertDialogTitle>Switch to another C64?</AlertDialogTitle>
+          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           <AlertDialogDescription className="not-sr-only">
-            {label(origin)} did not answer, but {label(target)} did. It is a different C64, so the app asks before it
-            switches.
+            {copy.body(label(origin), label(target))}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel id="machine-switch-offer-stay" data-testid="machine-switch-offer-stay" data-open-focus>
-            Stay
+            {copy.stay}
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={() => void switchNow()}
             id="machine-switch-offer-switch"
             data-testid="machine-switch-offer-switch"
           >
-            Switch
+            {copy.switch}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

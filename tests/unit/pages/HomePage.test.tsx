@@ -2530,7 +2530,7 @@ describe("HomePage offline arrangement", () => {
   it("says once, above the closed cards, why they are closed", () => {
     renderWithRouter(<HomePage />);
     expect(screen.getByTestId("home-connect-c64").textContent).toContain(
-      "Connect a C64 Ultimate to reach its settings",
+      "Connect a C64 to reach its settings",
     );
   });
 

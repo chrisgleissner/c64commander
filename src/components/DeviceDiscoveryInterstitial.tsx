@@ -8,6 +8,7 @@
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
@@ -52,6 +53,7 @@ import { setPasswordForDevice } from "@/lib/secureStorage";
 import { reportUserError } from "@/lib/uiErrors";
 
 const NO_CANDIDATES: DeviceDiscoveryCandidate[] = [];
+const surfaceCopy = thisAppConnectionSurfaceCopy();
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
 
@@ -388,7 +390,7 @@ export function DeviceDiscoveryInterstitial() {
   const dialogTitle = hasCandidates ? "Choose your C64" : "No C64 found";
   const dialogDescription = hasCandidates
     ? "Choose one to control now, save one for later, or enter an address manually in Settings."
-    : "Enter your C64 Ultimate host or IP address.";
+    : surfaceCopy.picker.noneDescription;
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
     ? manualPasswordTarget.host
@@ -556,7 +558,7 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               ) : (
                 <p id="startup-device-password-help" className="text-xs text-muted-foreground">
-                  This is the device network password configured on the C64 Ultimate.
+                  {surfaceCopy.picker.passwordHelp}
                 </p>
               )}
               <div className="flex flex-wrap justify-end gap-2">

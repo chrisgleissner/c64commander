@@ -8,6 +8,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+import { variant } from "@/generated/variant";
+import { isKeypadEdition } from "@/lib/docs/deviceNames";
 
 const discover = vi.fn();
 
@@ -621,7 +623,7 @@ describe("device discovery manager", () => {
     expect(result.candidates).toHaveLength(1);
     expect(result.candidates[0]).toMatchObject({
       address: "192.0.2.77",
-      product: "C64 Ultimate",
+      product: isKeypadEdition(variant.appId) ? "C64 Ultimate" : "Ultimate",
       httpPort: 80,
       requiresPassword: true,
     });
