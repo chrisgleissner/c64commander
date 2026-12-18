@@ -24,6 +24,7 @@ const headersOf = (init: HeadersInit | undefined): Record<string, string> => {
   return headers;
 };
 
+const requestIdPrefix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 let nextRequestId = 0;
 
 const cancelNativeRequest = (requestId: string, url: string) => {
@@ -77,7 +78,7 @@ export const internetFetch = async (url: string, init: RequestInit = {}): Promis
   if (init.body !== undefined && init.body !== null)
     throw new Error(`Internet request with a body is not supported: ${url}`);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  const requestId = `internet-${++nextRequestId}`;
+  const requestId = `internet-${requestIdPrefix}-${++nextRequestId}`;
   const response = await raceAbort(
     NetworkRouting.internetRequest({
       requestId,

@@ -170,7 +170,7 @@ describe("internetFetch", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 
     const { requestId } = nativeRequest.mock.calls[0][0];
-    expect(requestId).toMatch(/^internet-\d+$/);
+    expect(requestId).toMatch(/^internet-[a-z0-9]+-[a-z0-9]+-\d+$/);
     expect(nativeCancel).toHaveBeenCalledWith({ requestId });
   });
 
@@ -182,6 +182,19 @@ describe("internetFetch", () => {
 
     const ids = nativeRequest.mock.calls.map(([options]) => options.requestId);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it("gives requests of two page loads different ids, whatever their counters", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("a") });
+    await internetFetch("https://hvsc.example/a");
+    vi.resetModules();
+    const reloaded = await import("@/lib/network/internetRequest");
+
+    await reloaded.internetFetch("https://hvsc.example/a");
+
+    const ids = nativeRequest.mock.calls.map(([options]) => options.requestId as string);
+    const prefixOf = (id: string) => id.replace(/-\d+$/, "");
+    expect(prefixOf(ids[0])).not.toBe(prefixOf(ids[1]));
   });
 
   it("does not cancel a request that finished before the signal aborted", async () => {
