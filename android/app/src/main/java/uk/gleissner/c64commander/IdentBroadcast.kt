@@ -18,6 +18,7 @@ import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONException
 import org.json.JSONObject
@@ -55,8 +56,9 @@ internal interface IdentSocket : java.io.Closeable {
   fun receive(timeoutMs: Int): IdentDatagram?
 }
 
-internal class UdpIdentSocket(network: IdentNetwork) : IdentSocket {
-  private val socket = DatagramSocket(null)
+internal class UdpIdentSocket(network: IdentNetwork, newSocket: () -> DatagramSocket = { DatagramSocket(null) }) :
+  IdentSocket {
+  private val socket = newSocket()
 
   init {
     try {
@@ -93,8 +95,11 @@ internal class UdpIdentSocket(network: IdentNetwork) : IdentSocket {
   }
 }
 
-/** A device that answered an ident broadcast. Only a hint: the address still has to answer `GET /v1/info`. */
-internal data class IdentHint(val address: String, val hostname: String?, val product: String?)
+/**
+ * A device that answered an ident broadcast. Only a hint: the address still has to answer `GET /v1/info`, over the
+ * [network] the answer came from.
+ */
+internal data class IdentHint(val address: String, val hostname: String?, val product: String?, val network: Network?)
 
 /**
  * Asks the Ultimates of a network to announce themselves with one UDP broadcast to port 64, which the firmware
@@ -114,9 +119,10 @@ internal class IdentBroadcast(
   fun find(windowMs: Int, isCancelled: () -> Boolean, onHint: (IdentHint) -> Unit) {
     val token = newToken()
     ignoredAnswers.set(0)
+    cancelledByCaller.set(false)
     val threads =
       networks().map { network ->
-        Thread({ askNetwork(network, token, windowMs, isCancelled, onHint) }, "device-discovery-ident").apply {
+        Thread({ askNetworkGuarded(network, token, windowMs, isCancelled, onHint) }, "device-discovery-ident").apply {
           isDaemon = true
           start()
         }
@@ -126,12 +132,45 @@ internal class IdentBroadcast(
     if (ignored > 1) warn("Ignored $ignored ident answers that were not JSON", null)
   }
 
+  /** Closes every socket now, so a worker waiting for an answer ends at once instead of at the end of its window. */
+  fun cancel() {
+    cancelledByCaller.set(true)
+    openSockets.forEach { socket ->
+      try {
+        socket.close()
+      } catch (error: Exception) {
+        warn("Closing an ident socket failed", error)
+      }
+    }
+  }
+
   private val ignoredAnswers = AtomicInteger()
+  private val cancelledByCaller = AtomicBoolean(false)
+  private val openSockets = ConcurrentHashMap.newKeySet<IdentSocket>()
 
   /** The first answer that is not JSON is logged with its cause; the rest are counted and summed up at the end. */
   private fun logIgnoredAnswer(from: Inet4Address, error: JSONException) {
     if (ignoredAnswers.getAndIncrement() == 0) {
       warn("Ignored an ident answer from ${from.hostAddress} that is not JSON", error)
+    }
+  }
+
+  /**
+   * An exception that leaves a thread's body reaches Android's uncaught-exception handler and ends the app, so
+   * nothing a network does, such as a receive that fails when Wi-Fi drops, may leave this one.
+   */
+  private fun askNetworkGuarded(
+    network: IdentNetwork,
+    token: String,
+    windowMs: Int,
+    isCancelled: () -> Boolean,
+    onHint: (IdentHint) -> Unit,
+  ) {
+    try {
+      askNetwork(network, token, windowMs, isCancelled, onHint)
+    } catch (error: Exception) {
+      if (isCancelled() || cancelledByCaller.get()) return
+      warn("The ident search on ${network.name} failed; the network is skipped", error)
     }
   }
 
@@ -149,32 +188,44 @@ internal class IdentBroadcast(
         warn("Could not open an ident socket on ${network.name}; the network is skipped", error)
         return
       }
-    socket.use {
-      val request = "json$token".toByteArray(StandardCharsets.US_ASCII)
-      val seen = ConcurrentHashMap.newKeySet<String>()
-      val startedAt = System.nanoTime()
-      val interval = windowMs / PACKETS
-      var sent = 0
-      var received = 0
-      while (!isCancelled()) {
-        val elapsedMs = ((System.nanoTime() - startedAt) / NANOS_PER_MS).toInt()
-        if (elapsedMs >= windowMs) break
-        if (sent < PACKETS && elapsedMs >= sent * interval) {
-          try {
-            socket.send(request, network.broadcast, IDENT_PORT)
-          } catch (error: Exception) {
-            warn("The ident broadcast failed on ${network.name}; the network is skipped", error)
-            return
-          }
-          sent += 1
+    openSockets.add(socket)
+    try {
+      socket.use { talk(network, token, windowMs, isCancelled, onHint, it) }
+    } finally {
+      openSockets.remove(socket)
+    }
+  }
+
+  private fun talk(
+    network: IdentNetwork,
+    token: String,
+    windowMs: Int,
+    isCancelled: () -> Boolean,
+    onHint: (IdentHint) -> Unit,
+    socket: IdentSocket,
+  ) {
+    val request = "json$token".toByteArray(StandardCharsets.US_ASCII)
+    val seen = ConcurrentHashMap.newKeySet<String>()
+    val startedAt = System.nanoTime()
+    val interval = windowMs / PACKETS
+    var sent = 0
+    while (!isCancelled() && !cancelledByCaller.get()) {
+      val elapsedMs = ((System.nanoTime() - startedAt) / NANOS_PER_MS).toInt()
+      if (elapsedMs >= windowMs) break
+      if (sent < PACKETS && elapsedMs >= sent * interval) {
+        try {
+          socket.send(request, network.broadcast, IDENT_PORT)
+        } catch (error: Exception) {
+          warn("The ident broadcast failed on ${network.name}; the network is skipped", error)
+          return
         }
-        val nextSendAt = if (sent < PACKETS) sent * interval else windowMs
-        val waitMs = minOf(nextSendAt, windowMs) - elapsedMs
-        val datagram = socket.receive(waitMs.coerceIn(1, RECEIVE_SLICE_MS))
-        if (datagram != null && ++received > MAX_DATAGRAMS) break
-        if (datagram != null && seen.size < MAX_ANSWERS) {
-          answerToHint(network, token, datagram)?.takeIf { seen.add(it.address) }?.let(onHint)
-        }
+        sent += 1
+      }
+      val nextSendAt = if (sent < PACKETS) sent * interval else windowMs
+      val waitMs = minOf(nextSendAt, windowMs) - elapsedMs
+      val datagram = socket.receive(waitMs.coerceIn(1, RECEIVE_SLICE_MS))
+      if (datagram != null && seen.size < MAX_ANSWERS) {
+        answerToHint(network, token, datagram)?.takeIf { seen.add(it.address) }?.let(onHint)
       }
     }
   }
@@ -195,6 +246,7 @@ internal class IdentBroadcast(
       address = from.hostAddress ?: return null,
       hostname = json.optString("hostname").trim().ifEmpty { null },
       product = json.optString("product").trim().ifEmpty { null },
+      network = network.network,
     )
   }
 
@@ -203,7 +255,6 @@ internal class IdentBroadcast(
     const val PACKETS = 3
     const val IDENT_WINDOW_MS = 1_500
     const val MAX_ANSWERS = 32
-    const val MAX_DATAGRAMS = 128
     private const val RECEIVE_SLICE_MS = 100
     private const val JOIN_GRACE_MS = 500L
     private const val NANOS_PER_MS = 1_000_000L

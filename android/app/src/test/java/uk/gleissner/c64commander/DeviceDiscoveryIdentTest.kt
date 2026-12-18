@@ -119,7 +119,7 @@ class DeviceDiscoveryIdentTest {
   fun anAnswerWithTheTokenFromAHostOfTheNetworkBecomesAHint() {
     val hints = hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token)))))
 
-    assertEquals(listOf(IdentHint("192.168.1.77", "c64u", "C64 Ultimate")), hints)
+    assertEquals(listOf(IdentHint("192.168.1.77", "c64u", "C64 Ultimate", null)), hints)
   }
 
   @Test
@@ -328,10 +328,19 @@ class DeviceDiscoveryIdentTest {
     val androidNetwork = mock(Network::class.java)
     doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
 
-    val failure = runCatching { UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)) }.exceptionOrNull()
+    val allocated = java.util.concurrent.atomic.AtomicReference<java.net.DatagramSocket>()
+
+    val failure =
+      runCatching {
+          UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)) {
+            java.net.DatagramSocket(null).also { allocated.set(it) }
+          }
+        }
+        .exceptionOrNull()
 
     assertTrue(failure is java.io.IOException)
     assertTrue(failure!!.message!!.contains("wlan0"))
+    assertTrue("the socket allocated for the failed bind was closed", allocated.get().isClosed)
   }
 
   @Test
@@ -419,5 +428,130 @@ class DeviceDiscoveryIdentTest {
 
     assertTrue(run.candidates.isEmpty())
     assertEquals(emptyList<String>(), reported.toList())
+  }
+
+  // ---- a failure on one network must not leave its thread, and the others still answer ---------------------------
+
+  private class FailingReceiveSocket : IdentSocket {
+    @Volatile var closed = false
+
+    override fun send(payload: ByteArray, to: Inet4Address, port: Int) {}
+
+    override fun receive(timeoutMs: Int): IdentDatagram? = throw java.net.SocketException("Network is down")
+
+    override fun close() {
+      closed = true
+    }
+  }
+
+  private fun withUncaughtExceptionsRecorded(block: () -> Unit): List<Throwable> {
+    val uncaught = Collections.synchronizedList(mutableListOf<Throwable>())
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { _, error -> uncaught.add(error) }
+    try {
+      block()
+      Thread.sleep(100)
+    } finally {
+      Thread.setDefaultUncaughtExceptionHandler(previous)
+    }
+    return uncaught.toList()
+  }
+
+  @Test
+  fun aReceiveThatFailsWhenTheNetworkDropsIsLoggedAndNeverLeavesItsThreadWhileTheOtherNetworkStillAnswers() {
+    val dropped = IdentNetwork("wlan0", ip("192.168.1.20"), 24)
+    val working = IdentNetwork("eth0", ip("10.0.0.9"), 24)
+    val failing = FailingReceiveSocket()
+    val answering = FakeSocket(listOf(answer("10.0.0.77", json(token))))
+    val hints = Collections.synchronizedList(mutableListOf<IdentHint>())
+
+    val uncaught =
+      withUncaughtExceptionsRecorded {
+        IdentBroadcast(
+            networks = { listOf(dropped, working) },
+            openSocket = { if (it === dropped) failing else answering },
+            newToken = { token },
+            warn = { message, _ -> warnings.add(message) },
+          )
+          .find(300, { false }) { hints.add(it) }
+      }
+
+    assertEquals("an exception left an ident thread: $uncaught", emptyList<Throwable>(), uncaught)
+    assertTrue(warnings.any { it.contains("wlan0") })
+    assertTrue(failing.closed)
+    assertEquals(listOf("10.0.0.77"), hints.map { it.address })
+  }
+
+  @Test
+  fun aHintHandlerThatThrowsIsLoggedAndNeverLeavesTheIdentThread() {
+    val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
+
+    val uncaught =
+      withUncaughtExceptionsRecorded {
+        ident(socket).find(300, { false }) { throw java.util.concurrent.RejectedExecutionException("pool is shut down") }
+      }
+
+    assertEquals("an exception left an ident thread: $uncaught", emptyList<Throwable>(), uncaught)
+    assertTrue(warnings.any { it.contains("wlan0") })
+    assertTrue(socket.closed)
+  }
+
+  // ---- junk must not displace a real answer ------------------------------------------------------------
+
+  @Test
+  fun aFloodOfStaleAndDuplicateDatagramsDoesNotHideTheRealAnswerThatFollows() {
+    val stale = (1..300).map { answer("192.168.1.${1 + it % 50}", json("00000000000000000000000000000000")) }
+    val duplicates = (1..100).map { answer("192.168.1.9", json(token)) }
+    val real = answer("192.168.1.77", json(token, hostname = "real-c64u"))
+
+    val hints = hintsFrom(FakeSocket(stale + duplicates + real), windowMs = 1_500)
+
+    assertTrue("the real answer was found among ${hints.map { it.address }}", hints.any { it.address == "192.168.1.77" })
+  }
+
+  // ---- ending a search closes its sockets at once -------------------------------------------------------
+
+  private class BlockingSocket : IdentSocket {
+    val waiting = java.util.concurrent.CountDownLatch(1)
+    private val released = java.util.concurrent.CountDownLatch(1)
+    @Volatile var closed = false
+
+    override fun send(payload: ByteArray, to: Inet4Address, port: Int) {}
+
+    override fun receive(timeoutMs: Int): IdentDatagram? {
+      waiting.countDown()
+      if (released.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw java.net.SocketException("Socket closed")
+      return null
+    }
+
+    override fun close() {
+      closed = true
+      released.countDown()
+    }
+  }
+
+  @Test
+  fun cancellingTheBroadcastClosesASocketThatWaitsForAnAnswerAndEndsTheSearchAtOnceWithoutALogLine() {
+    val socket = BlockingSocket()
+    val broadcast = IdentBroadcast({ listOf(wifi) }, { socket }, { token }, { message, _ -> warnings.add(message) })
+    val ended = java.util.concurrent.CountDownLatch(1)
+    Thread { broadcast.find(5_000, { false }) { }; ended.countDown() }.start()
+    assertTrue(socket.waiting.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+    broadcast.cancel()
+
+    assertTrue("the search kept waiting for its window", ended.await(1, java.util.concurrent.TimeUnit.SECONDS))
+    assertTrue(socket.closed)
+    assertEquals("a socket closed on purpose is not a failure", emptyList<String>(), warnings.toList())
+  }
+
+  @Test
+  fun aHintCarriesTheAndroidNetworkItsAnswerCameFrom() {
+    val androidNetwork = mock(Network::class.java)
+    val network = IdentNetwork("wlan0", ip("192.168.1.20"), 24, androidNetwork)
+
+    val hints = hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token)))), networks = listOf(network))
+
+    assertEquals(androidNetwork, hints.single().network)
   }
 }
