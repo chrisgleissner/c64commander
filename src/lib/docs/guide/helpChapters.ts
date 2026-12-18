@@ -184,6 +184,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
       kind: "text",
       text: "Settings → **Device Safety** sets how hard the app pushes the machine. Leave **Safety mode** on its recommended **Auto** choice; for a fragile Wi-Fi link, choose **Conservative (maximum safety)**.",
     },
+    { kind: "connect" },
   ],
 });
 

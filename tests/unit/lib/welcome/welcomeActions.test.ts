@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   transitionToOfflineNoDemo: vi.fn(async () => undefined),
   acknowledge: vi.fn(),
   discard: vi.fn(),
+  discardUserStarted: vi.fn(),
   requestTourStart: vi.fn(),
 }));
 
@@ -31,6 +32,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   acknowledgeDeviceDiscoveryResults: mocks.acknowledge,
   discardDeviceDiscovery: mocks.discard,
+  discardUserStartedDeviceDiscovery: mocks.discardUserStarted,
 }));
 vi.mock("@/lib/tour/tourState", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tour/tourState")>()),
@@ -38,17 +40,18 @@ vi.mock("@/lib/tour/tourState", async (importOriginal) => ({
 }));
 
 import { loadStartupMode, saveStartupModeByUser } from "@/lib/appMode/appModeStore";
-import { loadTourState } from "@/lib/tour/tourState";
+import { EMPTY_TOUR_STATE, loadTourState, saveTourState } from "@/lib/tour/tourState";
 import { tourStepsFor } from "@/lib/tour/steps";
 import {
   chooseDemo,
   chooseSidPlayer,
   finishWelcome,
+  leaveStartupModeForConnectedC64,
   leaveWelcome,
   tourStepAfterGreeting,
   undoChoice,
 } from "@/lib/welcome/welcomeActions";
-import { resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
+import { isWelcomeActive, openWelcome, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { loadWelcomeState } from "@/lib/welcome/welcomeState";
 
 describe("welcome actions", () => {
@@ -98,6 +101,13 @@ describe("welcome actions", () => {
     expect(mocks.requestTourStart).toHaveBeenCalledWith({ fromStepId: tourStepsFor("full")[1].id });
   });
 
+  it("finishing an updated installation's welcome completes it and starts no tour", () => {
+    finishWelcome("update");
+    expect(loadWelcomeState().completedAt).not.toBeNull();
+    expect(mocks.acknowledge).toHaveBeenCalledTimes(1);
+    expect(mocks.requestTourStart).not.toHaveBeenCalled();
+  });
+
   it("finishing in SID Player starts the tour from the SID Player steps", () => {
     saveStartupModeByUser("sid-player");
     finishWelcome();
@@ -110,6 +120,12 @@ describe("welcome actions", () => {
     expect(loadTourState().skippedAt).not.toBeNull();
     expect(mocks.requestTourStart).not.toHaveBeenCalled();
     expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
+  });
+
+  it("skipping after an update leaves the finished tour record as it was", async () => {
+    saveTourState({ ...EMPTY_TOUR_STATE, completedAt: 5 });
+    await leaveWelcome();
+    expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, completedAt: 5 });
   });
 
   it.each([
@@ -129,5 +145,59 @@ describe("welcome actions", () => {
     mocks.state = state;
     await leaveWelcome();
     expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
+  });
+
+  describe("opened by hand", () => {
+    beforeEach(() => {
+      saveStartupModeByUser("demo");
+      saveTourState({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
+      mocks.state = "DEMO_ACTIVE";
+      openWelcome({ mode: "manual" });
+    });
+
+    it("Close changes nothing: not the connection, the start-up mode, the tour or the wizard record", async () => {
+      await leaveWelcome("manual");
+
+      expect(isWelcomeActive()).toBe(false);
+      expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
+      expect(mocks.discard).not.toHaveBeenCalled();
+      expect(mocks.requestTourStart).not.toHaveBeenCalled();
+      expect(loadStartupMode()).toBe("demo");
+      expect(loadTourState()).toEqual({ ...EMPTY_TOUR_STATE, skippedAt: 5 });
+      expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: null, choice: null });
+    });
+
+    it("Close ends the search the wizard started, so no result or failure is left to open anything", async () => {
+      await leaveWelcome("manual");
+
+      expect(mocks.discardUserStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishing ends the search the wizard started too", () => {
+      finishWelcome("manual");
+
+      expect(mocks.discardUserStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishing closes it without a tour and without recording that the wizard was answered", () => {
+      finishWelcome("manual");
+
+      expect(isWelcomeActive()).toBe(false);
+      expect(mocks.requestTourStart).not.toHaveBeenCalled();
+      expect(loadWelcomeState()).toEqual({ completedAt: null, skippedAt: null, choice: null });
+      expect(loadStartupMode()).toBe("demo");
+    });
+
+    it.each(["demo", "sid-player"] as const)("a C64 that connects ends the %s start-up mode", (mode) => {
+      saveStartupModeByUser(mode);
+      leaveStartupModeForConnectedC64();
+      expect(loadStartupMode()).toBe("default");
+    });
+
+    it("leaves the default start-up mode as it is", () => {
+      saveStartupModeByUser("default");
+      leaveStartupModeForConnectedC64();
+      expect(loadStartupMode()).toBe("default");
+    });
   });
 });

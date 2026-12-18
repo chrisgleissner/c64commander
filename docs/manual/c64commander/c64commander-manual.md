@@ -49,7 +49,7 @@ First, connect both to the same local network, using Ethernet or Wi-Fi. Mobile d
 
 Open the network settings for your machine.
 
-- **C64 Ultimate** — Hold **C=** and press **RESTORE**, then press **F1** and open **Network Services & Timezone**.
+- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.
 - **Ultimate 64, Elite and Elite II** — Briefly press the power button, then press **F2** and open **Network Settings**.
 - **Ultimate-II+(L)** — Press the middle button on the rear of the cartridge, then press **F2** and open **Network Settings**.
 
@@ -69,9 +69,15 @@ Open C64 Commander and choose **Next** in the welcome guide. It scans the local 
 
 If the guide shows **Found your C64**, choose **Use it**. Otherwise choose **Connect a C64** and follow the connection steps.
 
+When nothing is found, the guide first asks **Is your C64 connected to your home network?** Choose **With a cable**, **With Wi-Fi** or **I'm not sure**, and the steps for that answer appear. A cable is the simplest choice, and Live View needs one. The guide keeps checking while you follow them and keeps your answer.
+
 The guide keeps checking while this step is open and moves on when your C64 answers. **Try again** remains available in the footer to check now; choose **Enter address** to enter the name or address from your C64's network settings.
 
 Enter a hostname such as `c64u`, `u64`, or `u2` or use the address from the C64's network settings. If the device asks for a password, use its network password.
+
+If you updated the app and have never connected a C64, the guide opens once on **Let's connect your C64**, without the greeting and the start question. Choose **Done** when your C64 answers, or **Skip** to leave it.
+
+You can open the guide again at any time with **Connect your C64**: first in Settings → **Connection**, on Home while nothing is connected (also in Demo Mode), in Diagnostics, under **Fix connection problems** in Docs, and in the app search. While a C64 is connected the button reads **Connect another C64**. Closing the guide this way changes nothing.
 
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 

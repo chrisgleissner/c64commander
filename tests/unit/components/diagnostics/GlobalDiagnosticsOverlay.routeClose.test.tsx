@@ -129,7 +129,6 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 
 vi.mock("@/lib/connection/hostEdit", () => ({
   getConfiguredHost: vi.fn(() => "c64u"),
-  saveConfiguredHostAndRetry: vi.fn(),
 }));
 
 vi.mock("@/lib/diagnostics/healthCheckEngine", () => ({

@@ -244,6 +244,19 @@ describe("following the phone on and off its network", () => {
     expect(manager.getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
   });
 
+  it("does not show the device offline when another device was selected while the confirming probe ran", async () => {
+    const { manager, transitions } = await connect();
+    const store = await import("../../../src/lib/savedDevices/store");
+    store.addSavedDevice({ id: "other", host: "other-c64.invalid", name: "Other", type: "c64u" } as never);
+    server.setFaultMode("refused");
+
+    const confirming = transitions.confirmDeviceUnreachable();
+    store.selectSavedDevice("other");
+    await confirming;
+
+    expect(manager.getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+  });
+
   it("stays connected when the confirming probe gets an answer", async () => {
     const { manager, transitions } = await connect();
 

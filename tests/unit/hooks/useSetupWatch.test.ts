@@ -181,6 +181,37 @@ describe("useSetupWatch", () => {
       expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
     });
 
+    it("connects a C64 that answers while Demo Mode is active, because its user asked to connect", async () => {
+      connectionStateMock.state = "DEMO_ACTIVE";
+      probeMock.mockResolvedValue({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
+    });
+
+    it.each(["REAL_CONNECTED", "DISCOVERING"])("starts no connection while the app is already %s", async (state) => {
+      connectionStateMock.state = state;
+      probeMock.mockResolvedValue({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+    });
+
+    it("sends the probe without recording an outcome, so a C64 that does not answer changes no connection state", async () => {
+      connectionStateMock.state = "DEMO_ACTIVE";
+      renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS * 3));
+
+      expect(probeMock).toHaveBeenCalledTimes(3);
+      expect(probeMock.mock.calls.every(([options]) => options.recordOutcome === false)).toBe(true);
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+    });
+
     it("keeps watching if a reachable device fails to connect", async () => {
       probeMock.mockResolvedValueOnce({ ok: true, deviceInfo: null, error: null, restOutcome: "ok" });
       discoverConnectionMock.mockRejectedValueOnce(new Error("connect broke"));

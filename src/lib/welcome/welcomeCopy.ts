@@ -29,6 +29,7 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
     },
     connect: {
       title: "Connect your C64",
+      titleOnUpdate: "Let's connect your C64",
       watching: "Checking every few seconds. We’ll continue when your C64 answers.",
       checking: "Checking…",
       stillNoAnswer: "Still no answer. Checked just now.",
@@ -37,6 +38,23 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       addressConnect: "Connect",
       addressInvalid: "That name or address does not look right.",
       retry: "Try again",
+      network: {
+        question: "Is your C64 connected to your home network?",
+        cable: "With a cable",
+        wifi: "With Wi-Fi",
+        unsure: "I'm not sure",
+      },
+    },
+    sidPlayerOn: {
+      title: "SID Player is on",
+      body: "Connecting a C64 turns SID Player off and opens the full app. Close keeps SID Player as it is.",
+      leave: "Leave SID Player",
+    },
+    another: {
+      title: "Connect another C64",
+      searching: "Looking for another C64…",
+      none: "No other C64 found yet. Check that it is on and on your home network.",
+      searchAgain: "Search again",
     },
     connected: {
       title: (name: string) => `Connected to ${name}`,
@@ -51,7 +69,7 @@ export const welcomeCopy = (variantId: string, displayName: string) => {
       title: "This is a simulated C64",
       body: "Nothing you do here reaches a real machine. To connect a real C64 later, open Settings and choose Connection.",
     },
-    footer: { skip: "Skip", back: "Back", next: "Next" },
+    footer: { skip: "Skip", close: "Close", back: "Back", next: "Next", done: "Done" },
   };
 };
 

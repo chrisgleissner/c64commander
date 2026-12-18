@@ -37,6 +37,7 @@ const SECTION_CLASSIFICATIONS = {
   "home:streams": "needs-device",
   "home:config-actions": "needs-device",
   "home:connect-c64": "needs-device",
+  "home:connect-c64-demo": "needs-device",
   "home:device-tour-offer": "needs-device",
   "home:promoted-actions": "needs-device",
   "home:system-info": "needs-device",

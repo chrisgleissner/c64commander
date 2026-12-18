@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import type { ProbeRequestOptions, SelectedProbeResult } from "@/lib/connection/selectedProbeResult";
 import {
   type DeviceInfo,
   applyC64APIConfigFromStorage,
@@ -96,6 +97,7 @@ import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
 
 export type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 export type ConnectionState = "UNKNOWN" | "DISCOVERING" | "REAL_CONNECTED" | "DEMO_ACTIVE" | "OFFLINE_NO_DEMO";
@@ -235,9 +237,11 @@ const reportAuthRequiredProbe = (config: Awaited<ReturnType<typeof loadPersisted
 const isAuthRequiredProbeFailure = (): boolean => snapshot.lastProbeError === AUTH_REQUIRED_PROBE_ERROR;
 
 let lastProbedDeviceInfo: DeviceInfo | null = null;
-export async function probeOnce(options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<boolean> {
+export async function probeSelectedDevice(options: ProbeRequestOptions = {}): Promise<SelectedProbeResult> {
+  const selectedBefore = getSelectedSavedDevice()?.id;
   const config = await loadPersistedConnectionConfig();
   const outcome = await runProbeInfo(config, options);
+  if (getSelectedSavedDevice()?.id !== selectedBefore) return "selection-changed";
   lastProbedDeviceInfo = outcome.result.deviceInfo;
   if (outcome.kind === "auth") {
     reportAuthRequiredProbe(config);
@@ -245,7 +249,11 @@ export async function probeOnce(options: { signal?: AbortSignal; timeoutMs?: num
     setSnapshot({ lastProbeError: outcome.result.error });
   }
   // Discovery promotes on this result, so an answer read after the network dropped counts as none, as in noteReachable.
-  return outcome.result.ok && !isNetworkKnownOffline();
+  return outcome.result.ok && !isNetworkKnownOffline() ? "reachable" : "unreachable";
+}
+
+export async function probeOnce(options: ProbeRequestOptions = {}): Promise<boolean> {
+  return (await probeSelectedDevice(options)) === "reachable";
 }
 
 /**
@@ -259,9 +267,12 @@ export async function probeDeviceReachability(options: {
   password?: string | null;
   timeoutMs?: number;
   recordOutcome?: boolean;
+  signal?: AbortSignal;
 }): Promise<ProbeInfoResult> {
   const config = loadSwitchConnectionConfig({ deviceHost: options.deviceHost, password: options.password ?? null });
   return probeInfoWithConnectionConfig(config, {
+    signal: options.signal,
+    skipRecordWhenAborted: true,
     recordOutcome: options.recordOutcome,
     timeoutMs: options.timeoutMs ?? Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
   });
@@ -373,13 +384,9 @@ const rememberSelectedSavedDeviceIdentity = (deviceInfo: DeviceInfo | null | und
   const hostname = deviceInfo?.hostname?.trim() || null;
   const uniqueId = deviceInfo?.unique_id?.trim() || null;
 
-  // HARD12-011: during a saved-device switch the selection has flipped to the new
-  // device while the runtime API config still targets the previous one, so an
-  // in-flight /v1/info from the old device can arrive and restamp the new
-  // selection's identity. While that window is open, reject deviceInfo whose
-  // unique id does not match the selected device (the new device's own id). The
-  // guard is scoped to the window so it never blocks a legitimate identity
-  // refresh or a switch's own post-config verification.
+  // HARD12-011: while a switch is flipping the selection, an in-flight /v1/info from the previous device must
+  // not restamp the new selection's identity, so deviceInfo whose unique id differs from the selected one is
+  // rejected inside that window only.
   if (
     savedDeviceSwitchProbeWindow &&
     uniqueId &&
@@ -500,10 +507,8 @@ export const noteReachable = (host: string, source: ReachabilitySource, deviceIn
     previousState: snapshot.state,
     trigger,
   });
-  // transitionToRealConnected has no internal try/catch and mutates state to
-  // REAL_CONNECTED before its throwing awaits (stopDemoServer / config apply); the
-  // other call sites await it, so guard this fire-and-forget path against an
-  // unhandled rejection + a half-promoted connection going silent.
+  // transitionToRealConnected sets REAL_CONNECTED before its throwing awaits (stopDemoServer, config apply), so
+  // this fire-and-forget path is guarded against an unhandled rejection and a half-promoted connection.
   void transitionToRealConnected(trigger).catch((error) => {
     addLog("warn", "Reachability-triggered connection promotion failed", {
       host: normalizedHost,
@@ -707,10 +712,8 @@ const transitionToRealConnected = async (
   cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-real-connected");
-  // HARD19-004 (D1): REST just answered, contradicting a pinned Unhealthy/Unavailable health-check verdict
-  // that otherwise drives the badge with no staleness bound, so a device that recovered would show red
-  // forever. Clear it so the badge falls back to live trace-derived health. (A pinned Degraded/Healthy
-  // result is left to the trace-evidence override in useHealthState.)
+  // HARD19-004 (D1): REST just answered, contradicting a pinned Unhealthy/Unavailable verdict that would keep the
+  // badge red forever. Clear it so the badge falls back to live trace-derived health.
   const pinnedHealth = getHealthCheckStateSnapshot().latestResult;
   if (pinnedHealth && (pinnedHealth.overallHealth === "Unhealthy" || pinnedHealth.overallHealth === "Unavailable")) {
     setHealthCheckStateSnapshot({ latestResult: null });
@@ -729,6 +732,7 @@ const transitionToRealConnected = async (
     stickyRealDeviceLock = true;
   }
   addLog("info", "Connection switched to real device", { trigger });
+  if (!isSimulatedDeviceTarget()) stampSelectedSavedDeviceConnected();
   if (leavingDemoMode) setSnapshot({ deviceInfo: probedDeviceInfo });
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();
@@ -853,9 +857,9 @@ const tryAutomaticDeviceDiscoveryFallback = async (
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
   if (await relocateSelectedDevice(async () => result.candidates)) {
-    const reachable = isCurrentRun() && (await probeOnce());
-    if (!isCurrentRun()) return true;
-    if (reachable) {
+    const verdict = isCurrentRun() ? await probeSelectedDevice() : "unreachable";
+    if (!isCurrentRun() || verdict === "selection-changed") return true;
+    if (verdict === "reachable") {
       await transitionToRealConnected(trigger);
       return true;
     }
@@ -1154,11 +1158,8 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   // between the two lets a second trigger start its own run and strand this one.
   if (trigger !== "background") {
     transitionTo("DISCOVERING", trigger);
-    // With no network there is nothing to discover, so every foreground trigger goes
-    // straight to the simulated device: no LAN scan and no saved-host probe. The offer
-    // is still put to the user — the same interstitial as a failed discovery, worded for
-    // having no network — so the app never silently substitutes a simulated device for
-    // the one the user configured. A session that has already reached real hardware is
+    // With no network there is nothing to discover: foreground triggers go straight to the simulated device, still
+    // through the offer, so the app never substitutes it silently. A session that has reached real hardware is
     // excluded, so its device becoming unreachable is still reported as a failure.
     if (await shouldAutoStartOfflineDemoMode()) {
       if (!discoveryRun.isCurrent()) return;
@@ -1173,16 +1174,20 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   if (trigger === "manual") {
     const manualProbeTimeoutMs = Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000;
     setSnapshot({ lastProbeAtMs: Date.now() });
-    const ok = await Promise.race<boolean>([
-      probeOnce({ timeoutMs: manualProbeTimeoutMs }),
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(false), manualProbeTimeoutMs);
+    const verdict = await Promise.race<SelectedProbeResult>([
+      probeSelectedDevice({ timeoutMs: manualProbeTimeoutMs }),
+      new Promise<SelectedProbeResult>((resolve) => {
+        setTimeout(() => resolve("unreachable"), manualProbeTimeoutMs);
       }),
     ]);
+    if (verdict === "selection-changed") {
+      if (discoveryRun.isCurrent()) transitionTo(settledConnectionState, null);
+      return;
+    }
+    const ok = verdict === "reachable";
     if (!ok && discoveryRun.isCurrent()) {
-      // HARD18-007: the stored host may be stale (DHCP after a power-cycle), so sweep saved devices and scan
-      // the LAN before surfacing Offline, like startup/resume/settings. Rate-limited so repeated taps while
-      // genuinely offline cannot trigger a LAN-scan burst.
+      // HARD18-007: the stored host may be stale after a power-cycle, so sweep saved devices and scan the LAN
+      // before surfacing Offline. Rate-limited so repeated taps while offline cannot burst LAN scans.
       const now = Date.now();
       if (now - lastManualDiscoveryFallbackAtMs >= MANUAL_DISCOVERY_FALLBACK_COOLDOWN_MS) {
         lastManualDiscoveryFallbackAtMs = now;
@@ -1199,8 +1204,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     if (snapshot.state !== "DEMO_ACTIVE" && snapshot.state !== "OFFLINE_NO_DEMO") return;
     // Demo Mode the user chose stays until they leave it, so probing the real device every tick only loads it.
     if (snapshot.state === "DEMO_ACTIVE" && demoModePinnedByUser) return;
-    // The slot is claimed before the first await so an overlapping background call
-    // still returns at the `activeDiscovery` guard above instead of racing this one.
+    // Claimed before the first await so an overlapping background call returns at the `activeDiscovery` guard above.
     const abort = new AbortController();
     activeDiscovery = { abort, cancel: () => abort.abort() };
     try {
@@ -1210,9 +1214,10 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
       }
       noteBackgroundProbeSuppressedWhileOffline(false);
       setSnapshot({ lastDiscoveryTrigger: trigger });
-      const ok = await probeOnce({ signal: abort.signal });
+      const verdict = await probeSelectedDevice({ signal: abort.signal });
+      if (verdict === "selection-changed") return;
       setSnapshot({ lastProbeAtMs: Date.now() });
-      if (ok) {
+      if (verdict === "reachable") {
         if (!discoveryRun.isCurrent() || getConnectionSnapshot().state === "REAL_CONNECTED") return;
         setSnapshot({
           lastProbeSucceededAtMs: Date.now(),
@@ -1289,9 +1294,9 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     probeInFlight = true;
     setSnapshot({ lastProbeAtMs: Date.now() });
     try {
-      const ok = await probeOnce({ signal: abort.signal });
-      if (cancelled) return;
-      if (ok) {
+      const verdict = await probeSelectedDevice({ signal: abort.signal });
+      if (cancelled || verdict === "selection-changed") return;
+      if (verdict === "reachable") {
         if (!discoveryRun.isCurrent() || getConnectionSnapshot().state === "REAL_CONNECTED") return;
         setSnapshot({ lastProbeSucceededAtMs: Date.now(), lastProbeError: null });
         addLog("info", "Discovery probe succeeded", { trigger });

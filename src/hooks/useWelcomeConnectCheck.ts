@@ -19,18 +19,41 @@ export type ConnectCheckPhase = "idle" | "checking" | "no-answer";
  */
 export function useWelcomeConnectCheck() {
   const [phase, setPhase] = useState<ConnectCheckPhase>("idle");
+  const [message, setMessage] = useState<string | null>(null);
   const mounted = useRef(true);
+  const current = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      current.current?.abort();
     };
   }, []);
 
-  const run = useCallback(async (start: () => unknown) => {
+  /** Ends the check in progress: its result is neither shown nor saved. */
+  const cancel = useCallback(() => {
+    current.current?.abort();
+    current.current = null;
+    setPhase("idle");
+    setMessage(null);
+  }, []);
+
+  /**
+   * `start` may return what to say when the check ends without a connection, instead of the general answer.
+   * It receives a signal that is aborted when the check is canceled, replaced by a newer one or unmounted.
+   */
+  const run = useCallback(async (start: (signal: AbortSignal) => unknown) => {
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
     setPhase("checking");
+    setMessage(null);
+    let failure: string | null = null;
     try {
-      await start();
+      const reason = await start(controller.signal);
+      if (controller.signal.aborted) return;
+      if (typeof reason === "string") failure = reason;
+      if (mounted.current && failure !== null) setMessage(failure);
       await waitForConnectionAttempt();
     } catch (error) {
       addLog("warn", "Welcome could not check for the C64", {
@@ -38,10 +61,11 @@ export function useWelcomeConnectCheck() {
         stack: (error as Error)?.stack,
       });
     } finally {
-      if (mounted.current) setPhase(getConnectionSnapshot().state === "REAL_CONNECTED" ? "idle" : "no-answer");
+      const connectedWithoutFailure = failure === null && getConnectionSnapshot().state === "REAL_CONNECTED";
+      if (mounted.current && !controller.signal.aborted) setPhase(connectedWithoutFailure ? "idle" : "no-answer");
     }
   }, []);
 
   const tryAgain = useCallback(() => run(() => discoverConnection("manual")), [run]);
-  return { phase, tryAgain, run };
+  return { phase, message, tryAgain, run, cancel };
 }

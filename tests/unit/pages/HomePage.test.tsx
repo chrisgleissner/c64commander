@@ -2501,7 +2501,7 @@ describe("HomePage offline arrangement", () => {
   it("offers the Connect a C64 card in place of the machine quick actions", () => {
     renderWithRouter(<HomePage />);
     expect(screen.getByTestId("home-connect-c64")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connect-c64-wizard")).toBeInTheDocument();
   });
 
   it("puts the Connect a C64 card after the tiles that work without one, as its copy says", () => {

@@ -29,6 +29,8 @@ import { getDeviceDiscoveryState, subscribeDeviceDiscovery } from "@/lib/deviceD
 import { installNetworkTransitions } from "@/lib/connection/networkTransitions";
 import { installSimulatedDeviceContentCleanup } from "@/lib/connection/simulatedDeviceContent";
 import { isNetworkKnownOffline, subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
+import { useDemoModeSearch } from "@/hooks/useDemoModeSearch";
+import { isWelcomeActive } from "@/lib/welcome/welcomeSession";
 
 const allowBackgroundRediscovery = () => {
   if (import.meta.env.VITE_ENABLE_TEST_PROBES !== "1") return true;
@@ -52,6 +54,9 @@ const hasAutomaticDiscoveryResultsAwaitingSelection = () => {
     (discovery.trigger === "startup" || discovery.trigger === "resume")
   );
 };
+
+const mayRunDemoModeSearch = () =>
+  allowBackgroundRediscovery() && isAppVisibleForRediscovery() && !isNetworkKnownOffline() && !isWelcomeActive();
 
 /**
  * HARD16-002: a foreground return after a long background counts as a resume —
@@ -90,6 +95,7 @@ export function ConnectionController() {
   const hiddenAtMsRef = useRef<number | null>(null);
   const [backgroundScheduleVersion, setBackgroundScheduleVersion] = useState(0);
   const wasAwaitingSelectionRef = useRef(hasAutomaticDiscoveryResultsAwaitingSelection());
+  useDemoModeSearch(state, { enabled: appMode !== "sid-player", mayRun: mayRunDemoModeSearch });
 
   useEffect(() => {
     void initializeConnectionManager().then(() => {

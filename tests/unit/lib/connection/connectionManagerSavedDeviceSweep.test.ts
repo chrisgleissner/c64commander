@@ -17,6 +17,7 @@ const getPasswordForDeviceMock = vi.fn();
 const getSavedDevicesSnapshotMock = vi.fn();
 const selectSavedDeviceMock = vi.fn();
 const completeSavedDeviceVerificationMock = vi.fn();
+const updateSavedDeviceMock = vi.fn();
 const getSelectedSavedDeviceMock = vi.fn();
 const resolveCanonicalProductFamilyCodeMock = vi.fn();
 const applyC64APIRuntimeConfigMock = vi.fn();
@@ -133,6 +134,7 @@ vi.mock("@/lib/savedDevices/store", () => ({
   getSelectedSavedDevice: () => getSelectedSavedDeviceMock(),
   resolveCanonicalProductFamilyCode: (...args: unknown[]) => resolveCanonicalProductFamilyCodeMock(...args),
   selectSavedDevice: (...args: unknown[]) => selectSavedDeviceMock(...args),
+  updateSavedDevice: (...args: unknown[]) => updateSavedDeviceMock(...args),
 }));
 
 const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>) => false);
@@ -165,6 +167,7 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import { getProbeRecord } from "@/lib/connection/connectionHelpState";
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -233,6 +236,18 @@ describe("probeDeviceReachability (lines 262-267)", () => {
     const result = await probeDeviceReachability({ deviceHost: "c64u", password: null, timeoutMs: 500 });
     expect(result.ok).toBe(true);
     expect(getInfoMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 500 }));
+  });
+
+  it("records nothing for a typed-address check that was canceled while it ran", async () => {
+    const canceled = new AbortController();
+    getInfoMock.mockImplementationOnce(async () => {
+      canceled.abort();
+      throw new Error("request timed out");
+    });
+
+    await probeDeviceReachability({ deviceHost: "198.51.100.77:80", signal: canceled.signal });
+
+    expect(getProbeRecord("198.51.100.77:80")).toBeNull();
   });
 
   it("reports unreachable when the host does not answer /v1/info", async () => {
@@ -456,6 +471,10 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(completeSavedDeviceVerificationMock).toHaveBeenCalledWith("other", infoB);
     expect(setStoredFtpPortMock).toHaveBeenCalledWith(2121);
     expect(setStoredTelnetPortMock).toHaveBeenCalledWith(2323);
+    const stampedIds = updateSavedDeviceMock.mock.calls
+      .filter(([, update]) => "lastSuccessfulConnectionAt" in (update as object))
+      .map(([id]) => id);
+    expect(stampedIds).toEqual(["other"]);
   });
 
   it("connects at once when the LAN scan finds the selected C64 at a new address", async () => {

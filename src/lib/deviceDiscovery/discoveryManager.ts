@@ -25,7 +25,6 @@ import {
 } from "@/lib/savedDevices/machineIdentity";
 import {
   addSavedDevice,
-  completeSavedDeviceVerification,
   type DeviceSwitchSummary,
   type SavedDevice,
   getSavedDevicesSnapshot,
@@ -39,6 +38,7 @@ import {
   type DeviceDiscoveryState,
   type DeviceDiscoveryTrigger,
   type PersistedDiscoveredDevice,
+  isAutomaticDiscoveryTrigger,
 } from "@/lib/deviceDiscovery/types";
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -72,6 +72,7 @@ let state: DeviceDiscoveryState = Object.freeze({
   acknowledged: false,
 });
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
+let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates>>> | null = null;
 let scanEpoch = 0;
 const listeners = new Set<() => void>();
 
@@ -110,8 +111,18 @@ export const discardDeviceDiscovery = (): void => {
   });
 };
 
+/**
+ * Ends a search the user started, such as one from the connection wizard, and keeps one the app started by itself:
+ * the startup or resume result may hold a choice nobody has made yet.
+ */
+export const discardUserStartedDeviceDiscovery = (): void => {
+  if (isAutomaticDiscoveryTrigger(state.trigger)) return;
+  discardDeviceDiscovery();
+};
+
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
+  activeSilentScan = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -328,6 +339,38 @@ const scanAndResolveCandidates = async (
   };
 };
 
+type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
+
+const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
+  const scan = scanAndResolveCandidates(options);
+  activeSilentScan = scan;
+  const release = () => {
+    if (activeSilentScan === scan) activeSilentScan = null;
+  };
+  scan.then(release, release);
+  return scan;
+};
+
+const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<DeviceDiscoveryResult> => {
+  try {
+    const { resolved } = await (activeSilentScan ?? startSilentScan(options));
+    addLog("info", "Silent device discovery completed", {
+      trigger: options.trigger,
+      candidates: resolved.candidates.length,
+      scannedHosts: resolved.scannedHosts,
+      unsupported: resolved.unsupported,
+    });
+    return resolved;
+  } catch (error) {
+    addLog(
+      "warn",
+      "Silent device discovery failed",
+      buildErrorLogDetails(error as Error, { trigger: options.trigger }),
+    );
+    return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
+  }
+};
+
 export async function startDeviceDiscovery(
   options: DiscoveryScanOptions & {
     /**
@@ -340,23 +383,8 @@ export async function startDeviceDiscovery(
   },
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
-    try {
-      const { resolved } = await scanAndResolveCandidates(options);
-      addLog("info", "Silent device discovery completed", {
-        trigger: options.trigger,
-        candidates: resolved.candidates.length,
-        scannedHosts: resolved.scannedHosts,
-        unsupported: resolved.unsupported,
-      });
-      return resolved;
-    } catch (error) {
-      addLog(
-        "warn",
-        "Silent device discovery failed",
-        buildErrorLogDetails(error as Error, { trigger: options.trigger }),
-      );
-      return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
-    }
+    // A silent search joins a scan already running, so the network is never scanned twice at once.
+    return activeDiscovery ?? runSilentDiscovery(options);
   }
 
   if (activeDiscovery) return activeDiscovery;
@@ -380,7 +408,8 @@ export async function startDeviceDiscovery(
   const epoch = scanEpoch;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
-      const { resolved, lastSeenAt } = await scanAndResolveCandidates(options);
+      // A visible search takes over a silent scan that is running instead of scanning the network again.
+      const { resolved, lastSeenAt } = await (activeSilentScan ?? scanAndResolveCandidates(options));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,
@@ -534,14 +563,32 @@ export const persistDiscoveredDevice = (
   const httpPort =
     existingDevice && host === existingDevice.host ? existingDevice.httpPort : candidate.httpPort || DEFAULT_HTTP_PORT;
 
-  if (existingId) {
-    updateSavedDevice(existingId, {
+  // A password-protected C64 reports no unique id until the right password is used. A field the candidate lacks
+  // keeps its stored value while the entry is known to be this machine: same address, or matched by id or identity.
+  const identifiedEntry =
+    existingDevice !== null &&
+    (host === existingDevice.host ||
+      existingDevice.id === candidate.alreadySavedDeviceId ||
+      Boolean(candidate.uniqueId && matchesMachineIdentity(existingDevice)));
+  const keepStored = <Value>(reported: Value | null, stored: Value | null | undefined) =>
+    reported ?? (identifiedEntry ? (stored ?? null) : null);
+  const identity = {
+    lastKnownProduct: keepStored(product, existingDevice?.lastKnownProduct),
+    lastKnownHostname: keepStored(candidate.hostname, existingDevice?.lastKnownHostname),
+    lastKnownUniqueId: keepStored(candidate.uniqueId, existingDevice?.lastKnownUniqueId),
+  };
+  if (existingDevice) {
+    updateSavedDevice(existingDevice.id, {
       host,
       httpPort,
-      lastKnownProduct: product,
-      lastKnownHostname: candidate.hostname,
-      lastKnownUniqueId: candidate.uniqueId,
       ...(options.passwordPresent ? { hasPassword: true } : {}),
+    });
+    // A new address clears the stored identity, so it is written after the address.
+    updateSavedDevice(existingDevice.id, {
+      ...identity,
+      ...(existingDevice.typeSource === "USER" || !identity.lastKnownProduct
+        ? {}
+        : { type: identity.lastKnownProduct }),
     });
   } else {
     addSavedDevice({
@@ -553,22 +600,11 @@ export const persistDiscoveredDevice = (
       httpPort,
       ftpPort: DEFAULT_FTP_PORT,
       telnetPort: DEFAULT_TELNET_PORT,
-      lastKnownProduct: product,
-      lastKnownHostname: candidate.hostname,
-      lastKnownUniqueId: candidate.uniqueId,
+      ...identity,
       hasPassword: Boolean(options.passwordPresent),
     });
   }
 
-  completeSavedDeviceVerification(
-    deviceId,
-    {
-      product: candidate.product,
-      hostname: candidate.hostname,
-      unique_id: candidate.uniqueId,
-    },
-    candidate.address,
-  );
   if (options.select) {
     selectSavedDevice(deviceId);
   }

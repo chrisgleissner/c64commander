@@ -1374,6 +1374,62 @@ describe("useSavedDeviceSwitching", () => {
     });
   });
 
+  it("stamps a never-connected device with a completed switch even when it reports an unrecognized product", async () => {
+    const store = await import("@/lib/savedDevices/store");
+    store.addSavedDevice({
+      id: "found-device",
+      name: "",
+      host: "192.0.2.77",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: "future-ultimate",
+      lastKnownUniqueId: "UID-FUTURE",
+      hasPassword: false,
+    });
+    expect(store.getSavedDeviceById("found-device")?.lastSuccessfulConnectionAt).toBeNull();
+
+    const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
+    mockVerifyCurrentConnectionTarget.mockResolvedValueOnce({
+      ok: true,
+      deviceInfo: { product: "Some Future Ultimate", hostname: "future-ultimate", unique_id: "UID-FUTURE" },
+    });
+    const { result } = renderHook(() => useSavedDeviceSwitching(), { wrapper: createWrapper("/config") });
+
+    await act(async () => {
+      await result.current("found-device");
+    });
+
+    expect(store.getSavedDeviceById("found-device")?.lastSuccessfulConnectionAt).toEqual(expect.any(String));
+  });
+
+  it("leaves a found device marked as never connected when the switch is refused, as with a wrong password", async () => {
+    const store = await import("@/lib/savedDevices/store");
+    store.addSavedDevice({
+      id: "found-device",
+      name: "",
+      host: "192.0.2.77",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: "C64U",
+      lastKnownHostname: "c64u",
+      lastKnownUniqueId: "UID-FOUND",
+      hasPassword: true,
+    });
+
+    const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
+    mockVerifyCurrentConnectionTarget.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "401" });
+    const { result } = renderHook(() => useSavedDeviceSwitching(), { wrapper: createWrapper("/config") });
+
+    await act(async () => {
+      await result.current("found-device");
+    });
+
+    expect(store.getSavedDeviceById("found-device")?.lastSuccessfulConnectionAt).toBeNull();
+  });
+
   it("closes the switch attempt as an error when retargeting throws before verification", async () => {
     const store = await import("@/lib/savedDevices/store");
     const metrics = await import("@/lib/savedDevices/savedDeviceSwitchMetrics");

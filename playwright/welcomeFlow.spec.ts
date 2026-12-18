@@ -35,15 +35,15 @@ type Candidate = { address: string; httpPort: number; product: string; hostname:
 const startFirstLaunch = async (
   page: Page,
   server: MockServer,
-  { found = [] as Candidate[] }: { found?: Candidate[] } = {},
+  { found = [] as Candidate[], tourTaken = false }: { found?: Candidate[]; tourTaken?: boolean } = {},
 ) => {
   await seedUiMocks(page, server.baseUrl);
   await page.addInitScript(
-    (seed: { candidates: Candidate[] }) => {
+    (seed: { candidates: Candidate[]; tourTaken: boolean }) => {
       if (sessionStorage.getItem("__welcomeClearedOnce") !== "1") {
         sessionStorage.setItem("__welcomeClearedOnce", "1");
         localStorage.removeItem("c64u_welcome_state:v1");
-        localStorage.removeItem("c64u_tour_state:v1");
+        if (!seed.tourTaken) localStorage.removeItem("c64u_tour_state:v1");
         localStorage.setItem("c64u_e2e_first_launch", "1");
       }
       const win = window as Window & {
@@ -76,7 +76,7 @@ const startFirstLaunch = async (
       localStorage.setItem("c64u_automatic_demo_mode_enabled", "1");
       localStorage.setItem("c64u_feature_flag:demo_mode_enabled", "1");
     },
-    { candidates: found },
+    { candidates: found, tourTaken },
   );
 };
 
@@ -206,7 +206,8 @@ test.describe("first-run welcome", () => {
 
     // Nothing competes with the welcome while it is open, however long the search takes to end.
     await page.waitForTimeout(3_000);
-    await expect(page.getByRole("dialog", { name: /Demo Mode|Choose your C64/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Choose your C64|Can't reach your C64/ })).toHaveCount(0);
+    await expect(page.getByTestId("demo-interstitial-connect")).toHaveCount(0);
     await expect(page.getByTestId("connection-help-setup-hint")).toHaveCount(0);
     await expect(overlay(page)).toBeVisible();
   });
@@ -494,7 +495,7 @@ test.describe("first-run welcome", () => {
     await expect(overlay(page)).toHaveCount(0);
     await page.waitForTimeout(2_500);
     await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: /Demo Mode/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ })).toHaveCount(0);
     await expect(connectionState(page)).toHaveAttribute("data-connection-state", "OFFLINE_NO_DEMO", {
       timeout: 20_000,
     });
@@ -508,6 +509,50 @@ test.describe("first-run welcome", () => {
     await page.waitForTimeout(2_500);
     await expect(overlay(page)).toHaveCount(0);
     await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+  });
+
+  test.describe("on an installation that updated with its tour taken and never connected", () => {
+    const openUpdate = async (page: Page) => {
+      await startFirstLaunch(page, server, { tourTaken: true });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(overlay(page)).toBeVisible({ timeout: 30_000 });
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    };
+    const tourRecord = (page: Page) =>
+      page.evaluate(() => JSON.parse(localStorage.getItem("c64u_tour_state:v1") ?? "null"));
+
+    test("opens at the connect step with its own title and no way back", async ({ page }) => {
+      await openUpdate(page);
+      await expect(title(page)).toHaveText("Let's connect your C64");
+      await expect(page.getByTestId("welcome-progress")).toContainText("Setup. Step 1 of 2");
+      await expect(page.getByTestId("welcome-back")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    });
+
+    test("Skip leaves the tour record alone and the wizard does not return", async ({ page }) => {
+      await openUpdate(page);
+      const before = await tourRecord(page);
+      await page.getByTestId("welcome-skip").click();
+      await expect(overlay(page)).toHaveCount(0);
+      expect(await tourRecord(page)).toEqual(before);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(2_500);
+      await expect(overlay(page)).toHaveCount(0);
+      await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+    });
+
+    test("connecting ends on Home with Done and does not start the tour", async ({ page }) => {
+      await openUpdate(page);
+      server.setReachable(true);
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connected", { timeout: 40_000 });
+      await expect(page.getByTestId("welcome-next")).toHaveText("Done");
+      await page.getByTestId("welcome-next").click();
+      await expect(overlay(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/$/);
+      await page.waitForTimeout(2_500);
+      await expect(page.getByTestId("tour-overlay")).toHaveCount(0);
+    });
   });
 
   test("an installation that has answered before never sees it", async ({ page }) => {
@@ -622,6 +667,93 @@ test.describe("first-run welcome", () => {
         expect(sideways, "device names and steps wrap instead of scrolling sideways").toBeLessThanOrEqual(0);
       }
     });
+  });
+
+  test("the connect step asks first whether the C64 is on the home network and keeps the answer while it checks", async ({
+    page,
+  }) => {
+    await startFirstLaunch(page, server);
+    await openChoices(page);
+    await page.getByTestId("welcome-choice-c64").click();
+
+    const question = page.getByTestId("welcome-network-question");
+    await expect(question).toContainText("Is your C64 connected to your home network?", { timeout: 15_000 });
+    await expect(page.getByTestId("welcome-connection-help-card")).toBeVisible();
+    const order = await overlay(page).evaluate((root) => {
+      const position = (testId: string) =>
+        [...root.querySelectorAll("*")].indexOf(root.querySelector(`[data-testid="${testId}"]`)!);
+      return [
+        position("welcome-connect-watching"),
+        position("welcome-network-question"),
+        position("welcome-connection-help-card"),
+      ];
+    });
+    expect(order, "the question comes before the remote control steps").toEqual([...order].sort((a, b) => a - b));
+    await expect(page.getByTestId("welcome-network-steps")).toHaveCount(0);
+
+    for (const [answer, expected] of [
+      ["cable", "WIRED NETWORK SETUP"],
+      ["wifi", "WI-FI NETWORK SETUP"],
+      ["unsure", "A cable is the simplest way to connect"],
+    ] as const) {
+      await page.getByTestId(`welcome-network-${answer}`).click();
+      await expect(page.getByTestId(`welcome-network-${answer}`)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("welcome-network-steps")).toContainText(expected);
+      await expectTypeScale(page, `network ${answer}`);
+      await expectTargetsAtLeast44(page, `network ${answer}`);
+      const smallest = await page
+        .getByTestId("welcome-network-steps")
+        .evaluate((root) =>
+          Math.min(...[...root.querySelectorAll("li, p")].map((el) => parseFloat(getComputedStyle(el).fontSize))),
+        );
+      expect(smallest, `network ${answer}: step text size`).toBeGreaterThanOrEqual(16);
+    }
+
+    await page.getByTestId("welcome-network-wifi").click();
+    await page.waitForTimeout(4_000);
+    await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+    await expect(page.getByTestId("welcome-connect-watching")).toBeVisible();
+    await expect(page.getByTestId("welcome-network-wifi")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("welcome-network-steps")).toContainText("Select AP from list");
+  });
+
+  test("the home network question works with the keypad alone on the compact screen", async ({ page }) => {
+    await enableKeypad(page);
+    await startFirstLaunch(page, server);
+    await page.setViewportSize({ width: COMPACT.width, height: COMPACT.height });
+    await openChoices(page);
+    await page.getByTestId("welcome-choice-c64").click();
+    await expect(page.getByTestId("welcome-network-question")).toBeVisible({ timeout: 15_000 });
+
+    const selectedTestId = () =>
+      page.evaluate((attribute) => {
+        const element = document.querySelector<HTMLElement>(`[${attribute}="true"]`);
+        return element ? { testId: element.dataset.testid ?? "", text: element.textContent ?? "" } : null;
+      }, KEY_SELECTED_ATTRIBUTE);
+    for (let press = 0; press < 12; press += 1) {
+      if ((await selectedTestId())?.testId === "welcome-network-cable") break;
+      await page.keyboard.press("ArrowDown");
+    }
+    expect((await selectedTestId())?.testId).toBe("welcome-network-cable");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("welcome-network-steps")).toContainText("WIRED NETWORK SETUP");
+
+    const scrollBox = (await page.getByTestId("welcome-scroll").boundingBox())!;
+    const read: string[] = [];
+    for (let press = 0; press < 8; press += 1) {
+      await page.keyboard.press("ArrowDown");
+      const current = await selectedTestId();
+      if (current?.testId === "welcome-network-step") {
+        read.push(current.text);
+        const box = (await page.locator(`[${KEY_SELECTED_ATTRIBUTE}="true"]`).boundingBox())!;
+        expect(box.y, "the step being read starts inside the panel").toBeGreaterThanOrEqual(scrollBox.y - 1);
+        expect(box.y + box.height, "the step being read ends inside the panel").toBeLessThanOrEqual(
+          scrollBox.y + scrollBox.height + 1,
+        );
+      }
+    }
+    expect(read.length, "the ring stops on every step").toBe(3);
+    expect(read.at(-1)).toContain("Link Up");
   });
 
   test("works with the keypad alone, from the greeting to the tour", async ({ page }) => {

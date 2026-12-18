@@ -1756,7 +1756,7 @@ export function DiagnosticsDialog({
           </AppSheetHeader>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
-            <DiagnosticsConnectionHelpCard />
+            <DiagnosticsConnectionHelpCard onBeforeConnect={() => onOpenChange(false)} />
             {/* Phase 1: Compact header */}
             <section
               className="shrink-0 rounded-panel border border-border/70 bg-card"

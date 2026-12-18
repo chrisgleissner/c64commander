@@ -10,6 +10,7 @@ import { Fragment, type ReactNode } from "react";
 import { READING_STOP_ATTR } from "@/lib/input/discovery";
 import type { GuideBlock, GuideChapter, GuideText } from "@/lib/docs/guide/types";
 import { cn } from "@/lib/utils";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { KeypadPhonePicture } from "@/components/input/KeypadPhonePicture";
 import { KeypadPhoneLabeledPicture } from "@/components/input/KeypadPhoneLabeledPicture";
 
@@ -61,6 +62,8 @@ const GuideBlockView = ({ block, testId }: { block: GuideBlock; testId: string }
           {renderGuideText(block.text)}
         </p>
       );
+    case "connect":
+      return <ConnectC64Button testId="docs-connect-c64" />;
     case "steps":
       return (
         <div className="space-y-1" data-testid={testId}>

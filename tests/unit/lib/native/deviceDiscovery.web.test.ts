@@ -98,6 +98,28 @@ describe("DeviceDiscoveryWeb", () => {
     });
   });
 
+  it("reports the injected network type on request, on attach, and after the spec changes it", async () => {
+    const win = globalThis as { __c64uMockNetworkStatus?: object };
+    const cellular = { online: true, supported: true, transport: "cellular" };
+    const wifi = { online: true, supported: true, transport: "wifi" };
+    try {
+      win.__c64uMockNetworkStatus = cellular;
+      const plugin = new DeviceDiscoveryWeb();
+      await expect(plugin.getNetworkStatus()).resolves.toEqual(cellular);
+
+      const statuses: unknown[] = [];
+      const handle = await plugin.addListener("networkStatusChange", (status) => statuses.push(status));
+      win.__c64uMockNetworkStatus = wifi;
+      window.dispatchEvent(new Event("c64u-mock-network-status"));
+      await handle.remove();
+      window.dispatchEvent(new Event("c64u-mock-network-status"));
+
+      expect(statuses).toEqual([cellular, wifi]);
+    } finally {
+      delete win.__c64uMockNetworkStatus;
+    }
+  });
+
   it("does nothing when asked to open Wi-Fi settings", async () => {
     await expect(new DeviceDiscoveryWeb().openWifiSettings()).resolves.toBeUndefined();
   });
