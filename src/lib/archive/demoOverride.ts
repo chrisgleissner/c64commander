@@ -36,3 +36,9 @@ export const clearRuntimeArchiveOverride = () => {
 };
 
 export const getRuntimeArchiveOverride = (): ArchiveRuntimeOverride | null => runtimeOverride;
+
+/** [text] without Demo Mode's per-boot token, which also appears in the path of the simulated HVSC release. */
+export const redactDemoToken = (text: string): string => {
+  const token = runtimeOverride?.token;
+  return token ? text.split(token).join("[redacted]") : text;
+};

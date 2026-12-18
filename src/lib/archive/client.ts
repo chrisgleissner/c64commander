@@ -12,7 +12,11 @@ import { addErrorLog, addLog, buildErrorLogDetails } from "@/lib/logging";
 import { buildPayloadPreviewFromBytes } from "@/lib/tracing/payloadPreview";
 import { reportFallback } from "@/lib/diagnostics/fallbackReporter";
 import { buildArchiveQueryParam } from "./queryBuilder";
-import { resolveArchiveClientConfig, sanitizeArchiveHeadersForLogging } from "./config";
+import {
+  resolveArchiveClientConfig,
+  sanitizeArchiveConfigForLogging,
+  sanitizeArchiveHeadersForLogging,
+} from "./config";
 import type {
   ArchiveBinary,
   ArchiveClient,
@@ -224,15 +228,20 @@ export abstract class BaseArchiveClient implements ArchiveClient {
       if (signal?.aborted) {
         throw new DOMException("Aborted", "AbortError");
       }
-      const response = await internetRequest(
-        {
-          url: request.url,
-          method: request.method ?? "GET",
-          headers: normalizeHeaderMap(request.headers),
-          connectTimeout: timeoutMs,
-          readTimeout: timeoutMs,
-          responseType,
-        },
+      const response = await runWithDeadline(
+        (combinedSignal) =>
+          internetRequest(
+            {
+              url: request.url,
+              method: request.method ?? "GET",
+              headers: normalizeHeaderMap(request.headers),
+              connectTimeout: timeoutMs,
+              readTimeout: timeoutMs,
+              responseType,
+            },
+            combinedSignal,
+          ),
+        timeoutMs,
         signal,
       );
       try {
@@ -297,7 +306,7 @@ export abstract class BaseArchiveClient implements ArchiveClient {
         sourceId: this.resolvedConfig.id,
         sourceName: this.resolvedConfig.name,
         clientType: this.constructor.name,
-        resolvedConfig: this.resolvedConfig,
+        resolvedConfig: sanitizeArchiveConfigForLogging(this.resolvedConfig),
         requestUrl: url,
         headers: sanitizeArchiveHeadersForLogging(headers),
         operation: kind,
@@ -388,7 +397,7 @@ export abstract class BaseArchiveClient implements ArchiveClient {
         sourceId: this.resolvedConfig.id,
         sourceName: this.resolvedConfig.name,
         clientType: this.constructor.name,
-        resolvedConfig: this.resolvedConfig,
+        resolvedConfig: sanitizeArchiveConfigForLogging(this.resolvedConfig),
         requestUrl: url,
         headers: sanitizeArchiveHeadersForLogging(headers),
       });

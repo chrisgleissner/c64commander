@@ -8,6 +8,7 @@
 
 import { beginHvscInstallGuard, endHvscInstallGuard } from "@/lib/hvsc/hvscInstallGuard";
 import { cleanupStaleStagingDir, ensureHvscDirs } from "./hvscFilesystem";
+import { fetchContentLength } from "./hvscDownload";
 import {
   drainNativeProgressListeners,
   getHvscIngestionRuntimeState,
@@ -48,3 +49,18 @@ export const finishIngestionRun = async (cancelToken: string) => {
   getHvscIngestionRuntimeState().cancelTokens.delete(cancelToken);
   markIngestionRuntimeIdle();
 };
+
+const sizeChecks = new Map<string, AbortController>();
+
+/** The size of the archive, or null; a Stop of the install ends the request at once through [abortArchiveSizeCheck]. */
+export const fetchArchiveSizeCancelably = async (cancelToken: string, url: string) => {
+  const check = new AbortController();
+  sizeChecks.set(cancelToken, check);
+  try {
+    return await fetchContentLength(url, check.signal);
+  } finally {
+    sizeChecks.delete(cancelToken);
+  }
+};
+
+export const abortArchiveSizeCheck = (cancelToken: string) => sizeChecks.get(cancelToken)?.abort();

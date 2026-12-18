@@ -94,7 +94,10 @@ describe("callers of the internet helper", () => {
     await client.search({ name: "joyride", category: "apps" });
 
     expect(helper.internetRequest).toHaveBeenCalledTimes(1);
-    expect(helper.internetRequest).toHaveBeenCalledWith(expect.objectContaining({ method: "GET" }), undefined);
+    expect(helper.internetRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "GET" }),
+      expect.any(AbortSignal),
+    );
     expect(plain.capacitorRequest).not.toHaveBeenCalled();
   });
 

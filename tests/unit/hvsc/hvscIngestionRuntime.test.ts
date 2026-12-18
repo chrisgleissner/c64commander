@@ -1463,6 +1463,44 @@ describe("hvscIngestionRuntime", () => {
     );
   });
 
+  it("ends the archive size request at once when the install is stopped", async () => {
+    vi.mocked(fetchLatestHvscVersions).mockResolvedValue({
+      baselineVersion: 5,
+      updateVersion: 5,
+      baseUrl: "https://example.com",
+    } as any);
+    vi.mocked(loadHvscState).mockReturnValue({
+      ingestionState: "idle",
+      ingestionError: null,
+      installedVersion: 0,
+      installedBaselineVersion: null,
+    } as any);
+    vi.mocked(Filesystem.stat).mockRejectedValue(new Error("missing"));
+    vi.mocked(readCachedArchiveMarker).mockResolvedValue(null as any);
+    const sizeRequest = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    vi.stubGlobal("fetch", sizeRequest);
+
+    try {
+      const install = installOrUpdateHvsc("token-stop-size-request");
+      const outcome = install.then(
+        () => "completed",
+        (error: Error) => error.message,
+      );
+      await vi.waitFor(() => expect(sizeRequest).toHaveBeenCalled());
+      await cancelHvscInstall("token-stop-size-request");
+
+      await expect(outcome).resolves.toBe("HVSC update cancelled");
+      expect(sizeRequest.mock.calls[0][1].method).toBe("HEAD");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps ingestCachedHvsc in cancelled idle state when cancellation wins", async () => {
     vi.mocked(Filesystem.readdir).mockResolvedValue({
       files: ["hvsc-baseline-5.complete.json"],

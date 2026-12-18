@@ -53,7 +53,6 @@ import {
   resolveCachedArchive,
   getCacheStatusInternal,
   downloadArchive,
-  fetchContentLength,
   readArchiveBuffer,
   ensureNotCancelledWith,
   normalizeEntryName,
@@ -93,11 +92,17 @@ import {
   resetCacheStatFailure,
 } from "./hvscIngestionRuntimeSupport";
 import { reloadSonglengthsAfterNativeIngest } from "./hvscSonglengthReload";
-import { finishIngestionRun, prepareIngestionStorage } from "./hvscIngestionStoragePrep";
+import {
+  abortArchiveSizeCheck,
+  fetchArchiveSizeCancelably,
+  finishIngestionRun,
+  prepareIngestionStorage,
+} from "./hvscIngestionStoragePrep";
 import { HvscIngestion } from "@/lib/native/hvscIngestion";
 import { beginHvscPerfScope, endHvscPerfScope } from "./hvscPerformance";
 import { HVSC_CANCELED_STATUS_REASON, createHvscCancellationError } from "./hvscCancellation";
 import { isHvscNoNetworkError } from "./hvscNetworkLoss";
+import { redactDemoToken } from "@/lib/archive/demoOverride";
 const runtimeState = getHvscIngestionRuntimeState();
 
 export { isIngestionRuntimeActive, recoverStaleIngestionState } from "./hvscIngestionRuntimeSupport";
@@ -923,12 +928,16 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
     updateHvscState({ lastUpdateCheckUtcMs: Date.now() });
     const releaseUse = decideHvscReleaseUse(loadHvscState(), simulated);
     if (releaseUse === "keep-real-library") {
-      addLog("info", "HVSC install skipped: Demo Mode never replaces a real library", { baseUrl });
+      addLog("info", "HVSC install skipped: Demo Mode never replaces a real library", {
+        baseUrl: redactDemoToken(baseUrl),
+      });
       emitProgress({ stage: "complete", message: "HVSC already up to date" });
       return loadHvscState();
     }
     if (releaseUse === "discard-demo-library") {
-      addLog("info", "Removing the HVSC library from Demo Mode before installing the real release", { baseUrl });
+      addLog("info", "Removing the HVSC library from Demo Mode before installing the real release", {
+        baseUrl: redactDemoToken(baseUrl),
+      });
       await clearHvscLibraryData();
       await forgetDemoLibraryTunes();
     }
@@ -1009,7 +1018,7 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
         // baseline is the app's longest operation, and without this the user
         // waits out the whole download only to meet a raw ENOSPC from the
         // extractor.
-        const expectedSizeBytesHint = await fetchContentLength(downloadUrl);
+        const expectedSizeBytesHint = await fetchArchiveSizeCancelably(cancelToken, downloadUrl);
         await ensureRoomForHvscInstall({ archiveBytes: expectedSizeBytesHint });
         const downloadedBuffer = await downloadArchive({
           plan,
@@ -1394,6 +1403,7 @@ export const cancelHvscInstall = async (cancelToken: string): Promise<boolean> =
   const tokenEntry = runtimeState.cancelTokens.get(cancelToken);
   if (tokenEntry) tokenEntry.cancelled = true;
   else runtimeState.cancelTokens.set(cancelToken, { cancelled: true });
+  abortArchiveSizeCheck(cancelToken);
   await drainNativeProgressListeners(cancelToken);
   if (canUseNativeHvscIngestion()) {
     try {

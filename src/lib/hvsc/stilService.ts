@@ -20,6 +20,7 @@
 
 import { internetFetch } from "@/lib/network/internetRequest";
 import { addErrorLog, addLog } from "@/lib/logging";
+import { redactDemoToken } from "@/lib/archive/demoOverride";
 import { loadHvscState } from "./hvscStateStore";
 import { getHvscBaseUrl } from "./hvscReleaseService";
 import { decodeStilText } from "./stilParser";
@@ -52,17 +53,20 @@ const fetchStilBytes = async (release: number, signal?: AbortSignal): Promise<Ui
       try {
         const response = await internetFetch(url, { cache: "no-store", signal: deadline.signal });
         if (!response.ok) {
-          addLog("debug", "STIL not available at URL", { url, status: response.status });
+          addLog("debug", "STIL not available at URL", { url: redactDemoToken(url), status: response.status });
           continue;
         }
         return new Uint8Array(await response.arrayBuffer());
       } catch (error) {
         if (signal?.aborted) throw error;
         if (deadline.signal.aborted) {
-          addLog("warn", "STIL download timed out", { url, timeoutMs: STIL_FETCH_TIMEOUT_MS });
+          addLog("warn", "STIL download timed out", { url: redactDemoToken(url), timeoutMs: STIL_FETCH_TIMEOUT_MS });
           return null;
         }
-        addLog("debug", "STIL fetch failed", { url, error: (error as Error).message });
+        addLog("debug", "STIL fetch failed", {
+          url: redactDemoToken(url),
+          error: redactDemoToken((error as Error).message),
+        });
       }
     }
     return null;
