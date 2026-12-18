@@ -63,6 +63,7 @@ import { closeNewestToast, handBackToDeclaringElement } from "@/lib/input/backDe
 import { isDeviceBackKey } from "@/lib/input/keyEvent";
 import { holdsRingOnLoadingPage } from "@/lib/input/pageLoadingStop";
 import { DefaultStopFollower } from "@/lib/input/defaultStopFollower";
+import { claimKeyForSearchOverlay } from "@/lib/input/searchOverlayOwnership";
 import { useDefaultStopReveal } from "@/hooks/useDefaultStopReveal";
 import {
   dispatchDeviceBackKey,
@@ -431,6 +432,8 @@ export const FocusNavigationProvider = ({
       // `back`: disengage, come out of the card, and once nothing is left, leave the route.
       const isDeviceBackButton = isDeviceBackKey(event);
       const action = normalized.action ?? (isDeviceBackButton ? (isAnyOverlayOpen() ? "escape" : "back") : null);
+      const isBack = action === "back" || action === "escape" || action === "softLeft" || isDeviceBackButton;
+      if (claimKeyForSearchOverlay(event, isBack)) return;
       // The left soft key is the keypad's Back. With an overlay open, Back is the Escape the overlay
       // closes on and the handler below stands aside, so the key sends that Escape, as device Back
       // does. Once per press: a held key must not close a select, then its dialog, then walk on.
