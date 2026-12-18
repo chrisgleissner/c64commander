@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForegroundBudget } from "@/hooks/useForegroundBudget";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { getLifecycleState } from "@/lib/appLifecycle";
@@ -21,7 +21,12 @@ import {
 } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
 import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
-import { getDeviceDiscoveryState, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { waitForConnectionSearchToEnd } from "@/lib/connection/searchSettled";
+import {
+  discardUserStartedDeviceDiscovery,
+  getDeviceDiscoveryState,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -63,6 +68,12 @@ export const FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
 
 /** Stops the welcome's watch after this much foreground time without the user doing anything. */
 export const WELCOME_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
+
+/**
+ * Delays before the never-connected watch looks again after a find whose connection led nowhere, one per such find
+ * in a row. A saved C64 that answers but cannot be connected would otherwise be probed and searched for in a loop.
+ */
+export const FIRST_SETUP_RESTART_DELAYS_MS = [10_000, 20_000, 40_000, 80_000, 160_000, 300_000] as const;
 
 /** A new network, or help the user opened, is a reason to look again after the watch gave up. */
 const subscribeSetupWatchRestarts = (restart: () => void) => {
@@ -126,6 +137,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
   const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs, restartWhenFindLeadsNowhere } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  const findsLeadingNowhere = useRef(0);
   const budgetUsedUp = useForegroundBudget(
     active && foregroundBudgetMs !== undefined,
     foregroundBudgetMs ?? 0,
@@ -133,8 +145,14 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
   );
   const mayWatch = active && !budgetUsedUp;
   useEffect(() => {
+    findsLeadingNowhere.current = 0;
+    if (!mayWatch || !publishDiscovery) return undefined;
+    return () => discardUserStartedDeviceDiscovery();
+  }, [mayWatch, publishDiscovery]);
+  useEffect(() => {
     if (!mayWatch) return undefined;
     let stopped = false;
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
     const watch = startSetupWatch({
       host,
       deps: createSetupWatchDeps(mode),
@@ -146,23 +164,31 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
       onFound: ({ authRequired }) => {
         setWatching(false);
         if (publishDiscovery && !host) return;
-        connectFoundDevice(mode)
+        void connectFoundDevice(mode)
           .catch((error) => {
             addLog("warn", "Setup watch found the C64 but could not connect", {
               error: (error as Error)?.message ?? String(error),
               stack: (error as Error)?.stack,
             });
           })
-          .finally(() => {
+          .then(() => waitForConnectionSearchToEnd())
+          .then(() => {
             if (stopped || authRequired) return;
-            if (restartAfterFind || (restartWhenFindLeadsNowhere && findLeadsNowhere()))
-              setEpoch((current) => current + 1);
+            const restart = () => setEpoch((current) => current + 1);
+            if (restartAfterFind) restart();
+            else if (restartWhenFindLeadsNowhere && findLeadsNowhere()) {
+              const delays = FIRST_SETUP_RESTART_DELAYS_MS;
+              const delay = delays[Math.min(findsLeadingNowhere.current, delays.length - 1)];
+              findsLeadingNowhere.current += 1;
+              restartTimer = setTimeout(restart, delay);
+            } else findsLeadingNowhere.current = 0;
           });
       },
     });
     setWatching(watch.active);
     return () => {
       stopped = true;
+      if (restartTimer) clearTimeout(restartTimer);
       watch.stop();
       setWatching(false);
     };
