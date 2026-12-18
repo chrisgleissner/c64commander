@@ -14,7 +14,8 @@ import { discoverConnection, type ConnectionState } from "@/lib/connection/conne
 import { addLog } from "@/lib/logging";
 import { forgetAcceptedDemoOffer, isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
 import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
-import { getDeviceDiscoveryState, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 
@@ -26,15 +27,6 @@ const hasSavedPassword = (candidate: DeviceDiscoveryCandidate) =>
   getSavedDevicesSnapshot().devices.some(
     (device) => device.id === candidate.alreadySavedDeviceId && device.hasPassword,
   );
-
-const isShownByPicker = (candidate: DeviceDiscoveryCandidate) => {
-  const discovery = getDeviceDiscoveryState();
-  return (
-    discovery.phase === "complete" &&
-    !discovery.acknowledged &&
-    discovery.candidates.some((shown) => shown.id === candidate.id)
-  );
-};
 
 /**
  * While Demo Mode is active, looks for a C64 now and then and offers one quiet notice when it finds one.
@@ -53,7 +45,7 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
       createDemoModeSearch({
         chosenDeliberately: isDemoModeChosenDeliberately,
         mayRun: () => mayRunRef.current(),
-        isShownElsewhere: isShownByPicker,
+        isShownElsewhere: isDiscoveryResultOnScreen,
         search: async () =>
           (
             await startDeviceDiscovery({

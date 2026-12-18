@@ -186,6 +186,7 @@ import {
 import { DEMO_MODE_DEVICE_LABEL } from "@/lib/connection/demoModeLabels";
 import { DemoProbeNote } from "@/pages/settings/DemoProbeNote";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { DISPLAY_PROFILE_OVERRIDE_LABELS, DISPLAY_PROFILE_OVERRIDE_SEQUENCE } from "@/lib/displayProfiles";
 import { TEXT_SCALE_OPTIONS } from "@/lib/textScale";
@@ -285,6 +286,7 @@ export default function SettingsPage() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const deviceDiscovery = useDeviceDiscovery();
+  useDiscoveryResultsOnScreen(deviceDiscovery.candidates);
   const { theme, setTheme, resolvedTheme } = useThemeContext();
   const {
     setStyleId,
