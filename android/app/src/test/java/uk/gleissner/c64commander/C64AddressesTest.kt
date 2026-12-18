@@ -11,67 +11,102 @@ package uk.gleissner.c64commander
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class C64AddressesTest {
-  private val warnings = mutableListOf<String>()
-  private val warn: (String, Throwable?) -> Unit = { message, _ -> warnings.add(message) }
+  private val executor = Executors.newFixedThreadPool(4)
 
-  private fun resolve(host: String, vararg lookups: (String) -> List<InetAddress>) =
-    C64Addresses.resolve(host, lookups.toList(), warn)
+  @After
+  fun tearDown() {
+    executor.shutdownNow()
+  }
+
+  private fun resolve(
+    name: String,
+    timeoutMs: Long = 2000,
+    vararg lookups: (String) -> List<InetAddress>,
+  ) = C64Addresses.resolve(name, lookups.toList(), executor, timeoutMs)
+
+  private fun answering(ip: String) = { _: String -> listOf(InetAddress.getByName(ip)) }
 
   @Test
-  fun aDottedAddressIsUsedWithoutAnyLookup() {
-    val lookup = { _: String -> error("a literal must not be looked up") as List<InetAddress> }
-
-    assertEquals("192.168.1.146", resolve(" 192.168.1.146 ", lookup)?.hostAddress)
-    assertEquals(emptyList<String>(), warnings)
+  fun aDottedAddressIsReadWithoutAnyLookup() {
+    assertEquals("192.168.1.146", C64Addresses.literal("192.168.1.146")?.hostAddress)
   }
 
   @Test
-  fun textThatLooksLikeAnAddressButIsNotOneIsTreatedAsAName() {
-    val calls = mutableListOf<String>()
-    val lookup = { name: String -> calls.add(name); emptyList<InetAddress>() }
-
-    for (host in listOf("999.1.1.1", "1.2.3", "1.2.3.4.5", "1..2.3", "1.2.3.-4", "a.b.c.d")) {
-      assertNull(host, resolve(host, lookup))
+  fun textThatLooksLikeAnAddressButIsNotOneIsNotALiteral() {
+    for (host in listOf("999.1.1.1", "1.2.3", "1.2.3.4.5", "1..2.3", "1.2.3.-4", "a.b.c.d", "c64u", "")) {
+      assertNull(host, C64Addresses.literal(host))
     }
-
-    assertEquals(6, calls.size)
   }
 
   @Test
-  fun aNameIsLookedUpOnEachLocalNetworkUntilOneAnswers() {
-    val first = { _: String -> emptyList<InetAddress>() }
-    val second = { _: String -> listOf(InetAddress.getByName("192.168.1.146")) }
-    val third = { _: String -> error("not reached") as List<InetAddress> }
+  fun aNameIsLookedUpOnEveryLocalNetworkAndTheFirstIpv4AnswerIsUsed() {
+    val none = { _: String -> emptyList<InetAddress>() }
 
-    assertEquals("192.168.1.146", resolve("c64u", first, second, third)?.hostAddress)
+    assertEquals("192.168.1.146", resolve("c64u", 2000, none, answering("192.168.1.146"))?.address?.hostAddress)
   }
 
   @Test
-  fun anIpv6AnswerIsNotUsedAndTheNextNetworkIsAsked() {
+  fun anIpv6AnswerIsNotUsed() {
     val ipv6 = { _: String -> listOf(InetAddress.getByName("fe80::1")) }
-    val ipv4 = { _: String -> listOf(InetAddress.getByName("10.0.0.7")) }
 
+    assertNull(resolve("c64u", 2000, ipv6).address)
+    assertEquals("10.0.0.7", resolve("c64u", 2000, ipv6, answering("10.0.0.7")).address?.hostAddress)
     assertEquals(true, InetAddress.getByName("fe80::1") is Inet6Address)
-    assertEquals("10.0.0.7", resolve("c64u", ipv6, ipv4)?.hostAddress)
   }
 
   @Test
-  fun aFailedLookupIsLoggedAndTheNextNetworkIsAsked() {
+  fun aFailedLookupIsReportedAsAProblemAndTheOthersStillCount() {
     val failing = { name: String -> throw UnknownHostException(name) }
-    val answering = { _: String -> listOf(InetAddress.getByName("10.0.0.7")) }
 
-    assertEquals("10.0.0.7", resolve("c64u", failing, answering)?.hostAddress)
-    assertEquals(listOf("Looking up c64u on a local network failed"), warnings)
+    val failedAlone = resolve("c64u", 2000, failing)
+    val withAnswer = resolve("c64u", 2000, failing, answering("10.0.0.7"))
+
+    assertNull(failedAlone.address)
+    assertEquals(listOf("java.net.UnknownHostException: c64u"), failedAlone.problems)
+    assertEquals("10.0.0.7", withAnswer.address?.hostAddress)
   }
 
   @Test
-  fun aNameNoLocalNetworkKnowsGivesNoAddressAndSaysSo() {
-    assertNull(resolve("c64u"))
-    assertEquals(1, warnings.size)
+  fun aLookupThatDoesNotAnswerInTimeEndsTheWaitAndIsReported() {
+    val release = CountDownLatch(1)
+    val stuck = { _: String -> release.await(); emptyList<InetAddress>() }
+    val started = System.nanoTime()
+
+    val resolution = resolve("c64u", 100, stuck)
+    release.countDown()
+
+    assertNull(resolution.address)
+    assertEquals(listOf("no answer within 100 ms"), resolution.problems)
+    assertEquals(true, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1500)
+  }
+
+  @Test
+  fun aStuckLookupDoesNotKeepAFasterNetworkFromAnswering() {
+    val release = CountDownLatch(1)
+    val stuck = { _: String -> release.await(); emptyList<InetAddress>() }
+
+    val resolution = resolve("c64u", 2000, stuck, answering("10.0.0.7"))
+    release.countDown()
+
+    assertEquals("10.0.0.7", resolution.address?.hostAddress)
+  }
+
+  @Test
+  fun aLookupThatCannotBeStartedIsReportedAsAProblem() {
+    executor.shutdown()
+
+    val resolution = resolve("c64u", 100, answering("10.0.0.7"))
+
+    assertNull(resolution.address)
+    assertEquals(1, resolution.problems.size)
   }
 }

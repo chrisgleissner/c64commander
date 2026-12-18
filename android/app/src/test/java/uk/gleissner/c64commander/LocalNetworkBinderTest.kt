@@ -36,7 +36,7 @@ class LocalNetworkBinderTest {
   private fun ipv4(text: String) = InetAddress.getByName(text) as Inet4Address
 
   private val homeSubnet = Ipv4Subnet(ipv4("192.168.1.20"), 24)
-  private val c64 = ipv4("192.168.1.146")
+  private val c64Host = "192.168.1.146"
 
   private val mobile = facts(1, cellular = true, siteLocalIpv4 = false)
   private val wifiWithoutInternet = facts(2, wifi = true, validated = false)
@@ -72,14 +72,27 @@ class LocalNetworkBinderTest {
     }
   }
 
+  private class Lookup(
+    val host: String,
+    val networks: List<Int>,
+    val deliver: (C64Addresses.Resolution) -> Unit,
+  ) {
+    fun answer(address: String?, vararg problems: String) =
+      deliver(C64Addresses.Resolution(address?.let { InetAddress.getByName(it) as Inet4Address }, problems.toList()))
+  }
+
   private class Harness {
     val system = FakeSystem()
     val events = mutableListOf<String>()
     val warnings = mutableListOf<String>()
+    val targets = mutableListOf<Inet4Address?>()
+    val lookups = mutableListOf<Lookup>()
     val binder =
       LocalNetworkBinder(
         system = system,
         onBindingChanged = { events.add("changed") },
+        onTargetChanged = { targets.add(it) },
+        resolve = { host, networks, deliver -> lookups.add(Lookup(host, networks, deliver)) },
         warn = { message, _ -> warnings.add(message) },
       )
   }
@@ -90,7 +103,7 @@ class LocalNetworkBinderTest {
   fun mobileDataAsDefaultWithAnUnvalidatedWifiBindsToTheWifiWhileAC64IsWanted() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(listOf<Int?>(2), h.system.calls)
     assertEquals(2, h.system.bound)
@@ -100,7 +113,7 @@ class LocalNetworkBinderTest {
   fun aWifiAsTheDefaultNetworkMakesNoBindCallAtAll() {
     val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
     h.binder.reconcile()
     h.binder.onResume()
 
@@ -112,7 +125,7 @@ class LocalNetworkBinderTest {
   fun anUnvalidatedWifiThatIsTheDefaultNetworkIsNotBoundEither() {
     val h = harness { set(wifiWithoutInternet, mobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
@@ -121,7 +134,7 @@ class LocalNetworkBinderTest {
   fun nothingIsBoundWhileNoC64IsWanted() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(null)
+    h.binder.setC64Host(null)
     h.binder.reconcile()
 
     assertEquals(emptyList<Int?>(), h.system.calls)
@@ -130,9 +143,9 @@ class LocalNetworkBinderTest {
   @Test
   fun noLongerWantingAC64ReleasesTheBinding() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
-    h.binder.setC64Address(null)
+    h.binder.setC64Host(null)
 
     assertEquals(listOf<Int?>(2, null), h.system.calls)
     assertNull(h.system.bound)
@@ -141,7 +154,7 @@ class LocalNetworkBinderTest {
   @Test
   fun theWifiGettingInternetAndBecomingTheDefaultReleasesTheBinding() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     h.system.set(wifiWithInternet, mobile, wifiWithInternet)
     h.binder.reconcile()
@@ -153,7 +166,7 @@ class LocalNetworkBinderTest {
   @Test
   fun theBoundNetworkBeingLostReleasesTheBindingAtOnce() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     h.system.set(mobile, mobile)
     h.binder.reconcile()
@@ -165,11 +178,11 @@ class LocalNetworkBinderTest {
   fun aVpnAsTheDefaultNetworkNeverBindsAndReleasesAnExistingBinding() {
     val vpn = facts(3, vpn = true, wifi = true)
     val unbound = harness { set(vpn, mobile, vpn, wifiWithoutInternet) }
-    unbound.binder.setC64Address(c64)
+    unbound.binder.setC64Host(c64Host)
     assertEquals(emptyList<Int?>(), unbound.system.calls)
 
     val bound = harness { set(mobile, mobile, wifiWithoutInternet) }
-    bound.binder.setC64Address(c64)
+    bound.binder.setC64Host(c64Host)
     bound.system.set(vpn, mobile, vpn, wifiWithoutInternet)
     bound.binder.reconcile()
     assertNull(bound.system.bound)
@@ -180,7 +193,7 @@ class LocalNetworkBinderTest {
     val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
     val h = harness { set(vpnOverMobile, vpnOverMobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
@@ -189,7 +202,7 @@ class LocalNetworkBinderTest {
   fun aWifiWithoutAPrivateIpv4AddressIsNotBoundTo() {
     val h = harness { set(mobile, mobile, facts(2, wifi = true, validated = false, siteLocalIpv4 = false)) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
@@ -198,7 +211,7 @@ class LocalNetworkBinderTest {
   fun aCaptiveWifiThatDoesNotContainTheC64IsNotBoundTo() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(ipv4("10.0.0.5"))
+    h.binder.setC64Host("10.0.0.5")
 
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
@@ -208,7 +221,7 @@ class LocalNetworkBinderTest {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.4.20"), 22)))
     val h = harness { set(mobile, mobile, wifi) }
 
-    h.binder.setC64Address(ipv4("10.0.7.9"))
+    h.binder.setC64Host("10.0.7.9")
 
     assertEquals(2, h.system.bound)
   }
@@ -218,7 +231,7 @@ class LocalNetworkBinderTest {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.4.20"), 22)))
     val h = harness { set(mobile, mobile, wifi) }
 
-    h.binder.setC64Address(ipv4("10.0.8.1"))
+    h.binder.setC64Host("10.0.8.1")
 
     assertEquals(emptyList<Int?>(), h.system.calls)
   }
@@ -229,7 +242,7 @@ class LocalNetworkBinderTest {
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, ethernet, wifiWithoutInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(2, h.system.bound)
   }
@@ -240,7 +253,7 @@ class LocalNetworkBinderTest {
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernet) }
 
-    h.binder.setC64Address(ipv4("172.16.9.9"))
+    h.binder.setC64Host("172.16.9.9")
 
     assertEquals(4, h.system.bound)
   }
@@ -250,10 +263,10 @@ class LocalNetworkBinderTest {
     val ethernet =
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
-    h.binder.setC64Address(ipv4("172.16.9.9"))
-    h.binder.setC64Address(ipv4("8.8.8.8"))
+    h.binder.setC64Host("172.16.9.9")
+    h.binder.setC64Host("8.8.8.8")
 
     assertEquals(listOf<Int?>(2, 4, null), h.system.calls)
   }
@@ -271,7 +284,7 @@ class LocalNetworkBinderTest {
   fun anEthernetNetworkIsPreferredToAWifi() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(4, h.system.bound)
   }
@@ -279,7 +292,7 @@ class LocalNetworkBinderTest {
   @Test
   fun aBetterNetworkAppearingMovesTheBindingWithoutAReleaseInBetween() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
     h.binder.reconcile()
@@ -291,7 +304,7 @@ class LocalNetworkBinderTest {
   fun anUnchangedSnapshotBindsOnceHoweverOftenItIsReconciled() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
-    repeat(5) { h.binder.setC64Address(c64) }
+    repeat(5) { h.binder.setC64Host(c64Host) }
     repeat(5) { h.binder.reconcile() }
 
     assertEquals(listOf<Int?>(2), h.system.calls)
@@ -308,7 +321,7 @@ class LocalNetworkBinderTest {
     val orders = listOf(listOf(0, 1, 2), listOf(2, 1, 0), listOf(1, 0, 2), listOf(1, 2, 0), listOf(0, 2, 1), listOf(2, 0, 1))
     for (order in orders) {
       val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-      h.binder.setC64Address(c64)
+      h.binder.setC64Host(c64Host)
       for (index in order) {
         h.system.set(states[index].first, *states[index].second.toTypedArray())
         h.binder.reconcile()
@@ -324,7 +337,7 @@ class LocalNetworkBinderTest {
   @Test
   fun aBindingThatIsNotTheDesiredOneIsRepairedOnResume() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
     h.system.bound = 99
 
     h.binder.onResume()
@@ -349,7 +362,7 @@ class LocalNetworkBinderTest {
       refuseBinding = true
     }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
     h.binder.reconcile()
     h.binder.reconcile()
 
@@ -368,7 +381,7 @@ class LocalNetworkBinderTest {
       throwOnBinding = true
     }
 
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     assertEquals(true, h.warnings.any { it.contains("failed") })
   }
@@ -376,7 +389,7 @@ class LocalNetworkBinderTest {
   @Test
   fun aSnapshotThatCannotBeReadLeavesTheBindingAlone() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
     h.system.throwOnSnapshot = true
 
     h.binder.reconcile()
@@ -388,10 +401,10 @@ class LocalNetworkBinderTest {
   @Test
   fun aReleaseThatIsRefusedKeepsTheBinding() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
     h.system.refuseBinding = true
 
-    h.binder.setC64Address(null)
+    h.binder.setC64Host(null)
 
     assertEquals(2, h.system.bound)
   }
@@ -399,7 +412,7 @@ class LocalNetworkBinderTest {
   @Test
   fun releasingOnDestroyUnbindsAndStopsWantingAC64() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
-    h.binder.setC64Address(c64)
+    h.binder.setC64Host(c64Host)
 
     h.binder.release()
     h.binder.reconcile()
@@ -412,9 +425,127 @@ class LocalNetworkBinderTest {
   fun everyChangeOfTheBindingTellsTheStatusReader() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
-    h.binder.setC64Address(c64)
-    h.binder.setC64Address(null)
+    h.binder.setC64Host(c64Host)
+    h.binder.setC64Host(null)
 
     assertEquals(listOf("changed", "changed"), h.events)
+  }
+
+  @Test
+  fun aNameIsLookedUpOnceALocalNetworkAppearsAndThenBindsToTheNetworkThatHoldsItsAddress() {
+    val h = harness { set(mobile, mobile) }
+
+    h.binder.setC64Host("c64u")
+    assertEquals(emptyList<String>(), h.lookups.map { it.host })
+
+    h.system.set(mobile, mobile, wifiWithoutInternet)
+    h.binder.reconcile()
+    assertEquals(listOf("c64u"), h.lookups.map { it.host })
+    assertEquals(listOf(2), h.lookups.single().networks)
+    assertEquals(emptyList<Int?>(), h.system.calls)
+
+    h.lookups.single().answer("192.168.1.146")
+
+    assertEquals(2, h.system.bound)
+    assertEquals(listOf("192.168.1.146"), h.targets.map { it?.hostAddress })
+  }
+
+  @Test
+  fun anAddressThatWasFoundIsKeptUntilTheSetOfLocalNetworksChanges() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups.single().answer("192.168.1.146")
+
+    repeat(3) { h.binder.reconcile() }
+    assertEquals(1, h.lookups.size)
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+
+    assertEquals(2, h.lookups.size)
+    assertEquals(listOf(2, 4), h.lookups.last().networks.sorted())
+    assertEquals(null, h.targets.last())
+  }
+
+  @Test
+  fun aLookupThatIsStillRunningIsNotStartedASecondTime() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setC64Host("c64u")
+    repeat(3) { h.binder.reconcile() }
+
+    assertEquals(1, h.lookups.size)
+  }
+
+  @Test
+  fun aLookupWithoutAnAddressIsRepeatedAtTheNextReconcileButNotInALoop() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+    assertEquals(1, h.lookups.size)
+
+    h.binder.reconcile()
+    assertEquals(2, h.lookups.size)
+    h.lookups[1].answer("192.168.1.146")
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun aLookupFailureIsLoggedOncePerHostHoweverOftenItIsRepeated() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+
+    repeat(3) {
+      h.lookups.last().answer(null, "no answer within 3000 ms")
+      h.binder.reconcile()
+    }
+    assertEquals(1, h.warnings.size)
+    assertEquals(true, h.warnings.single().contains("c64u"))
+
+    h.binder.setC64Host("other")
+    h.lookups.last().answer(null)
+    h.lookups.last().answer(null)
+    assertEquals(2, h.warnings.size)
+  }
+
+  @Test
+  fun anAnswerForAnotherHostOrAnOlderSetOfNetworksIsIgnored() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val first = h.lookups.single()
+    h.binder.setC64Host("other")
+    first.answer("192.168.1.146")
+    assertEquals(emptyList<Int?>(), h.system.calls)
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+    val older = h.lookups[2]
+    h.system.set(mobile, mobile, wifiWithoutInternet)
+    h.binder.reconcile()
+    older.answer("192.168.1.146")
+
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun noNameIsLookedUpWhileTheWifiIsTheDefaultNetwork() {
+    val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
+
+    h.binder.setC64Host("c64u")
+    h.binder.reconcile()
+
+    assertEquals(emptyList<String>(), h.lookups.map { it.host })
+  }
+
+  @Test
+  fun aDottedAddressIsNeverLookedUpAndIsPublishedAsTheTarget() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+
+    h.binder.setC64Host(c64Host)
+    h.binder.setC64Host(null)
+
+    assertEquals(emptyList<String>(), h.lookups.map { it.host })
+    assertEquals(listOf("192.168.1.146", null), h.targets.map { it?.hostAddress })
   }
 }

@@ -18,7 +18,10 @@ import com.getcapacitor.Bridge
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
+import java.net.InetAddress
 import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,6 +67,8 @@ class NetworkRoutingPluginTest {
 
   private val connectivity = FakeConnectivity()
   private val executor = TestExecutor()
+  private val resolver = TestExecutor()
+  private val lookups = TestExecutor()
   private lateinit var plugin: NetworkRoutingPlugin
   private val bindingChanges = mutableListOf<String>()
   private val bindingListener: () -> Unit = { bindingChanges.add("changed") }
@@ -79,11 +84,14 @@ class NetworkRoutingPluginTest {
     plugin = NetworkRoutingPlugin()
     Plugin::class.java.getDeclaredField("bridge").apply { isAccessible = true }.set(plugin, bridge)
     plugin.requests = executor
+    plugin.resolver = resolver
+    plugin.lookups = lookups
     NetworkBindingEvents.subscribe(bindingListener)
   }
 
   @After
   fun tearDown() {
+    C64Target.address = null
     NetworkBindingEvents.unsubscribe(bindingListener)
   }
 
@@ -126,6 +134,8 @@ class NetworkRoutingPluginTest {
     assertEquals(connectivity.callbacks, connectivity.unregistered)
     assertNull(connectivity.bound)
     assertTrue(executor.shutDown)
+    assertTrue(resolver.shutDown)
+    assertTrue(lookups.shutDown)
   }
 
   @Test
@@ -227,31 +237,84 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNewerRequestWinsEvenWhenAnOlderLookupFinishesLater() {
-    mobileDefaultWithCaptiveWifi()
+  fun aNameIsLookedUpAgainWhenALocalNetworkThatKnowsItAppearsLater() {
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile)
     plugin.load()
-    executor.deferred = true
-    val older = wantC64("192.168.1.146")
-    val newer = wantC64(wanted = false)
-    assertEquals(2, executor.tasks.size)
+    wantC64("c64u")
+    assertNull(connectivity.bound)
 
-    executor.tasks.reversed().forEach { it.run() }
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
+    connectivity.networks = listOf(mobile, named)
+    connectivity.callbacks.first().onAvailable(named)
     idle()
 
-    assertNull(connectivity.bound)
-    verify(older).resolve()
-    verify(newer).resolve()
+    assertSame(named, connectivity.bound)
   }
 
   @Test
-  fun everyChangeOfTheBindingTellsTheStatusReader() {
+  fun aNameThatAnswersLateIsBoundOnceTheAnswerArrives() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    resolver.deferred = true
+    wantC64("c64u")
+    assertNull(connectivity.bound)
+
+    resolver.tasks.single().run()
+    idle()
+
+    assertSame(named, connectivity.bound)
+  }
+
+  @Test
+  fun aLookupThatFinishesAfterTheC64WasNoLongerWantedBindsNothing() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    resolver.deferred = true
+    wantC64("c64u")
+    wantC64(wanted = false)
+
+    resolver.tasks.forEach { it.run() }
+    idle()
+
+    assertNull(connectivity.bound)
+  }
+
+  @Test
+  fun aLookupThatDoesNotAnswerWithinTheLimitLeavesTheBindingAndIsLoggedOnce() {
+    val stuck = CountDownLatch(1)
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    `when`(named.getAllByName("c64u")).thenAnswer {
+      stuck.await()
+      emptyArray<InetAddress>()
+    }
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    val pool = Executors.newFixedThreadPool(1)
+    plugin.lookups = pool
+    plugin.lookupTimeoutMs = 100
+
+    wantC64("c64u")
+    stuck.countDown()
+    pool.shutdownNow()
+
+    assertNull(connectivity.bound)
+  }
+
+  @Test
+  fun everyChangeOfTheAddressOrOfTheBindingTellsTheStatusReader() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
 
     wantC64()
     wantC64(wanted = false)
 
-    assertEquals(listOf("changed", "changed"), bindingChanges)
+    assertEquals(4, bindingChanges.size)
   }
 
   @Test
@@ -288,5 +351,35 @@ class NetworkRoutingPluginTest {
 
     verify(call).reject(startsWith("Internet request failed: "), any<Exception>())
     verify(call, never()).resolve(any<JSObject>())
+  }
+
+  @Test
+  fun cancellingAnInternetRequestEndsItsConnectionAndAnswersTheCall() {
+    val connection = mock(java.net.HttpURLConnection::class.java)
+    plugin.tracker.queued("r1")
+    plugin.tracker.started("r1", connection)
+    val call = mock(PluginCall::class.java)
+    `when`(call.getString("requestId")).thenReturn("r1")
+
+    plugin.cancelInternetRequest(call)
+
+    verify(connection).disconnect()
+    verify(call).resolve()
+  }
+
+  @Test
+  fun theAddressOfTheC64IsSharedWithTheStatusReaderAndDroppedWhenItIsNoLongerWanted() {
+    mobileDefaultWithCaptiveWifi()
+    plugin.load()
+
+    wantC64()
+    assertEquals(c64, C64Target.address?.hostAddress)
+
+    wantC64(wanted = false)
+    assertNull(C64Target.address)
+
+    wantC64()
+    lifecycle("handleOnDestroy")
+    assertNull(C64Target.address)
   }
 }

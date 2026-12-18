@@ -26,20 +26,33 @@ internal interface NetworkSystem<N> {
 
 /**
  * Binds the app's traffic to the local network that contains the C64's address while Android uses mobile data
- * by default, which it does when that network has no internet. All calls come from the main thread, which owns
- * every field here. Each call reads a fresh snapshot and moves the binding to what that snapshot asks for.
+ * by default. All calls come from the main thread. A host name is looked up through [resolve] on the local
+ * networks, and the address found is kept until the host or the set of local networks changes.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
   private val onBindingChanged: () -> Unit,
+  private val onTargetChanged: (Inet4Address?) -> Unit,
+  private val resolve: (host: String, networks: List<N>, deliver: (C64Addresses.Resolution) -> Unit) -> Unit,
   private val warn: (String, Throwable?) -> Unit,
 ) {
-  private var c64: Inet4Address? = null
+  private var host: String? = null
+  private var cached: Pair<Set<N>, Inet4Address>? = null
+  private var resolvingOn: Set<N>? = null
+  private var request = 0
+  private var warnedFor: String? = null
+  private var target: Inet4Address? = null
   private var failedFor: N? = null
 
-  /** The address of the C64 the app is to reach, or null while none is wanted or its address is unknown. */
-  fun setC64Address(address: Inet4Address?) {
-    c64 = address
+  /** The host or dotted address of the C64 the app is to reach, or null while none is wanted. */
+  fun setC64Host(value: String?) {
+    val next = value?.trim()?.takeIf { it.isNotEmpty() }
+    if (next != host) {
+      host = next
+      cached = null
+      resolvingOn = null
+      warnedFor = null
+    }
     reconcile()
   }
 
@@ -49,10 +62,7 @@ internal class LocalNetworkBinder<N>(
     reconcile()
   }
 
-  fun release() {
-    c64 = null
-    reconcile()
-  }
+  fun release() = setC64Host(null)
 
   fun reconcile() {
     val snapshot =
@@ -62,7 +72,12 @@ internal class LocalNetworkBinder<N>(
         warn("Could not read the networks; the binding stays as it is", error)
         return
       }
-    val desired = desiredBinding(c64, snapshot)
+    val address = addressOf(snapshot)
+    if (address != target) {
+      target = address
+      onTargetChanged(address)
+    }
+    val desired = desiredBinding(address, snapshot)
     if (desired == null) {
       if (snapshot.bound != null && !releaseBinding(snapshot.bound)) return
       failedFor = null
@@ -70,6 +85,36 @@ internal class LocalNetworkBinder<N>(
     }
     if (failedFor == desired && snapshot.bound != desired) return
     if (snapshot.bound != desired) bindTo(desired)
+  }
+
+  private fun addressOf(snapshot: NetworkSnapshot<N>): Inet4Address? {
+    val name = host ?: return null
+    C64Addresses.literal(name)?.let { return it }
+    val networks = LocalNetworks.candidates(snapshot.all).map { it.network }.toSet()
+    cached?.let { (knownOn, address) ->
+      if (knownOn == networks) return address
+      cached = null
+    }
+    if (networks.isEmpty() || resolvingOn == networks || !LocalNetworks.isMobile(snapshot.default)) return null
+    resolvingOn = networks
+    val token = ++request
+    resolve(name, networks.toList()) { resolution -> onResolved(token, name, networks, resolution) }
+    return null
+  }
+
+  private fun onResolved(token: Int, name: String, networks: Set<N>, resolution: C64Addresses.Resolution) {
+    if (token != request || name != host) return
+    resolvingOn = null
+    val address = resolution.address
+    if (address != null) {
+      cached = networks to address
+      reconcile()
+      return
+    }
+    if (warnedFor == name) return
+    warnedFor = name
+    warn("Found no IPv4 address for $name on a local network; the app does not bind to one for this C64: " +
+      resolution.problems.joinToString("; ").ifEmpty { "no network knows the name" }, null)
   }
 
   private fun bindTo(network: N) {

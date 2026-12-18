@@ -17,12 +17,16 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.timeout
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
@@ -163,5 +167,113 @@ class InternetRequestsTest {
       return
     }
     throw AssertionError("the timeout must reach the caller")
+  }
+
+  private fun mockedConnection(): Pair<HttpURLConnection, URL> {
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(connection.responseCode).thenReturn(204)
+    `when`(connection.inputStream).thenReturn(ByteArray(0).inputStream())
+    val url = URL("http://hvsc.example.invalid/a")
+    return connection to url
+  }
+
+  private fun managerOpening(connection: HttpURLConnection, url: URL): ConnectivityManager {
+    val default = mock(Network::class.java)
+    val manager = mock(ConnectivityManager::class.java)
+    `when`(manager.boundNetworkForProcess).thenReturn(mock(Network::class.java))
+    `when`(manager.activeNetwork).thenReturn(default)
+    `when`(default.openConnection(url)).thenReturn(connection)
+    return manager
+  }
+
+  @Test
+  fun aTimeoutAboveTheLimitOrBelowOneMillisecondIsBroughtIntoRange() {
+    val (connection, url) = mockedConnection()
+
+    InternetRequests.execute(managerOpening(connection, url), call(connectTimeoutMs = 3_600_000, readTimeoutMs = 0), url)
+
+    verify(connection).connectTimeout = 60_000
+    verify(connection).readTimeout = 1
+  }
+
+  @Test
+  fun theConnectionIsHandedToTheCallerBeforeAnythingIsSent() {
+    val (connection, url) = mockedConnection()
+    val seen = mutableListOf<HttpURLConnection>()
+
+    InternetRequests.execute(managerOpening(connection, url), call(), url) { seen.add(it) }
+
+    assertEquals(listOf(connection), seen)
+  }
+
+  @Test
+  fun aRunningRequestIsDisconnectedWhenItIsCancelled() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    val deadline = tracker.started("a", connection)
+
+    tracker.cancel("a")
+
+    verify(connection).disconnect()
+    tracker.finished("a", deadline)
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aRequestCancelledBeforeItHasAConnectionIsDisconnectedAsSoonAsItHasOne() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+
+    tracker.cancel("a")
+    tracker.started("a", connection)
+
+    verify(connection).disconnect()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aCancelForARequestThatIsOverOrUnknownIsForgotten() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    tracker.finished("a", null)
+
+    tracker.cancel("a")
+    tracker.cancel("never-seen")
+    tracker.queued("a")
+    tracker.started("a", connection)
+
+    verify(connection, never()).disconnect()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aRequestThatRunsPastItsDeadlineIsDisconnected() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
+
+    tracker.started("a", connection)
+
+    verify(connection, timeout(2000)).disconnect()
+    deadlines.shutdownNow()
+  }
+
+  @Test
+  fun aRequestThatEndsInTimeIsNotDisconnectedByItsDeadline() {
+    val (connection, _) = mockedConnection()
+    val deadlines = Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines, deadlineMs = 100)
+
+    tracker.finished("a", tracker.started("a", connection))
+    deadlines.shutdown()
+    deadlines.awaitTermination(2, TimeUnit.SECONDS)
+
+    verify(connection, never()).disconnect()
   }
 }

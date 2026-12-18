@@ -10,6 +10,13 @@ package uk.gleissner.c64commander
 
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 /** Finds the IPv4 address of the C64 the app is told to reach. */
 internal object C64Addresses {
@@ -27,20 +34,42 @@ internal object C64Addresses {
   }
 
   /**
-   * The literal itself, or the first IPv4 address that one of [lookups] finds for the name. Each lookup asks one
-   * local network, because the phone's default network may be mobile data, which cannot know a local name.
+   * The first IPv4 address that one of [lookups] finds for [name]. Every lookup asks one local network, because the
+   * phone's default network may be mobile data, which cannot know a local name. The lookups run on [executor] side
+   * by side, and the caller waits at most [timeoutMs] for all of them, so a stuck resolver cannot hold it.
    */
-  fun resolve(host: String, lookups: List<(String) -> List<InetAddress>>, warn: (String, Throwable?) -> Unit): Inet4Address? {
-    val name = host.trim()
-    literal(name)?.let { return it }
+  fun resolve(name: String, lookups: List<(String) -> List<InetAddress>>, executor: Executor, timeoutMs: Long): Resolution {
+    val done = ExecutorCompletionService<List<InetAddress>>(executor)
+    val running = mutableListOf<Future<List<InetAddress>>>()
+    val problems = mutableListOf<String>()
     for (lookup in lookups) {
       try {
-        lookup(name).filterIsInstance<Inet4Address>().firstOrNull()?.let { return it }
-      } catch (error: Exception) {
-        warn("Looking up $name on a local network failed", error)
+        running.add(done.submit(Callable { lookup(name) }))
+      } catch (error: RejectedExecutionException) {
+        problems.add("the lookup could not start: ${error.message}")
       }
     }
-    warn("Found no IPv4 address for $name on a local network; the app does not bind to one for this C64", null)
-    return null
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+    try {
+      repeat(running.size) {
+        val remaining = deadline - System.nanoTime()
+        val finished = done.poll(remaining.coerceAtLeast(0), TimeUnit.NANOSECONDS)
+        if (finished == null) {
+          problems.add("no answer within $timeoutMs ms")
+          return Resolution(null, problems)
+        }
+        try {
+          finished.get().filterIsInstance<Inet4Address>().firstOrNull()?.let { return Resolution(it, problems) }
+        } catch (error: ExecutionException) {
+          problems.add(error.cause?.toString() ?: error.toString())
+        }
+      }
+    } finally {
+      running.forEach { it.cancel(true) }
+    }
+    return Resolution(null, problems)
   }
+
+  /** An IPv4 address, or why none was found. */
+  data class Resolution(val address: Inet4Address?, val problems: List<String>)
 }

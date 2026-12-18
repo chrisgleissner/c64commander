@@ -16,21 +16,18 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
-import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.InetAddress
+import java.net.Inet4Address
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ThreadFactory
 
 /** Tells the status reader that the binding changed, since a binding change raises no network callback. */
 internal object NetworkBindingEvents {
@@ -58,6 +55,11 @@ internal class AndroidNetworkSystem(private val manager: ConnectivityManager) : 
   override fun bind(network: Network?) = manager.bindProcessToNetwork(network)
 }
 
+/** The address of the C64 that the binder works with, so that the network status can name that C64's network. */
+internal object C64Target {
+  @Volatile var address: Inet4Address? = null
+}
+
 @CapacitorPlugin(name = "NetworkRouting")
 class NetworkRoutingPlugin : Plugin() {
   private val logTag = "NetworkRoutingPlugin"
@@ -65,7 +67,11 @@ class NetworkRoutingPlugin : Plugin() {
   internal var requests: ExecutorService = Executors.newFixedThreadPool(INTERNET_REQUEST_THREADS)
   private var manager: ConnectivityManager? = null
   private var binder: LocalNetworkBinder<Network>? = null
-  private val c64Request = AtomicInteger()
+  internal var resolver: ExecutorService = Executors.newSingleThreadExecutor(daemonThreads("NetworkRoutingResolver"))
+  internal var lookups: ExecutorService = Executors.newFixedThreadPool(LOOKUP_THREADS, daemonThreads("NetworkRoutingLookup"))
+  internal var lookupTimeoutMs = LOOKUP_TIMEOUT_MS
+  private val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
+  internal var tracker = InternetRequestTracker(deadlines)
   private var callbacks: List<ConnectivityManager.NetworkCallback> = emptyList()
   private val reconcile = Runnable { binder?.reconcile() }
 
@@ -77,6 +83,11 @@ class NetworkRoutingPlugin : Plugin() {
       LocalNetworkBinder(
         system = AndroidNetworkSystem(connectivity),
         onBindingChanged = { NetworkBindingEvents.fire() },
+        onTargetChanged = { address ->
+          C64Target.address = address
+          NetworkBindingEvents.fire()
+        },
+        resolve = ::resolveOnLocalNetworks,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error) },
       )
     registerCallbacks(connectivity)
@@ -135,31 +146,33 @@ class NetworkRoutingPlugin : Plugin() {
     callbacks = emptyList()
     mainHandler.removeCallbacks(reconcile)
     binder?.release()
+    C64Target.address = null
     requests.shutdown()
+    resolver.shutdown()
+    lookups.shutdown()
+    deadlines.shutdown()
     super.handleOnDestroy()
   }
 
   @PluginMethod
   fun setC64Wanted(call: PluginCall) {
-    val request = c64Request.incrementAndGet()
     val host = call.getString("host")?.trim().orEmpty()
     val wanted = (call.getBoolean("wanted") ?: false) && host.isNotEmpty()
-    requests.execute {
-      val address = if (wanted) C64Addresses.resolve(host, localLookups(), ::warnAbout) else null
-      mainHandler.post {
-        if (c64Request.get() == request) binder?.setC64Address(address)
-        call.resolve()
-      }
+    mainHandler.post {
+      binder?.setC64Host(if (wanted) host else null)
+      call.resolve()
     }
   }
 
-  private fun warnAbout(message: String, error: Throwable?) =
-    AppLogger.warn(context, logTag, message, "NetworkRoutingPlugin", error)
-
-  private fun localLookups(): List<(String) -> List<InetAddress>> {
-    val connectivity = manager ?: return emptyList()
-    return LocalNetworks.candidates(LocalNetworks.readAll(connectivity)).map { facts ->
-      { name: String -> facts.network.getAllByName(name).toList() }
+  private fun resolveOnLocalNetworks(host: String, networks: List<Network>, deliver: (C64Addresses.Resolution) -> Unit) {
+    val perNetwork = networks.map { network -> { name: String -> network.getAllByName(name).toList() } }
+    try {
+      resolver.execute {
+        val resolution = C64Addresses.resolve(host, perNetwork, lookups, lookupTimeoutMs)
+        mainHandler.post { deliver(resolution) }
+      }
+    } catch (error: RejectedExecutionException) {
+      AppLogger.warn(context, logTag, "Could not start looking up $host", "NetworkRoutingPlugin", error)
     }
   }
 
@@ -170,52 +183,40 @@ class NetworkRoutingPlugin : Plugin() {
       call.reject("An internet request needs a url")
       return
     }
-    requests.execute {
-      try {
-        call.resolve(InternetRequests.execute(manager, call, URL(url)))
-      } catch (error: Exception) {
-        AppLogger.warn(context, logTag, "Internet request to $url failed", "NetworkRoutingPlugin", error)
-        call.reject("Internet request failed: ${error.message}", error)
-      }
+    val id = call.getString("requestId")
+    tracker.queued(id)
+    try {
+      requests.execute { runInternetRequest(call, url, id) }
+    } catch (error: RejectedExecutionException) {
+      tracker.finished(id, null)
+      call.reject("Internet request failed: the app is shutting down", error)
     }
+  }
+
+  private fun runInternetRequest(call: PluginCall, url: String, id: String?) {
+    var deadline: ScheduledFuture<*>? = null
+    try {
+      call.resolve(InternetRequests.execute(manager, call, URL(url)) { deadline = tracker.started(id, it) })
+    } catch (error: Exception) {
+      AppLogger.warn(context, logTag, "Internet request to $url failed", "NetworkRoutingPlugin", error)
+      call.reject("Internet request failed: ${error.message}", error)
+    } finally {
+      tracker.finished(id, deadline)
+    }
+  }
+
+  /** Ends a request that JavaScript no longer waits for, so that it does not hold a pool thread. */
+  @PluginMethod
+  fun cancelInternetRequest(call: PluginCall) {
+    call.getString("requestId")?.let(tracker::cancel)
+    call.resolve()
   }
 
   companion object {
     private const val INTERNET_REQUEST_THREADS = 4
-  }
-}
+    private const val LOOKUP_THREADS = 2
+    private const val LOOKUP_TIMEOUT_MS = 3_000L
 
-internal object InternetRequests {
-  fun execute(manager: ConnectivityManager?, call: PluginCall, url: URL): JSObject {
-    val connection = InternetConnections.open(manager, url)
-    try {
-      connection.requestMethod = call.getString("method") ?: "GET"
-      connection.connectTimeout = call.getInt("connectTimeoutMs") ?: DEFAULT_TIMEOUT_MS
-      connection.readTimeout = call.getInt("readTimeoutMs") ?: DEFAULT_TIMEOUT_MS
-      call.getObject("headers")?.let { headers ->
-        headers.keys().forEach { name -> connection.setRequestProperty(name, headers.getString(name)) }
-      }
-      val status = connection.responseCode
-      val body = readAll(if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream)
-      val data =
-        if (call.getString("responseType") == "arraybuffer") Base64.encodeToString(body, Base64.NO_WRAP)
-        else String(body, Charsets.UTF_8)
-      val headers = JSObject()
-      connection.headerFields.forEach { (name, values) -> if (name != null) headers.put(name, values.joinToString(", ")) }
-      return JSObject().put("status", status).put("headers", headers).put("data", data)
-    } finally {
-      connection.disconnect()
-    }
+    private fun daemonThreads(name: String) = ThreadFactory { task -> Thread(task, name).apply { isDaemon = true } }
   }
-
-  private fun readAll(stream: InputStream?): ByteArray {
-    if (stream == null) return ByteArray(0)
-    stream.use { input ->
-      val output = ByteArrayOutputStream()
-      input.copyTo(output)
-      return output.toByteArray()
-    }
-  }
-
-  private const val DEFAULT_TIMEOUT_MS = 30_000
 }
