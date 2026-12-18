@@ -48,6 +48,7 @@ export function useAutoConnect() {
       };
       connectCandidate(candidate, undefined, {
         isCurrent: isWaiting,
+        failureIsNotShown: true,
         onPersisted: (deviceId) => {
           attemptedDeviceId = deviceId;
         },

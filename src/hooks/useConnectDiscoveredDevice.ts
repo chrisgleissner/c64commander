@@ -28,6 +28,8 @@ export type ConnectAttempt = {
   isCurrent: () => boolean;
   /** Called with the id of the saved entry the attempt is about to switch to. */
   onPersisted?: (deviceId: string) => void;
+  /** The caller shows its own recovery when the connection fails, so no error toast is raised. */
+  failureIsNotShown?: boolean;
 };
 
 export function useConnectDiscoveredDevice(onConnected: () => void, options: { announceSelection?: boolean } = {}) {
@@ -70,6 +72,10 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
             "A connection attempt that was given up ended with an error",
             buildErrorLogDetails(error as Error),
           );
+          return false;
+        }
+        if (attempt?.failureIsNotShown) {
+          addLog("warn", "Connecting to a discovered device failed", buildErrorLogDetails(error as Error));
           return false;
         }
         reportUserError({

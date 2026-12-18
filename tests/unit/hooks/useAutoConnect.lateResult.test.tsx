@@ -109,6 +109,17 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
   });
 
+  it("raises no error toast when the connection fails while the dialog is still waiting", async () => {
+    mocks.switchSavedDevice.mockRejectedValue(new Error("Unable to connect to 192.0.2.10."));
+    await startAttempt();
+
+    await act(async () => undefined);
+
+    expect(mocks.reportUserError).not.toHaveBeenCalled();
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
+  });
+
   it("saves and switches nothing when Close came before the identity of the C64 was read", async () => {
     const identity = deferred<unknown>();
     mocks.resolveIdentity.mockReturnValue(identity.promise);
