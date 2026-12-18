@@ -137,9 +137,10 @@ vi.mock("@/lib/savedDevices/store", () => ({
   updateSavedDevice: (...args: unknown[]) => updateSavedDeviceMock(...args),
 }));
 
-const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>) => false);
+const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>, _isCurrent: () => boolean) => false);
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({
-  relocateSelectedDevice: (find: () => Promise<unknown[]>) => relocateSelectedDeviceMock(find),
+  relocateSelectedDevice: (find: () => Promise<unknown[]>, isCurrent: () => boolean) =>
+    relocateSelectedDeviceMock(find, isCurrent),
 }));
 
 const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
@@ -427,6 +428,28 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
 
       expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
+    it("publishes no offer and leaves the new connection alone when the run was replaced while it looked for the selected machine", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ host: "203.0.113.99" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockImplementationOnce(async () => {
+        await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+        return false;
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
       expect(getMachineSwitchOffer()).toBeNull();
       expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
     });

@@ -46,6 +46,12 @@ import { featureFlagManager } from "@/lib/config/featureFlags";
 import { loadDeviceSafetyConfig } from "@/lib/config/deviceSafetySettings";
 import { applyFuzzModeDefaults, getFuzzMockBaseUrl, isFuzzModeEnabled } from "@/lib/fuzz/fuzzMode";
 import { addLog } from "@/lib/logging";
+import {
+  isRuntimeUsingTestTarget,
+  isTestProbeEnabled,
+  normalizeUrl,
+  resolveTestBaseUrl,
+} from "@/lib/connection/testProbeTarget";
 import { isSidPlayerActive } from "@/lib/appMode/appModeStore";
 import {
   isProbePayloadHealthy,
@@ -129,43 +135,6 @@ const STARTUP_PROBE_INTERVAL_MS = 700;
 const PROBE_REQUEST_TIMEOUT_MS = 2500;
 export const AUTH_REQUIRED_PROBE_ERROR = "Password required";
 export const NO_NETWORK_PROBE_ERROR = "No network connection on this device.";
-
-const isTestProbeEnabled = () => {
-  const env = import.meta.env as { VITE_ENABLE_TEST_PROBES?: string } | undefined;
-  if (env?.VITE_ENABLE_TEST_PROBES === "1") return true;
-  if (typeof window !== "undefined") {
-    const win = window as Window & { __c64uTestProbeEnabled?: boolean };
-    if (win.__c64uTestProbeEnabled) return true;
-  }
-  return false;
-};
-
-const normalizeUrl = (value?: string | null) => {
-  if (!value) return "";
-  try {
-    return new URL(value).toString();
-  } catch (error) {
-    addLog("warn", "Invalid URL encountered while normalizing", {
-      value,
-      error: (error as Error).message,
-    });
-    return value;
-  }
-};
-
-const resolveTestBaseUrl = () => {
-  if (typeof window === "undefined" || !isTestProbeEnabled()) return null;
-  const win = window as Window & {
-    __c64uExpectedBaseUrl?: string;
-    __c64uMockServerBaseUrl?: string;
-  };
-  return normalizeUrl(win.__c64uExpectedBaseUrl ?? win.__c64uMockServerBaseUrl ?? null) || null;
-};
-
-const isRuntimeUsingTestTarget = (runtimeBaseUrl: string) => {
-  const testBaseUrl = resolveTestBaseUrl();
-  return Boolean(testBaseUrl && runtimeBaseUrl.startsWith(testBaseUrl));
-};
 
 const isDemoModeAvailable = () => featureFlagManager.getSnapshot().flags.demo_mode_enabled;
 
@@ -853,8 +822,10 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   }
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
-  if (await relocateSelectedDevice(async () => result.candidates)) {
-    const verdict = isCurrentRun() ? await probeSelectedDevice() : "unreachable";
+  const relocated = await relocateSelectedDevice(async () => result.candidates, isCurrentRun);
+  if (!isCurrentRun()) return false;
+  if (relocated) {
+    const verdict = await probeSelectedDevice();
     if (!isCurrentRun() || verdict === "selection-changed") return true;
     if (verdict === "reachable") {
       await transitionToRealConnected(trigger);
