@@ -818,7 +818,7 @@ class DeviceDiscoveryPluginTest {
     }
   }
 
-  private fun ownBlock() = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan") }
+  private fun ownBlock() = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan", ownBlock = true) }
 
   private fun furtherBlocks() =
     (0 until 768).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 256}.${it % 256}", 80, "lan-scan", tier = 1) }
@@ -826,7 +826,7 @@ class DeviceDiscoveryPluginTest {
   // The own blocks of two networks (506 addresses) and the three further blocks of a /22.
   private fun largestPlan() =
     ownBlock() +
-      (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.9.$it", 80, "lan-scan") } +
+      (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.9.$it", 80, "lan-scan", ownBlock = true) } +
       furtherBlocks()
 
   private fun elapsedMsOf(block: () -> Unit): Long {
@@ -902,6 +902,32 @@ class DeviceDiscoveryPluginTest {
     val elapsedMs = elapsedMsOf { plugin.runProbes(targets, 800, 65, 24) }
 
     assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
+  }
+
+  @Test
+  fun aSavedHostWithAnAddressInTheOwnBlockIsTargetedByNameAndCountsAsTheOwnBlock() {
+    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
+
+    val targets = plugin.buildTargets(listOf("192.0.2.50", "c64u"), true)
+
+    val savedByAddress = targets.single { it.host == "192.0.2.50" }
+    assertEquals("hostname", savedByAddress.source)
+    assertTrue(savedByAddress.ownBlock)
+    assertFalse(targets.single { it.host == "c64u" }.ownBlock)
+    assertTrue(targets.filter { it.tier == 1 }.none { it.ownBlock })
+  }
+
+  @Test
+  fun aSearchWhoseSavedHostInTheOwnBlockAnswersEndsAtTheCallersDeadline() {
+    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
+    silentBlocks(setOf("192.0.2.50"), 65)
+    val targets = plugin.buildTargets(listOf("192.0.2.50"), true)
+
+    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
+    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
+
+    assertEquals(1, candidates.size)
+    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
   }
 
   @Test

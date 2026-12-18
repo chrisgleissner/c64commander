@@ -61,6 +61,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     // 0 is searched first, with its retries. A higher tier is searched after the tier below it, and only
     // while the caller's deadline allows.
     val tier: Int = 0,
+    // The address lies in a block of the phone's own network, whatever name or source the target came by.
+    val ownBlock: Boolean = false,
   )
 
   internal data class DiscoveryCandidate(
@@ -361,14 +363,17 @@ class DeviceDiscoveryPlugin : Plugin() {
       // Port 80 covers every stock device and is submitted first: runProbes drains the
       // pool in submission order under one deadline, so widening the sweep to a saved
       // custom port must not push the default sweep past the budget.
+      fun addOwnBlockTarget(target: DiscoveryTarget) {
+        val key = targetKey(target)
+        val existing = targets[key]
+        targets[key] = existing?.copy(ownBlock = true) ?: target
+      }
       lanHosts.own.forEach { host ->
-        val target = DiscoveryTarget(host = host, source = LAN_SCAN_SOURCE)
-        targets.putIfAbsent(targetKey(target), target)
+        addOwnBlockTarget(DiscoveryTarget(host = host, source = LAN_SCAN_SOURCE, ownBlock = true))
       }
       savedCustomPorts.forEach { port ->
         lanHosts.own.forEach { host ->
-          val target = DiscoveryTarget(host = host, port = port, source = LAN_SCAN_SOURCE)
-          targets.putIfAbsent(targetKey(target), target)
+          addOwnBlockTarget(DiscoveryTarget(host = host, port = port, source = LAN_SCAN_SOURCE, ownBlock = true))
         }
       }
       lanHosts.extended.forEach { host ->
@@ -524,7 +529,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     var ownBlockAnswered = false
 
     // The further blocks only get more time when the own block has not produced a C64 by the end of its first
-    // attempts or by the caller's deadline, whichever comes first. A saved host that answers does not count.
+    // attempts or by the caller's deadline, whichever comes first. A saved name that is not in the own block does not count.
     fun decideExtension() {
       extensionDecided = true
       if (!ownBlockAnswered) {
@@ -548,7 +553,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         }
         if (outcome.attempt == 0 && outcome.target.tier == 0) firstBlockAttemptsOpen -= 1
         outcome.result.candidate?.let { candidate ->
-          if (outcome.target.tier == 0 && outcome.target.source == LAN_SCAN_SOURCE) ownBlockAnswered = true
+          if (outcome.target.ownBlock) ownBlockAnswered = true
           reportCandidate(candidate, onCandidate)
           candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
         }
@@ -846,7 +851,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     internal const val PROBE_BUDGET_PERCENT = 80
     internal const val EXTENDED_DEADLINE_PERCENT = 300
     internal const val MAX_FURTHER_BLOCKS_CONCURRENCY = 40
-    internal const val LAN_SCAN_SOURCE = "lan-scan"
+    private const val LAN_SCAN_SOURCE = "lan-scan"
     internal const val MAX_SEARCH_DEADLINE_MS = 30_000
     private const val RETRY_RANK_STEP = 100
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"
