@@ -6,21 +6,21 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: "medium" }) }));
 
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 
-const panel = (backAction: "none" | "back" | "close") => (
+const panel = (backAction: "none" | "back" | "close", onEscape: () => void = vi.fn()) => (
   <WelcomePanel
     step="connect"
     title="Connect your C64"
     stepNumber={1}
     stepCount={1}
     backAction={backAction}
-    onEscape={vi.fn()}
+    onEscape={onEscape}
     footer={{
       onSkip: vi.fn(),
       onBack: vi.fn(),
@@ -52,5 +52,73 @@ describe("WelcomePanel", () => {
 
     expect(document.getElementById("root")).not.toHaveAttribute("inert");
     expect(document.activeElement).toBe(opener);
+  });
+
+  describe("Escape", () => {
+    it("closes it when focus is still on the control that opened it", () => {
+      document.body.innerHTML = '<div id="root"><button id="opener">Open</button></div>';
+      const opener = document.getElementById("opener") as HTMLButtonElement;
+      const onEscape = vi.fn();
+      render(panel("close", onEscape));
+
+      fireEvent.keyDown(opener, { key: "Escape" });
+
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it when a tap on its text left focus on the page", () => {
+      const onEscape = vi.fn();
+      render(panel("close", onEscape));
+
+      fireEvent.keyDown(document.body, { key: "Escape" });
+
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it once when focus is inside it", () => {
+      const onEscape = vi.fn();
+      render(panel("close", onEscape));
+
+      fireEvent.keyDown(screen.getByTestId("welcome-next"), { key: "Escape" });
+
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves Escape to a dialog opened above it", () => {
+      const onEscape = vi.fn();
+      render(
+        <>
+          {panel("close", onEscape)}
+          <div role="alertdialog">
+            <button data-testid="above">Above</button>
+          </div>
+        </>,
+      );
+
+      fireEvent.keyDown(screen.getByTestId("above"), { key: "Escape" });
+
+      expect(onEscape).not.toHaveBeenCalled();
+    });
+
+    it("leaves an Escape that something else already handled", () => {
+      const onEscape = vi.fn();
+      render(panel("close", onEscape));
+      const handled = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      handled.preventDefault();
+
+      document.body.dispatchEvent(handled);
+
+      expect(onEscape).not.toHaveBeenCalled();
+    });
+
+    it("stops listening when it closes", () => {
+      const onEscape = vi.fn();
+      const view = render(panel("close", onEscape));
+      view.unmount();
+
+      fireEvent.keyDown(document.body, { key: "Escape" });
+
+      expect(onEscape).not.toHaveBeenCalled();
+    });
   });
 });

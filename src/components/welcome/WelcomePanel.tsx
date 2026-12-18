@@ -72,6 +72,23 @@ export function WelcomePanel({
     onEscape();
   };
 
+  // While focus has not yet moved into the dialog, or after a tap on its text left it on the page,
+  // Escape never reaches the dialog's own handler. Outside every dialog it still closes this one.
+  const onEscapeRef = useRef(onEscape);
+  onEscapeRef.current = onEscape;
+  useEffect(() => {
+    const closeFromOutside = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const dialogOfTarget = target?.closest('[role="dialog"], [role="alertdialog"]') ?? null;
+      if (dialogOfTarget !== null) return;
+      event.preventDefault();
+      onEscapeRef.current();
+    };
+    window.addEventListener("keydown", closeFromOutside);
+    return () => window.removeEventListener("keydown", closeFromOutside);
+  }, []);
+
   return createPortal(
     <div
       ref={panelRef}
