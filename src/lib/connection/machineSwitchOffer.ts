@@ -6,17 +6,18 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { addLog } from "@/lib/logging";
+import {
+  clearMachineSwitchDeclinedForTests,
+  isMachineSwitchDeclined,
+  rememberMachineSwitchDeclined,
+} from "@/lib/connection/machineSwitchDeclined";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isSameMachine, savedEntryMachineIdentity, type MachineIdentity } from "@/lib/savedDevices/machineIdentity";
 
 export type MachineSwitchOffer = Readonly<{ deviceId: string; fromDeviceId: string; uniqueId: string }>;
 
 export type MachineComparison = "same" | "different" | "unverified" | "unknown";
-
-const DECLINED_STORAGE_KEY = "c64u_machine_switch_declined_by_device";
-
-type DeclinedByDevice = Record<string, string[]>;
 
 const normalizeId = (uniqueId: string | null | undefined) => uniqueId?.trim().toLowerCase() || null;
 
@@ -32,29 +33,6 @@ export const compareMachines = (selected: MachineIdentity, answered: MachineIden
   const answeredId = normalizeId(answered.uniqueId);
   if (selectedId && answeredId && selectedId !== answeredId) return "different";
   return !selectedId && answeredId ? "unverified" : "unknown";
-};
-
-const readDeclined = (): DeclinedByDevice => {
-  try {
-    const raw = localStorage.getItem(DECLINED_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as DeclinedByDevice) : {};
-  } catch (error) {
-    addLog("warn", "Could not read the C64s whose switch was declined", buildErrorLogDetails(error as Error));
-    return {};
-  }
-};
-
-const isDeclined = (fromDeviceId: string, uniqueId: string) =>
-  readDeclined()[fromDeviceId]?.includes(uniqueId) ?? false;
-
-const rememberDeclined = (fromDeviceId: string, uniqueId: string) => {
-  const declined = readDeclined();
-  declined[fromDeviceId] = [...new Set([...(declined[fromDeviceId] ?? []), uniqueId])];
-  try {
-    localStorage.setItem(DECLINED_STORAGE_KEY, JSON.stringify(declined));
-  } catch (error) {
-    addLog("warn", "Could not store the C64s whose switch was declined", buildErrorLogDetails(error as Error));
-  }
 };
 
 let offer: MachineSwitchOffer | null = null;
@@ -81,7 +59,7 @@ export const clearMachineSwitchOffer = () => {
 /** The user said no: this machine is not offered again for that saved device, also after a restart. */
 export const declineMachineSwitchOffer = () => {
   if (!offer) return;
-  rememberDeclined(offer.fromDeviceId, offer.uniqueId);
+  rememberMachineSwitchDeclined(offer.fromDeviceId, offer.uniqueId);
   addLog("info", "Switching to another C64 was declined", { deviceId: offer.deviceId });
   publish(null);
 };
@@ -133,7 +111,7 @@ export const pickFallbackDevice = <T extends AnsweredDevice>(
   const taken = comparisons.find(({ kind }) => kind === "same") ?? comparisons.find(({ kind }) => kind === "unknown");
   if (taken) return taken.entry;
   const candidate = comparisons.find(
-    ({ entry }) => selectedId && !isDeclined(selectedId, normalizeId(entry.identity.uniqueId) ?? ""),
+    ({ entry }) => selectedId && !isMachineSwitchDeclined(selectedId, normalizeId(entry.identity.uniqueId) ?? ""),
   );
   if (!candidate || !selectedId) {
     clearMachineSwitchOffer();
@@ -148,9 +126,5 @@ export const resetMachineSwitchOfferForTests = () => {
   offer = null;
   pendingOffer = null;
   listeners.clear();
-  try {
-    localStorage.removeItem(DECLINED_STORAGE_KEY);
-  } catch (error) {
-    addLog("warn", "Could not clear the declined switches", buildErrorLogDetails(error as Error));
-  }
+  clearMachineSwitchDeclinedForTests();
 };

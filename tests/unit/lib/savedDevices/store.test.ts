@@ -900,6 +900,28 @@ describe("savedDevices store", () => {
     expect(reloadedStore.getSavedDevicesSnapshot().hasEverHadMultipleDevices).toBe(true);
   });
 
+  it("forgets the C64s whose switch was declined for a saved device when that device is deleted", async () => {
+    const declinedKey = "c64u_machine_switch_declined_by_device";
+    localStorage.setItem(declinedKey, JSON.stringify({ doomed: ["attic1"], kept: ["attic1"] }));
+    const store = await loadStore();
+    store.addSavedDevice({
+      id: "doomed",
+      name: "Doomed",
+      host: "192.0.2.90",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      lastKnownProduct: null,
+      lastKnownHostname: null,
+      lastKnownUniqueId: null,
+      hasPassword: false,
+    });
+
+    store.removeSavedDevice("doomed");
+
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({ kept: ["attic1"] });
+  });
+
   it("resets to a fresh default device when the last saved device is deleted", async () => {
     const store = await loadStore();
     const original = store.getSavedDevicesSnapshot();
