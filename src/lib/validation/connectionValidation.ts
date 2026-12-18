@@ -6,6 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
+
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 // RFC 952 / 1123 hostname: labels separated by dots, each label starts and ends
@@ -52,26 +54,26 @@ const parseHostAndPort = (input: string): { host: string; port: number | null } 
  *
  * Returns null when the value is valid or empty (empty falls back to the
  * application default at save time). Returns an error message string when
- * the value is non-empty but not a recognisable hostname or IP address.
+ * the value is non-empty but not a recognisable address.
  */
 export const validateDeviceHost = (value: string): string | null => {
   const trimmed = value.trim();
   if (!trimmed) return null;
 
   const parsed = parseHostAndPort(trimmed);
-  if (!parsed) return "Enter a valid hostname or IP address (optionally with :port)";
+  if (!parsed) return thisAppConnectionSurfaceCopy().address.invalid;
   const { host } = parsed;
 
   const ipv4Match = IPV4_PATTERN.exec(host);
   if (ipv4Match) {
     const octets = [ipv4Match[1], ipv4Match[2], ipv4Match[3], ipv4Match[4]].map(Number);
     if (octets.every((n) => n >= 0 && n <= 255)) return null;
-    return "Invalid IP address — each octet must be 0–255";
+    return thisAppConnectionSurfaceCopy().address.numberOutOfRange;
   }
 
   if (IPV6_PATTERN.test(host) && host.includes(":")) return null;
 
   if (HOSTNAME_PATTERN.test(host) && host.length <= 253) return null;
 
-  return "Enter a valid hostname or IP address (optionally with :port)";
+  return thisAppConnectionSurfaceCopy().address.invalid;
 };

@@ -22,10 +22,22 @@ const ANSWERED_AT = 1_760_000_000_000;
 const tour = JSON.stringify({ completedAt: null, skippedAt: ANSWERED_AT, lastStepId: null, deviceStepsPending: false });
 const welcome = JSON.stringify({ completedAt: null, skippedAt: ANSWERED_AT, choice: null });
 const SMALLEST_SCREEN = { width: 320, height: 426 };
+const CLOSE_AFTER_MS = 15_000;
+const SHORTENED_CLOSE_AFTER_MS = 500;
+const ANSWER_DELAY_MS = 9_000;
+const PROBE_TIMEOUT_MS = 10_000;
 
-const launchWithFoundC64 = async (page: Page, port: number) => {
+type LaunchOptions = { shortenCloseDelay?: boolean };
+
+const launchWithFoundC64 = async (page: Page, port: number, options: LaunchOptions = {}) => {
   await page.addInitScript(
-    ({ tourKey, tourState, welcomeKey, welcomeState, port }) => {
+    ({ tourKey, tourState, welcomeKey, welcomeState, port, closeAfterMs, shortenedMs, shorten, probeTimeoutMs }) => {
+      if (shorten) {
+        const nativeSetTimeout = window.setTimeout.bind(window);
+        window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+          nativeSetTimeout(handler, delay === closeAfterMs ? shortenedMs : delay, ...args)) as typeof window.setTimeout;
+        localStorage.setItem("c64u_discovery_probe_timeout_ms", String(probeTimeoutMs));
+      }
       if (sessionStorage.getItem("__scenarioSeeded") !== "1") {
         sessionStorage.setItem("__scenarioSeeded", "1");
         localStorage.setItem(tourKey, tourState);
@@ -77,7 +89,17 @@ const launchWithFoundC64 = async (page: Page, port: number) => {
         win.__c64uMockDeviceDiscovery = searchResult([candidate]);
       }, 8_000);
     },
-    { tourKey: TOUR_STATE_KEY, tourState: tour, welcomeKey: WELCOME_STATE_KEY, welcomeState: welcome, port },
+    {
+      tourKey: TOUR_STATE_KEY,
+      tourState: tour,
+      welcomeKey: WELCOME_STATE_KEY,
+      welcomeState: welcome,
+      port,
+      closeAfterMs: CLOSE_AFTER_MS,
+      shortenedMs: SHORTENED_CLOSE_AFTER_MS,
+      shorten: options.shortenCloseDelay === true,
+      probeTimeoutMs: PROBE_TIMEOUT_MS,
+    },
   );
   await page.goto("/", { waitUntil: "domcontentloaded" });
 };
@@ -100,7 +122,6 @@ test.describe("the dialog for the only C64 that was found, on the smallest scree
     );
     await seedUiMocks(page, server.baseUrl);
     await enableKeypad(page);
-    await launchWithFoundC64(page, Number(new URL(found.baseUrl).port));
   });
 
   test.afterEach(async () => {
@@ -111,6 +132,7 @@ test.describe("the dialog for the only C64 that was found, on the smallest scree
   test("shows its text and both buttons without scrolling, and the title stays in view on the second button", async ({
     page,
   }) => {
+    await launchWithFoundC64(page, Number(new URL(found.baseUrl).port));
     const dialog = page.getByTestId("auto-connect-dialog");
     await expect(dialog).toBeVisible({ timeout: 75_000 });
 
@@ -147,5 +169,32 @@ test.describe("the dialog for the only C64 that was found, on the smallest scree
     expect(rects.useIt!.height).toBeGreaterThanOrEqual(44);
     expect(rects.notThisOne!.height).toBeGreaterThanOrEqual(44);
     expect(rects.dialog!.bottom).toBeLessThanOrEqual(rects.viewportHeight);
+  });
+
+  test("offers Close in view and large enough while still connecting, and Close ends the attempt", async ({ page }) => {
+    found.setLatencyMs(ANSWER_DELAY_MS);
+    await launchWithFoundC64(page, Number(new URL(found.baseUrl).port), { shortenCloseDelay: true });
+    const dialog = page.getByTestId("auto-connect-dialog");
+    const close = page.getByTestId("auto-connect-close");
+    await expect(dialog).toBeVisible({ timeout: 75_000 });
+    await expect(dialog).toContainText("Connecting to your C64");
+    await expect(close).toBeVisible({ timeout: 5_000 });
+
+    const rects = await page.evaluate(() => {
+      const box = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect() ?? null;
+      return {
+        dialog: box("auto-connect-dialog"),
+        close: box("auto-connect-close"),
+        viewportHeight: window.innerHeight,
+      };
+    });
+    expect(rects.close!.top).toBeGreaterThanOrEqual(rects.dialog!.top - 1);
+    expect(rects.close!.bottom).toBeLessThanOrEqual(rects.dialog!.bottom + 1);
+    expect(rects.close!.height).toBeGreaterThanOrEqual(44);
+    expect(rects.dialog!.bottom).toBeLessThanOrEqual(rects.viewportHeight);
+    expect(await ringFocus(page, close, 10)).toBe(true);
+
+    await close.click();
+    await expect(dialog).toBeHidden();
   });
 });

@@ -67,7 +67,7 @@ const menuFamily = (context: ConnectionHelpCopyContext): MenuFamily =>
 
 export const C64U_OPEN_MENU_LINES = [
   "Hold C= and press RESTORE to open the menu.",
-  "If you see a list of files or drives instead, press the ← key at the top left.",
+  "If you see a list of files or drives instead, press the ← key at the top left once.",
 ] as const;
 const C64U_MENU = [...C64U_OPEN_MENU_LINES, "Choose NETWORK SERVICES & TIMEZONE."].join("\n");
 const U64_MENU = "Briefly press the power button, then press F2 and open Network Settings.";

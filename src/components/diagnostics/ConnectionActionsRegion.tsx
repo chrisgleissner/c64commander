@@ -9,6 +9,7 @@
 // §7 / §8 — Connection actions region inside the diagnostics overlay summary.
 // Provides Retry connection (direct action) and Switch device (inline disclosure).
 
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ConnectivityState } from "@/lib/diagnostics/healthModel";
@@ -60,6 +61,8 @@ export const isRecoveryFirstState = (connectivity: ConnectivityState, hadRecentF
   connectivity === "Not yet connected" ||
   connectivity === "Demo" ||
   Boolean(hadRecentFailure);
+
+const addressCopy = thisAppConnectionSurfaceCopy().address;
 
 export function ConnectionActionsRegion({
   connectivity,
@@ -240,12 +243,12 @@ export function ConnectionActionsRegion({
                 <div className="flex items-center gap-2">
                   <div className="flex-1 min-w-0">
                     <label className="sr-only" htmlFor="switch-device-host">
-                      Host
+                      {addressCopy.label}
                     </label>
                     <Input
                       id="switch-device-host"
                       type="text"
-                      placeholder="hostname or IP"
+                      placeholder={addressCopy.placeholder}
                       value={hostInput}
                       onChange={(e) => setHostInput(e.target.value)}
                       disabled={isBusy}

@@ -68,7 +68,7 @@ Connect your phone, tablet, or web host and Ultimate-family device to the same l
 ![Network services & timezone menu](docs/img/setup/enable_services.png)
 
 1. Open network settings on your device:
-   - **C64 Ultimate**: hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.
+   - **C64 Ultimate**: hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left once.
    - **Ultimate 64/Elite/Elite II**: briefly press the power button, then press **F2** and choose **Network Settings**.
    - **Ultimate-II+(L)**: press the middle button on the rear of the cartridge, then press **F2** and choose **Network Settings**.
 2. Enable **Web Remote Control Service** in the network settings. Exit configuration and confirm **Yes** when asked to save changes to Flash. C64 Commander supports the C64 Ultimate, Ultimate 64/Elite/Elite II, and Ultimate-II+(L); C64U Remote supports the C64 Ultimate only.

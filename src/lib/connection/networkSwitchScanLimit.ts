@@ -5,23 +5,18 @@
  * Licensed under the GNU General Public License v3.0 or later.
  * See <https://www.gnu.org/licenses/> for details.
  */
-import { addLog } from "@/lib/logging";
-
 /** A phone that flips between two networks must not start a LAN scan for every flip. */
 export const NETWORK_SWITCH_SCAN_MIN_GAP_MS = 30_000;
 
 let lastScanAtMs: number | null = null;
 
-/** True when a scan started by a network switch may run now; the answer counts as the start of that scan. */
-export const claimNetworkSwitchScan = (now = Date.now()) => {
-  if (lastScanAtMs !== null && now - lastScanAtMs < NETWORK_SWITCH_SCAN_MIN_GAP_MS) {
-    addLog("info", "A network switch did not start another search; one ran moments ago", {
-      secondsSinceLastSearch: Math.round((now - lastScanAtMs) / 1000),
-    });
-    return false;
-  }
-  lastScanAtMs = now;
-  return true;
+/** How long a scan started by a network switch has to wait; 0 when none ran in the last 30 seconds. */
+export const networkSwitchScanWaitMs = (now = Date.now()) =>
+  lastScanAtMs === null ? 0 : Math.max(0, NETWORK_SWITCH_SCAN_MIN_GAP_MS - (now - lastScanAtMs));
+
+/** Records that a scan started by a network switch ran, so the next one waits out the gap. */
+export const noteNetworkSwitchScanRan = (startedAtMs = Date.now()) => {
+  lastScanAtMs = startedAtMs;
 };
 
 export const resetNetworkSwitchScanLimitForTests = () => {

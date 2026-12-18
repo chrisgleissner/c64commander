@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
@@ -145,30 +145,72 @@ describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, 
   });
 });
 
-const CONNECTION_SURFACE_SOURCES = [
-  "src/pages/home/components/ConnectC64Card.tsx",
-  "src/components/DeviceDiscoveryInterstitial.tsx",
-  "src/components/connection/AutoConnectSingle.tsx",
-  "src/components/connection/MachineSwitchOfferDialog.tsx",
-  "src/components/devices/AddSavedDeviceDialog.tsx",
-  "src/pages/SettingsPage.tsx",
-];
+const isGenerated = (path: string) => path.startsWith("src/generated/") || path.includes(".generated.");
+const isTest = (name: string) => /\.(test|spec)\.tsx?$/.test(name);
+
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return sourceFiles(path);
+    return /\.tsx?$/.test(entry.name) && !isTest(entry.name) && !isGenerated(path) ? [path] : [];
+  });
+
+const SURFACE_SOURCES = sourceFiles("src");
 
 const WRONG_INLINE_WORDING = /C64 Ultimate|host or IP|\bIP address\b|\bhostname\b|\bIP\b/;
 
-/** Wording on these surfaces that predates the rule and belongs to settings, not to the connection flow. */
-const KNOWN_INLINE_TEXT = new Set([
-  "C64U hostname / IP",
-  "Name or IP shown on your device.",
-  "The phone may block a custom host for security reasons, especially on iOS.",
+/** Text that matches the pattern and is not about connecting to the C64, each with the reason. */
+const NOT_ABOUT_CONNECTING = new Map<string, string>([
+  ["Static IP", "A device config item, spelled as the machine reports it."],
+]);
+
+/** Files whose wording names the product or a network term on purpose, each with the reason. */
+const FILES_NAMING_THE_PRODUCT = new Map<string, string>([
+  ["src/lib/connection/connectionSurfaceCopy.ts", "Edition-aware copy; the texts above check each edition's wording."],
+  ["src/lib/welcome/welcomeCopy.ts", "Edition-aware copy; the texts above check each edition's wording."],
+  ["src/lib/welcome/homeNetworkHelp.ts", "Edition-aware copy; the texts above check each edition's wording."],
+  [
+    "src/lib/connection/connectionHelpCopy.ts",
+    "Names the C64 Ultimate menu in the steps for that model; checked above.",
+  ],
+  ["src/lib/appMode/copy.ts", "SID Player mode explains which controls it hides; not a connection instruction."],
+  [
+    "src/lib/docs/guide/sidPlayerChapter.ts",
+    "SID Player chapter explains what it hides; not a connection instruction.",
+  ],
+  [
+    "src/lib/search/requirements.ts",
+    "Names why a search result is disabled; to move to the shared copy with the search texts.",
+  ],
+  ["src/lib/playback/playbackEngineRouting.ts", "Explains where a tune plays; not a connection instruction."],
+  ["src/hooks/useTelnetActions.ts", "Telnet action hint for the connected device; not a connection instruction."],
+  ["src/lib/archive/config.ts", "Validates the host of the online archive server, not of a C64."],
+  ["src/lib/c64api/dnsFailure.ts", "Matches the text of a platform DNS error."],
+  ["src/lib/c64api/hostConfig.ts", "Log text, not shown to the user."],
+  ["src/lib/connection/addDeviceReachability.ts", "Log text, not shown to the user."],
+  ["src/lib/streams/vicPalette.ts", "Name of a palette."],
+  ["src/lib/telnet/telnetMock.ts", "Text of a simulated device menu."],
 ]);
 
 const inlineTexts = (file: string): string[] => {
   const source = readFileSync(join(process.cwd(), file), "utf8");
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const parsed = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
   const found: string[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)) {
+    const isText =
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node);
+    if (isText) {
       const text = node.text.replace(/\s+/g, " ").trim();
       if (/\s/.test(text) && /[A-Za-z]/.test(text) && !ts.isImportDeclaration(node.parent)) found.push(text);
     }
@@ -179,10 +221,36 @@ const inlineTexts = (file: string): string[] => {
 };
 
 describe("inline text of the connection surfaces", () => {
-  it.each(CONNECTION_SURFACE_SOURCES)("%s has no inline text with a product name or network term", (file) => {
-    const wrong = inlineTexts(file).filter((text) => WRONG_INLINE_WORDING.test(text) && !KNOWN_INLINE_TEXT.has(text));
+  it("has no inline text with a product name or network term, in any component or in the connection messages", () => {
+    const wrong = SURFACE_SOURCES.flatMap((file) =>
+      (FILES_NAMING_THE_PRODUCT.has(file) ? [] : inlineTexts(file))
+        .filter((text) => WRONG_INLINE_WORDING.test(text) && !NOT_ABOUT_CONNECTING.has(text))
+        .map((text) => `${file}: ${text}`),
+    );
 
     expect(wrong).toEqual([]);
+  });
+
+  it("scans every component and module, and no generated file", () => {
+    expect(SURFACE_SOURCES).toEqual(
+      expect.arrayContaining([
+        "src/pages/SettingsPage.tsx",
+        "src/components/diagnostics/ConnectionActionsRegion.tsx",
+        "src/lib/validation/connectionValidation.ts",
+        "src/pages/settings/connectionSaveRefusal.ts",
+      ]),
+    );
+    expect(SURFACE_SOURCES.filter(isGenerated)).toEqual([]);
+  });
+
+  it("lists only files that exist, so a renamed file cannot stay exempt", () => {
+    expect([...FILES_NAMING_THE_PRODUCT.keys()].filter((file) => !SURFACE_SOURCES.includes(file))).toEqual([]);
+  });
+
+  it("reads the text parts of a template literal that has substitutions", () => {
+    const found = inlineTexts("src/pages/settings/connectionSaveRefusal.ts");
+
+    expect(found.some((text) => text.includes("We couldn’t reach"))).toBe(true);
   });
 
   it("finds the wording the rule is about, so an empty result means the surfaces are clean", () => {
