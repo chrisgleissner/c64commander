@@ -77,6 +77,7 @@ let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates
 let silentScanFound: DeviceDiscoveryCandidate[] = [];
 let silentScanListener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null = null;
 let scanEpoch = 0;
+const dismissedCandidateIds = new Set<string>();
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -128,6 +129,7 @@ export const resetDeviceDiscoveryStateForTests = () => {
   activeSilentScan = null;
   silentScanFound = [];
   silentScanListener = null;
+  dismissedCandidateIds.clear();
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -149,14 +151,20 @@ export const resetDeviceDiscoveryStateForTests = () => {
  * Until this is called, `hasAutomaticDiscoveryResultsAwaitingSelection`-style
  * gates keep every automatic reconnection path suspended so a pending pick is
  * not churned; once acknowledged, background reconnection resumes for this
- * result set. A fresh scan clears the flag, so a genuinely new result re-arms
- * the picker.
+ * result set. A fresh scan clears the flag, so a result with a C64 the user
+ * has not dismissed during this run re-arms the picker.
  */
 export const acknowledgeDeviceDiscoveryResults = () => {
   if (state.phase !== "complete" && state.phase !== "scanning") return;
   if (state.acknowledged) return;
+  state.candidates.forEach((candidate) => dismissedCandidateIds.add(candidate.id));
   setState({ acknowledged: true });
 };
+
+/** A result that lists only C64s the user already dismissed during this run is not offered again. */
+const acknowledgedWhenAllDismissed = (candidates: readonly DeviceDiscoveryCandidate[]) =>
+  state.acknowledged ||
+  (candidates.length > 0 && candidates.every((candidate) => dismissedCandidateIds.has(candidate.id)));
 
 const normalizeToken = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
 
@@ -498,7 +506,9 @@ export async function startDeviceDiscovery(
     try {
       // A visible search takes over a silent scan that is running instead of scanning the network again.
       const publishFound = (found: DeviceDiscoveryCandidate[]) => {
-        if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
+        if (epoch === scanEpoch && state.phase === "scanning") {
+          setState({ candidates: found, acknowledged: acknowledgedWhenAllDismissed(found) });
+        }
       };
       const { resolved, lastSeenAt } = await (activeSilentScan
         ? followSilentScan(activeSilentScan, publishFound)
@@ -509,10 +519,12 @@ export async function startDeviceDiscovery(
         });
         return resolved;
       }
+      const shown = keepShownOrder(state.candidates, resolved.candidates);
       setState({
         phase: "complete",
         completedAt: lastSeenAt,
-        candidates: keepShownOrder(state.candidates, resolved.candidates),
+        candidates: shown,
+        acknowledged: acknowledgedWhenAllDismissed(shown),
         scannedHosts: resolved.scannedHosts,
         elapsedMs: resolved.elapsedMs,
         unsupported: resolved.unsupported,
