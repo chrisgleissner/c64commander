@@ -7,6 +7,7 @@
  */
 
 import { internetFetch } from "@/lib/network/internetRequest";
+import { getPlatform } from "@/lib/native/platform";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
 import type { HvscProgressEvent } from "./hvscTypes";
@@ -665,6 +666,12 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
         ensureNotCancelled();
         if (resumed.totalBytes > 0) expectedSizeBytes = resumed.totalBytes;
       } else {
+        if (getPlatform() === "android") {
+          throw new Error(
+            `HVSC download of "${archiveName}" needs the resumable native download, which this app build lacks; ` +
+              "the generic file download would bypass the app's network routing",
+          );
+        }
         const fallback = await downloadArchiveViaFilesystemPlugin({
           archivePath,
           archiveName,

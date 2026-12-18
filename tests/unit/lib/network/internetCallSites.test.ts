@@ -336,8 +336,9 @@ const NOT_INTERNET: Allowance[] = [
     file: "lib/hvsc/hvscDownload.ts",
     symbols: { fetch: 1, "Filesystem.downloadFile": 1 },
     reason:
-      "A guard for the existence of fetch, and the native resumable download, which opens its connection through " +
-      "InternetConnections.",
+      "A guard for the existence of fetch, and the generic Filesystem download. That download opens its own " +
+      "connection, so hvscDownload refuses it on Android, where the resumable native download that uses " +
+      "InternetConnections is required.",
   },
   {
     file: "lib/tracing/fetchTrace.ts",
