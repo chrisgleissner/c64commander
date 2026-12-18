@@ -14,6 +14,7 @@ import { isAnyOverlayOpen, isEditableTarget, OPEN_OVERLAY_ANCESTOR_SELECTOR } fr
 import type { FocusController } from "@/lib/input/focusController";
 import { resolveRingScrollAlignment } from "@/lib/input/ringScroll";
 import { getInputModality } from "@/lib/input/inputModality";
+import { isOutsideSearchOverlay } from "@/lib/input/searchOverlayOwnership";
 import { KEYPAD_GUIDANCE_RESERVE_EVENT } from "@/lib/ui/keypadGuidanceReserve";
 
 /**
@@ -133,6 +134,9 @@ const acceptsRingFocus = (element: HTMLElement): boolean => !isEditableTarget(el
 
 export const focusRingElement = (element: HTMLElement | null): void => {
   if (!element) return;
+  // The ring keeps following the page while the search overlay is open, for instance when a tab jump settles
+  // after key 7. Its focus must not leave the overlay's field for a stop on the page beneath.
+  if (isOutsideSearchOverlay(element)) return;
   // Keep the focused control fully visible: reserve space for the fixed header
   // (top) and the guidance bar + tab bar (bottom) so `scrollIntoView` never parks
   // the control beneath the app chrome. The scroll-margins live in a single CSS
