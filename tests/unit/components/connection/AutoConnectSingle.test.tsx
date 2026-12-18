@@ -134,6 +134,18 @@ describe("AutoConnectSingle", () => {
     expect(screen.queryByTestId("auto-connect-not-this-one")).toBeNull();
   });
 
+  it("focuses Use it when the connection succeeds while the dialog is already open", async () => {
+    beginAutoConnect(found);
+    render(<AutoConnectSingle />);
+    expect(screen.queryByTestId("auto-connect-use-it")).toBeNull();
+
+    await act(async () => {
+      markAutoConnected();
+    });
+
+    expect(screen.getByTestId("auto-connect-use-it")).toHaveFocus();
+  });
+
   it("stays out of the way of the welcome while it makes the connection", () => {
     mocks.welcomeActive = true;
     beginAutoConnect(found);

@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,6 +62,10 @@ export function AutoConnectSingle() {
   };
 
   const confirming = auto.phase === "confirming";
+  const useItRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) useItRef.current?.focus();
+  }, [confirming]);
   const connectingBehindWelcome = auto.phase === "connecting" && welcomeActive;
   const shown = auto.phase === "idle" || connectingBehindWelcome ? null : auto.candidate;
   return (
@@ -88,6 +92,7 @@ export function AutoConnectSingle() {
         {confirming ? (
           <AlertDialogFooter className="sticky bottom-0 border-t border-border bg-background">
             <AlertDialogAction
+              ref={useItRef}
               onClick={keepAutoConnected}
               id="auto-connect-use-it"
               data-testid="auto-connect-use-it"
