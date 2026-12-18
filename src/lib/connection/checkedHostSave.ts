@@ -40,6 +40,8 @@ export type HostSaveOptions = {
   /** The address was typed in the Demo Mode offer: saving it turns the simulated device down. */
   dismissInterstitial?: boolean;
   trigger?: DiscoveryTrigger;
+  /** Aborted when the person who typed the address no longer wants it: nothing is saved after that. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -49,32 +51,44 @@ export type HostSaveOptions = {
  */
 export type HostSaveOutcome =
   | { status: "saved" | "needs-password"; host: string; deviceId: string; switchRequired: boolean }
-  | { status: "no-answer" | "not-a-c64"; host: string };
+  | { status: "no-answer" | "refused" | "not-a-c64" | "busy" | "cancelled"; host: string };
 
 const HOST_CHECK_TIMEOUT_MS = 4_000;
 const HOST_CHECK_DEADLINE_MS = HOST_CHECK_TIMEOUT_MS + 2_000;
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
 
-const verdictOf = (probe: ProbeInfoResult): "c64" | "needs-password" | "not-a-c64" | "no-answer" => {
+const verdictOf = (
+  probe: ProbeInfoResult,
+): "c64" | "needs-password" | "not-a-c64" | "busy" | "refused" | "no-answer" => {
   if (probe.ok) return "c64";
   if (probe.authRequired || probe.restOutcome === "auth") return "needs-password";
-  if (probe.restOutcome === "not-ultimate" || probe.restOutcome === "http-error") return "not-a-c64";
+  if (probe.restOutcome === "not-ultimate") return "not-a-c64";
+  if (probe.restOutcome === "http-error") return "busy";
+  if (probe.restOutcome === "refused") return "refused";
   return "no-answer";
 };
 
-const probeWithinDeadline = async (deviceHost: string, password: string | null): Promise<ProbeInfoResult | null> => {
+const probeWithinDeadline = async (
+  deviceHost: string,
+  password: string | null,
+  signal?: AbortSignal,
+): Promise<ProbeInfoResult | null> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
+  let onAbort: (() => void) | undefined;
+  const ended = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), HOST_CHECK_DEADLINE_MS);
+    onAbort = () => resolve(null);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
   try {
     return await Promise.race([
-      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS }),
-      deadline,
+      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
+      ended,
     ]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
 };
 
@@ -103,18 +117,21 @@ const findDeviceOfMachine = (answer: DeviceInfo): SavedDevice | null => {
   );
 };
 
-/** The saved entry that already stands for this machine, moved to the address it answered at. */
+/**
+ * The saved entry a typed address belongs to. An entry that already has the address wins unless it is known to be
+ * another machine, and nothing is moved. Otherwise the entry of this machine is moved to the address.
+ */
 const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | null => {
   const atAddress = findDeviceAt(host);
+  if (atAddress && !isDifferentKnownMachine(atAddress, answer)) return atAddress.id;
   const ofMachine = answer ? findDeviceOfMachine(answer) : null;
-  const known = ofMachine ?? atAddress;
-  if (!known) return null;
-  if (known === ofMachine && known !== atAddress && answer) {
+  if (ofMachine && answer) {
     const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
-    updateSavedDevice(known.id, { host: bareHost, httpPort });
-    updateSavedDevice(known.id, identityOf(answer));
+    updateSavedDevice(ofMachine.id, { host: bareHost, httpPort });
+    updateSavedDevice(ofMachine.id, identityOf(answer));
+    return ofMachine.id;
   }
-  return known.id;
+  return atAddress?.id ?? null;
 };
 
 const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {
@@ -156,11 +173,9 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
 };
 
 /**
- * Saves an address a C64 has already answered at, without asking it again. `answer` is what it reported, or
- * null when it only asked for a password. The selected device is updated in place, except when the address is
- * another machine and either `asNewDevice` is set or the selected device has connected before: that device is
- * left alone, and the machine is saved as its own entry (the one it already has, moved to this address, or a
- * new one). The caller then switches to the returned `deviceId`.
+ * Saves an address a C64 has already answered at. `answer` is null when it only asked for a password. A C64 that is
+ * another machine than the connected selected device, or any C64 with `asNewDevice`, is saved as its own entry and
+ * the caller switches to the returned `deviceId`; otherwise the selected device is updated in place.
  */
 export const saveAnsweredHost = (
   host: string,
@@ -216,14 +231,16 @@ export const checkAndSaveHost = (
 ): Promise<HostSaveOutcome> =>
   runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
+    if (options.signal?.aborted) return { status: "cancelled" as const, host };
     // A new device is another machine, so the selected device's password does not belong in the probe.
     const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await probeWithinDeadline(host, password);
+    const probe = await probeWithinDeadline(host, password, options.signal);
+    if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
       return { status: "no-answer", host };
     }
     const verdict = verdictOf(probe);
-    if (verdict === "no-answer" || verdict === "not-a-c64") return { status: verdict, host };
+    if (verdict !== "c64" && verdict !== "needs-password") return { status: verdict, host };
     return saveAnsweredHost(host, verdict === "c64" ? probe.deviceInfo : null, options);
   });

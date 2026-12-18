@@ -16,6 +16,7 @@ import { forgetAcceptedDemoOffer, isDemoModeChosenDeliberately } from "@/lib/con
 import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
 import { subscribeNetworkTypeSettled } from "@/lib/connection/networkTypeRecovery";
 import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 
@@ -45,6 +46,7 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
       createDemoModeSearch({
         chosenDeliberately: isDemoModeChosenDeliberately,
         mayRun: () => mayRunRef.current(),
+        isShownElsewhere: isDiscoveryResultOnScreen,
         search: async () =>
           (
             await startDeviceDiscovery({

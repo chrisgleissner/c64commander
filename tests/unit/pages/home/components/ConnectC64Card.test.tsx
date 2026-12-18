@@ -19,6 +19,7 @@ import {
   resetConnectionHelpStateForTests,
 } from "@/lib/connection/connectionHelpState";
 import { subscribeSectionOpenRequest } from "@/lib/ui/collapsibleSectionStore";
+import { getWelcomeMode, isWelcomeActive, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 
 const seedSelectedDevice = (lastSuccessfulConnectionAt: string | null) => {
   localStorage.setItem(
@@ -48,6 +49,7 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
   beforeEach(() => {
     localStorage.clear();
     resetConnectionHelpStateForTests();
+    resetWelcomeSessionForTests();
   });
   afterEach(() => resetSavedDevicesCacheForTests());
 
@@ -62,15 +64,29 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
       "c64-remote-control-off",
     );
     expect(screen.queryByText(/same network, with its network services on/)).toBeNull();
-    expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connect-c64-wizard")).toBeInTheDocument();
   });
 
-  it("asks a user without a working device to set one up", () => {
+  it("asks a user without a working device to connect one, as the main button", () => {
     seedSelectedDevice(null);
     renderCard();
 
-    expect(screen.getByRole("heading")).toHaveTextContent("Connect a C64 Ultimate");
-    expect(screen.getByTestId("home-connect-c64-setup")).toHaveTextContent("Set up a device");
+    expect(screen.getByRole("heading")).toHaveTextContent("Connect a C64");
+    const connect = screen.getByTestId("home-connect-c64-wizard");
+    expect(connect).toHaveTextContent("Connect your C64");
+    expect(connect.className).toContain("bg-primary");
+    expect(screen.queryByTestId("home-connect-c64-setup")).toBeNull();
+    expect(screen.queryByText("Set up a device")).toBeNull();
+  });
+
+  it("opens the connection wizard by hand from the card", () => {
+    seedSelectedDevice(null);
+    renderCard();
+
+    fireEvent.click(screen.getByTestId("home-connect-c64-wizard"));
+
+    expect(isWelcomeActive()).toBe(true);
+    expect(getWelcomeMode()).toBe("manual");
   });
 
   // Out and about with a device that has connected before, "Set up a device" read as if it had been lost.
@@ -78,9 +94,10 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
     seedSelectedDevice("2026-09-15T10:00:00.000Z");
     renderCard();
 
-    expect(screen.getByRole("heading")).toHaveTextContent("C64 Ultimate out of reach");
+    expect(screen.getByRole("heading")).toHaveTextContent("Your C64 is out of reach");
     expect(screen.getByText(/connects again by itself/)).toBeInTheDocument();
     expect(screen.getByTestId("home-connect-c64-setup")).toHaveTextContent("Connection settings");
+    expect(screen.getByTestId("home-connect-c64-wizard")).toHaveTextContent("Connect your C64");
   });
 
   it("SPM-HOME-04 offline Full App offers Use SID Player, which opens the Enter confirmation", () => {
@@ -103,8 +120,8 @@ describe("the card Home shows while no C64 Ultimate is connected", () => {
     expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
   });
 
-  it("opens the Connection section of Settings when a user asks to set up a device", () => {
-    seedSelectedDevice(null);
+  it("opens the Connection section of Settings when a user whose device is away asks for its settings", () => {
+    seedSelectedDevice("2026-09-15T10:00:00.000Z");
     const requested: string[] = [];
     const unsubscribe = subscribeSectionOpenRequest((scope, id) => requested.push(`${scope}:${id}`));
     renderCard();

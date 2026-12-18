@@ -118,6 +118,8 @@ export const GlobalDiagnosticsOverlay = () => {
   const trace = useActionTrace("GlobalDiagnosticsOverlay");
   const scrollRestoreRef = useRef<number | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const overlayOpenRef = useRef(false);
+  overlayOpenRef.current = overlayOpen;
   const [, setAnalyticsRevision] = useState(0);
   const [requestedPanel, setRequestedPanel] = useState<DiagnosticsPanelKey | null>(null);
   const [repairRunning, setRepairRunning] = useState(false);
@@ -560,6 +562,9 @@ export const GlobalDiagnosticsOverlay = () => {
       try {
         return await runWithActionTrace(action, async () => {
           const result = await validateTarget(host, port);
+          if (!overlayOpenRef.current) {
+            return { success: false, message: "Switching was canceled because Diagnostics was closed." };
+          }
           recordRestResponse(action, {
             method: "GET",
             path: "/v1/info",

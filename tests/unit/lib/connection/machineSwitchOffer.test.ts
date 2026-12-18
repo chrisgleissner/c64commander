@@ -46,7 +46,6 @@ describe("compareMachines", () => {
   });
 
   it.each([
-    ["the selected device has no unique id", { uniqueId: null }, { uniqueId: "B2", hostname: "attic" }],
     ["the answering device has no unique id", { uniqueId: "A1", hostname: "desk" }, { uniqueId: null }],
     ["neither has a unique id", {}, {}],
     [
@@ -56,6 +55,12 @@ describe("compareMachines", () => {
     ],
   ])("cannot tell when %s", (_name, selected, answered) => {
     expect(compareMachines(selected, answered)).toBe("unknown");
+  });
+});
+
+describe("compareMachines for an entry that was never identified", () => {
+  it("asks when the answering machine has a unique id, because the entry may be any machine", () => {
+    expect(compareMachines({ uniqueId: null }, { uniqueId: "B2", hostname: "attic" })).toBe("unverified");
   });
 });
 
@@ -82,11 +87,46 @@ describe("pickFallbackDevice", () => {
     expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
-  it("takes any answering device when the selected one has no recorded identity", () => {
+  it("holds back an identified device when the selected one has no recorded identity", () => {
     snapshot.value = { devices: [{ id: "selected" }], verifiedByDeviceId: {} };
+
+    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+  });
+
+  it("still takes any answering device when no device is selected", () => {
     const attic = entry("attic", "ATTIC1", "attic");
 
-    expect(pickFallbackDevice("selected", [attic])).toBe(attic);
+    expect(pickFallbackDevice(null, [attic])).toBe(attic);
+  });
+
+  it("does not offer that machine again for that saved device after a restart", async () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    declineMachineSwitchOffer();
+    vi.resetModules();
+    const restarted = await import("@/lib/connection/machineSwitchOffer");
+
+    expect(restarted.pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
+    expect(restarted.publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("offers the machine that was declined for one saved device when another saved device is selected", () => {
+    snapshot.value = {
+      devices: [
+        { id: "selected", lastKnownUniqueId: "DESK01", lastKnownHostname: "desk" },
+        { id: "second", lastKnownUniqueId: "DESK02", lastKnownHostname: "desk2" },
+      ],
+      verifiedByDeviceId: {},
+    };
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    declineMachineSwitchOffer();
+
+    pickFallbackDevice("second", [entry("attic", "ATTIC1", "attic")]);
+
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toMatchObject({ fromDeviceId: "second" });
   });
 
   it("holds back a device known to be different and publishes nothing until asked to", () => {
@@ -106,7 +146,7 @@ describe("pickFallbackDevice", () => {
     expect(getMachineSwitchOffer()).toBeNull();
   });
 
-  it("does not offer that machine again once the user declined it, for the rest of the session", () => {
+  it("does not offer that machine again once the user declined it", () => {
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
     publishPendingMachineSwitchOffer();
     declineMachineSwitchOffer();

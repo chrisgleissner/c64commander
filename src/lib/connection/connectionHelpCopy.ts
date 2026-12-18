@@ -68,7 +68,11 @@ type MenuFamily = "c64u" | "u64" | "u2" | "unknown";
 const menuFamily = (context: ConnectionHelpCopyContext): MenuFamily =>
   isKeypadEdition(context.variant) ? "c64u" : (context.family ?? "unknown");
 
-const C64U_MENU = "Hold C= and press RESTORE, then press F1 and open NETWORK SERVICES & TIMEZONE.";
+export const C64U_OPEN_MENU_LINES = [
+  "Hold C= and press RESTORE to open the menu.",
+  "If you see a list of files or drives instead, press the ← key at the top left.",
+] as const;
+const C64U_MENU = [...C64U_OPEN_MENU_LINES, "Choose NETWORK SERVICES & TIMEZONE."].join("\n");
 const U64_MENU = "Briefly press the power button, then press F2 and open Network Settings.";
 const U2_MENU = "Press the middle rear button, then press F2 and open Network Settings.";
 const SAVE_STEP = 'Exit configuration and choose **Yes** when asked "Save changes to Flash?".';

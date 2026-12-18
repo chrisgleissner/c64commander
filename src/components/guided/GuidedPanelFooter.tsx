@@ -13,8 +13,11 @@ export type GuidedPanelFooterProps = {
   /** "tour" gives `tour-skip`, `tour-back` and `tour-next`; "welcome" gives the `welcome-` ones. */
   testIdPrefix: string;
   onSkip: () => void;
+  /** "Skip" by default; the wizard opened by hand says "Close", because it leaves everything as it was. */
+  skipLabel?: string;
   onBack: () => void;
   backDisabled: boolean;
+  backHidden?: boolean;
   primaryLabel: string;
   primaryVariant?: "default" | "outline";
   onPrimary: () => void;
@@ -28,8 +31,10 @@ export type GuidedPanelFooterProps = {
 export function GuidedPanelFooter({
   testIdPrefix,
   onSkip,
+  skipLabel = "Skip",
   onBack,
   backDisabled,
+  backHidden = false,
   primaryLabel,
   primaryVariant,
   onPrimary,
@@ -48,18 +53,20 @@ export function GuidedPanelFooter({
         data-guided-type="button"
         data-testid={`${testIdPrefix}-skip`}
       >
-        Skip
+        {skipLabel}
       </Button>
-      <Button
-        variant="outline"
-        onClick={onBack}
-        disabled={backDisabled}
-        className="min-h-11"
-        data-guided-type="button"
-        data-testid={`${testIdPrefix}-back`}
-      >
-        Back
-      </Button>
+      {backHidden ? null : (
+        <Button
+          variant="outline"
+          onClick={onBack}
+          disabled={backDisabled}
+          className="min-h-11"
+          data-guided-type="button"
+          data-testid={`${testIdPrefix}-back`}
+        >
+          Back
+        </Button>
+      )}
       <Button
         ref={primaryRef}
         variant={primaryVariant}

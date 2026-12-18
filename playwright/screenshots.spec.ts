@@ -4492,7 +4492,7 @@ test.describe("App screenshots", () => {
       );
 
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      const dialog = page.getByRole("dialog", { name: /Demo Mode/ });
+      const dialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
       await expect(dialog).toBeVisible({ timeout: 10000 });
       await captureScreenshot(page, testInfo, "home/03-demo-mode-interstitial.png");
       await dialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
@@ -4605,7 +4605,7 @@ test.describe("App screenshots", () => {
       );
 
       await page.goto("/play", { waitUntil: "domcontentloaded" });
-      const demoDialog = page.getByRole("dialog", { name: /Demo Mode/ });
+      const demoDialog = page.getByRole("dialog", { name: /Connect your C64|Can't reach your C64/ });
       if (await demoDialog.isVisible()) {
         await demoDialog.getByRole("button", { name: /Continue in Demo Mode/ }).click();
         await expect(demoDialog).toHaveCount(0);

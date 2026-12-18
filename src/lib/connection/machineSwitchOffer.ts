@@ -6,45 +6,33 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { addLog } from "@/lib/logging";
+import {
+  clearMachineSwitchDeclinedForTests,
+  isMachineSwitchDeclined,
+  rememberMachineSwitchDeclined,
+} from "@/lib/connection/machineSwitchDeclined";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isSameMachine, savedEntryMachineIdentity, type MachineIdentity } from "@/lib/savedDevices/machineIdentity";
 
 export type MachineSwitchOffer = Readonly<{ deviceId: string; fromDeviceId: string; uniqueId: string }>;
 
-export type MachineComparison = "same" | "different" | "unknown";
-
-const DECLINED_SESSION_KEY = "c64u_machine_switch_declined";
+export type MachineComparison = "same" | "different" | "unverified" | "unknown";
 
 const normalizeId = (uniqueId: string | null | undefined) => uniqueId?.trim().toLowerCase() || null;
 
 /**
- * "different" only when both unique ids are known and unequal. A missing id on either side, or equal ids with
- * differing hostnames, cannot tell the machines apart, so the app keeps its earlier behavior and switches.
+ * "different" when both unique ids are known and unequal. "unverified" when the selected entry has no unique id yet
+ * but the machine that answered has one: the entry may be any machine, so the user is asked. A missing id on the
+ * answering side, or equal ids with differing hostnames, cannot tell the machines apart, so the app keeps its
+ * earlier behavior and switches.
  */
 export const compareMachines = (selected: MachineIdentity, answered: MachineIdentity): MachineComparison => {
   if (isSameMachine(selected, answered)) return "same";
   const selectedId = normalizeId(selected.uniqueId);
   const answeredId = normalizeId(answered.uniqueId);
-  return selectedId && answeredId && selectedId !== answeredId ? "different" : "unknown";
-};
-
-const readDeclined = (): Set<string> => {
-  try {
-    const raw = sessionStorage.getItem(DECLINED_SESSION_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch (error) {
-    addLog("warn", "Could not read the C64s whose switch was declined", buildErrorLogDetails(error as Error));
-    return new Set();
-  }
-};
-
-const writeDeclined = (ids: Set<string>) => {
-  try {
-    sessionStorage.setItem(DECLINED_SESSION_KEY, JSON.stringify([...ids]));
-  } catch (error) {
-    addLog("warn", "Could not store the C64s whose switch was declined", buildErrorLogDetails(error as Error));
-  }
+  if (selectedId && answeredId && selectedId !== answeredId) return "different";
+  return !selectedId && answeredId ? "unverified" : "unknown";
 };
 
 let offer: MachineSwitchOffer | null = null;
@@ -68,12 +56,10 @@ export const clearMachineSwitchOffer = () => {
   if (offer) publish(null);
 };
 
-/** The user said no: this machine is not offered again for the rest of the session. */
+/** The user said no: this machine is not offered again for that saved device, also after a restart. */
 export const declineMachineSwitchOffer = () => {
   if (!offer) return;
-  const declined = readDeclined();
-  declined.add(offer.uniqueId);
-  writeDeclined(declined);
+  rememberMachineSwitchDeclined(offer.fromDeviceId, offer.uniqueId);
   addLog("info", "Switching to another C64 was declined", { deviceId: offer.deviceId });
   publish(null);
 };
@@ -107,9 +93,9 @@ export const publishPendingMachineSwitchOffer = (): boolean => {
 
 /**
  * Chooses which saved device to fall back to when the selected one does not answer. The same machine at
- * another address and a machine of unknown identity are taken as before. A machine known to be different is
- * held back as a pending offer, not taken and not offered yet, and not again once declined, so the app never
- * moves the user to another C64 unasked.
+ * another address and a machine of unknown identity are taken as before. A machine known to be different, or
+ * one that answers for an entry that has no unique id yet, is held back as a pending offer, not taken and not
+ * offered yet, and not again once declined for that entry, so the app never moves the user to another C64 unasked.
  */
 export const pickFallbackDevice = <T extends AnsweredDevice>(
   selectedId: string | null,
@@ -118,11 +104,15 @@ export const pickFallbackDevice = <T extends AnsweredDevice>(
   pendingOffer = null;
   const snapshot = getSavedDevicesSnapshot();
   const selectedIdentity = selectedId ? savedEntryMachineIdentity(snapshot, selectedId) : {};
-  const comparisons = answered.map((entry) => ({ entry, kind: compareMachines(selectedIdentity, entry.identity) }));
+  const comparisons = answered.map((entry) => ({
+    entry,
+    kind: selectedId ? compareMachines(selectedIdentity, entry.identity) : "unknown",
+  }));
   const taken = comparisons.find(({ kind }) => kind === "same") ?? comparisons.find(({ kind }) => kind === "unknown");
   if (taken) return taken.entry;
-  const declined = readDeclined();
-  const candidate = comparisons.find(({ entry }) => !declined.has(normalizeId(entry.identity.uniqueId) ?? ""));
+  const candidate = comparisons.find(
+    ({ entry }) => selectedId && !isMachineSwitchDeclined(selectedId, normalizeId(entry.identity.uniqueId) ?? ""),
+  );
   if (!candidate || !selectedId) {
     clearMachineSwitchOffer();
     return null;
@@ -136,9 +126,5 @@ export const resetMachineSwitchOfferForTests = () => {
   offer = null;
   pendingOffer = null;
   listeners.clear();
-  try {
-    sessionStorage.removeItem(DECLINED_SESSION_KEY);
-  } catch (error) {
-    addLog("warn", "Could not clear the declined switches", buildErrorLogDetails(error as Error));
-  }
+  clearMachineSwitchDeclinedForTests();
 };

@@ -114,6 +114,30 @@ describe("networkStatusWatch phone network transport", () => {
       expect(changes).toEqual([{ from: "cellular", to: "wifi", wasOnline: true, isOnline: true }]);
     });
 
+    it("keeps the last known type as the departure across a report that says unknown", () => {
+      record("cellular");
+      const changes = watch();
+
+      record("unknown");
+      record("wifi");
+
+      expect(changes).toEqual([
+        { from: "cellular", to: "unknown", wasOnline: true, isOnline: true },
+        { from: "cellular", to: "wifi", wasOnline: true, isOnline: true },
+      ]);
+    });
+
+    it("forgets the last known type once the phone has been offline", () => {
+      record("cellular");
+      record("none", false);
+      record("unknown");
+      const changes = watch();
+
+      record("wifi");
+
+      expect(changes).toEqual([{ from: "unknown", to: "wifi", wasOnline: true, isOnline: true }]);
+    });
+
     it("reports a switch from Wi-Fi to mobile data", () => {
       record("wifi");
       const changes = watch();
@@ -123,11 +147,19 @@ describe("networkStatusWatch phone network transport", () => {
       expect(changes).toEqual([{ from: "wifi", to: "cellular", wasOnline: true, isOnline: true }]);
     });
 
-    it("does not report the first status or a repeat of the same type", () => {
+    it("reports the first known type as a change from unknown, so a card that read unknown learns the type", () => {
       const changes = watch();
 
-      record("wifi");
-      record("wifi");
+      record("cellular");
+      record("cellular");
+
+      expect(changes).toEqual([{ from: "unknown", to: "cellular", wasOnline: true, isOnline: true }]);
+    });
+
+    it("does not report a first status whose type is unknown", () => {
+      const changes = watch();
+
+      record("unknown");
 
       expect(changes).toEqual([]);
     });

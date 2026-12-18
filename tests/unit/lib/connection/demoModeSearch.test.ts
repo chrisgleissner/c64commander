@@ -8,6 +8,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoModeSearch } from "@/lib/connection/demoModeSearch";
+import {
+  NETWORK_SWITCH_SCAN_MIN_GAP_MS,
+  resetNetworkSwitchScanLimitForTests,
+} from "@/lib/connection/networkSwitchScanLimit";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const candidate = (id: string): DeviceDiscoveryCandidate => ({
@@ -34,6 +38,7 @@ describe("createDemoModeSearch", () => {
   let results: DeviceDiscoveryCandidate[][];
   let deliberate: boolean;
   let allowed: boolean;
+  let shownIds: string[];
   const search = vi.fn();
   const announce = vi.fn();
 
@@ -41,16 +46,19 @@ describe("createDemoModeSearch", () => {
     createDemoModeSearch({
       chosenDeliberately: () => deliberate,
       mayRun: () => allowed,
+      isShownElsewhere: (found) => shownIds.includes(found.id),
       search: () => search(),
       announce,
     });
 
   beforeEach(() => {
     vi.useFakeTimers();
+    resetNetworkSwitchScanLimitForTests();
     sessionStorage.clear();
     results = [];
     deliberate = false;
     allowed = true;
+    shownIds = [];
     search.mockReset();
     search.mockImplementation(async () => results.shift() ?? []);
     announce.mockReset();
@@ -72,6 +80,33 @@ describe("createDemoModeSearch", () => {
     expect(search).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1);
     expect(search).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not search on a network switch when Demo Mode was chosen on purpose, and keeps its own gaps", async () => {
+    deliberate = true;
+    const demo = create();
+    demo.enter();
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("searches on a network switch at most once in 30 s", async () => {
+    const demo = create();
+    demo.enter();
+
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it("does not start a second search while one is running", async () => {
@@ -98,6 +133,77 @@ describe("createDemoModeSearch", () => {
     expect(search).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces nothing when searching stopped being allowed while the search ran, and tries again within 30 s", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")]];
+    search.mockImplementationOnce(async () => {
+      allowed = false;
+      return results.shift() ?? [];
+    });
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(announce).not.toHaveBeenCalled();
+
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count a search whose result was dropped as a run, so the next gap after it is still the first one", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")], [candidate("c64-a"), candidate("c64-b")]];
+    search.mockImplementationOnce(async () => {
+      allowed = false;
+      return results.shift() ?? [];
+    });
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(search).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries within 30 s when a search came due while searching was not allowed, after a long gap", async () => {
+    create().enter();
+    await vi.advanceTimersByTimeAsync(30_000);
+    allowed = false;
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    allowed = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces nothing for a C64 that a picker or the wizard shows, and announces it once it is no longer shown", async () => {
+    results = [[candidate("c64-a")], [candidate("c64-a")]];
+    shownIds = ["c64-a"];
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(announce).not.toHaveBeenCalled();
+
+    shownIds = [];
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the C64s that nothing shows when another one is shown", async () => {
+    results = [[candidate("c64-a"), candidate("c64-b")]];
+    shownIds = ["c64-a"];
+    create().enter();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(announce.mock.calls[0][0].map((found: DeviceDiscoveryCandidate) => found.id)).toEqual(["c64-b"]);
   });
 
   it("searches again after 5 minutes when Demo Mode was only accepted, then after 10", async () => {

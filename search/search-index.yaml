@@ -240,6 +240,16 @@ entries:
     icon: compass
     target: { kind: action, handlerId: startTour }
 
+  - id: action.connect-c64
+    title_key: search.action.connectC64
+    title: Connect your C64
+    subtitle_key: search.action.connectC64.subtitle
+    subtitle: Find your C64, set it up or add another one
+    keywords: [connect, setup, set up, wizard, wi-fi, wifi, find, not working, network, add device, cable]
+    group: action
+    icon: wifi
+    target: { kind: action, handlerId: openConnectWizard }
+
   - id: action.game-mode
     title_key: search.action.gameMode
     title: Game Mode

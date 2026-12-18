@@ -11,7 +11,7 @@ import {
   getConnectionSnapshot,
   getConnectionTransitionCount,
   noteDeviceUnreachable,
-  probeOnce,
+  probeSelectedDevice,
   releaseDemoModeChosenWithoutNetwork,
   subscribeConnection,
   type ConnectionState,
@@ -149,7 +149,8 @@ export const confirmDeviceUnreachable = async () => {
     for (const delayMs of UNREACHABLE_CONFIRM_DELAYS_MS) {
       if (delayMs > 0) await wait(delayMs);
       if (connectionMovedOn()) return;
-      if (await probeOnce()) return;
+      const verdict = await probeSelectedDevice();
+      if (verdict !== "unreachable") return;
     }
     if (connectionMovedOn()) return;
     await showDeviceOffline("not-answering");
@@ -181,7 +182,7 @@ export const revalidateConnectionOnResume = async () => {
     // No separate branch for a radio that is already off: reaching here at all means the state
     // still reads connected, which the network edge would have cleared, and confirmDeviceUnreachable
     // asks that question itself before it probes anything.
-    if (await probeOnce()) return;
+    if ((await probeSelectedDevice()) !== "unreachable") return;
     await confirmDeviceUnreachable();
   } finally {
     endConnectionRevalidation();

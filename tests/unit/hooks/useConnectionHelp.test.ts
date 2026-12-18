@@ -118,7 +118,11 @@ describe("deriveConnectionHelp", () => {
   it("words the copy for the keypad edition", () => {
     recordProbeOutcome("c64u", "timeout", null);
     expect(derive({ connectionHelp: getConnectionHelpState() }, "c64u-remote").copy.steps[0]).toBe(
-      "Hold C= and press RESTORE, then press F1 and open NETWORK SERVICES & TIMEZONE.",
+      [
+        "Hold C= and press RESTORE to open the menu.",
+        "If you see a list of files or drives instead, press the ← key at the top left.",
+        "Choose NETWORK SERVICES & TIMEZONE.",
+      ].join("\n"),
     );
   });
 });

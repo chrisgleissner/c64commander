@@ -6,14 +6,20 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
+import { HomeNetworkQuestion } from "@/components/welcome/HomeNetworkQuestion";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
+import { asksWhetherOnHomeNetwork, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
 import type { WelcomeFoundDevice } from "@/lib/welcome/welcomeDevice";
 
 export type WelcomeConnectStepProps = {
   copy: WelcomeCopy["connect"];
+  variantId: string;
+  networkAnswer: HomeNetworkAnswer | null;
+  onNetworkAnswer: (answer: HomeNetworkAnswer) => void;
   foundCopy: WelcomeCopy["choose"]["found"];
   found: WelcomeFoundDevice[];
   busyDeviceId: string | null;
@@ -31,6 +37,9 @@ export type WelcomeConnectStepProps = {
  */
 export function WelcomeConnectStep({
   copy,
+  variantId,
+  networkAnswer,
+  onNetworkAnswer,
   foundCopy,
   found,
   busyDeviceId,
@@ -41,6 +50,7 @@ export function WelcomeConnectStep({
   onConnectAddress,
   onUseFound,
 }: WelcomeConnectStepProps) {
+  const { diagnosis } = useConnectionHelp();
   return (
     <>
       {found.map((device) => (
@@ -65,6 +75,14 @@ export function WelcomeConnectStep({
           >
             {copy.watching}
           </p>
+          {asksWhetherOnHomeNetwork(diagnosis.id) ? (
+            <HomeNetworkQuestion
+              copy={copy.network}
+              variantId={variantId}
+              answer={networkAnswer}
+              onAnswer={onNetworkAnswer}
+            />
+          ) : null}
           <LazyConnectedHelpCard
             className="space-y-2 p-3"
             testIdPrefix="welcome"

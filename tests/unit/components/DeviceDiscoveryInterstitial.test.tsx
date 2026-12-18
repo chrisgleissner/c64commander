@@ -46,6 +46,8 @@ let savedDevices: {
   devices: Array<{ id: string; host?: string; hasPassword: boolean; lastSuccessfulConnectionAt?: string | null }>;
 };
 
+let autoConnectPending = false;
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => autoConnectPending }));
 vi.mock("@/hooks/useDeviceDiscovery", () => ({
   useDeviceDiscovery: () => discoveryState,
 }));
@@ -102,6 +104,7 @@ vi.mock("@/lib/uiErrors", () => ({
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
 import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
 import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
 import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
@@ -166,6 +169,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     resetConnectionHelpStateForTests();
     resetConnectionHelpSheetForTests();
     neverConnected = true;
+    autoConnectPending = false;
   });
 
   it("shows automatic startup discovery results while the app is offline", () => {
@@ -345,6 +349,33 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     // The dialog portals to document.body, so a container assertion would pass either way.
     expect(screen.queryByText("Choose your C64")).not.toBeInTheDocument();
+  });
+
+  it("does not ask which C64 to use while the only C64 that was found is being connected", () => {
+    autoConnectPending = true;
+
+    renderDialog();
+
+    expect(screen.queryByText("Choose your C64")).toBeNull();
+    expect(isDiscoveryResultOnScreen(discoveryState.candidates[0])).toBe(false);
+  });
+
+  it("marks the C64s it offers as on screen while the picker is open, and not after it closes", () => {
+    const view = renderDialog();
+    expect(screen.getByText("Choose your C64")).toBeInTheDocument();
+    expect(isDiscoveryResultOnScreen(discoveryState.candidates[0])).toBe(true);
+
+    view.unmount();
+    expect(isDiscoveryResultOnScreen(discoveryState.candidates[0])).toBe(false);
+  });
+
+  it("marks no C64 as on screen when the picker is not offered", () => {
+    connectionState = { state: "DEMO_ACTIVE" };
+
+    renderDialog();
+
+    expect(screen.queryByText("Choose your C64")).toBeNull();
+    expect(isDiscoveryResultOnScreen(discoveryState.candidates[0])).toBe(false);
   });
 
   it("opens a manual host prompt when automatic startup discovery finds no devices", () => {

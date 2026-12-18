@@ -10,26 +10,30 @@ import { loadStartupMode, type StartupMode } from "@/lib/appMode/appModeStore";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { addLog } from "@/lib/logging";
 import { loadTourState, saveTourState, type TourState } from "@/lib/tour/tourState";
-import { loadWelcomeState, saveWelcomeState, type WelcomeChoice, type WelcomeState } from "@/lib/welcome/welcomeState";
+import {
+  loadWelcomeState,
+  saveWelcomeState,
+  type WelcomeChoice,
+  type WelcomeMode,
+  type WelcomeState,
+} from "@/lib/welcome/welcomeState";
 
 export type WelcomeDueInputs = {
   state: WelcomeState;
   startupMode: StartupMode;
   neverConnected: boolean;
-  tour: TourState;
 };
 
 /**
- * A new installation: no welcome answer yet, the default start-up mode, no device ever reached and no tour
- * taken. Anything else is an install that predates the welcome, which never sees it.
+ * Everybody who never reached a C64, kept the default start-up mode and has not answered the wizard sees it
+ * once, whether they just installed the app or updated it.
  */
-export const isWelcomeDue = ({ state, startupMode, neverConnected, tour }: WelcomeDueInputs): boolean =>
-  state.completedAt === null &&
-  state.skippedAt === null &&
-  startupMode === "default" &&
-  neverConnected &&
-  tour.completedAt === null &&
-  tour.skippedAt === null;
+export const isWelcomeDue = ({ state, startupMode, neverConnected }: WelcomeDueInputs): boolean =>
+  state.completedAt === null && state.skippedAt === null && startupMode === "default" && neverConnected;
+
+/** Somebody who already finished or skipped the tour knows the app, so the wizard goes straight to the C64. */
+export const welcomeModeFor = (tour: TourState): WelcomeMode =>
+  tour.completedAt !== null || tour.skippedAt !== null ? "update" : "first-run";
 
 /*
  * Whether the welcome is on screen is a fact of this session, not something re-derived from storage.
@@ -37,6 +41,7 @@ export const isWelcomeDue = ({ state, startupMode, neverConnected, tour }: Welco
  * to "not due" while the welcome is still showing its last step.
  */
 let open = false;
+let welcomeMode: WelcomeMode = "first-run";
 const listeners = new Set<() => void>();
 
 const setOpen = (next: boolean) => {
@@ -48,6 +53,8 @@ const setOpen = (next: boolean) => {
 /** Every surface that competes with the welcome asks this one function whether it may appear. */
 export const isWelcomeActive = (): boolean => open;
 
+export const getWelcomeMode = (): WelcomeMode => welcomeMode;
+
 export const subscribeWelcome = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => {
@@ -55,21 +62,35 @@ export const subscribeWelcome = (listener: () => void): (() => void) => {
   };
 };
 
-/** Opens the welcome when this is a new installation. Called once, before the first connection attempt starts. */
+/** Opens the welcome for an installation that never connected. Called once, before the first connection attempt. */
 export const beginWelcomeIfDue = (): boolean => {
   if (open) return true;
   const due = isWelcomeDue({
     state: loadWelcomeState(),
     startupMode: loadStartupMode(),
     neverConnected: hasNeverConnectedDevice(),
-    tour: loadTourState(),
   });
   if (due) {
-    addLog("info", "Welcome opened on a new installation");
+    welcomeMode = welcomeModeFor(loadTourState());
+    addLog("info", "Welcome opened", { mode: welcomeMode });
     setOpen(true);
   }
   return due;
 };
+
+/**
+ * Opens the wizard on request, at the connect step. It records nothing and changes nothing until the user
+ * connects a C64, so it is safe wherever the user is. A wizard that is already open stays as it is.
+ */
+export const openWelcome = ({ mode }: { mode: "manual" }): void => {
+  if (open) return;
+  welcomeMode = mode;
+  addLog("info", "Welcome opened by hand");
+  setOpen(true);
+};
+
+/** Closes the wizard without writing anything: not the welcome record, the tour record or the start-up mode. */
+export const closeWelcome = (): void => setOpen(false);
 
 export const recordWelcomeChoice = (choice: WelcomeChoice): void => {
   saveWelcomeState({ ...loadWelcomeState(), choice });
@@ -80,11 +101,11 @@ export const completeWelcome = (now: number = Date.now()): void => {
   setOpen(false);
 };
 
-/** Skipping ends the welcome and the tour that would follow it, and keeps what was chosen so far. */
+/** Skipping ends the welcome and a tour that would follow it, and keeps what was chosen so far. */
 export const skipWelcome = (now: number = Date.now()): void => {
   saveWelcomeState({ ...loadWelcomeState(), skippedAt: now });
   const tour = loadTourState();
-  saveTourState({ ...tour, skippedAt: tour.skippedAt ?? now });
+  if (tour.completedAt === null && tour.skippedAt === null) saveTourState({ ...tour, skippedAt: now });
   setOpen(false);
 };
 
@@ -94,5 +115,6 @@ export const welcomeChoiceWithholdsDemoOffer = (): boolean =>
 
 export const resetWelcomeSessionForTests = (): void => {
   open = false;
+  welcomeMode = "first-run";
   listeners.clear();
 };

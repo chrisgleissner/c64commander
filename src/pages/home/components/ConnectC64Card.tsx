@@ -11,9 +11,11 @@ import { Wifi } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { HomeConnectionHelpCard } from "@/components/connection/HomeConnectionHelpCard";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { t } from "@/lib/i18n";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { MODE_COPY } from "@/lib/appMode/copy";
 import { requestModeDialog } from "@/lib/appMode/modeDialogRequests";
 import { requestSectionOpen } from "@/lib/ui/collapsibleSectionStore";
@@ -29,16 +31,15 @@ export const ConnectC64Card = () => {
   const { devices, selectedDeviceId } = useSavedDevices();
   // A device that has connected before is out of reach, not missing; the app connects to it again by itself.
   const knownDevice = Boolean(devices.find((device) => device.id === selectedDeviceId)?.lastSuccessfulConnectionAt);
-  const title = knownDevice
-    ? t("home.connect.awayTitle", "C64 Ultimate out of reach")
-    : t("home.connect.title", "Connect a C64 Ultimate");
+  const copy = thisAppConnectionSurfaceCopy().homeCard;
+  const title = knownDevice ? t("home.connect.awayTitle", copy.awayTitle) : t("home.connect.title", copy.title);
 
   return (
     <CollapsibleSection
       scope="home"
       id="connect-c64"
       title={title}
-      summary="Set up or reconnect to a C64 Ultimate"
+      summary={copy.summary}
       icon={Wifi}
       defaultOpen
       testId="home-connect-c64"
@@ -48,34 +49,27 @@ export const ConnectC64Card = () => {
           allGood={
             <>
               <p className="text-sm text-muted-foreground">
-                {knownDevice
-                  ? t(
-                      "home.connect.awayBody",
-                      "It connects again by itself once this device is back on its network. Everything above works without it.",
-                    )
-                  : t(
-                      "home.connect.body",
-                      "Keep this device and your C64 Ultimate on the same network, with its network services on. Everything above works without one.",
-                    )}
+                {knownDevice ? t("home.connect.awayBody", copy.awayBody) : t("home.connect.body", copy.body)}
               </p>
-              <p className="text-sm text-muted-foreground">Connect a C64 Ultimate to reach its settings.</p>
+              <p className="text-sm text-muted-foreground">{copy.reach}</p>
             </>
           }
         />
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              navigate("/settings");
-              requestSectionOpen("settings", "connection");
-            }}
-            data-testid="home-connect-c64-setup"
-            variant={knownDevice ? "outline" : "default"}
-            className="min-h-11"
-          >
-            {knownDevice
-              ? t("home.connect.settings", "Connection settings")
-              : t("home.connect.setUp", "Set up a device")}
-          </Button>
+          <ConnectC64Button testId="home-connect-c64-wizard" variant={knownDevice ? "outline" : "default"} />
+          {knownDevice ? (
+            <Button
+              onClick={() => {
+                navigate("/settings");
+                requestSectionOpen("settings", "connection");
+              }}
+              data-testid="home-connect-c64-setup"
+              variant="outline"
+              className="min-h-11"
+            >
+              {t("home.connect.settings", copy.settings)}
+            </Button>
+          ) : null}
           <Button
             onClick={() => requestModeDialog("enter")}
             data-testid="home-connect-c64-use-sid-player"

@@ -2501,7 +2501,7 @@ describe("HomePage offline arrangement", () => {
   it("offers the Connect a C64 card in place of the machine quick actions", () => {
     renderWithRouter(<HomePage />);
     expect(screen.getByTestId("home-connect-c64")).toBeInTheDocument();
-    expect(screen.getByTestId("home-connect-c64-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("home-connect-c64-wizard")).toBeInTheDocument();
   });
 
   it("puts the Connect a C64 card after the tiles that work without one, as its copy says", () => {
@@ -2529,9 +2529,7 @@ describe("HomePage offline arrangement", () => {
 
   it("says once, above the closed cards, why they are closed", () => {
     renderWithRouter(<HomePage />);
-    expect(screen.getByTestId("home-connect-c64").textContent).toContain(
-      "Connect a C64 Ultimate to reach its settings",
-    );
+    expect(screen.getByTestId("home-connect-c64").textContent).toContain("Connect a C64 to reach its settings");
   });
 
   it("does not write to the section store while the cards are drawn closed", () => {

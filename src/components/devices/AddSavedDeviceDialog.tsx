@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { useEffect, useRef, useState } from "react";
 
 import { SavedDeviceEditorFields } from "@/components/devices/SavedDeviceEditorFields";
@@ -99,7 +100,7 @@ export function AddSavedDeviceDialog({ open, onOpenChange, devices, keypadInput,
   const validateDraft = (host: string, httpPort: number) => {
     const sameAddress = host ? findSavedDeviceWithSameAddress(devices, host, httpPort) : null;
     const nextHostError = !host
-      ? "Enter a host or IP address."
+      ? thisAppConnectionSurfaceCopy().addDevice.addressRequired
       : (validateDeviceHost(host) ??
         (sameAddress ? `Already saved as ${buildSavedDevicePrimaryLabel(sameAddress)}.` : null));
     const nextNameError = host ? validateSavedDeviceName(devices, deviceId, draft.name, host) : null;

@@ -32,6 +32,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => discoverConnectionMock(...args),
   initializeConnectionManager: async () => undefined,
   getConnectionSnapshot: () => snapshot(),
+  subscribeConnection: () => () => undefined,
 }));
 vi.mock("@/lib/connection/networkTransitions", () => ({ installNetworkTransitions: () => () => undefined }));
 vi.mock("@/lib/playback/remoteTuneHandover", () => ({ installRemoteTuneHandover: () => () => undefined }));
