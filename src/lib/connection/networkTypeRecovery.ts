@@ -7,7 +7,7 @@
  */
 
 import { discoverConnection, getConnectionSnapshot } from "@/lib/connection/connectionManager";
-import { claimNetworkSwitchScan } from "@/lib/connection/networkSwitchScanLimit";
+import { networkSwitchScanWaitMs, noteNetworkSwitchScanRan } from "@/lib/connection/networkSwitchScanLimit";
 import { revalidateConnectionOnResume } from "@/lib/connection/networkTransitions";
 import {
   isNetworkKnownOffline,
@@ -47,21 +47,39 @@ export const isNetworkTypeSwitch = (change: NetworkTransportChange) =>
 
 const isBusyConnecting = (state: string) => state === "UNKNOWN" || state === "DISCOVERING";
 
-type CheckOutcome = "done" | "deferred";
+/** "deferred": not now. `notBeforeMs` is 0 until something reopens the gate, else the end of the search gap. */
+type CheckOutcome = { kind: "done" } | { kind: "deferred"; notBeforeMs: number };
+
+const DONE: CheckOutcome = { kind: "done" };
+const DEFERRED_UNTIL_REOPENED: CheckOutcome = { kind: "deferred", notBeforeMs: 0 };
+
+/** A search ran when the connection entered DISCOVERING during the call and no other run took it over. */
+const searchRan = (transitionBefore: number | undefined) => {
+  const { state, lastTransitionAtMs } = getConnectionSnapshot();
+  return lastTransitionAtMs !== transitionBefore && state !== "DISCOVERING";
+};
 
 const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
-  if (isNetworkKnownOffline()) return "done";
+  if (isNetworkKnownOffline()) return DONE;
   const { state } = getConnectionSnapshot();
-  if (!mayRun() || isBusyConnecting(state)) return "deferred";
+  if (!mayRun() || isBusyConnecting(state)) return DEFERRED_UNTIL_REOPENED;
   if (state === "REAL_CONNECTED") {
     await revalidateConnectionOnResume();
-    return "done";
+    return DONE;
   }
-  if (!settled.atHomeNetwork) return "done";
-  if (state === "OFFLINE_NO_DEMO") {
-    if (claimNetworkSwitchScan()) await discoverConnection("resume");
-  } else if (state === "DEMO_ACTIVE") await discoverConnection("background");
-  return "done";
+  if (!settled.atHomeNetwork) return DONE;
+  if (state === "DEMO_ACTIVE") {
+    await discoverConnection("background");
+    return DONE;
+  }
+  if (state !== "OFFLINE_NO_DEMO") return DONE;
+  const waitMs = networkSwitchScanWaitMs();
+  if (waitMs > 0) return { kind: "deferred", notBeforeMs: Date.now() + waitMs };
+  const startedAtMs = Date.now();
+  const transitionBefore = getConnectionSnapshot().lastTransitionAtMs;
+  await discoverConnection("resume");
+  if (searchRan(transitionBefore)) noteNetworkSwitchScanRan(startedAtMs);
+  return DONE;
 };
 
 /** A switch that could not be handled when it arrived is still worth handling shortly after, not much later. */
@@ -74,7 +92,7 @@ export type NetworkTypeRecoveryOptions = {
   subscribeRetry?: (retry: () => void) => () => void;
 };
 
-type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean };
+type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean; recordedAtMs: number };
 
 /**
  * A change of network type while the phone stays online (mobile data to Wi-Fi, Wi-Fi to mobile data) is
@@ -86,7 +104,9 @@ type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean };
 export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) => {
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
   let latest: PendingSwitch | null = null;
-  let deferred: { settled: NetworkTypeSettled; atMs: number } | null = null;
+  let deferred: { settled: NetworkTypeSettled; atMs: number; notBeforeMs: number } | null = null;
+  let gapTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastSearchStartedAtMs = 0;
   let running = false;
   let again = false;
 
@@ -101,12 +121,18 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
       return;
     }
     running = true;
-    const { settled, replay } = pending;
+    const { settled, replay, recordedAtMs } = pending;
     try {
+      if (replay && lastSearchStartedAtMs >= recordedAtMs) {
+        addLog("info", "A network type change was dropped; a search started after it", { to: settled.to });
+        return;
+      }
       addLog("info", "Network type changed; checking the connection", { to: settled.to, replay });
       if (!replay) settledListeners.forEach((listener) => listener(settled));
-      if ((await checkConnection(settled, options.mayRun)) === "deferred") {
-        deferred = { settled, atMs: Date.now() };
+      const outcome = await checkConnection(settled, options.mayRun);
+      if (outcome.kind === "deferred") {
+        deferred = { settled, atMs: recordedAtMs, notBeforeMs: outcome.notBeforeMs };
+        if (outcome.notBeforeMs > 0) gapTimer = setTimeout(retry, Math.max(0, outcome.notBeforeMs - Date.now()));
         addLog("info", "Network type change kept for later; the connection cannot be checked yet", { to: settled.to });
       }
     } catch (error) {
@@ -128,23 +154,30 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
     quietTimer = setTimeout(() => void run(), NETWORK_TYPE_QUIET_MS);
   };
 
-  const retry = () => {
+  function retry() {
+    const { state, lastTransitionAtMs } = getConnectionSnapshot();
+    if (state === "DISCOVERING") lastSearchStartedAtMs = lastTransitionAtMs ?? 0;
     if (!deferred || running || latest) return;
+    if (Date.now() < deferred.notBeforeMs) return;
     if (Date.now() - deferred.atMs > DEFERRED_SWITCH_MAX_AGE_MS) {
       addLog("info", "A network type change was dropped; it was too old to act on", { to: deferred.settled.to });
       deferred = null;
       return;
     }
-    if (!options.mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return;
-    latest = { settled: deferred.settled, replay: true };
+    if (!options.mayRun() || isBusyConnecting(state)) return;
+    latest = { settled: deferred.settled, replay: true, recordedAtMs: deferred.atMs };
     deferred = null;
     arm();
-  };
+  }
 
   const unsubscribe = subscribeNetworkTransport((change) => {
     if (!isNetworkTypeSwitch(change)) return;
     deferred = null;
-    latest = { settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) }, replay: false };
+    latest = {
+      settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) },
+      replay: false,
+      recordedAtMs: Date.now(),
+    };
     arm();
   });
   const unsubscribeRetry = options.subscribeRetry?.(retry);
@@ -153,6 +186,8 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
     unsubscribe();
     unsubscribeRetry?.();
     deferred = null;
+    if (gapTimer) clearTimeout(gapTimer);
+    gapTimer = null;
     if (quietTimer) clearTimeout(quietTimer);
     quietTimer = null;
     latest = null;

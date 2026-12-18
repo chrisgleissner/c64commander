@@ -93,20 +93,44 @@ describe("createDemoModeSearch", () => {
     expect(search).not.toHaveBeenCalled();
   });
 
-  it("searches on a network switch at most once in 30 s", async () => {
+  it("searches for a second network switch at the end of the 30 s gap instead of dropping it", async () => {
     const demo = create();
     demo.enter();
 
     demo.searchNow();
     await vi.advanceTimersByTimeAsync(0);
     demo.searchNow();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS - 1);
     expect(search).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not use up the gap when searching was not allowed at the switch", async () => {
+    const demo = create();
+    demo.enter();
+    allowed = false;
     demo.searchNow();
     await vi.advanceTimersByTimeAsync(0);
-    expect(search).toHaveBeenCalledTimes(2);
+
+    allowed = true;
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes no deferred search after Demo Mode ended", async () => {
+    const demo = create();
+    demo.enter();
+    demo.searchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    demo.searchNow();
+    demo.leave();
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+
+    expect(search).toHaveBeenCalledTimes(1);
   });
 
   it("does not start a second search while one is running", async () => {

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   state: "OFFLINE_NO_DEMO" as string,
+  transitionAt: 1,
   discoverConnection: vi.fn(async () => undefined),
   revalidate: vi.fn(async () => undefined),
   addLog: vi.fn(),
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: mocks.discoverConnection,
-  getConnectionSnapshot: () => ({ state: mocks.state }),
+  getConnectionSnapshot: () => ({ state: mocks.state, lastTransitionAtMs: mocks.transitionAt }),
 }));
 vi.mock("@/lib/connection/networkTransitions", () => ({ revalidateConnectionOnResume: mocks.revalidate }));
 vi.mock("@/lib/logging", () => ({
@@ -53,7 +54,10 @@ describe("network type recovery", () => {
     resetNetworkStatusWatchForTests();
     resetNetworkSwitchScanLimitForTests();
     mocks.state = "OFFLINE_NO_DEMO";
-    mocks.discoverConnection.mockClear();
+    mocks.discoverConnection.mockReset();
+    mocks.discoverConnection.mockImplementation(async () => {
+      mocks.transitionAt += 1;
+    });
     mocks.revalidate.mockClear();
     mocks.addLog.mockClear();
     mayRun = vi.fn(() => true);
@@ -261,21 +265,99 @@ describe("network type recovery", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
-  it("starts at most one search in 30 s however many times the phone changes network", async () => {
+  it("runs the search of a second switch at the end of the 30 s gap instead of dropping it", async () => {
     report("cellular");
     report("wifi");
     await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+
     report("cellular");
-    await settle();
     report("ethernet");
     await settle();
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not use up the gap when the search was skipped", async () => {
+    mocks.discoverConnection.mockImplementation(async () => undefined);
     report("cellular");
     report("wifi");
     await settle();
+    report("cellular");
+    report("ethernet");
+    await settle();
+
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not use up the gap when another run took the search over", async () => {
+    mocks.discoverConnection.mockImplementation(async () => {
+      mocks.transitionAt += 1;
+      mocks.state = "DISCOVERING";
+    });
+    report("cellular");
+    report("wifi");
+    await settle();
+    mocks.state = "OFFLINE_NO_DEMO";
+    report("cellular");
+    report("ethernet");
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not replay a switch that has been kept for longer than two minutes because it was kept again", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+    await vi.advanceTimersByTimeAsync(100_000);
+
+    mayRun.mockReturnValue(true);
+    retry();
+    mocks.state = "UNKNOWN";
+    await settle();
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    mocks.state = "OFFLINE_NO_DEMO";
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("drops a kept switch once a search has started after it, so the search is not made twice", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    mocks.state = "DISCOVERING";
+    mocks.transitionAt = Date.now();
+    retry();
+    mocks.state = "OFFLINE_NO_DEMO";
+    mayRun.mockReturnValue(true);
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("keeps a kept switch when the search that was running had started before it", async () => {
+    mocks.state = "DISCOVERING";
+    mocks.transitionAt = Date.now() - 1000;
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    mocks.state = "OFFLINE_NO_DEMO";
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
   });
 
   it("checks a connected C64 on every switch, because that is no search", async () => {
