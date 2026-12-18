@@ -58,6 +58,7 @@ describe("search overlay ownership", () => {
     dialog.setAttribute("role", role);
     dialog.style.zIndex = zIndex;
     dialog.style.position = "fixed";
+    dialog.tabIndex = -1;
     const button = document.createElement("button");
     dialog.appendChild(button);
     document.body.appendChild(dialog);
@@ -269,21 +270,40 @@ describe("search overlay ownership", () => {
       return { field, confirm };
     };
 
-    it.each([
-      ["the page behind both", () => document.body],
-      ["the search field", () => openOverlayBelowAQuestion().field],
-    ])("keeps Back from closing the search when the key is aimed at %s", (_name, pickTarget) => {
-      const target = pickTarget();
-      if (target === document.body) openOverlayBelowAQuestion();
+    it("keeps Back from closing the search when the key is aimed at the page behind both", () => {
+      openOverlayBelowAQuestion();
       const closed = vi.fn();
       const unsubscribe = subscribeSearchClose(closed);
-      const event = keyDownOn(target, "Escape");
+      const event = keyDownOn(document.body, "Escape");
 
       expect(claimKeyForSearchOverlay(event, true)).toBe(false);
 
       expect(closed).not.toHaveBeenCalled();
-      expect(isOutsideSearchOverlay(target)).toBe(false);
       unsubscribe();
+    });
+
+    it("stops a direction key aimed at the search field and moves focus to the dialog above", () => {
+      const { field, confirm } = openOverlayBelowAQuestion();
+      field.focus();
+      const event = keyDownOn(field, "ArrowDown");
+      const stop = vi.spyOn(event, "stopPropagation");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(stop).toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(confirm.closest('[role="alertdialog"]'));
+    });
+
+    it("stops a digit aimed at the page so it cannot reach a global shortcut", () => {
+      const page = mountPageButton();
+      openOverlayBelowAQuestion();
+      const event = keyDownOn(page, "3");
+      const stop = vi.spyOn(event, "stopPropagation");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(stop).toHaveBeenCalled();
     });
 
     it("takes the keys of the page again once the dialog is gone", () => {

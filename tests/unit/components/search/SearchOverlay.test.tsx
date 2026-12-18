@@ -269,6 +269,46 @@ describe("SearchOverlay", () => {
       }
     });
 
+    describe("with a dialog above it", () => {
+      const openQuestionAbove = () => {
+        const question = document.createElement("div");
+        question.setAttribute("role", "alertdialog");
+        question.style.cssText = "position: fixed; z-index: 210";
+        document.body.appendChild(question);
+        return question;
+      };
+
+      it("leaves Escape, Back, the direction keys and Enter to the dialog", async () => {
+        renderOverlay();
+        await open();
+        const input = screen.getByTestId("search-input");
+        type("radio");
+        await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(1));
+        const active = input.getAttribute("aria-activedescendant");
+        const question = openQuestionAbove();
+
+        fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(input, { key: "Escape", code: "", keyCode: 0 });
+
+        expect(input.getAttribute("aria-activedescendant")).toBe(active);
+        expect(screen.getByTestId("search-overlay")).toBeInTheDocument();
+        question.remove();
+      });
+
+      it("closes on Escape again once the dialog is gone", async () => {
+        renderOverlay();
+        await open();
+        const question = openQuestionAbove();
+        question.remove();
+
+        fireEvent.keyDown(screen.getByTestId("search-input"), { key: "Escape", code: "Escape" });
+
+        await waitFor(() => expect(screen.queryByTestId("search-overlay")).not.toBeInTheDocument());
+      });
+    });
+
     it("advances aria-activedescendant on Down and returns it on Up", async () => {
       renderOverlay();
       await open();

@@ -246,7 +246,7 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
   useEffect(() => dismissAllToasts(), []);
   useEffect(() => {
     const onDocumentKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || hasModalAboveSearchOverlay()) return;
       // Consumed, or the app's Back listener would also leave the page underneath.
       event.preventDefault();
       close();
@@ -359,6 +359,7 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
    */
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (hasModalAboveSearchOverlay()) return;
       const action = resolveSemanticAction(resolveInputProfile("keypad"), event);
       // The device Back key resolves to no action at all, so it is asked for by name. Without this
       // the hardware Back button could not close the overlay on the handset.

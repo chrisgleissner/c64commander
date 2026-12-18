@@ -42,14 +42,14 @@ const isModalAbove = (modal: Element, overlay: HTMLElement): boolean => {
   return modalLevel > overlayLevel || (modalLevel === overlayLevel && isFollowing(overlay, modal));
 };
 
-/** Whether any dialog stacks above the overlay, wherever focus or a key press happens to be. */
-export const hasModalAboveSearchOverlay = (): boolean => {
+/** The dialog that stacks above the overlay, wherever focus or a key press happens to be; null when none does. */
+const modalAboveSearchOverlay = (): Element | null => {
   const overlay = openSearchOverlay();
-  return (
-    overlay !== null &&
-    Array.from(document.querySelectorAll(MODAL_SELECTOR)).some((modal) => isModalAbove(modal, overlay))
-  );
+  if (overlay === null) return null;
+  return Array.from(document.querySelectorAll(MODAL_SELECTOR)).find((modal) => isModalAbove(modal, overlay)) ?? null;
 };
+
+export const hasModalAboveSearchOverlay = (): boolean => modalAboveSearchOverlay() !== null;
 
 const isFollowing = (reference: Node, node: Node): boolean =>
   Boolean(reference.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -112,6 +112,23 @@ const forwardToField = (event: KeyboardEvent, field: HTMLInputElement): boolean 
 };
 
 /**
+ * A key aimed anywhere but the dialog above the search, such as the page or the search field, is stopped and focus
+ * goes to that dialog. Back is left to the dialog, which closes on it, and keys inside the dialog are its own.
+ */
+const claimKeyForModalAboveSearch = (
+  event: KeyboardEvent,
+  isBack: boolean,
+  action: SemanticAction | null,
+  modal: Element,
+): boolean => {
+  if (isBack || (event.target instanceof Node && modal.contains(event.target))) return false;
+  event.stopPropagation();
+  if (modal instanceof HTMLElement) modal.focus({ preventScroll: true });
+  if (!keepsDefaultAction(event, action)) event.preventDefault();
+  return true;
+};
+
+/**
  * Takes a key that reached the page while the search overlay is open: Back closes the overlay, any other key
  * returns focus to the field. Typed characters and Backspace go through the field's own key path; shortcuts and the keys of
  * an input method or a dead accent keep their default action; everything else is stopped.
@@ -121,6 +138,8 @@ export const claimKeyForSearchOverlay = (
   isBack: boolean,
   action: SemanticAction | null = null,
 ): boolean => {
+  const modal = modalAboveSearchOverlay();
+  if (modal !== null) return claimKeyForModalAboveSearch(event, isBack, action, modal);
   if (!isOutsideSearchOverlay(event.target)) return false;
   event.stopPropagation();
   if (isBack) {
