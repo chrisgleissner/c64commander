@@ -14,7 +14,7 @@ import {
   hasStoredPasswordFlag,
   setPassword as storePassword,
 } from "@/lib/secureStorage";
-import { updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
+import { getSelectedSavedDevice, updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
 import { notifyAuthRequired, notifyAuthSatisfied } from "@/lib/auth/authChallenge";
 import {
   isAuthRequiredHttpStatus,
@@ -3277,11 +3277,23 @@ export function getC64API(): C64API {
   return apiProxy;
 }
 
+const persistPassword = (password: string | undefined) => {
+  if (password) {
+    storePassword(password).catch((error) => {
+      addErrorLog("Failed to persist password to secure storage", { error: (error as Error).message });
+    });
+  } else {
+    clearStoredPassword().catch((error) => {
+      addErrorLog("Failed to clear password from secure storage", { error: (error as Error).message });
+    });
+  }
+};
+
 export function updateC64APIConfig(
   baseUrl: string,
   password?: string,
   deviceHost?: string,
-  options?: { reason?: string },
+  options?: { reason?: string; keepStoredPassword?: boolean },
 ) {
   const api = getC64API();
   const resolvedDeviceHost = resolvePreferredDeviceHost(baseUrl, deviceHost, {
@@ -3299,18 +3311,10 @@ export function updateC64APIConfig(
   localStorage.removeItem("c64u_password");
   updateSelectedSavedDeviceConnection({
     deviceHost: resolvedDeviceHost,
-    passwordPresent: Boolean(password),
+    passwordPresent: options?.keepStoredPassword ? Boolean(getSelectedSavedDevice()?.hasPassword) : Boolean(password),
     httpPort: getDeviceHostHttpPort(resolvedDeviceHost, resolvedBaseUrl),
   });
-  if (password) {
-    storePassword(password).catch((error) => {
-      addErrorLog("Failed to persist password to secure storage", { error: (error as Error).message });
-    });
-  } else {
-    clearStoredPassword().catch((error) => {
-      addErrorLog("Failed to clear password from secure storage", { error: (error as Error).message });
-    });
-  }
+  if (!options?.keepStoredPassword) persistPassword(password);
 
   addLog("info", "API routing updated (persisted)", {
     baseUrl: resolvedBaseUrl,
