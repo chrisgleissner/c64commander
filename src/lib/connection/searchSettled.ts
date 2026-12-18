@@ -7,28 +7,45 @@
  */
 
 import { getConnectionSnapshot, subscribeConnection } from "@/lib/connection/connectionManager";
+import { getDeviceDiscoveryState, subscribeDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 
-/** The longest a caller waits for a connection search to end; the search has its own, shorter limits. */
-export const SEARCH_SETTLE_MAX_WAIT_MS = 30_000;
+/** Resolves true once `isDone` holds after a change reported by `subscribe`; false when `signal` aborts first. */
+const waitUntil = (
+  isDone: () => boolean,
+  subscribe: ReadonlyArray<(listener: () => void) => () => void>,
+  signal: AbortSignal,
+): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (isDone()) return resolve(true);
+    if (signal.aborted) return resolve(false);
+    const finish = (done: boolean) => {
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+      signal.removeEventListener("abort", onAbort);
+      resolve(done);
+    };
+    const onAbort = () => finish(false);
+    const unsubscribers = subscribe.map((on) => on(() => isDone() && finish(true)));
+    signal.addEventListener("abort", onAbort);
+  });
 
 /**
- * Resolves once the connection is no longer searching. discoverConnection returns while its search is still armed,
- * so what it left behind is known only after this resolves. The wait is bounded and releases its subscription.
+ * Resolves once the connection no longer searches. discoverConnection returns while its search is still armed, so
+ * what it left behind is known only after this. The wait lasts as long as the search; `signal` ends it early.
  */
-export const waitForConnectionSearchToEnd = (maxWaitMs = SEARCH_SETTLE_MAX_WAIT_MS): Promise<void> =>
-  new Promise((resolve) => {
-    if (getConnectionSnapshot().state !== "DISCOVERING") {
-      resolve();
-      return;
-    }
-    let unsubscribe: () => void = () => undefined;
-    const timer = setTimeout(() => finish(), maxWaitMs);
-    const finish = () => {
-      clearTimeout(timer);
-      unsubscribe();
-      resolve();
-    };
-    unsubscribe = subscribeConnection(() => {
-      if (getConnectionSnapshot().state !== "DISCOVERING") finish();
-    });
-  });
+export const waitForConnectionSearchToEnd = (signal: AbortSignal): Promise<boolean> =>
+  waitUntil(() => getConnectionSnapshot().state !== "DISCOVERING", [subscribeConnection], signal);
+
+/** Candidates the user has not answered yet, while no C64 is connected. */
+export const isChoiceOutstanding = (): boolean => {
+  const discovery = getDeviceDiscoveryState();
+  return (
+    getConnectionSnapshot().state !== "REAL_CONNECTED" &&
+    discovery.phase !== "scanning" &&
+    discovery.candidates.length > 0 &&
+    !discovery.acknowledged
+  );
+};
+
+/** Resolves once nobody has a choice to make any more: it was dismissed, answered or has gone. */
+export const waitForOutstandingChoiceToEnd = (signal: AbortSignal): Promise<boolean> =>
+  waitUntil(() => !isChoiceOutstanding(), [subscribeConnection, subscribeDeviceDiscovery], signal);

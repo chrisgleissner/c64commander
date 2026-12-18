@@ -21,7 +21,11 @@ import {
 } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
 import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
-import { waitForConnectionSearchToEnd } from "@/lib/connection/searchSettled";
+import {
+  isChoiceOutstanding,
+  waitForConnectionSearchToEnd,
+  waitForOutstandingChoiceToEnd,
+} from "@/lib/connection/searchSettled";
 import {
   discardUserStartedDeviceDiscovery,
   getDeviceDiscoveryState,
@@ -101,12 +105,10 @@ const subscribeSetupWatchRestartsAndActivity = (restart: () => void) => {
   };
 };
 
-const findLeadsNowhere = () => {
-  const discovery = getDeviceDiscoveryState();
-  return (
-    getConnectionSnapshot().state !== "REAL_CONNECTED" && discovery.phase !== "scanning" && !discovery.candidates.length
-  );
-};
+const findLeadsNowhere = () =>
+  getConnectionSnapshot().state !== "REAL_CONNECTED" &&
+  getDeviceDiscoveryState().phase !== "scanning" &&
+  !isChoiceOutstanding();
 
 const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: WatchMode): SetupWatchDeps => ({
   probe: (deviceHost) => probeDeviceReachability({ deviceHost, recordOutcome: false }),
@@ -158,7 +160,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode, ownsRes
   }, [mayPublish, publishDiscovery]);
   useEffect(() => {
     if (!mayWatch) return undefined;
-    let stopped = false;
+    const abort = new AbortController();
     let restartTimer: ReturnType<typeof setTimeout> | null = null;
     const watch = startSetupWatch({
       host,
@@ -178,9 +180,10 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode, ownsRes
               stack: (error as Error)?.stack,
             });
           })
-          .then(() => waitForConnectionSearchToEnd())
-          .then(() => {
-            if (stopped || authRequired) return;
+          .then(() => waitForConnectionSearchToEnd(abort.signal))
+          .then((searchEnded) => searchEnded && waitForOutstandingChoiceToEnd(abort.signal))
+          .then((settled) => {
+            if (!settled || authRequired) return;
             const restart = () => setEpoch((current) => current + 1);
             if (restartAfterFind) restart();
             else if (restartWhenFindLeadsNowhere && findLeadsNowhere()) {
@@ -194,7 +197,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode, ownsRes
     });
     setWatching(watch.active);
     return () => {
-      stopped = true;
+      abort.abort();
       if (restartTimer) clearTimeout(restartTimer);
       watch.stop();
       setWatching(false);

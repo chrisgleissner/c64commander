@@ -9,6 +9,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const connection = vi.hoisted(() => ({ state: "OFFLINE_NO_DEMO", listeners: new Set<() => void>() }));
+const discovery = vi.hoisted(() => ({
+  phase: "complete",
+  candidates: [] as unknown[],
+  acknowledged: false,
+  listeners: new Set<() => void>(),
+}));
 vi.mock("@/lib/connection/connectionManager", () => ({
   getConnectionSnapshot: () => ({ state: connection.state }),
   subscribeConnection: (listener: () => void) => {
@@ -16,50 +22,93 @@ vi.mock("@/lib/connection/connectionManager", () => ({
     return () => connection.listeners.delete(listener);
   },
 }));
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  getDeviceDiscoveryState: () => discovery,
+  subscribeDeviceDiscovery: (listener: () => void) => {
+    discovery.listeners.add(listener);
+    return () => discovery.listeners.delete(listener);
+  },
+}));
 
-import { SEARCH_SETTLE_MAX_WAIT_MS, waitForConnectionSearchToEnd } from "@/lib/connection/searchSettled";
+import { waitForConnectionSearchToEnd, waitForOutstandingChoiceToEnd } from "@/lib/connection/searchSettled";
 
 const moveTo = (state: string) => {
   connection.state = state;
   connection.listeners.forEach((listener) => listener());
 };
+const changeDiscovery = (patch: Partial<typeof discovery>) => {
+  Object.assign(discovery, patch);
+  discovery.listeners.forEach((listener) => listener());
+};
 
-describe("waitForConnectionSearchToEnd", () => {
+const settled = (promise: Promise<boolean>) => {
+  const result = { value: undefined as boolean | undefined };
+  void promise.then((value) => {
+    result.value = value;
+  });
+  return result;
+};
+
+describe("waiting for a search or a choice to end", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     connection.state = "OFFLINE_NO_DEMO";
     connection.listeners.clear();
+    Object.assign(discovery, { phase: "complete", candidates: [], acknowledged: false });
+    discovery.listeners.clear();
   });
   afterEach(() => vi.useRealTimers());
 
   it("resolves at once when no search is running", async () => {
-    await expect(waitForConnectionSearchToEnd()).resolves.toBeUndefined();
+    await expect(waitForConnectionSearchToEnd(new AbortController().signal)).resolves.toBe(true);
     expect(connection.listeners.size).toBe(0);
   });
 
-  it("resolves when the search ends and releases its subscription and timer", async () => {
+  it("waits as long as the search runs and then releases its subscription", async () => {
     connection.state = "DISCOVERING";
-    const waited = vi.fn();
-    void waitForConnectionSearchToEnd().then(waited);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(waited).not.toHaveBeenCalled();
+    const result = settled(waitForConnectionSearchToEnd(new AbortController().signal));
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(result.value).toBeUndefined();
 
     moveTo("OFFLINE_NO_DEMO");
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(waited).toHaveBeenCalledTimes(1);
+    expect(result.value).toBe(true);
     expect(connection.listeners.size).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("gives up after its limit when the search never ends", async () => {
+  it("gives up with false and releases its subscription when its signal aborts", async () => {
     connection.state = "DISCOVERING";
-    const waited = vi.fn();
-    void waitForConnectionSearchToEnd().then(waited);
+    const abort = new AbortController();
+    const result = settled(waitForConnectionSearchToEnd(abort.signal));
 
-    await vi.advanceTimersByTimeAsync(SEARCH_SETTLE_MAX_WAIT_MS);
+    abort.abort();
+    await vi.advanceTimersByTimeAsync(0);
 
-    expect(waited).toHaveBeenCalledTimes(1);
+    expect(result.value).toBe(false);
     expect(connection.listeners.size).toBe(0);
+  });
+
+  it("holds a choice outstanding until it is dismissed, connected or gone", async () => {
+    changeDiscovery({ candidates: [{}] });
+    const dismissed = settled(waitForOutstandingChoiceToEnd(new AbortController().signal));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dismissed.value).toBeUndefined();
+    changeDiscovery({ acknowledged: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dismissed.value).toBe(true);
+
+    changeDiscovery({ acknowledged: false });
+    const connected = settled(waitForOutstandingChoiceToEnd(new AbortController().signal));
+    moveTo("REAL_CONNECTED");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connected.value).toBe(true);
+
+    moveTo("OFFLINE_NO_DEMO");
+    const gone = settled(waitForOutstandingChoiceToEnd(new AbortController().signal));
+    changeDiscovery({ candidates: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gone.value).toBe(true);
   });
 });
