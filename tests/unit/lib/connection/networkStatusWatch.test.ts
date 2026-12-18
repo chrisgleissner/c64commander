@@ -289,6 +289,37 @@ describe("networkStatusWatch Wi-Fi settings availability", () => {
     expect(getWifiSettingsAvailable()).toBe(false);
   });
 
+  it("offers the settings screen again once the phone has moved to another network", () => {
+    const listener = vi.fn();
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: true });
+    noteWifiSettingsFailedToOpen();
+    subscribeWifiSettings(listener);
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: true });
+
+    expect(getWifiSettingsAvailable()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the settings screen unavailable across a report that says unknown and back to the same network", () => {
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: true });
+    noteWifiSettingsFailedToOpen();
+
+    recordNetworkStatus({ online: true, supported: true, transport: "unknown", wifiSettingsAllowed: true });
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: true });
+
+    expect(getWifiSettingsAvailable()).toBe(false);
+  });
+
+  it("does not offer the settings screen again when the policy forbids it, whatever the network", () => {
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed: false });
+    noteWifiSettingsFailedToOpen();
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: false });
+
+    expect(getWifiSettingsAvailable()).toBe(false);
+  });
+
   it("tells subscribers about each change of availability and about nothing else", () => {
     const listener = vi.fn();
     subscribeWifiSettings(listener);

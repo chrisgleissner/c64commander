@@ -102,6 +102,8 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     wifiWithoutInternet,
     wifiSettingsAllowed: status.wifiSettingsAllowed !== false,
   };
+  const typedBefore = previousTransport === "unknown" && lastTypedTransport ? lastTypedTransport : previousTransport;
+  if (known && transport !== "unknown" && transport !== typedBefore) wifiSettingsFailedToOpen = false;
   const phoneNetwork = getPhoneNetwork();
   if (!known || phoneNetwork !== previousPhoneNetwork || transport !== previousTransport)
     withDiagnosticsTraceOverrideSync(() =>
@@ -120,8 +122,7 @@ export const recordNetworkStatus = (status: NativeNetworkStatus) => {
     listeners.forEach((listener) => listener(edge));
   }
   if (transport !== previousTransport) {
-    const from = previousTransport === "unknown" && lastTypedTransport ? lastTypedTransport : previousTransport;
-    const change = { from, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
+    const change = { from: typedBefore, to: transport, wasOnline: !wasOffline, isOnline: !nowOffline };
     transportListeners.forEach((listener) => listener(change));
   }
   if (nowOffline) lastTypedTransport = null;
