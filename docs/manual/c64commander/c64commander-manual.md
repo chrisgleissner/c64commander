@@ -49,7 +49,7 @@ First, connect both to the same local network, using Ethernet or Wi-Fi. Mobile d
 
 Open the network settings for your machine.
 
-- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.
+- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left once.
 - **Ultimate 64, Elite and Elite II** — Briefly press the power button, then press **F2** and open **Network Settings**.
 - **Ultimate-II+(L)** — Press the middle button on the rear of the cartridge, then press **F2** and open **Network Settings**.
 
