@@ -59,12 +59,12 @@ const searchStarted = (transitionBefore: number | undefined) =>
 
 const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
   if (isNetworkKnownOffline()) return DONE;
-  const { state } = getConnectionSnapshot();
-  if (!mayRun() || isBusyConnecting(state)) return DEFERRED_UNTIL_REOPENED;
-  if (state === "REAL_CONNECTED") {
+  if (!mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return DEFERRED_UNTIL_REOPENED;
+  if (getConnectionSnapshot().state === "REAL_CONNECTED") {
     await revalidateConnectionOnResume();
-    return DONE;
+    if (getConnectionSnapshot().state === "REAL_CONNECTED") return DONE;
   }
+  const { state } = getConnectionSnapshot();
   if (!settled.atHomeNetwork) return DONE;
   if (state === "DEMO_ACTIVE") {
     await discoverConnection("background");

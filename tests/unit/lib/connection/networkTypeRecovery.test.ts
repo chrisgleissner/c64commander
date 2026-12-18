@@ -357,6 +357,42 @@ describe("network type recovery", () => {
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
   });
 
+  it("searches for the C64 when checking a connection that was still marked connected shows it gone", async () => {
+    mocks.state = "REAL_CONNECTED";
+    mocks.revalidate.mockImplementationOnce(async () => {
+      mocks.state = "OFFLINE_NO_DEMO";
+    });
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.revalidate).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("resume");
+  });
+
+  it("does not search when checking a connection that was still marked connected finds the C64 there", async () => {
+    mocks.state = "REAL_CONNECTED";
+    report("cellular");
+    report("wifi");
+    await settle();
+
+    expect(mocks.revalidate).toHaveBeenCalledTimes(1);
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not search for the C64 after that check when the network is not a home network", async () => {
+    mocks.state = "REAL_CONNECTED";
+    mocks.revalidate.mockImplementationOnce(async () => {
+      mocks.state = "OFFLINE_NO_DEMO";
+    });
+    report("wifi");
+    report("cellular");
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
   it("does not use up the gap when the search was skipped", async () => {
     mocks.discoverConnection.mockImplementation(async () => undefined);
     report("cellular");
