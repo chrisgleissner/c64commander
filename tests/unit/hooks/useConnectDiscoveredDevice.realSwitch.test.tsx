@@ -155,6 +155,8 @@ describe("connecting to a found C64 with the real saved-device switch and connec
     let current = true;
     const { manager, store, api, original, onConnected, respond, outcome } = await startConnection(() => current);
     expect(store.getSelectedSavedDevice()?.id).not.toBe(original.id);
+    const publishedStates: string[] = [];
+    manager.subscribeConnection(() => publishedStates.push(manager.getConnectionSnapshot().state));
     current = false;
 
     await act(async () => {
@@ -170,7 +172,7 @@ describe("connecting to a found C64 with the real saved-device switch and connec
     expect(Object.values(after.runtimeStatuses)).not.toContain("verifying");
     expect(after.devices.some((device) => device.lastKnownUniqueId === "AAAAAA")).toBe(false);
     expect(Object.values(after.verifiedByDeviceId).some((verified) => verified?.uniqueId === "AAAAAA")).toBe(false);
-    expect(manager.getConnectionSnapshot().state).not.toBe("REAL_CONNECTED");
+    expect(publishedStates).not.toContain("REAL_CONNECTED");
     expect(manager.getConnectionSnapshot().deviceInfo?.unique_id).not.toBe("AAAAAA");
   });
 
