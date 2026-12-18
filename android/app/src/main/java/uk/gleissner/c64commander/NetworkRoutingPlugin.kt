@@ -28,6 +28,7 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -61,7 +62,7 @@ internal class AndroidNetworkSystem(private val manager: ConnectivityManager) : 
 class NetworkRoutingPlugin : Plugin() {
   private val logTag = "NetworkRoutingPlugin"
   private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-  private val requests = Executors.newFixedThreadPool(INTERNET_REQUEST_THREADS)
+  internal var requests: ExecutorService = Executors.newFixedThreadPool(INTERNET_REQUEST_THREADS)
   private var manager: ConnectivityManager? = null
   private var binder: LocalNetworkBinder<Network>? = null
   private val c64Request = AtomicInteger()

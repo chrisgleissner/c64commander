@@ -1,0 +1,117 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.NetworkCapabilities
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.getcapacitor.Bridge
+import com.getcapacitor.Plugin
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(RobolectricTestRunner::class)
+class DeviceDiscoveryStatusCallbacksTest {
+  private val connectivity = FakeConnectivity()
+  private lateinit var plugin: DeviceDiscoveryPlugin
+  private val published = mutableListOf<Boolean>()
+  private var wifiWithoutInternet = false
+
+  @Before
+  fun setUp() {
+    val bridge = mock(Bridge::class.java)
+    `when`(bridge.context).thenReturn(connectivity.contextOver(ApplicationProvider.getApplicationContext<Context>()))
+    plugin = DeviceDiscoveryPlugin()
+    Plugin::class.java.getDeclaredField("bridge").apply { isAccessible = true }.set(plugin, bridge)
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "cellular" }
+    plugin.wifiWithoutInternetReader = { wifiWithoutInternet }
+    plugin.wifiSettingsAllowedReader = { true }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiWithoutInternet) }
+    plugin.load()
+    plugin.publishNetworkStatusIfChanged()
+    published.clear()
+  }
+
+  private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+
+  private fun lifecycle(name: String) =
+    Plugin::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(plugin)
+
+  private fun callbackActions(): List<Pair<String, (ConnectivityManager.NetworkCallback) -> Unit>> {
+    val network = FakeConnectivity().network(wifi = true)
+    return listOf(
+      "onAvailable" to { callback -> callback.onAvailable(network) },
+      "onLost" to { callback -> callback.onLost(network) },
+      "onCapabilitiesChanged" to
+        { callback -> callback.onCapabilitiesChanged(network, mock(NetworkCapabilities::class.java)) },
+      "onLinkPropertiesChanged" to
+        { callback -> callback.onLinkPropertiesChanged(network, mock(LinkProperties::class.java)) },
+    )
+  }
+
+  @Test
+  fun theStatusIsReadAgainAfterEveryKindOfNetworkCallback() {
+    assertEquals(1, connectivity.callbacks.size)
+
+    for ((name, action) in callbackActions()) {
+      wifiWithoutInternet = !wifiWithoutInternet
+      published.clear()
+
+      action(connectivity.callbacks.single())
+      settle()
+
+      assertEquals(name, listOf(wifiWithoutInternet), published)
+    }
+  }
+
+  @Test
+  fun aChangeOfTheBindingReadsTheStatusAgainBecauseItRaisesNoNetworkCallback() {
+    wifiWithoutInternet = true
+
+    NetworkBindingEvents.fire()
+    settle()
+
+    assertEquals(listOf(true), published)
+  }
+
+  @Test
+  fun severalCallbacksOfOneChangePublishTheStatusOnce() {
+    wifiWithoutInternet = true
+    val callback = connectivity.callbacks.single()
+    callbackActions().forEach { (_, action) -> action(callback) }
+
+    settle()
+
+    assertEquals(listOf(true), published)
+  }
+
+  @Test
+  fun destroyingUnregistersTheCallbackAndStopsListeningForBindingChanges() {
+    lifecycle("handleOnDestroy")
+    wifiWithoutInternet = true
+
+    NetworkBindingEvents.fire()
+    settle()
+
+    assertEquals(connectivity.callbacks, connectivity.unregistered)
+    assertTrue(published.isEmpty())
+  }
+}
