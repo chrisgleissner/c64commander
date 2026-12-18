@@ -10,7 +10,7 @@ import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
-export type NativeDeviceDiscoverySource = "hostname" | "lan-scan";
+export type NativeDeviceDiscoverySource = "hostname" | "lan-scan" | "ident";
 
 export type NativeDeviceDiscoveryCandidate = {
   address: string;
@@ -48,6 +48,9 @@ export type NativeDeviceDiscoveryResult = {
   scannedHosts: number;
   elapsedMs: number;
   unsupported?: boolean;
+  /** Addresses the search probed before it ended; fewer than planned when the deadline or a cancel cut it short. */
+  plannedHosts?: number;
+  cancelled?: boolean;
 };
 
 /**
@@ -71,6 +74,8 @@ export type NativeCandidateFoundEvent = {
 
 export type DeviceDiscoveryPlugin = {
   discover(options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult>;
+  /** Ends the search named by `scanId` wherever it is, queued or running; a search that already ended is left alone. */
+  cancelDiscovery(options: { scanId: string }): Promise<void>;
   getNetworkStatus(): Promise<NativeNetworkStatus>;
   /** Opens the system Wi-Fi settings screen; web and iOS have none and do nothing. */
   openWifiSettings(): Promise<void>;

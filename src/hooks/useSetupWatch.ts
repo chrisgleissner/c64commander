@@ -34,8 +34,7 @@ const WATCHED_SITUATIONS: ReadonlySet<SituationId> = new Set([
 
 /** A search that publishes shows what it finds to whoever listens to the discovery state; a silent one does not. */
 const findCandidates = async (publish: boolean) =>
-  (await startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8_000, silent: !publish }))
-    .candidates;
+  (await startDeviceDiscovery({ trigger: "manual", timeoutMs: 8_000, silent: !publish })).candidates;
 
 export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
 

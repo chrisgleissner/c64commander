@@ -86,7 +86,7 @@ export const evaluateNewDeviceReachability = async (
   try {
     // `silent` keeps this rescue scan off the shared discovery store, so saving a device
     // never hijacks the Settings "Discover devices" panel or derails a user-started scan.
-    const result = await raceRescueScan(deps.discover({ trigger: "settings", includeLanScan: true, silent: true }));
+    const result = await raceRescueScan(deps.discover({ trigger: "settings", silent: true }));
     if (result === RESCUE_SCAN_TIMEOUT) {
       // HARD19-036: the rescue scan queued behind an in-flight discovery. Don't
       // hold Save hostage — return a plain unreachable verdict (no suggestion).

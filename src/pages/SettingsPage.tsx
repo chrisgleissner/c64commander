@@ -223,7 +223,7 @@ import { shareSettingsExport } from "@/lib/config/settingsExportShare";
 import {
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
-  startDeviceDiscovery,
+  searchNetworkAddresses,
 } from "@/lib/deviceDiscovery/discoveryManager";
 import { describeSameDeviceEntry } from "@/lib/savedDevices/sameDevice";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
@@ -811,7 +811,7 @@ export default function SettingsPage() {
 
   const handleDiscoverDevices = trace(async function handleDiscoverDevices() {
     try {
-      await startDeviceDiscovery({ trigger: "settings", includeLanScan: true, timeoutMs: 10_000 });
+      await searchNetworkAddresses("settings");
     } catch (error) {
       reportUserError({
         operation: "DEVICE_DISCOVERY",

@@ -294,6 +294,8 @@ vi.mock("@/hooks/useDeviceDiscovery", () => ({
 
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: mockStartDeviceDiscovery,
+  searchNetworkAddresses: (trigger: string) =>
+    mockStartDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: 10_000 }),
   persistDiscoveredDevice: mockPersistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity: mockResolveDiscoveredCandidateIdentity,
 }));

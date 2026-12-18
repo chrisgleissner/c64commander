@@ -51,7 +51,6 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
           (
             await startDeviceDiscovery({
               trigger: "resume",
-              includeLanScan: true,
               timeoutMs: DEMO_SEARCH_TIMEOUT_MS,
               silent: true,
             })

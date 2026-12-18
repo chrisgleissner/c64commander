@@ -8,6 +8,7 @@
 
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
+import { getPlatform } from "@/lib/native/platform";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { C64API } from "@/lib/c64api";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
@@ -44,7 +45,8 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 650;
-const DEFAULT_MAX_CONCURRENCY = 24;
+const DEFAULT_MAX_CONCURRENCY = 8;
+const SWEEP_TIMEOUT_MS = 10_000;
 const DEFAULT_HTTP_PORT = 80;
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
@@ -77,6 +79,8 @@ let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates
 let silentScanFound: DeviceDiscoveryCandidate[] = [];
 let silentScanListener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null = null;
 let scanEpoch = 0;
+let visibleScanId: string | null = null;
+let silentScanId: string | null = null;
 let currentSequence: number | null = null;
 let dismissal: { sequence: number; candidateIds: ReadonlySet<string> } | null = null;
 let carriedDismissalIds: ReadonlySet<string> | null = null;
@@ -96,13 +100,34 @@ export const subscribeDeviceDiscovery = (listener: () => void) => {
 
 export const getDeviceDiscoveryState = () => state;
 
+const cancelNativeScan = (scanId: string | null) => {
+  if (scanId === null || getPlatform() !== "android") return;
+  DeviceDiscovery.cancelDiscovery({ scanId }).catch((error: unknown) => {
+    addLog("warn", "Could not cancel a discarded device search", {
+      scanId,
+      ...buildErrorLogDetails(error as Error),
+    });
+  });
+};
+
 /**
  * Forget the scan in flight and any result it left: a scan that started before the person chose SID Player
  * may still be running natively, and its late result must not come back as a question about a machine.
  */
-export const discardDeviceDiscovery = (): void => {
+export const discardDeviceDiscovery = (): void => discardScans({ includeSilentScan: true });
+
+const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): void => {
   scanEpoch += 1;
   activeDiscovery = null;
+  cancelNativeScan(visibleScanId);
+  visibleScanId = null;
+  silentScanListener = null;
+  if (includeSilentScan) {
+    cancelNativeScan(silentScanId);
+    silentScanId = null;
+    activeSilentScan = null;
+    silentScanFound = [];
+  }
   currentSequence = null;
   dismissal = null;
   carriedDismissalIds = null;
@@ -126,7 +151,7 @@ export const discardDeviceDiscovery = (): void => {
  */
 export const discardUserStartedDeviceDiscovery = (): void => {
   if (isAutomaticDiscoveryTrigger(state.trigger)) return;
-  discardDeviceDiscovery();
+  discardScans({ includeSilentScan: false });
 };
 
 export const resetDeviceDiscoveryStateForTests = () => {
@@ -347,11 +372,13 @@ type DiscoveryScanOptions = {
    * later scan of the same sequence, such as the scan when the startup window ends, unless it holds a new C64.
    */
   sequence?: number;
+  /** Asks every address of the phone's own network. Only a search the user asked for sets this. */
   includeLanScan?: boolean;
   timeoutMs?: number;
 };
 
 type ScanReporting = {
+  scanId: string;
   /** Called with every C64 found so far, in the order they answered, each time one more answers. */
   onCandidates: (candidates: DeviceDiscoveryCandidate[]) => void;
 };
@@ -390,7 +417,7 @@ const scanAndResolveCandidates = async (
   // So callers always get a well-formed result with `unsupported` set rather than a
   // rejected promise; no JS-side platform gate is needed here.
   assertDeviceTrafficAllowed("discovery", { trigger: options.trigger });
-  const scanId = nextScanId();
+  const { scanId } = options;
   // Registered in the same turn as the scan starts, not before it: nothing answers within that turn, and the
   // native scan must not wait for the listener to be set up.
   const listening = listenForFoundCandidates(scanId, options.onCandidates);
@@ -398,7 +425,7 @@ const scanAndResolveCandidates = async (
   try {
     result = await DeviceDiscovery.discover({
       knownHosts: buildKnownHosts(),
-      includeLanScan: options.includeLanScan ?? true,
+      includeLanScan: options.includeLanScan ?? false,
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
       maxConcurrency: DEFAULT_MAX_CONCURRENCY,
@@ -434,8 +461,11 @@ type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
 const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
   silentScanFound = [];
   silentScanListener = null;
+  const scanId = nextScanId();
+  silentScanId = scanId;
   const scan = scanAndResolveCandidates({
     ...options,
+    scanId,
     onCandidates: (found) => {
       silentScanFound = found;
       silentScanListener?.(found);
@@ -445,6 +475,7 @@ const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> =>
   const release = () => {
     if (activeSilentScan === scan) {
       activeSilentScan = null;
+      silentScanId = null;
       silentScanListener = null;
     }
   };
@@ -482,6 +513,18 @@ const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<Device
   }
 };
 
+/**
+ * A caller that arrives while a search is running shares its result, and the result is shown for that caller's
+ * purpose: a connection run's automatic search that joins a search the user started in Settings must still be
+ * offered as a choice, and its dismissal belongs to the connection run.
+ */
+const joinRunningDiscovery = (options: DiscoveryScanOptions) => {
+  if (options.sequence !== undefined && currentSequence === null) currentSequence = options.sequence;
+  if (isAutomaticDiscoveryTrigger(options.trigger) && !isAutomaticDiscoveryTrigger(state.trigger)) {
+    setState({ trigger: options.trigger });
+  }
+};
+
 export async function startDeviceDiscovery(
   options: DiscoveryScanOptions & {
     /**
@@ -498,7 +541,10 @@ export async function startDeviceDiscovery(
     return activeDiscovery ?? runSilentDiscovery(options);
   }
 
-  if (activeDiscovery) return activeDiscovery;
+  if (activeDiscovery) {
+    joinRunningDiscovery(options);
+    return activeDiscovery;
+  }
 
   const startedAt = new Date().toISOString();
   const continuesDismissedSequence =
@@ -533,7 +579,11 @@ export async function startDeviceDiscovery(
       };
       const { resolved, lastSeenAt } = await (activeSilentScan
         ? followSilentScan(activeSilentScan, publishFound)
-        : scanAndResolveCandidates({ ...options, onCandidates: publishFound }));
+        : scanAndResolveCandidates({
+            ...options,
+            scanId: (visibleScanId = nextScanId()),
+            onCandidates: publishFound,
+          }));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,
@@ -572,13 +622,23 @@ export async function startDeviceDiscovery(
         unsupported: false,
       };
     } finally {
-      if (epoch === scanEpoch) activeDiscovery = null;
+      if (epoch === scanEpoch) {
+        activeDiscovery = null;
+        visibleScanId = null;
+      }
     }
   })();
   activeDiscovery = run;
 
   return run;
 }
+
+/**
+ * The search the user asks for with "Search this network", in Settings or in the connection steps: every address of
+ * the phone's own network is asked once. No automatic search does this.
+ */
+export const searchNetworkAddresses = (trigger: DeviceDiscoveryTrigger): Promise<DeviceDiscoveryResult> =>
+  startDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: SWEEP_TIMEOUT_MS });
 
 const PASSWORD_IDENTITY_TIMEOUT_MS = 3000;
 
@@ -590,7 +650,7 @@ const readUniqueIdWithPassword = async (host: string, httpPort: number, password
     });
     return { info, uniqueId: info?.unique_id?.trim() || null };
   } catch (error) {
-    addLog("warn", "Could not read the identity of a password-protected device", {
+    addLog("warn", "Could not read the identity of a device", {
       deviceHost,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -598,19 +658,13 @@ const readUniqueIdWithPassword = async (host: string, httpPort: number, password
   }
 };
 
-/**
- * A password-protected Ultimate hides its unique id from discovery, so one device on Ethernet and
- * Wi-Fi is listed once per address. With the password in hand its identity is read before saving,
- * so it lands on the saved entry it already has instead of a second one; that entry's own address
- * is kept when it answers with the same id.
- */
-export const resolveDiscoveredCandidateIdentity = async (
+const identifyWithPassword = async (
   candidate: DeviceDiscoveryCandidate,
   password?: string | null,
-): Promise<DeviceDiscoveryCandidate> => {
-  if (!candidate.requiresPassword || candidate.uniqueId || !password) return candidate;
+): Promise<DeviceDiscoveryCandidate | null> => {
+  if (!candidate.requiresPassword || candidate.uniqueId || !password) return null;
   const { info, uniqueId } = await readUniqueIdWithPassword(candidate.address, candidate.httpPort, password);
-  if (!info || !uniqueId) return candidate;
+  if (!info || !uniqueId) return null;
   const withIdentity = {
     ...candidate,
     uniqueId,
@@ -619,15 +673,40 @@ export const resolveDiscoveredCandidateIdentity = async (
     firmwareVersion: info.firmware_version?.trim() || candidate.firmwareVersion,
   };
   const identified = { ...withIdentity, id: candidateKey(withIdentity) };
-  const savedDeviceId = findSavedDeviceId(identified);
-  const saved = getSavedDevicesSnapshot().devices.find((device) => device.id === savedDeviceId) ?? null;
+  return { ...identified, alreadySavedDeviceId: findSavedDeviceId(identified) };
+};
+
+/** The address the saved entry of this machine holds is added to the candidate when that address answers. */
+const withSavedAddressThatAnswers = async (
+  candidate: DeviceDiscoveryCandidate,
+  password?: string | null,
+): Promise<DeviceDiscoveryCandidate> => {
+  const saved =
+    getSavedDevicesSnapshot().devices.find((device) => device.id === candidate.alreadySavedDeviceId) ?? null;
   const savedHost = saved ? stripSavedDeviceHttpPort(saved.host) : null;
-  const addresses = candidateAddresses(identified);
-  if (saved && savedHost && !addresses.map(normalizeToken).includes(normalizeToken(savedHost))) {
-    const savedAnswer = await readUniqueIdWithPassword(savedHost, saved.httpPort, password);
-    if (isSameMachine(deviceInfoMachineIdentity(savedAnswer.info), identified)) addresses.push(savedHost);
-  }
-  return { ...identified, addresses, alreadySavedDeviceId: savedDeviceId };
+  const addresses = candidateAddresses(candidate);
+  if (!saved || !savedHost || addresses.map(normalizeToken).includes(normalizeToken(savedHost))) return candidate;
+  const savedAnswer = await readUniqueIdWithPassword(savedHost, saved.httpPort, password ?? "");
+  if (!isSameMachine(deviceInfoMachineIdentity(savedAnswer.info), candidate)) return candidate;
+  return { ...candidate, addresses: [...addresses, savedHost] };
+};
+
+/**
+ * A password-protected Ultimate hides its unique id from discovery, so one device on Ethernet and
+ * Wi-Fi is listed once per address. With the password in hand its identity is read before saving,
+ * so it lands on the saved entry it already has instead of a second one.
+ *
+ * That entry's own address is kept when it answers with the same id. While the search is still running the
+ * address set is incomplete, so a saved address that has not answered yet is asked before it can be replaced.
+ */
+export const resolveDiscoveredCandidateIdentity = async (
+  candidate: DeviceDiscoveryCandidate,
+  password?: string | null,
+): Promise<DeviceDiscoveryCandidate> => {
+  const identified = await identifyWithPassword(candidate, password);
+  const searchIncomplete = state.phase === "scanning" || state.phase === "error";
+  if (identified === null && !searchIncomplete) return candidate;
+  return withSavedAddressThatAnswers(identified ?? candidate, password);
 };
 
 const isIpAddressLiteral = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[");

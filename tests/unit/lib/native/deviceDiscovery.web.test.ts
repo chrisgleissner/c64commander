@@ -118,6 +118,54 @@ describe("DeviceDiscoveryWeb", () => {
     }
   });
 
+  it("ends the simulated scan only after the last early candidate when the fixture gives no duration", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const order: string[] = [];
+      await plugin.addListener("candidateFound", () => order.push("found"));
+
+      const pending = plugin.discover({ scanId: "scan-4" }).then(() => order.push("ended"));
+      await vi.advanceTimersByTimeAsync(49);
+      expect(order).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+
+      expect(order).toEqual(["found", "ended"]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a fixture whose scan ends before its last early candidate and emits nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        elapsedMs: 20,
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: string[] = [];
+      await plugin.addListener("candidateFound", (event) => found.push(event.candidate.address));
+
+      await expect(plugin.discover({ scanId: "scan-5" })).rejects.toThrow(
+        "Injected device discovery ends after 20 ms, before its last early candidate at 50 ms",
+      );
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(found).toEqual([]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
   // A browser reports "offline" reliably and "online" only as "an interface exists", so the way back
   // is reported as unknown. The current answer comes first, or the first real change would be taken
   // for a starting value and never counted as leaving the network.

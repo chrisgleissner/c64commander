@@ -839,7 +839,6 @@ const tryAutomaticDeviceDiscoveryFallback = async (
 
   const result = await startDeviceDiscovery({
     trigger: toDeviceDiscoveryTrigger(trigger),
-    includeLanScan: true,
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
     sequence: discoveryRun.id,
   });
