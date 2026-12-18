@@ -50,9 +50,18 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { hasActivePlaybackToStop, stopActivePlaybackBeforeDeviceSwitch } from "@/lib/playback/activePlaybackSession";
 import { areSavedEntriesSameDevice } from "@/lib/savedDevices/sameDevice";
-import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { undoAbandonedSwitch } from "@/lib/savedDevices/abandonedSwitch";
+import { readSavedDeviceRuntime } from "@/lib/savedDevices/runtimeVerification";
+import {
+  SAVED_DEVICE_SWITCH_CANCELED,
+  SAVED_DEVICE_SWITCH_SUPERSEDED,
+} from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 
-let activeSavedDeviceSwitch: { deviceId: string; promise: Promise<unknown> } | null = null;
+let activeSavedDeviceSwitch: {
+  deviceId: string;
+  isCurrent: (() => boolean) | undefined;
+  promise: Promise<unknown>;
+} | null = null;
 // The switch waiting behind the active one. A newer request retargets it rather than queueing
 // behind it, so rapid picks never run every intermediate switch in turn. Callers waiting for the
 // retargeted-away device are resolved as superseded, never with another device's result.
@@ -75,12 +84,14 @@ export function useSavedDeviceSwitching() {
   const currentPath = useCurrentPathReader();
 
   const executeSavedDeviceSwitch = useCallback(
-    async (deviceId: string, isCurrent: () => boolean = () => true) => {
+    async (deviceId: string, ownerIsCurrent: () => boolean = () => true) => {
+      if (!ownerIsCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
       const fromDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
       const device = getSavedDeviceById(deviceId);
       if (!device) {
         throw new Error(`Unknown saved device: ${deviceId}`);
       }
+      const isCurrent = () => ownerIsCurrent() && getSavedDeviceById(deviceId) !== null;
       // One machine saved under two addresses: what runs on it is still the app's to control.
       const sameDevice = areSavedEntriesSameDevice(fromDeviceId, deviceId);
       if (sameDevice) {
@@ -100,6 +111,7 @@ export function useSavedDeviceSwitching() {
       // session is mounted - nothing to release, no reason to suspend.
       if (!sameDevice && hasActiveInputRelease()) {
         await releaseActiveRemoteInput();
+        if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
       }
 
       // HARD19-017: cancel any queued/in-flight kernal-fallback keyboard-buffer
@@ -115,6 +127,7 @@ export function useSavedDeviceSwitching() {
       // the previous device, so the UI and the control plane cannot diverge into
       // the "selected=new / API=old" state.
       const password = device.hasPassword ? await getPasswordForDevice(deviceId) : null;
+      if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
 
       // Stop the tune itself while getC64API() still targets the OLD device, so
       // the stop lands on the machine that is actually playing. Without this,
@@ -127,6 +140,7 @@ export function useSavedDeviceSwitching() {
       // hasActiveInputRelease above, same reasoning).
       if (!sameDevice && hasActivePlaybackToStop()) {
         await stopActivePlaybackBeforeDeviceSwitch();
+        if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
       }
 
       // Live View clean-transition: stop here while getC64API() still targets the old device, then
@@ -135,11 +149,44 @@ export function useSavedDeviceSwitching() {
       const mirrorState = readAvMirrorRetargetState();
       if (avMirrorNeedsStop(mirrorState)) {
         await stopAvMirrorForDeviceRetarget(fromDeviceId);
+        if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
       }
+
+      const fromDevice = fromDeviceId && fromDeviceId !== deviceId ? getSavedDeviceById(fromDeviceId) : null;
+      // HARD18-011: a saved-device switch while Play is unmounted (idle
+      // placeholder) left no code path allowed to stop the foreground
+      // background-execution service or clear the native auto-advance
+      // watchdog — orphaning the wake lock until process death. This is
+      // the one choke point that always runs regardless of which page is
+      // mounted, mirroring resetMachineExecution. Fixed here in the
+      // switch flow, not by relaxing PlayFilesPage's
+      // hasObservedActivePlaybackRef guard (BUG-040/025 stay intact).
+      if (fromDevice && !sameDevice && isBackgroundExecutionActive()) {
+        try {
+          await stopBackgroundExecution({ source: "saved-device-switch", reason: "saved-device-switch" });
+        } catch (error) {
+          addLog("warn", "Failed to stop orphaned background execution during saved-device switch", {
+            deviceId,
+            error: error instanceof Error ? error.message : String(error ?? "Unknown stop failure"),
+          });
+        }
+        try {
+          await BackgroundExecution.setDueAtMs({ dueAtMs: null });
+        } catch (error) {
+          addLog("warn", "Failed to clear native auto-skip due-time during saved-device switch", {
+            deviceId,
+            error: error instanceof Error ? error.message : String(error ?? "Unknown due-time clear failure"),
+          });
+        }
+        toast({
+          title: "Playback controls detached",
+          description: "Background playback was stopped because the device changed.",
+        });
+      }
+      if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
 
       // Stale error toasts attributed to the device being switched away from
       // must not survive the switch (ERROR_POLICY §6).
-      const fromDevice = fromDeviceId && fromDeviceId !== deviceId ? getSavedDeviceById(fromDeviceId) : null;
       if (fromDevice) {
         clearToastsOnDeviceSwitch(fromDevice.host);
         // BUG-036 — The comprehensive health-check result (latestResult) is a single
@@ -152,11 +199,19 @@ export function useSavedDeviceSwitching() {
         setHealthCheckStateSnapshot({ latestResult: null });
       }
 
+      const runtimeBefore = readSavedDeviceRuntime(deviceId);
       const attemptId = beginSavedDeviceSwitchAttempt({
         fromDeviceId,
         toDeviceId: deviceId,
         routePath: currentPath(),
       });
+
+      const abandonSwitch = async (reason: string) => {
+        invalidateForSavedDeviceSwitch(queryClient);
+        completeSavedDeviceSwitchAttempt(attemptId, { outcome: "error", errorMessage: reason });
+        await undoAbandonedSwitch(deviceId, fromDeviceId, runtimeBefore);
+        return SAVED_DEVICE_SWITCH_CANCELED;
+      };
 
       setTraceDeviceAttributionContext(buildSavedDeviceDiagnosticsAttribution(device, null));
       const nextDeviceHost = buildDeviceHostWithHttpPort(device.host, device.httpPort);
@@ -177,37 +232,6 @@ export function useSavedDeviceSwitching() {
         // — Home may be the only mounted page during a switch, so this is the
         // single choke point that always runs regardless of which page is up.
         if (!sameDevice) resetMachineExecution();
-
-        // HARD18-011: a saved-device switch while Play is unmounted (idle
-        // placeholder) left no code path allowed to stop the foreground
-        // background-execution service or clear the native auto-advance
-        // watchdog — orphaning the wake lock until process death. This is
-        // the one choke point that always runs regardless of which page is
-        // mounted, mirroring resetMachineExecution above. Fixed here in the
-        // switch flow, not by relaxing PlayFilesPage's
-        // hasObservedActivePlaybackRef guard (BUG-040/025 stay intact).
-        if (fromDevice && !sameDevice && isBackgroundExecutionActive()) {
-          try {
-            await stopBackgroundExecution({ source: "saved-device-switch", reason: "saved-device-switch" });
-          } catch (error) {
-            addLog("warn", "Failed to stop orphaned background execution during saved-device switch", {
-              deviceId,
-              error: error instanceof Error ? error.message : String(error ?? "Unknown stop failure"),
-            });
-          }
-          try {
-            await BackgroundExecution.setDueAtMs({ dueAtMs: null });
-          } catch (error) {
-            addLog("warn", "Failed to clear native auto-skip due-time during saved-device switch", {
-              deviceId,
-              error: error instanceof Error ? error.message : String(error ?? "Unknown due-time clear failure"),
-            });
-          }
-          toast({
-            title: "Playback controls detached",
-            description: "Background playback was stopped because the device changed.",
-          });
-        }
 
         const savedDeviceSwitchPrefixes = new Set<string>(getSavedDeviceSwitchPrefixes(currentPath()));
         void queryClient
@@ -240,15 +264,10 @@ export function useSavedDeviceSwitching() {
         const verification = await verifyCurrentConnectionTarget({
           deviceHost: nextDeviceHost,
           password,
+          isCurrent,
         });
-        if (!isCurrent()) {
-          invalidateForSavedDeviceSwitch(queryClient);
-          completeSavedDeviceSwitchAttempt(attemptId, {
-            outcome: "error",
-            errorMessage: "The connection attempt was given up before its verification finished",
-          });
-          return verification;
-        }
+        if (!isCurrent())
+          return await abandonSwitch("The connection attempt was given up before its verification finished");
         if (verification.ok && verification.deviceInfo) {
           completeSavedDeviceVerification(deviceId, verification.deviceInfo);
           invalidateForSavedDeviceSwitch(queryClient);
@@ -267,6 +286,14 @@ export function useSavedDeviceSwitching() {
         }
         return verification;
       } catch (error) {
+        if (!isCurrent()) {
+          addLog("warn", "Verification of a given-up connection attempt failed", {
+            deviceId,
+            error: error instanceof Error ? error.message : String(error),
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          return await abandonSwitch("The connection attempt was given up and its verification failed");
+        }
         invalidateForSavedDeviceSwitch(queryClient);
         completeSavedDeviceSwitchAttempt(attemptId, {
           outcome: "error",
@@ -280,9 +307,11 @@ export function useSavedDeviceSwitching() {
 
   return useCallback(
     async (deviceId: string, options: SavedDeviceSwitchOptions = {}) => {
+      const { isCurrent } = options;
       if (activeSavedDeviceSwitch) {
         const queued = queuedSavedDeviceSwitchTarget;
-        if (activeSavedDeviceSwitch.deviceId === deviceId) {
+        const sameOwner = activeSavedDeviceSwitch.isCurrent === isCurrent;
+        if (activeSavedDeviceSwitch.deviceId === deviceId && sameOwner) {
           return queued?.deviceId === deviceId
             ? awaitQueuedSavedDeviceSwitch(queued, activeSavedDeviceSwitch.promise)
             : activeSavedDeviceSwitch.promise;
@@ -295,19 +324,20 @@ export function useSavedDeviceSwitching() {
         if (queued) {
           const supersededWaiters = queued.supersedeWaiters.splice(0);
           queued.deviceId = deviceId;
-          queued.isCurrent = options.isCurrent;
+          queued.isCurrent = isCurrent;
           supersededWaiters.forEach((resolveSuperseded) => resolveSuperseded());
-          activeSavedDeviceSwitch = { deviceId, promise: activeSavedDeviceSwitch.promise };
+          activeSavedDeviceSwitch = { deviceId, isCurrent, promise: activeSavedDeviceSwitch.promise };
           return awaitQueuedSavedDeviceSwitch(queued, activeSavedDeviceSwitch.promise);
         }
-        const target: QueuedSavedDeviceSwitch = { deviceId, isCurrent: options.isCurrent, supersedeWaiters: [] };
+        const target: QueuedSavedDeviceSwitch = { deviceId, isCurrent, supersedeWaiters: [] };
         queuedSavedDeviceSwitchTarget = target;
         const runQueued = () => {
           if (queuedSavedDeviceSwitchTarget === target) queuedSavedDeviceSwitchTarget = null;
+          if (!getSavedDeviceById(target.deviceId)) return SAVED_DEVICE_SWITCH_CANCELED;
           return executeSavedDeviceSwitch(target.deviceId, target.isCurrent);
         };
         const queuedPromise = activeSavedDeviceSwitch.promise.then(runQueued, runQueued);
-        activeSavedDeviceSwitch = { deviceId, promise: queuedPromise };
+        activeSavedDeviceSwitch = { deviceId, isCurrent, promise: queuedPromise };
         const releaseActiveSlot = () => {
           if (activeSavedDeviceSwitch?.promise === queuedPromise) {
             activeSavedDeviceSwitch = null;
@@ -316,8 +346,8 @@ export function useSavedDeviceSwitching() {
         queuedPromise.then(releaseActiveSlot, releaseActiveSlot);
         return awaitQueuedSavedDeviceSwitch(target, queuedPromise);
       }
-      const switchPromise = executeSavedDeviceSwitch(deviceId, options.isCurrent);
-      activeSavedDeviceSwitch = { deviceId, promise: switchPromise };
+      const switchPromise = executeSavedDeviceSwitch(deviceId, isCurrent);
+      activeSavedDeviceSwitch = { deviceId, isCurrent, promise: switchPromise };
       return await switchPromise.finally(() => {
         if (activeSavedDeviceSwitch?.promise === switchPromise) {
           activeSavedDeviceSwitch = null;

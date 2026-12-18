@@ -969,6 +969,7 @@ describe("useSavedDeviceSwitching", () => {
     expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledWith({
       deviceHost: "u64",
       password: null,
+      isCurrent: expect.any(Function),
     });
     expect(c64api.getC64APIConfigSnapshot()).toMatchObject({
       baseUrl: "http://u64",
@@ -1015,6 +1016,7 @@ describe("useSavedDeviceSwitching", () => {
     expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledWith({
       deviceHost: "u64",
       password: null,
+      isCurrent: expect.any(Function),
     });
     expect(c64api.getC64APIConfigSnapshot()).toMatchObject({
       baseUrl: "http://u64",
@@ -1234,10 +1236,12 @@ describe("useSavedDeviceSwitching", () => {
     expect(mockVerifyCurrentConnectionTarget).toHaveBeenNthCalledWith(1, {
       deviceHost: "192.0.2.167",
       password: null,
+      isCurrent: expect.any(Function),
     });
     expect(mockVerifyCurrentConnectionTarget).toHaveBeenNthCalledWith(2, {
       deviceHost: "198.51.100.12",
       password: null,
+      isCurrent: expect.any(Function),
     });
     expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("device-c64u-backup");
 
@@ -1284,6 +1288,164 @@ describe("useSavedDeviceSwitching", () => {
     const verifiedHosts = mockVerifyCurrentConnectionTarget.mock.calls.map(([target]) => target.deviceHost);
     expect(verifiedHosts).toEqual(["192.0.2.10", "192.0.2.12"]);
     expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("device-last");
+  });
+
+  describe("when the caller gives the switch up", () => {
+    const addTarget = async (id = "device-target", host = "192.0.2.50") => {
+      const store = await import("@/lib/savedDevices/store");
+      store.addSavedDevice({ id, name: id, host, httpPort: 80, ftpPort: 21, telnetPort: 64, hasPassword: false });
+      return store;
+    };
+    const switchHook = async () => {
+      const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
+      return renderHook(() => useSavedDeviceSwitching(), { wrapper: createWrapper("/settings") }).result;
+    };
+
+    it("changes nothing when it is given up while playback is being stopped", async () => {
+      const store = await addTarget();
+      const playback = await import("@/lib/playback/activePlaybackSession");
+      const { isCanceledSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      const stopping = createDeferred<void>();
+      vi.mocked(playback.hasActivePlaybackToStop).mockReturnValue(true);
+      vi.mocked(playback.stopActivePlaybackBeforeDeviceSwitch).mockReturnValueOnce(stopping.promise);
+      const originalId = store.getSavedDevicesSnapshot().selectedDeviceId;
+      let current = true;
+      const result = await switchHook();
+
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = result.current("device-target", { isCurrent: () => current });
+      });
+      current = false;
+      stopping.resolve();
+      try {
+        await act(async () => {
+          await outcome;
+        });
+      } finally {
+        vi.mocked(playback.hasActivePlaybackToStop).mockReturnValue(false);
+      }
+
+      expect(isCanceledSavedDeviceSwitch(await outcome)).toBe(true);
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe(originalId);
+      expect(mockVerifyCurrentConnectionTarget).not.toHaveBeenCalled();
+      expect(mockResetMachineExecution).not.toHaveBeenCalled();
+    });
+
+    it("selects and targets the earlier device again, and leaves nothing verifying, when it is given up during verification", async () => {
+      const store = await addTarget();
+      const c64api = await import("@/lib/c64api");
+      const { isCanceledSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      const originalId = store.getSavedDevicesSnapshot().selectedDeviceId;
+      store.updateSavedDevice(originalId, { host: "192.0.2.7" });
+      const verification = createDeferred<unknown>();
+      mockVerifyCurrentConnectionTarget
+        .mockReturnValueOnce(verification.promise)
+        .mockResolvedValueOnce({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-ORIGINAL" } });
+      let current = true;
+      const result = await switchHook();
+
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = result.current("device-target", { isCurrent: () => current });
+      });
+      await waitFor(() => expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1));
+      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"]).toBe("verifying");
+      current = false;
+      verification.resolve({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-TARGET" } });
+      await act(async () => {
+        await outcome;
+      });
+
+      expect(isCanceledSavedDeviceSwitch(await outcome)).toBe(true);
+      const after = store.getSavedDevicesSnapshot();
+      expect(after.selectedDeviceId).toBe(originalId);
+      expect(after.runtimeStatuses["device-target"] ?? null).toBeNull();
+      expect(c64api.getC64APIConfigSnapshot().deviceHost).toBe("192.0.2.7");
+      expect(mockVerifyCurrentConnectionTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({ deviceHost: "192.0.2.7" }),
+      );
+      expect(store.getSavedDeviceById("device-target")?.lastSuccessfulConnectionAt ?? null).toBeNull();
+    });
+
+    it("leaves a newer selection alone when it is given up after the user chose another device", async () => {
+      const store = await addTarget();
+      await addTarget("device-newer", "192.0.2.60");
+      const verification = createDeferred<unknown>();
+      mockVerifyCurrentConnectionTarget.mockReturnValueOnce(verification.promise);
+      let current = true;
+      const result = await switchHook();
+
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = result.current("device-target", { isCurrent: () => current });
+      });
+      await waitFor(() => expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1));
+      current = false;
+      store.selectSavedDevice("device-newer");
+      verification.resolve({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-TARGET" } });
+      await act(async () => {
+        await outcome;
+      });
+
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("device-newer");
+      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"] ?? null).toBeNull();
+      expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not let a retry for the same device join the attempt that was given up", async () => {
+      const store = await addTarget();
+      const { isCanceledSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      const first = createDeferred<unknown>();
+      mockVerifyCurrentConnectionTarget
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-TARGET" } });
+      let firstIsCurrent = true;
+      const result = await switchHook();
+
+      let givenUp!: Promise<unknown>;
+      let retry!: Promise<unknown>;
+      act(() => {
+        givenUp = result.current("device-target", { isCurrent: () => firstIsCurrent });
+      });
+      await waitFor(() => expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1));
+      firstIsCurrent = false;
+      act(() => {
+        retry = result.current("device-target", { isCurrent: () => true });
+      });
+      first.resolve({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-TARGET" } });
+      await act(async () => {
+        await Promise.all([givenUp, retry]);
+      });
+
+      expect(isCanceledSavedDeviceSwitch(await givenUp)).toBe(true);
+      expect(isCanceledSavedDeviceSwitch(await retry)).toBe(false);
+      expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("device-target");
+      expect(store.getSavedDeviceById("device-target")?.lastSuccessfulConnectionAt).toEqual(expect.any(String));
+    });
+
+    it("resolves a queued switch as canceled when its entry was removed while it waited", async () => {
+      const store = await addTarget("device-first", "192.0.2.10");
+      await addTarget("device-removed", "192.0.2.11");
+      const { isCanceledSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      const first = createDeferred<unknown>();
+      mockVerifyCurrentConnectionTarget.mockReturnValueOnce(first.promise);
+      const result = await switchHook();
+
+      let queued!: Promise<unknown>;
+      act(() => {
+        void result.current("device-first");
+        queued = result.current("device-removed");
+      });
+      store.removeSavedDevice("device-removed");
+      first.resolve({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-FIRST" } });
+      await act(async () => {
+        await queued;
+      });
+
+      expect(isCanceledSavedDeviceSwitch(await queued)).toBe(true);
+      expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("resolves a superseded queued caller with the superseded outcome, not the newer device's verification", async () => {

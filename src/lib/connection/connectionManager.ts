@@ -285,10 +285,9 @@ export async function probeInfoOnce(
   return probeInfoWithConnectionConfig(await loadPersistedConnectionConfig(), options);
 }
 
-export async function verifyCurrentConnectionTarget(options?: {
-  deviceHost?: string;
-  password?: string | null;
-}): Promise<ProbeInfoResult> {
+type VerifyTargetOptions = { deviceHost?: string; password?: string | null; isCurrent?: () => boolean };
+
+export async function verifyCurrentConnectionTarget(options?: VerifyTargetOptions): Promise<ProbeInfoResult> {
   clearPinnedDemoMode();
   const discoveryRun = beginDiscoveryRun("switch");
   cancelActiveDiscovery();
@@ -311,7 +310,7 @@ export async function verifyCurrentConnectionTarget(options?: {
         timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
       })
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
-  if (!discoveryRun.isCurrent()) {
+  if (!discoveryRun.isCurrent() || options?.isCurrent?.() === false) {
     return result;
   }
   if (result.ok) {
