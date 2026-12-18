@@ -211,7 +211,7 @@ export function DriveCard({
                   /*
                    * A path is elided; a sentence wraps.
                    *
-                   * Cutting the middle of a path still leaves it recognisable, and that is what
+                   * Cutting the middle of a path still leaves it recognizable, and that is what
                    * `truncate` is for here. "No disk mounted" and "Select..." are not paths — cutting
                    * them gives "No d…", which says nothing — and this card is 147px wide because the
                    * drives sit two to a row, so on the medium profile there is no width at which the

@@ -246,6 +246,16 @@ describe("inline text of the connection surfaces", () => {
     expect(SURFACE_SOURCES.filter(isGenerated)).toEqual([]);
   });
 
+  it("spells the connection and validation sources, comments included, in American English", () => {
+    const british = /recognis|organis|colour|behaviour|\bcentre|licence|neighbour|optimis|initialis|customis/i;
+    const files = SURFACE_SOURCES.filter((file) =>
+      /^src\/(lib\/(connection|validation)|components\/connection|pages\/settings)\//.test(file),
+    );
+
+    expect(files.length).toBeGreaterThan(20);
+    expect(files.filter((file) => british.test(readFileSync(join(process.cwd(), file), "utf8")))).toEqual([]);
+  });
+
   it("lists only files that exist, so a renamed file cannot stay exempt", () => {
     expect([...FILES_NAMING_THE_PRODUCT.keys()].filter((file) => !SURFACE_SOURCES.includes(file))).toEqual([]);
   });

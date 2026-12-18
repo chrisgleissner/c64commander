@@ -25,7 +25,7 @@ import { loadCharacterRomRead, saveCharacterRomRead } from "@/lib/config/charact
  * "C64 ROMs" row for on-device playback (spec §12, Track B).
  *
  * On-device playback cannot work without the C64's own KERNAL and BASIC:
- * libsidplayfp initialises a tune and then never advances it, producing a flat
+ * libsidplayfp initializes a tune and then never advances it, producing a flat
  * drone (see `docs/plans/sid-station/AUDIO-FIDELITY-TEST.md` §6.2). The images
  * are copyrighted and cannot be shipped, so the user reads them from the machine
  * they are connected to — an explicit, understandable action, never a background

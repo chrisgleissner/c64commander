@@ -54,7 +54,7 @@ const parseHostAndPort = (input: string): { host: string; port: number | null } 
  *
  * Returns null when the value is valid or empty (empty falls back to the
  * application default at save time). Returns an error message string when
- * the value is non-empty but not a recognisable address.
+ * the value is non-empty but not a recognizable address.
  */
 export const validateDeviceHost = (value: string): string | null => {
   const trimmed = value.trim();
