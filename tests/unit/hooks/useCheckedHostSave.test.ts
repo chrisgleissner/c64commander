@@ -62,6 +62,34 @@ describe("useCheckedHostSave", () => {
     expect(mocks.switchDevice).not.toHaveBeenCalled();
   });
 
+  it("hands the switch the ownership of the check, so canceling the check cancels the switch", async () => {
+    const controller = new AbortController();
+    mocks.check.mockResolvedValue({ status: "saved", host: "192.0.2.9", deviceId: "new-1", switchRequired: true });
+
+    await run({ asNewDevice: true, signal: controller.signal });
+
+    const { isCurrent } = mocks.switchDevice.mock.calls[0][1] as { isCurrent: () => boolean };
+    expect(isCurrent()).toBe(true);
+    controller.abort();
+    expect(isCurrent()).toBe(false);
+  });
+
+  it("reports the check as canceled, and starts no connection attempt, when it was canceled during the switch", async () => {
+    const controller = new AbortController();
+    mocks.check.mockResolvedValue({
+      status: "needs-password",
+      host: "192.0.2.9",
+      deviceId: "new-1",
+      switchRequired: true,
+    });
+    mocks.switchDevice.mockImplementation(async () => controller.abort());
+
+    const outcome = await run({ asNewDevice: true, trigger: "manual", signal: controller.signal });
+
+    expect(outcome).toEqual({ status: "cancelled", host: "192.0.2.9" });
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
   it("starts the normal connection attempt after the switch when the C64 wants a password", async () => {
     mocks.check.mockResolvedValue({
       status: "needs-password",

@@ -9,6 +9,7 @@
 import { useCallback } from "react";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { checkAndSaveHost, type HostSaveOptions, type HostSaveOutcome } from "@/lib/connection/checkedHostSave";
+import { isCanceledSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
 
 /**
@@ -21,7 +22,11 @@ export function useSwitchAfterHostSave() {
     async (outcome: HostSaveOutcome, options: HostSaveOptions = {}): Promise<void> => {
       if ((outcome.status !== "saved" && outcome.status !== "needs-password") || !outcome.switchRequired) return;
       if (options.dismissInterstitial) await declineDemoMode();
-      await switchSavedDevice(outcome.deviceId);
+      const { signal } = options;
+      const result = await (signal
+        ? switchSavedDevice(outcome.deviceId, { isCurrent: () => !signal.aborted })
+        : switchSavedDevice(outcome.deviceId));
+      if (signal?.aborted || isCanceledSavedDeviceSwitch(result)) return;
       // The switch does not raise the password prompt; the normal connection attempt does.
       if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
     },
@@ -37,6 +42,7 @@ export function useCheckedHostSave() {
       const outcome = await checkAndSaveHost(input, fallbackHost, options);
       if (options.signal?.aborted) return outcome;
       await switchAfterSave(outcome, options);
+      if (options.signal?.aborted) return { status: "cancelled", host: outcome.host };
       return outcome;
     },
     [switchAfterSave],

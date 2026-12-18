@@ -14,7 +14,7 @@ import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
-import { useAutoConnect } from "@/hooks/useAutoConnect";
+import { returnToOffline, useAutoConnect } from "@/hooks/useAutoConnect";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -25,7 +25,11 @@ import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
-import { isAutomaticConnectionBlocked, soleCandidateToAutoConnect } from "@/lib/connection/autoConnectSingle";
+import {
+  abandonAutoConnect,
+  isAutomaticConnectionBlocked,
+  soleCandidateToAutoConnect,
+} from "@/lib/connection/autoConnectSingle";
 import { recordManualHost } from "@/lib/connection/connectionHelpState";
 import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
@@ -149,8 +153,22 @@ export default function WelcomeFlow() {
 
   const connectedIdentity = connected ? identityOf(connection.deviceInfo) : null;
   useEffect(() => {
-    if (searchingForAnother && connectedIdentity !== identityWhenSearchStarted.current) setSearchingForAnother(false);
+    if (searchingForAnother && connectedIdentity !== null && connectedIdentity !== identityWhenSearchStarted.current) {
+      setSearchingForAnother(false);
+    }
   }, [connectedIdentity, searchingForAnother]);
+
+  const endConnectionAttempts = useCallback(() => {
+    check.cancel();
+    foundDeviceAttempt.cancel();
+    if (!abandonAutoConnect()) return;
+    returnToOffline().catch((error: unknown) =>
+      addErrorLog("Welcome could not return to offline after ending an automatic connection", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      }),
+    );
+  }, [check, foundDeviceAttempt]);
 
   const wasConnected = useRef(connected);
   useEffect(() => {
@@ -185,11 +203,13 @@ export default function WelcomeFlow() {
       goToConnect();
       return;
     }
+    endConnectionAttempts();
     void connectCandidate(device.candidate, password, foundDeviceAttempt.begin());
   };
 
   const choose = async (choice: WelcomeChoice) => {
     if (applying.current) return;
+    endConnectionAttempts();
     applying.current = true;
     setSelected(choice);
     try {
@@ -215,8 +235,7 @@ export default function WelcomeFlow() {
 
   const onSkip = () => {
     if (applying.current) return;
-    check.cancel();
-    foundDeviceAttempt.cancel();
+    endConnectionAttempts();
     if (mode === "manual") {
       void leaveWelcome(mode);
       return;
@@ -233,8 +252,7 @@ export default function WelcomeFlow() {
 
   const goBack = async () => {
     if (applying.current) return;
-    check.cancel();
-    foundDeviceAttempt.cancel();
+    endConnectionAttempts();
     if (mode === "manual") {
       if (addressOpen) setAddressOpen(false);
       else if (searchingForAnother) setSearchingForAnother(false);
@@ -266,9 +284,10 @@ export default function WelcomeFlow() {
 
   const connectAddress = (input: string, asNewDevice = false) => {
     const options: HostSaveOptions = asNewDevice ? { trigger: "manual", asNewDevice } : { trigger: "manual" };
+    endConnectionAttempts();
     void check.run(async (signal) => {
       const outcome = await checkHostSave(input, getConfiguredHost(), { ...options, signal });
-      if (outcome.status === "cancelled") return null;
+      if (outcome.status === "cancelled" || signal.aborted) return null;
       const failure = describeHostSaveFailure(outcome);
       recordManualHost(failure === null ? null : outcome.host);
       if (failure === null) acknowledgeDeviceDiscoveryResults();
@@ -284,7 +303,7 @@ export default function WelcomeFlow() {
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
   const closeAddress = () => {
-    check.cancel();
+    endConnectionAttempts();
     setAddressOpen(false);
   };
   const leaveSidPlayerAndConnect = async () => {
