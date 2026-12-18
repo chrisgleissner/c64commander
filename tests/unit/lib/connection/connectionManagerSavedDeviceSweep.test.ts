@@ -437,8 +437,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getMachineSwitchOffer()).toBeNull();
     });
 
-    it("still switches when the selected device has no recorded unique id, as before", async () => {
-      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+    it("asks when the selected device has no recorded unique id, because the answering one may be another C64", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
       getSavedDevicesSnapshotMock.mockReturnValue(
         snapshotWith([{ ...desk, lastKnownUniqueId: null, lastKnownHostname: null }, attic]),
       );
@@ -446,8 +446,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await discoverConnection("startup");
       await flushAsync();
 
-      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
-      expect(getMachineSwitchOffer()).toBeNull();
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
     });
   });
 
@@ -549,7 +549,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       host: "u64",
       httpPort: 80,
       hasPassword: false,
-      lastKnownUniqueId: null,
+      lastKnownUniqueId: "uidB",
+      lastKnownHostname: "u64host",
       lastKnownProduct: "c64u",
       ftpPort: 21,
       telnetPort: 23,
