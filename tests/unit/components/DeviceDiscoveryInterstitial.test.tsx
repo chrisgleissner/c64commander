@@ -21,6 +21,7 @@ const persistDiscoveredDevice = vi.fn(() => ({
   httpPort: 80,
   deviceHost: "192.0.2.13",
 }));
+const searchSupport = vi.hoisted(() => ({ available: true }));
 const resolveDiscoveredCandidateIdentity = vi.fn(async (candidate: unknown, _password?: string) => candidate);
 const setPasswordForDevice = vi.fn(async () => undefined);
 const switchSavedDevice = vi.fn(async () => ({ ok: true, deviceInfo: { product: "Ultimate 64 Elite" } }));
@@ -79,6 +80,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   resolveDiscoveredCandidateIdentity: (candidate: unknown, password?: string) =>
     resolveDiscoveredCandidateIdentity(candidate, password),
   acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),
+  networkSearchAvailable: () => searchSupport.available,
   discardDeviceDiscovery: (...args: unknown[]) => discardDeviceDiscovery(...args),
   searchNetworkAddresses: (trigger: string) => searchNetworkAddresses(trigger),
 }));
@@ -161,6 +163,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     acknowledgeDeviceDiscoveryResults.mockClear();
     discardDeviceDiscovery.mockClear();
     searchNetworkAddresses.mockClear();
+    searchSupport.available = true;
     setPasswordForDevice.mockClear();
     switchSavedDevice.mockClear();
     probeDeviceReachability.mockClear();
@@ -209,12 +212,17 @@ describe("DeviceDiscoveryInterstitial", () => {
       searchNetworkAddresses.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
       renderDialog();
 
-      fireEvent.click(screen.getByTestId("startup-search-network"));
+      const button = screen.getByTestId("startup-search-network");
+      button.focus();
+      fireEvent.click(button);
 
       expect(searchNetworkAddresses).toHaveBeenCalledTimes(1);
       expect(searchNetworkAddresses).toHaveBeenCalledWith("startup");
-      expect(screen.getByTestId("startup-search-network-running")).toHaveTextContent("Searching this network");
-      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+      const searching = screen.getByTestId("startup-search-network");
+      expect(searching).toBe(button);
+      expect(searching).toHaveTextContent("Searching this network");
+      expect(searching).toHaveAttribute("aria-busy", "true");
+      expect(document.activeElement, "the button keeps the focus while it searches").toBe(button);
       await act(async () => finish({ candidates: [] }));
       expect(screen.getByTestId("startup-search-network")).toBeInTheDocument();
       expect(searchNetworkAddresses).toHaveBeenCalledTimes(1);
@@ -287,6 +295,23 @@ describe("DeviceDiscoveryInterstitial", () => {
       );
 
       expect(screen.getByTestId("startup-manual-device-host-input")).toHaveValue("c64u.local");
+    });
+  });
+
+  describe("where the app cannot ask the network", () => {
+    it("offers no search of the network, with or without a list of C64s, and leaves the address entry", () => {
+      searchSupport.available = false;
+      discoveryState = { ...discoveryState, candidates: [] };
+      const empty = renderDialog();
+      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+      expect(screen.getByTestId("startup-manual-device-host-input")).toBeInTheDocument();
+      empty.unmount();
+
+      discoveryState = { ...discoveryState, candidates: [candidate()] };
+      renderDialog();
+
+      expect(screen.queryByTestId("startup-search-network")).toBeNull();
+      expect(screen.getByTestId("startup-enter-address")).toBeInTheDocument();
     });
   });
 

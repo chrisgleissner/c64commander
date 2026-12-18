@@ -675,6 +675,9 @@ test.describe("first-run welcome", () => {
   test("the connect step keeps Enter address and Search this network reachable with the keypad on the compact screen", async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      (window as Window & { __c64uPlatformOverride?: string }).__c64uPlatformOverride = "android";
+    });
     await enableKeypad(page);
     await startFirstLaunch(page, server);
     await page.setViewportSize({ width: COMPACT.width, height: COMPACT.height });

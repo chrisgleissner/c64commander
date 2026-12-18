@@ -14,7 +14,6 @@ import { HomeNetworkQuestion } from "@/components/welcome/HomeNetworkQuestion";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
 import { asksWhetherOnHomeNetwork, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
-import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
 import type { WelcomeFoundDevice } from "@/lib/welcome/welcomeDevice";
 
@@ -33,7 +32,7 @@ export type WelcomeConnectStepProps = {
   onConnectAddress: (input: string) => void;
   onUseFound: (device: WelcomeFoundDevice, password?: string) => void;
   /** The search that asks every address of the network; offered in every state of the automatic search. */
-  networkSearch: { running: boolean; onSearch: () => void };
+  networkSearch: { supported: boolean; running: boolean; onSearch: () => void };
 };
 
 /**
@@ -152,18 +151,9 @@ function ConnectStepActions({
           {enterAddressLabel}
         </Button>
       ) : null}
-      {networkSearch.running ? (
-        <p
-          className="text-base text-muted-foreground"
-          data-guided-type="caption"
-          role="status"
-          data-testid="welcome-search-network-running"
-        >
-          {SEARCH_NETWORK_COPY.searching}
-        </p>
-      ) : (
-        <SearchNetworkAction onSearch={networkSearch.onSearch} testIdPrefix="welcome" />
-      )}
+      {networkSearch.supported ? (
+        <SearchNetworkAction onSearch={networkSearch.onSearch} running={networkSearch.running} testIdPrefix="welcome" />
+      ) : null}
     </div>
   );
 }

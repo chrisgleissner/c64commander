@@ -32,6 +32,7 @@ import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
 import {
   acknowledgeDeviceDiscoveryResults,
+  networkSearchAvailable,
   searchNetworkAddresses,
   startDeviceDiscovery,
 } from "@/lib/deviceDiscovery/discoveryManager";
@@ -433,7 +434,11 @@ export default function WelcomeFlow() {
           onCloseAddress={() => setAddressOpen(false)}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
-          networkSearch={{ running: searchingNetwork, onSearch: searchThisNetwork }}
+          networkSearch={{
+            supported: networkSearchAvailable(),
+            running: searchingNetwork,
+            onSearch: searchThisNetwork,
+          }}
         />
       ) : null}
       {shown === "another" ? (
@@ -443,6 +448,7 @@ export default function WelcomeFlow() {
           foundCopy={copy.choose.found}
           found={devices}
           searching={searching}
+          searchSupported={networkSearchAvailable()}
           busyDeviceId={busyCandidateId}
           addressOpen={addressOpen}
           addressInitialValue=""

@@ -47,10 +47,10 @@ import {
   discardDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
+  networkSearchAvailable,
   searchNetworkAddresses,
 } from "@/lib/deviceDiscovery/discoveryManager";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
 import { isAutomaticDiscoveryTrigger, type DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
@@ -114,6 +114,7 @@ export function DeviceDiscoveryInterstitial() {
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
   const [searchingNetwork, setSearchingNetwork] = useState(false);
+  const searchSupported = networkSearchAvailable();
 
   const discoveryKey = useMemo(
     () => buildDiscoveryDialogKey(deviceDiscovery.startedAt, deviceDiscovery.completedAt),
@@ -513,16 +514,13 @@ export function DeviceDiscoveryInterstitial() {
                   </p>
                 )}
               </div>
-              {hasCandidates ? null : searchingNetwork ? (
-                <p
-                  className="text-base text-muted-foreground"
-                  role="status"
-                  data-testid="startup-search-network-running"
-                >
-                  {SEARCH_NETWORK_COPY.searching}
-                </p>
-              ) : (
-                <SearchNetworkAction onSearch={searchThisNetwork} testIdPrefix="startup" disabled={manualBusy} />
+              {hasCandidates || !searchSupported ? null : (
+                <SearchNetworkAction
+                  onSearch={searchThisNetwork}
+                  running={searchingNetwork}
+                  testIdPrefix="startup"
+                  disabled={manualBusy}
+                />
               )}
               <LazyConnectedHelpCard
                 testIdPrefix="startup"
@@ -606,17 +604,9 @@ export function DeviceDiscoveryInterstitial() {
                   {surfaceCopy.picker.enterAddress}
                 </Button>
               ) : null}
-              {searchingNetwork ? (
-                <p
-                  className="text-base text-muted-foreground"
-                  role="status"
-                  data-testid="startup-search-network-running"
-                >
-                  {SEARCH_NETWORK_COPY.searching}
-                </p>
-              ) : (
-                <SearchNetworkAction onSearch={searchThisNetwork} testIdPrefix="startup" />
-              )}
+              {searchSupported ? (
+                <SearchNetworkAction onSearch={searchThisNetwork} running={searchingNetwork} testIdPrefix="startup" />
+              ) : null}
             </div>
           ) : null}
         </div>

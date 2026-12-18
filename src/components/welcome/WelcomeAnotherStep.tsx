@@ -18,6 +18,8 @@ export type WelcomeAnotherStepProps = {
   foundCopy: WelcomeCopy["choose"]["found"];
   found: WelcomeFoundDevice[];
   searching: boolean;
+  /** False where the app cannot ask the network, so the action that would do nothing is not shown. */
+  searchSupported: boolean;
   busyDeviceId: string | null;
   addressOpen: boolean;
   addressInitialValue: string;
@@ -34,6 +36,7 @@ export function WelcomeAnotherStep({
   foundCopy,
   found,
   searching,
+  searchSupported,
   busyDeviceId,
   addressOpen,
   addressInitialValue,
@@ -58,19 +61,17 @@ export function WelcomeAnotherStep({
         />
       ))}
       {searching ? (
-        <p className="text-sm text-muted-foreground" data-guided-type="caption" data-testid="welcome-searching">
+        <p className="text-base text-muted-foreground" data-guided-type="caption" data-testid="welcome-searching">
           {copy.searching}
         </p>
-      ) : (
-        <div className="space-y-2" data-testid="welcome-another-idle">
-          {found.length === 0 ? (
-            <p className="text-base" data-guided-type="body" data-testid="welcome-another-none">
-              {copy.none}
-            </p>
-          ) : null}
-          <SearchNetworkAction onSearch={onSearchAgain} testIdPrefix="welcome" />
-        </div>
-      )}
+      ) : found.length === 0 ? (
+        <p className="text-base" data-guided-type="body" data-testid="welcome-another-none">
+          {copy.none}
+        </p>
+      ) : null}
+      {searchSupported ? (
+        <SearchNetworkAction onSearch={onSearchAgain} running={searching} testIdPrefix="welcome" />
+      ) : null}
       {addressOpen ? (
         <WelcomeAddressForm
           label={connectCopy.addressLabel}

@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 
@@ -14,10 +14,17 @@ export type SearchNetworkActionProps = {
   onSearch: () => void;
   testIdPrefix: string;
   disabled?: boolean;
+  /** The search is running: the button stays where it is, and keeps focus, but reports it and ignores taps. */
+  running?: boolean;
 };
 
 /** The one control that asks every address of the network, with what it does written beside it. */
-export function SearchNetworkAction({ onSearch, testIdPrefix, disabled = false }: SearchNetworkActionProps) {
+export function SearchNetworkAction({
+  onSearch,
+  testIdPrefix,
+  disabled = false,
+  running = false,
+}: SearchNetworkActionProps) {
   const explanationId = `${testIdPrefix}-search-network-explanation`;
   return (
     <div className="space-y-2" data-testid={`${testIdPrefix}-search-network-action`}>
@@ -25,15 +32,20 @@ export function SearchNetworkAction({ onSearch, testIdPrefix, disabled = false }
         type="button"
         variant="outline"
         className="min-h-11"
-        onClick={onSearch}
+        onClick={running ? undefined : onSearch}
         disabled={disabled}
+        aria-disabled={running || undefined}
+        aria-busy={running || undefined}
         aria-describedby={explanationId}
         data-guided-type="button"
         data-testid={`${testIdPrefix}-search-network`}
       >
-        <Search className="h-4 w-4" />
-        {SEARCH_NETWORK_COPY.action}
+        {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+        {running ? SEARCH_NETWORK_COPY.searching : SEARCH_NETWORK_COPY.action}
       </Button>
+      <p className="sr-only" role="status" data-testid={`${testIdPrefix}-search-network-running`}>
+        {running ? SEARCH_NETWORK_COPY.searching : ""}
+      </p>
       <p id={explanationId} className="text-base text-muted-foreground" data-guided-type="caption">
         {SEARCH_NETWORK_COPY.explanation}
       </p>
