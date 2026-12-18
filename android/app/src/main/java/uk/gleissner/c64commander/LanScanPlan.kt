@@ -36,11 +36,9 @@ internal object LanScanPlan {
   private const val ADDRESS_MASK = 0xFFFFFFFFL
 
   /**
-   * How many addresses beyond the own blocks one search may queue: three further /24 blocks, which covers a
-   * /22 completely. The workers probe about 330 silent addresses in a caller's 8 s budget, and an address that
-   * refuses at once costs almost nothing, so a longer queue would only be cut by the deadline. The cost of a
-   * longer queue is that the first-queued blocks are the likeliest to hold the C64, so the order matters
-   * more than the limit.
+   * How many addresses beyond the own blocks one search may queue: three further /24 blocks, which covers a /22
+   * completely. The blocks queued first are the likeliest to hold the C64, so their order matters more than the
+   * limit.
    */
   const val EXTENDED_HOSTS_LIMIT = 3 * 256
 
@@ -133,9 +131,9 @@ internal object LanScanPlan {
   }
 
   /**
-   * The own block of each network first, as before, up to [OWN_HOSTS_LIMIT] addresses in all. For a network larger than /24 the rest of its real range
-   * follows, nearest block first, up to [EXTENDED_HOSTS_LIMIT] addresses in all. A network smaller than /24
-   * contributes only its real range, and no address outside a network is ever planned.
+   * The own block of each network first, up to [OWN_HOSTS_LIMIT] addresses in all. For a network larger than /24
+   * the rest of its real range follows, nearest block first, up to [EXTENDED_HOSTS_LIMIT] addresses in all. No
+   * address outside a network is ever planned.
    */
   fun lanHosts(
     interfaces: List<LanInterface>,

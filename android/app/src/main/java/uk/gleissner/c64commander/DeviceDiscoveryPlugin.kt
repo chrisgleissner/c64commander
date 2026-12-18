@@ -86,7 +86,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     val timedOut: Boolean,
   )
 
-  // Runs by rank, then by submission order: the retries of one tier go ahead of the next tier's first attempts.
+  // Runs by rank, then by submission order: every tier's first attempts go ahead of any retry.
   private class ProbeTask(
     private val rank: Int,
     private val sequence: Long,
@@ -459,6 +459,10 @@ class DeviceDiscoveryPlugin : Plugin() {
     return required.coerceIn(requested.toLong(), ceiling).toInt()
   }
 
+  /** A plain /24 keeps the caller's budget; a network with further blocks gets 2.5 times as long to search them. */
+  internal fun searchDeadlineMs(targets: List<DiscoveryTarget>, timeoutMs: Int): Int =
+    if (targets.any { it.tier > 0 }) (timeoutMs * EXTENDED_DEADLINE_PERCENT / 100).coerceAtMost(MAX_SEARCH_DEADLINE_MS) else timeoutMs
+
   internal fun runProbes(
     targets: List<DiscoveryTarget>,
     timeoutMs: Int,
@@ -468,20 +472,19 @@ class DeviceDiscoveryPlugin : Plugin() {
   ): List<DiscoveryCandidate> {
     if (targets.isEmpty()) return emptyList()
 
+    val searchTimeoutMs = searchDeadlineMs(targets, timeoutMs)
+    val workers = effectiveConcurrency(targets.size, searchTimeoutMs, connectTimeoutMs, maxConcurrency)
     // Daemon workers: `HttpURLConnection.connect()` does not respond to the interrupt
     // that `shutdownNow()` sends, so a worker probing a dead host keeps running until its
     // own connect/read timeout elapses. Daemon threads can't keep the process alive or
     // accumulate as non-daemon stragglers across repeated scans (startup + rediscovery).
-    // Sized for the first tier alone, which is what a search always covered. The later tiers share these
-    // workers, so a larger network never holds more connections open at once.
-    val workers = effectiveConcurrency(targets.count { it.tier == 0 }, timeoutMs, connectTimeoutMs, maxConcurrency)
     val probePool =
       ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS, PriorityBlockingQueue<Runnable>()) { runnable ->
         Thread(runnable, "device-discovery-probe").apply { isDaemon = true }
       }
     val outcomes = LinkedBlockingQueue<ProbeOutcome>()
     val sequence = AtomicLong()
-    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(searchTimeoutMs.toLong())
     var pending = 0
 
     fun submit(target: DiscoveryTarget, attempt: Int) {
@@ -495,7 +498,7 @@ class DeviceDiscoveryPlugin : Plugin() {
           }
         outcomes.add(ProbeOutcome(target, result, attempt))
       }
-      probePool.execute(ProbeTask(target.tier * 2 + attempt, sequence.getAndIncrement(), body))
+      probePool.execute(ProbeTask(attempt * RETRY_RANK_STEP + target.tier, sequence.getAndIncrement(), body))
       pending += 1
     }
 
@@ -552,9 +555,6 @@ class DeviceDiscoveryPlugin : Plugin() {
       .sortedWith(compareBy<DiscoveryCandidate>({ "hostname" !in it.sources }, { it.address }, { it.httpPort }))
       .reduce { left, right -> mergeCandidate(left, right) }
 
-  internal fun probeTarget(target: DiscoveryTarget, connectTimeoutMs: Int): DiscoveryCandidate? =
-    probeCandidate(target, connectTimeoutMs) {}
-
   internal fun probeOutcome(target: DiscoveryTarget, connectTimeoutMs: Int): ProbeResult {
     var timedOut = false
     val candidate = probeCandidate(target, connectTimeoutMs) { timedOut = true }
@@ -568,6 +568,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     // dropping mid-body under load previously leaked the connection on every
     // such probe, accumulating during repeated rediscovery. See HARD9-076.
     var openedConnection: HttpURLConnection? = null
+    var connected = false
     return try {
       val url = URL("http://${target.host}:${target.port}/v1/info")
       val connection = httpConnectionFactory(url)
@@ -578,6 +579,7 @@ class DeviceDiscoveryPlugin : Plugin() {
       connection.instanceFollowRedirects = false
       connection.useCaches = false
       connection.connect()
+      connected = true
 
       // Resolve the IP only after a successful connect. The host is reachable at
       // this point and the platform resolver cache is warm, so we avoid the extra
@@ -636,7 +638,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         requiresPassword = false,
       )
     } catch (error: Exception) {
-      if (error is SocketTimeoutException) onTimeout()
+      if (error is SocketTimeoutException && !connected) onTimeout()
       if (isExpectedProbeMiss(error)) {
         // An ordinary LAN scan probes hundreds of IPs/hostnames that never answer —
         // refused connections, timeouts, and DNS failures are EXPECTED misses, not
@@ -808,6 +810,9 @@ class DeviceDiscoveryPlugin : Plugin() {
     // Leave headroom in the deadline for probes that are slower than the connect timeout
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
+    internal const val EXTENDED_DEADLINE_PERCENT = 250
+    internal const val MAX_SEARCH_DEADLINE_MS = 30_000
+    private const val RETRY_RANK_STEP = 100
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"
     internal const val CANDIDATE_FOUND_EVENT = "candidateFound"
     internal const val NETWORK_STATUS_SETTLE_MS = 250L
