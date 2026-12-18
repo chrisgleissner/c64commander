@@ -63,6 +63,11 @@ for (const viewport of VIEWPORTS) {
           localStorage.removeItem("c64u_startup_mode");
           localStorage.setItem("c64u_startup_discovery_window_ms", "500");
           localStorage.setItem("c64u_automatic_demo_mode_enabled", "0");
+          const saved = JSON.parse(localStorage.getItem("c64u_saved_devices:v1") ?? "null");
+          if (saved) {
+            for (const device of saved.devices) device.lastSuccessfulConnectionAt = "2026-01-01T00:00:00.000Z";
+            localStorage.setItem("c64u_saved_devices:v1", JSON.stringify(saved));
+          }
           const win = window as Window & {
             __c64uAllowBackgroundRediscovery?: boolean;
             __c64uPlatformOverride?: string;
@@ -129,6 +134,28 @@ for (const viewport of VIEWPORTS) {
         timeout: SEARCH_ENDS_AFTER_MS,
       });
       await expect(dialog.getByRole("heading", { name: "Choose your C64" })).toHaveCount(1);
+      expect(await rowIds(page)).toEqual([
+        "startup-discovered-device-id:attic1@attic",
+        "startup-discovered-device-id:desk01@desk",
+      ]);
+    });
+
+    test("for someone who has never connected, the first answer is held back until a second one shows it may not be the only C64", async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        const saved = JSON.parse(localStorage.getItem("c64u_saved_devices:v1") ?? "null");
+        if (!saved) return;
+        for (const device of saved.devices) device.lastSuccessfulConnectionAt = null;
+        localStorage.setItem("c64u_saved_devices:v1", JSON.stringify(saved));
+      });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const dialog = page.getByRole("dialog");
+
+      await page.waitForTimeout(3_000);
+      await expect(dialog.getByRole("heading", { name: "Choose your C64" })).toHaveCount(0);
+
+      await expect(dialog.getByRole("heading", { name: "Choose your C64" })).toBeVisible({ timeout: 8_000 });
       expect(await rowIds(page)).toEqual([
         "startup-discovered-device-id:attic1@attic",
         "startup-discovered-device-id:desk01@desk",
