@@ -9,7 +9,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacitorHttp } from "@capacitor/core";
 import { loadSwitchConnectionConfig, runProbeInfo } from "@/lib/connection/probeInfo";
-import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import {
+  getConnectionHelpState,
+  getProbeRecord,
+  resetConnectionHelpStateForTests,
+} from "@/lib/connection/connectionHelpState";
 
 vi.mock("@capacitor/core", () => ({
   CapacitorHttp: { request: vi.fn() },
@@ -74,6 +78,34 @@ describe("runProbeInfo reports how the REST probe ended", () => {
     expect(outcome.kind).toBe("auth");
     expect(outcome.result.authRequired).toBe(true);
     expect(outcome.result.restOutcome).toBe("auth");
+  });
+
+  it("records no outcome for a probe that was canceled, because cancelling says nothing about the host", async () => {
+    const canceled = new AbortController();
+    vi.mocked(CapacitorHttp.request).mockImplementation(async () => {
+      canceled.abort();
+      throw new Error("failed to connect to /192.0.2.67 (port 80) from /192.0.2.9 (port 40422) after 1500ms");
+    });
+
+    await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.67" }), {
+      timeoutMs: 1500,
+      signal: canceled.signal,
+    });
+
+    expect(getProbeRecord("192.0.2.67")).toBeNull();
+  });
+
+  it("still records the outcome of a probe that was not canceled", async () => {
+    vi.mocked(CapacitorHttp.request).mockRejectedValue(
+      new Error("failed to connect to /192.0.2.68 (port 80) from /192.0.2.9 (port 40422) after 1500ms"),
+    );
+
+    await runProbeInfo(loadSwitchConnectionConfig({ deviceHost: "192.0.2.68" }), {
+      timeoutMs: 1500,
+      signal: new AbortController().signal,
+    });
+
+    expect(getProbeRecord("192.0.2.68")?.outcome).toBe("timeout");
   });
 
   it("gives restOutcome ok for an Ultimate identity", async () => {
