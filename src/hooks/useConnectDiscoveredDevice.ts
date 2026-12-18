@@ -54,7 +54,9 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
           await setPasswordForDevice(persisted.deviceId, password);
         }
         if (!isCurrent()) return false;
-        const verification = await switchSavedDevice(persisted.deviceId);
+        const verification = await (attempt
+          ? switchSavedDevice(persisted.deviceId, { isCurrent })
+          : switchSavedDevice(persisted.deviceId));
         if (isSupersededSavedDeviceSwitch(verification)) return false;
         if (isOfflineSwitchResult(verification)) {
           throw new Error(
@@ -62,6 +64,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
               `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
           );
         }
+        if (!isCurrent()) return true;
         if (announceSelection) toast({ title: "Discovered device selected" });
         onConnected();
         return true;
