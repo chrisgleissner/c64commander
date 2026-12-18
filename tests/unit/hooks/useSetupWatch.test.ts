@@ -20,7 +20,11 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 }));
 const discoveryMock = vi.hoisted(() => vi.fn(async () => ({ candidates: [] as unknown[] })));
 const relocateMock = vi.hoisted(() => vi.fn(async (find: () => Promise<unknown[]>) => (await find()).length > 0));
-vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({ startDeviceDiscovery: discoveryMock }));
+const discoveryStateMock = vi.hoisted(() => ({ phase: "complete", candidates: [] as unknown[] }));
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  startDeviceDiscovery: discoveryMock,
+  getDeviceDiscoveryState: () => discoveryStateMock,
+}));
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({ relocateSelectedDevice: relocateMock }));
 vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 const lifecycle = vi.hoisted(() => ({ state: "foreground" as "foreground" | "background" }));
@@ -52,6 +56,8 @@ describe("useSetupWatch", () => {
     relocateMock.mockReset();
     relocateMock.mockImplementation(async (find: () => Promise<unknown[]>) => (await find()).length > 0);
     addLogMock.mockClear();
+    discoveryStateMock.phase = "complete";
+    discoveryStateMock.candidates = [];
     connectionStateMock.state = "OFFLINE_NO_DEMO";
     lifecycle.state = "foreground";
     resetNetworkStatusWatchForTests();
@@ -304,6 +310,7 @@ describe("useSetupWatch", () => {
     it("opens the search that lets the user choose when its network search finds a C64, with no saved identity to match", async () => {
       relocateMock.mockImplementation(async () => false);
       discoveryMock.mockResolvedValueOnce(found);
+      discoveryStateMock.candidates = found.candidates;
       const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
 
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
@@ -317,6 +324,7 @@ describe("useSetupWatch", () => {
 
     it("does not search again after a find, so a picker the user dismissed is not opened a second time", async () => {
       discoveryMock.mockResolvedValue(found);
+      discoveryStateMock.candidates = found.candidates;
       renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
 
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
@@ -324,6 +332,30 @@ describe("useSetupWatch", () => {
 
       expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
       expect(discoveryMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("watches again when the search that follows a find finds nothing to connect to or choose from", async () => {
+      discoveryMock.mockResolvedValue(found);
+      renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not watch again when the search that follows a find connected", async () => {
+      discoveryMock.mockResolvedValue(found);
+      discoverConnectionMock.mockImplementationOnce(async () => {
+        connectionStateMock.state = "REAL_CONNECTED";
+      });
+      const { result } = renderHook(() => useFirstSetupWatch("c64-not-answering", "c64u"));
+
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS * 3));
+
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+      expect(result.current).toBe(false);
     });
 
     it("keeps looking after its time limit, which the setup card does not", async () => {

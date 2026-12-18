@@ -21,7 +21,7 @@ import {
 } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
 import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
-import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import { getDeviceDiscoveryState, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -44,6 +44,8 @@ type WatchMode = {
   restartOnExpiry: boolean;
   /** Watch again once a find has been handed to the connection; a find the user may still be choosing from is not. */
   restartAfterFind: boolean;
+  /** Watch again when the discovery that follows a find ends without connecting and without any C64 to choose from. */
+  restartWhenFindLeadsNowhere?: boolean;
   /** Treat any C64 the search finds as the one to connect to, although the saved entry has no identity to match. */
   searchWithoutIdentity: boolean;
   /** The discovery that follows a find; the search that opens the picker lets the user choose among several. */
@@ -69,6 +71,13 @@ const subscribeSetupWatchRestarts = (restart: () => void) => {
     }),
   ];
   return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+};
+
+const findLeadsNowhere = () => {
+  const discovery = getDeviceDiscoveryState();
+  return (
+    getConnectionSnapshot().state !== "REAL_CONNECTED" && discovery.phase !== "scanning" && !discovery.candidates.length
+  );
 };
 
 const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: WatchMode): SetupWatchDeps => ({
@@ -97,7 +106,7 @@ const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMod
 };
 
 function useWatch(active: boolean, host: string | null, mode: WatchMode): boolean {
-  const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs } = mode;
+  const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs, restartWhenFindLeadsNowhere } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const budgetUsedUp = useForegroundBudget(
@@ -128,7 +137,9 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
             });
           })
           .finally(() => {
-            if (!stopped && restartAfterFind && !authRequired) setEpoch((current) => current + 1);
+            if (stopped || authRequired) return;
+            if (restartAfterFind || (restartWhenFindLeadsNowhere && findLeadsNowhere()))
+              setEpoch((current) => current + 1);
           });
       },
     });
@@ -166,6 +177,7 @@ const FIRST_SETUP_WATCH: WatchMode = {
   connectWith: "resume",
   connectFromDemoMode: false,
   foregroundBudgetMs: FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
+  restartWhenFindLeadsNowhere: true,
 };
 
 /** Runs the background setup watch while a setup card for one of the watched situations is visible. */
