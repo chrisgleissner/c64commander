@@ -211,30 +211,9 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun probeTreats401AsReachableNeedingPassword() {
-    val port = startInfoServer(401, "")
-    val candidate = probeOne(target("127.0.0.1", port), 1_000)
-
-    assertNotNull(candidate)
-    assertTrue(candidate!!.requiresPassword)
-    assertEquals("C64 Ultimate", candidate.product)
-    assertEquals("127.0.0.1", candidate.address)
-  }
-
-  @Test
-  fun probe401KeepsNamedHost() {
-    // `localhost` resolves to the loopback server and is not an IPv4 literal, so the
-    // probe echoes it back as the named host/hostname for a password-gated device.
-    val port = startInfoServer(401, "")
-    val candidate = probeOne(target("localhost", port), 1_000)
-    assertEquals("localhost", candidate!!.host)
-    assertEquals("localhost", candidate.hostname)
-  }
-
-  @Test
   fun probeTreats403WithUltimateErrorBodyAsNeedingPassword() {
     // Password-protected Ultimate firmware answers an unauthenticated /v1/info with
-    // 403 Forbidden and a JSON error envelope (see 1541ultimate/software/api/routes.h).
+    // 403 Forbidden and a JSON error envelope (see 1541ultimate/software/api/routes.cc).
     val port = startInfoServer(403, """{"errors":["Forbidden."]}""")
     val candidate = probeOne(target("127.0.0.1", port), 1_000)
 
@@ -284,6 +263,8 @@ class DeviceDiscoveryPluginTest {
     assertFalse(plugin.looksLikeUltimateErrorBody("<html>Forbidden</html>"))
     assertFalse(plugin.looksLikeUltimateErrorBody(""))
     assertFalse(plugin.looksLikeUltimateErrorBody("   "))
+    assertFalse(plugin.looksLikeUltimateErrorBody("""{"errors":["Something else"]}"""))
+    assertFalse(plugin.looksLikeUltimateErrorBody("""{"errors":"Forbidden."}"""))
   }
 
   @Test

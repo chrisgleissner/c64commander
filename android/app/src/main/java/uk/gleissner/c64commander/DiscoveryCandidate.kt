@@ -28,6 +28,37 @@ internal data class DiscoveryCandidate(
   val addresses: Set<String> = setOf(address),
 )
 
+internal fun candidateFromInfo(info: org.json.JSONObject, address: String, host: String?, port: Int, source: String) =
+  DiscoveryCandidate(
+    address = address,
+    host = host,
+    httpPort = port,
+    sources = setOf(source),
+    product = info.optString("product").takeIf { it.isNotBlank() },
+    firmwareVersion = info.optString("firmware_version").takeIf { it.isNotBlank() },
+    fpgaVersion = info.optString("fpga_version").takeIf { it.isNotBlank() },
+    coreVersion = info.optString("core_version").takeIf { it.isNotBlank() },
+    hostname = info.optString("hostname").takeIf { it.isNotBlank() },
+    uniqueId = info.optString("unique_id").takeIf { it.isNotBlank() },
+    requiresPassword = false,
+  )
+
+/** What a password-protected Ultimate shows of itself: its address and name, and that it wants a password. */
+internal fun passwordProtectedCandidate(address: String, host: String?, port: Int, source: String) =
+  DiscoveryCandidate(
+    address = address,
+    host = host,
+    httpPort = port,
+    sources = setOf(source),
+    product = "C64 Ultimate",
+    firmwareVersion = null,
+    fpgaVersion = null,
+    coreVersion = null,
+    hostname = host,
+    uniqueId = null,
+    requiresPassword = true,
+  )
+
 // The user can set the unique id, so two Ultimates may share one; the hostname (MAC-derived by
 // default) must match too before two answers are treated as one device on two addresses.
 internal fun candidateGroupKey(candidate: DiscoveryCandidate): String {

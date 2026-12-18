@@ -37,11 +37,14 @@ import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 
 @CapacitorPlugin(name = "DeviceDiscovery")
@@ -49,6 +52,9 @@ class DeviceDiscoveryPlugin : Plugin() {
   private val executor = Executors.newSingleThreadExecutor()
   private val logTag = "DeviceDiscoveryPlugin"
   internal var httpConnectionFactory: (URL) -> HttpURLConnection = { url -> url.openConnection() as HttpURLConnection }
+  internal var networkConnectionFactory: (Network, URL) -> HttpURLConnection = { network, url ->
+    network.openConnection(url) as HttpURLConnection
+  }
 
   // Test seam: the real enumeration walks the host's own interfaces, so a test cannot
   // otherwise assert the shape or the order of the LAN sweep.
@@ -58,6 +64,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     val host: String,
     val port: Int = DEFAULT_HTTP_PORT,
     val source: String,
+    /** The network an ident answer came from; its address is asked through that network and no other. */
+    val network: Network? = null,
   )
 
   internal data class ProbeResult(
@@ -75,16 +83,18 @@ class DeviceDiscoveryPlugin : Plugin() {
   // Searches that can still be ended by `cancelDiscovery`: queued behind another search or running.
   private val scans = ConcurrentHashMap<String, ScanHandle>()
 
+  @Volatile private var destroyed = false
+
+  // Probes in flight, over every search: a search that ended leaves workers behind until their socket gives up,
+  // and the next search must not add a whole pool on top of them.
+  private val probePermits = Semaphore(MAX_PROBE_CONCURRENCY)
+
   // One watchdog for every probe, so a host that answers slowly cannot keep a worker beyond its own budget.
   private val probeWatchdog: ScheduledExecutorService by lazy {
     Executors.newSingleThreadScheduledExecutor { runnable ->
       Thread(runnable, "device-discovery-watchdog").apply { isDaemon = true }
     }
   }
-
-  // Probes in flight, over every search: a search that ended leaves workers behind until their socket gives up,
-  // and the next search must not add a whole pool on top of them.
-  private val probePermits = Semaphore(MAX_PROBE_CONCURRENCY)
 
   @PluginMethod
   fun discover(call: PluginCall) {
@@ -100,34 +110,73 @@ class DeviceDiscoveryPlugin : Plugin() {
     val maxConcurrency = (call.getInt("maxConcurrency") ?: DEFAULT_MAX_CONCURRENCY).coerceIn(1, 64)
     val scanId = call.getString("scanId")?.takeIf { it.isNotBlank() }
     val handle = ScanHandle()
+    val answer = SingleAnswer(call)
+    val claimed = AtomicBoolean(false)
+    if (destroyed) {
+      answer.reject("Device discovery is shut down")
+      return
+    }
     scanId?.let { scans[it] = handle }
 
-    executor.execute {
+    // Whichever of the executor, a cancellation and the deadline comes first decides what the caller is told; a
+    // search that waits in the queue is answered without ever running once it is cancelled or its time is up.
+    fun answerWithoutRunning(payload: JSObject) {
+      if (!claimed.compareAndSet(false, true)) return
+      scanId?.let { scans.remove(it, handle) }
+      answer.resolve(payload)
+    }
+    handle.whenCancelled { answerWithoutRunning(cancelledPayload(requestedAt)) }
+    val expiry =
       try {
-        if (handle.isCancelled) {
-          call.resolve(cancelledPayload(requestedAt))
-          return@execute
-        }
-        // The time a search waited behind another one counts against the caller's deadline.
-        val waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)
-        val remainingMs = (timeoutMs - waitedMs).toInt().coerceAtLeast(MIN_QUEUED_SEARCH_MS)
-        val run =
-          runDiscovery(knownHosts, includeLanScan, remainingMs, connectTimeoutMs, maxConcurrency, handle) { found ->
-            if (scanId != null) candidateEventPublisher(scanId, found)
-          }
-        val payload = JSObject()
-        payload.put("candidates", candidatesToJson(run.candidates))
-        payload.put("scannedHosts", run.completedTargets)
-        payload.put("plannedHosts", run.plannedTargets)
-        payload.put("cancelled", run.cancelled)
-        payload.put("elapsedMs", elapsedMillis(requestedAt))
-        call.resolve(payload)
-      } catch (error: Exception) {
-        AppLogger.error(context, logTag, "Device discovery failed", "DeviceDiscoveryPlugin", error)
-        call.reject("Device discovery failed: ${error.message}", error)
-      } finally {
+        probeWatchdog.schedule({ answerWithoutRunning(expiredPayload(requestedAt)) }, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+      } catch (error: RejectedExecutionException) {
         scanId?.let { scans.remove(it, handle) }
+        answer.reject("Device discovery is shut down", error)
+        return
       }
+
+    try {
+      executor.execute {
+        if (!claimed.compareAndSet(false, true)) return@execute
+        expiry.cancel(false)
+        try {
+          val remainingMs = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)
+          val run =
+            runDiscovery(knownHosts, includeLanScan, remainingMs.toInt(), connectTimeoutMs, maxConcurrency, handle) { found ->
+              if (scanId != null) candidateEventPublisher(scanId, found)
+            }
+          val payload = JSObject()
+          payload.put("candidates", candidatesToJson(run.candidates))
+          payload.put("scannedHosts", run.completedTargets)
+          payload.put("plannedHosts", run.plannedTargets)
+          payload.put("cancelled", run.cancelled)
+          payload.put("incomplete", run.incomplete)
+          payload.put("elapsedMs", elapsedMillis(requestedAt))
+          answer.resolve(payload)
+        } catch (error: Exception) {
+          AppLogger.error(context, logTag, "Device discovery failed", "DeviceDiscoveryPlugin", error)
+          answer.reject("Device discovery failed: ${error.message}", error)
+        } finally {
+          scanId?.let { scans.remove(it, handle) }
+        }
+      }
+    } catch (error: RejectedExecutionException) {
+      expiry.cancel(false)
+      scanId?.let { scans.remove(it, handle) }
+      answer.reject("Device discovery is shut down", error)
+    }
+  }
+
+  /** Answers a call once: a cancellation, the deadline and the search itself may each try to. */
+  private class SingleAnswer(private val call: PluginCall) {
+    private val answered = AtomicBoolean(false)
+
+    fun resolve(payload: JSObject) {
+      if (answered.compareAndSet(false, true)) call.resolve(payload)
+    }
+
+    fun reject(message: String, error: Exception? = null) {
+      if (answered.compareAndSet(false, true)) call.reject(message, error)
     }
   }
 
@@ -138,7 +187,8 @@ class DeviceDiscoveryPlugin : Plugin() {
   /**
    * The search: the saved and default hostnames, one ident broadcast per network, and, only when [includeLanScan]
    * is set, every address of the phone's own network block. An address that answers the broadcast is confirmed with
-   * the same `GET /v1/info` as any other.
+   * the same `GET /v1/info` as any other, on port 80 and on the custom ports of saved C64s, through the network
+   * that carried the answer.
    */
   internal fun runDiscovery(
     knownHosts: List<String>,
@@ -151,8 +201,11 @@ class DeviceDiscoveryPlugin : Plugin() {
   ): ProbeRun {
     val collector = CandidateCollector(onCandidate)
     val targets = buildTargets(knownHosts, includeLanScan)
-    val targetHosts = targets.filter { it.port == DEFAULT_HTTP_PORT }.map { it.host }.toSet()
-    val hintProbes = java.util.Collections.synchronizedList(mutableListOf<java.util.concurrent.Future<Boolean>>())
+    val budgetMs = if (includeLanScan) maxOf(timeoutMs, sweepBudgetMs(targets.size, connectTimeoutMs)) else timeoutMs
+    val plannedKeys = targets.map { targetKey(it) }.toSet()
+    val identPorts = listOf(DEFAULT_HTTP_PORT) + savedCustomPorts(knownHosts)
+    val hintProbes = java.util.Collections.synchronizedList(mutableListOf<java.util.concurrent.Future<*>>())
+    val hintsAnswered = AtomicInteger()
     val hintPool =
       Executors.newFixedThreadPool(MAX_HINT_PROBES) { runnable ->
         Thread(runnable, "device-discovery-hint").apply { isDaemon = true }
@@ -168,17 +221,20 @@ class DeviceDiscoveryPlugin : Plugin() {
       Thread(
         {
           try {
-            ident.find(minOf(IdentBroadcast.IDENT_WINDOW_MS, timeoutMs), { scan?.isCancelled == true }) { hint ->
-              if (hint.address in targetHosts) return@find
+            ident.find(minOf(IdentBroadcast.IDENT_WINDOW_MS, budgetMs), { scan?.isCancelled == true }) { hint ->
+              val ports = identPorts.filter { port -> hint.network != null || "${hint.address}:$port" !in plannedKeys }
+              if (ports.isEmpty()) return@find
               hintProbes.add(
-                hintPool.submit<Boolean> {
-                  val target = DiscoveryTarget(host = hint.address, source = IDENT_SOURCE)
-                  guardedProbe(target, connectTimeoutMs, scan).candidate?.let { collector.add(it) } != null
+                hintPool.submit {
+                  confirmIdentHint(hint, ports, connectTimeoutMs, scan)?.let { collector.add(it) }
+                  hintsAnswered.incrementAndGet()
                 },
               )
             }
           } catch (error: Exception) {
-            AppLogger.warn(context, logTag, "The ident search failed", "DeviceDiscoveryPlugin", error)
+            if (scan?.isCancelled != true) {
+              AppLogger.warn(context, logTag, "The ident search failed", "DeviceDiscoveryPlugin", error)
+            }
           }
         },
         "device-discovery-ident-run",
@@ -186,38 +242,64 @@ class DeviceDiscoveryPlugin : Plugin() {
         isDaemon = true
         start()
       }
+    scan?.whenCancelled {
+      ident.cancel()
+      synchronized(hintProbes) { hintProbes.toList() }.forEach { it.cancel(true) }
+    }
     val startedAt = System.nanoTime()
     val run =
       try {
-        runProbesInto(targets, timeoutMs, connectTimeoutMs, maxConcurrency, scan, collector)
+        runProbesInto(targets, budgetMs, connectTimeoutMs, maxConcurrency, scan, collector)
       } finally {
-        awaitIdent(identThread, hintProbes, startedAt, timeoutMs)
+        awaitIdent(identThread, hintProbes, startedAt, budgetMs, scan)
         collector.close()
         hintPool.shutdownNow()
         scan?.closeOpen()
       }
-    return ProbeRun(
-      collector.merged(),
-      run.completedTargets + hintProbes.size,
-      run.plannedTargets + hintProbes.size,
-      scan?.isCancelled == true,
-    )
+    val hintCount = hintProbes.size
+    val completed = run.completedTargets + hintsAnswered.get()
+    val planned = run.plannedTargets + hintCount
+    val cancelled = scan?.isCancelled == true
+    return ProbeRun(collector.merged(), completed, planned, cancelled, incomplete = includeLanScan && !cancelled && completed < planned)
+  }
+
+  /** The ports of the saved C64s that are not the default, which an address that answers an ident request is also asked on. */
+  internal fun savedCustomPorts(knownHosts: List<String>): List<Int> =
+    knownHosts.map { splitHostAndPort(it).second }.filter { it != DEFAULT_HTTP_PORT }.distinct()
+
+  /** An address that answered an ident request is a C64 only when it answers `GET /v1/info` as one, on one of [ports]. */
+  private fun confirmIdentHint(
+    hint: IdentHint,
+    ports: List<Int>,
+    connectTimeoutMs: Int,
+    scan: ScanHandle?,
+  ): DiscoveryCandidate? {
+    for (port in ports) {
+      val target = DiscoveryTarget(host = hint.address, port = port, source = IDENT_SOURCE, network = hint.network)
+      guardedProbe(target, connectTimeoutMs, scan).candidate?.let { return it }
+      if (scan?.isCancelled == true) return null
+    }
+    return null
   }
 
   private fun awaitIdent(
     identThread: Thread,
-    hintProbes: List<java.util.concurrent.Future<Boolean>>,
+    hintProbes: List<java.util.concurrent.Future<*>>,
     startedAt: Long,
     timeoutMs: Int,
+    scan: ScanHandle?,
   ) {
     fun remainingMs() = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
     identThread.join(remainingMs().coerceAtLeast(1))
     synchronized(hintProbes) { hintProbes.toList() }.forEach { probe ->
+      if (scan?.isCancelled == true) return
       try {
         probe.get(remainingMs().coerceAtLeast(1), TimeUnit.MILLISECONDS)
       } catch (error: Exception) {
         probe.cancel(true)
-        AppLogger.warn(context, logTag, "A probe of an ident answer did not finish", "DeviceDiscoveryPlugin", error)
+        if (scan?.isCancelled != true) {
+          AppLogger.warn(context, logTag, "A probe of an ident answer did not finish", "DeviceDiscoveryPlugin", error)
+        }
       }
     }
   }
@@ -234,12 +316,17 @@ class DeviceDiscoveryPlugin : Plugin() {
     call.resolve()
   }
 
-  private fun cancelledPayload(requestedAt: Long): JSObject {
+  private fun cancelledPayload(requestedAt: Long): JSObject = emptyPayload(requestedAt, cancelled = true, incomplete = false)
+
+  private fun expiredPayload(requestedAt: Long): JSObject = emptyPayload(requestedAt, cancelled = false, incomplete = true)
+
+  private fun emptyPayload(requestedAt: Long, cancelled: Boolean, incomplete: Boolean): JSObject {
     val payload = JSObject()
     payload.put("candidates", JSArray())
     payload.put("scannedHosts", 0)
     payload.put("plannedHosts", 0)
-    payload.put("cancelled", true)
+    payload.put("cancelled", cancelled)
+    payload.put("incomplete", incomplete)
     payload.put("elapsedMs", elapsedMillis(requestedAt))
     return payload
   }
@@ -275,7 +362,17 @@ class DeviceDiscoveryPlugin : Plugin() {
     registerNetworkCallback()
   }
 
+  /** Ends every search, queued or running, and refuses new ones: nothing of this plugin may go on probing. */
+  internal fun shutDown() {
+    destroyed = true
+    scans.values.forEach { it.cancel() }
+    scans.clear()
+    executor.shutdownNow()
+    probeWatchdog.shutdownNow()
+  }
+
   override fun handleOnDestroy() {
+    shutDown()
     networkCallback?.let { callback ->
       try {
         (context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
@@ -507,6 +604,17 @@ class DeviceDiscoveryPlugin : Plugin() {
     return required.coerceIn(requested.toLong(), ceiling).toInt()
   }
 
+  /**
+   * Time for one pass over [targetCount] addresses at the widest concurrency, with the headroom the deadline keeps, so
+   * the plan can finish whatever its size. Bounded by [MAX_SWEEP_MS]; a plan that still does not fit is reported as
+   * incomplete.
+   */
+  internal fun sweepBudgetMs(targetCount: Int, connectTimeoutMs: Int): Int {
+    val batches = (targetCount + MAX_PROBE_CONCURRENCY - 1) / MAX_PROBE_CONCURRENCY
+    val neededMs = batches.toLong() * connectTimeoutMs * 100 / PROBE_BUDGET_PERCENT
+    return neededMs.coerceAtMost(MAX_SWEEP_MS.toLong()).toInt()
+  }
+
   internal fun runProbes(
     targets: List<DiscoveryTarget>,
     timeoutMs: Int,
@@ -609,7 +717,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         val outcome = if (remainingNanos > 0L) outcomes.poll(remainingNanos, TimeUnit.NANOSECONDS) else null
         if (outcome == null || outcome === cancelledOutcome) break
         pending -= 1
-        if (outcome.result.timedOut && outcome.attempt == 0) {
+        if (outcome.result.timedOut && outcome.attempt == 0 && outcome.target.source != LAN_SCAN_SOURCE) {
           scheduler.addRetry(outcome.target)
           queueSlot()
           retried += 1
@@ -625,12 +733,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     }
     Log.d(logTag, "Device discovery probed $completedTargets of ${targets.size} targets, retried $retried that timed out")
 
-    return ProbeRun(
-      collector.merged(),
-      completedTargets,
-      targets.size,
-      scan?.isCancelled == true,
-    )
+    return ProbeRun(collector.merged(), completedTargets, targets.size, scan?.isCancelled == true)
   }
 
   // A failure to report early must not cost the search its result.
@@ -653,6 +756,7 @@ class DeviceDiscoveryPlugin : Plugin() {
       return ProbeResult(candidate = null, timedOut = false)
     }
     try {
+      if (scan?.isCancelled == true) return ProbeResult(candidate = null, timedOut = false)
       return probeOutcome(target, connectTimeoutMs, scan)
     } finally {
       probePermits.release()
@@ -671,20 +775,16 @@ class DeviceDiscoveryPlugin : Plugin() {
     scan: ScanHandle?,
     onTimeout: () -> Unit,
   ): DiscoveryCandidate? {
-    // Captured outside the try body (and disconnected in `finally` below) so
-    // an exception thrown while reading the response body - not just the
-    // explicit success/4xx paths - still releases the socket/FD. A device
-    // dropping mid-body under load previously leaked the connection on every
-    // such probe, accumulating during repeated rediscovery. See HARD9-076.
+    // Kept outside the try so `finally` releases the connection when reading the body throws (HARD9-076).
     var openedConnection: HttpURLConnection? = null
     var watchdog: java.util.concurrent.ScheduledFuture<*>? = null
     var connected = false
     val hardDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeBudgetMs(connectTimeoutMs))
     return try {
       val url = URL("http://${target.host}:${target.port}/v1/info")
-      val connection = httpConnectionFactory(url)
+      val connection = target.network?.let { networkConnectionFactory(it, url) } ?: httpConnectionFactory(url)
       openedConnection = connection
-      scan?.track(connection)
+      if (scan != null && !scan.track(connection)) throw IOException("The search was ended")
       // A host that sends its answer a byte at a time stays inside every socket timeout; the watchdog ends it.
       watchdog =
         probeWatchdog.schedule({ ScanHandle.closeConnection(connection) }, probeBudgetMs(connectTimeoutMs), TimeUnit.MILLISECONDS)
@@ -693,36 +793,23 @@ class DeviceDiscoveryPlugin : Plugin() {
       connection.requestMethod = "GET"
       connection.instanceFollowRedirects = false
       connection.useCaches = false
+      if (scan?.isCancelled == true) throw IOException("The search was ended")
       connection.connect()
       connected = true
 
-      // Resolve the IP only after a successful connect. The host is reachable at
-      // this point and the platform resolver cache is warm, so we avoid the extra
-      // pre-connect InetAddress.getByName() lookup — a non-interruptible call that
-      // could otherwise block a probe worker thread on a slow/failing DNS resolver
-      // for a named host (e.g. u64/c64u) that never answers.
+      // Resolved only after the connect: a lookup before it cannot be interrupted and blocks a worker on a slow resolver.
       val resolvedAddress = resolveHostAddress(target.host)
 
       val responseCode = connection.responseCode
-      // A password-protected Ultimate gates every /v1/* route behind the `X-Password`
-      // header, so an unauthenticated discovery probe is answered with 401 Unauthorized
-      // OR 403 Forbidden — current firmware returns 403 with a `{"errors":["Forbidden."]}`
-      // body (see 1541ultimate/software/api/routes.h). Either way the device is present
-      // and reachable; surface it as a candidate that needs a password so the app can
-      // prompt for one instead of silently dropping the device from discovery.
-      if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED ||
-        responseCode == HttpURLConnection.HTTP_FORBIDDEN
-      ) {
+      // A password-protected Ultimate gates every /v1/* route behind the `X-Password` header and answers a
+      // request without the right password with 403 and the body {"errors":["Forbidden."]}
+      // (1541ultimate/software/api/routes.cc, since the password was added). It sends no 401. Any other
+      // 401 or 403 is some other server, and the user would be asked for a password it does not want.
+      if (responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
         val errorBody = readErrorBody(connection)
         connection.disconnect()
-        // 401 on /v1/info is Ultimate-specific enough to accept on its own. 403 is far
-        // more common from generic web servers/proxies, so only accept it when the body
-        // carries the Ultimate's JSON error envelope — otherwise discovery would pollute
-        // the list with unrelated devices.
-        if (responseCode == HttpURLConnection.HTTP_FORBIDDEN && !looksLikeUltimateErrorBody(errorBody)) {
-          return null
-        }
-        return passwordProtectedCandidate(target, resolvedAddress)
+        if (!looksLikeUltimateErrorBody(errorBody)) return null
+        return passwordProtectedCandidate(resolvedAddress, target.host.takeUnless { isIpv4Literal(it) }, target.port, target.source)
       }
       if (responseCode !in 200..299) {
         connection.disconnect()
@@ -739,34 +826,17 @@ class DeviceDiscoveryPlugin : Plugin() {
       val product = info.optString("product").takeIf { it.isNotBlank() }
       if (!isUltimateProduct(product)) return null
 
-      DiscoveryCandidate(
-        address = resolvedAddress,
-        host = target.host.takeUnless { isIpv4Literal(it) },
-        httpPort = target.port,
-        sources = setOf(target.source),
-        product = product,
-        firmwareVersion = info.optString("firmware_version").takeIf { it.isNotBlank() },
-        fpgaVersion = info.optString("fpga_version").takeIf { it.isNotBlank() },
-        coreVersion = info.optString("core_version").takeIf { it.isNotBlank() },
-        hostname = info.optString("hostname").takeIf { it.isNotBlank() },
-        uniqueId = info.optString("unique_id").takeIf { it.isNotBlank() },
-        requiresPassword = false,
-      )
+      candidateFromInfo(info, resolvedAddress, target.host.takeUnless { isIpv4Literal(it) }, target.port, target.source)
     } catch (error: Exception) {
       if (error is SocketTimeoutException && !connected) onTimeout()
       if (isExpectedProbeMiss(error)) {
-        // An ordinary LAN scan probes hundreds of IPs/hostnames that never answer —
-        // refused connections, timeouts, and DNS failures are EXPECTED misses, not
-        // actionable warnings. Logging each one with a full stack trace floods package
-        // logcat (and hides real issues). Demote the common cases to a one-line debug note.
+        // A sweep asks hundreds of addresses that never answer; a stack trace for each would flood logcat.
         Log.d(
           logTag,
           "Device discovery probe miss for ${target.host}:${target.port}: ${error::class.java.simpleName}",
         )
       } else {
-        // A non-network failure (e.g. malformed JSON from a host that DID answer
-        // /v1/info with a 2xx) is unexpected and could mask a real discovery bug,
-        // so keep the message and stack trace at warning level.
+        // A host that answered with something unusable, such as malformed JSON, is worth a warning.
         Log.w(
           logTag,
           "Unexpected device discovery probe failure for ${target.host}:${target.port}",
@@ -775,10 +845,6 @@ class DeviceDiscoveryPlugin : Plugin() {
       }
       null
     } finally {
-      // Also covers the explicit-disconnect paths above (HttpURLConnection.disconnect()
-      // is idempotent) - this is the only path that reliably runs when an exception is
-      // thrown while reading the response body, which the try body's explicit calls
-      // never reach.
       watchdog?.cancel(false)
       openedConnection?.let { scan?.untrack(it) }
       openedConnection?.disconnect()
@@ -813,23 +879,6 @@ class DeviceDiscoveryPlugin : Plugin() {
    */
   internal fun isExpectedProbeMiss(error: Throwable): Boolean = error is IOException
 
-  private fun passwordProtectedCandidate(target: DiscoveryTarget, resolvedAddress: String): DiscoveryCandidate {
-    val namedHost = target.host.takeUnless { isIpv4Literal(it) }
-    return DiscoveryCandidate(
-      address = resolvedAddress,
-      host = namedHost,
-      httpPort = target.port,
-      sources = setOf(target.source),
-      product = "C64 Ultimate",
-      firmwareVersion = null,
-      fpgaVersion = null,
-      coreVersion = null,
-      hostname = namedHost,
-      uniqueId = null,
-      requiresPassword = true,
-    )
-  }
-
   internal fun readErrorBody(connection: HttpURLConnection): String =
     runCatching {
       val stream = connection.errorStream ?: return ""
@@ -854,9 +903,8 @@ class DeviceDiscoveryPlugin : Plugin() {
   internal fun looksLikeUltimateErrorBody(body: String): Boolean {
     val trimmed = body.trim()
     if (trimmed.isEmpty()) return false
-    // The Ultimate REST API replies with a JSON envelope `{"errors":[...]}` even for auth
-    // failures; a generic 403 page (HTML, proxy text) will not parse to that shape.
-    return runCatching { JSONObject(trimmed).has("errors") }.getOrDefault(false)
+    val errors = runCatching { JSONObject(trimmed).optJSONArray("errors") }.getOrNull() ?: return false
+    return (0 until errors.length()).any { errors.optString(it) == ULTIMATE_FORBIDDEN_MESSAGE }
   }
 
   internal fun resolveHostAddress(host: String): String =
@@ -886,9 +934,9 @@ class DeviceDiscoveryPlugin : Plugin() {
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
     internal const val PROBE_BUDGET_FACTOR = 2
+    internal const val MAX_SWEEP_MS = 30_000
     internal const val MAX_RESPONSE_CHARS = 64 * 1024
-    // A search that waited behind another one still gets this long, so it can probe at least once.
-    internal const val MIN_QUEUED_SEARCH_MS = 1_000
+    private const val ULTIMATE_FORBIDDEN_MESSAGE = "Forbidden."
     private const val LAN_SCAN_SOURCE = "lan-scan"
     private const val IDENT_SOURCE = "ident"
     internal const val DEFAULT_MAX_CONCURRENCY = 8

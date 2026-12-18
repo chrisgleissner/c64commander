@@ -21,14 +21,16 @@ internal class ScanHandle {
   private val cancelledFlag = AtomicBoolean(false)
   private val openConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
 
-  @Volatile private var onCancel: () -> Unit = {}
+  private val cancelActions = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
   val isCancelled: Boolean
     get() = cancelledFlag.get()
 
-  fun track(connection: HttpURLConnection) {
+  /** False when the scan is already over: the connection is closed and the caller must not use it. */
+  fun track(connection: HttpURLConnection): Boolean {
     openConnections.add(connection)
     if (isCancelled) closeConnection(connection)
+    return !isCancelled
   }
 
   fun untrack(connection: HttpURLConnection) {
@@ -37,14 +39,14 @@ internal class ScanHandle {
 
   /** Runs [action] when the scan is cancelled, at once if it already was. */
   fun whenCancelled(action: () -> Unit) {
-    onCancel = action
+    cancelActions.add(action)
     if (isCancelled) action()
   }
 
   fun cancel() {
     if (!cancelledFlag.compareAndSet(false, true)) return
     closeOpen()
-    onCancel()
+    cancelActions.forEach { it() }
   }
 
   /** Closes whatever is open now, as a run that ended does; the scan itself may go on with another run. */
@@ -89,4 +91,6 @@ internal data class ProbeRun(
   val completedTargets: Int,
   val plannedTargets: Int,
   val cancelled: Boolean,
+  /** A sweep that ended before every address it planned had answered or timed out: "none found" is not its verdict. */
+  val incomplete: Boolean = false,
 )

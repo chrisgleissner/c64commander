@@ -1,0 +1,290 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import android.net.Network
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.robolectric.RobolectricTestRunner
+
+/** What one tap on "Search this network" asks, how long it may take, and how an ident answer is confirmed. */
+@RunWith(RobolectricTestRunner::class)
+class DeviceDiscoverySweepTest {
+  private lateinit var plugin: DeviceDiscoveryPlugin
+
+  @Before
+  fun setUp() {
+    plugin = offlineDiscoveryPlugin()
+  }
+
+  private val token = "0123456789abcdef0123456789abcdef"
+  private val c64Answer = """{"product":"C64 Ultimate","hostname":"c64u","unique_id":"abc123"}"""
+
+  private fun ip(text: String) = InetAddress.getByName(text) as Inet4Address
+
+  private class ScriptedConnection(
+    url: URL,
+    private val onConnect: () -> Unit,
+    private val answer: String,
+  ) : HttpURLConnection(url) {
+    override fun connect() = onConnect()
+
+    override fun disconnect() {}
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode() = 200
+
+    override fun getInputStream() = answer.byteInputStream(StandardCharsets.UTF_8)
+  }
+
+  private fun hosts(prefix: String, count: Int) = (1..count).map { "$prefix.$it" }
+
+  // ---- one tap asks each address once ----------------------------------------------------------------------
+
+  @Test
+  fun aSweepAsksEachAddressOnceOnPortEightyAndDoesNotAskTheOnesThatStayedSilentAgain() {
+    val attempts = ConcurrentHashMap<String, AtomicInteger>()
+    plugin.lanHostEnumerator = { hosts("192.168.1", 40) }
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          attempts.computeIfAbsent("${url.host}:${url.port}") { AtomicInteger() }.incrementAndGet()
+          throw SocketTimeoutException("silent")
+        },
+        answer = c64Answer,
+      )
+    }
+
+    val run = plugin.runDiscovery(emptyList(), true, 8_000, 300, 8, null) { }
+
+    assertEquals(40, attempts.size)
+    assertEquals("an address was asked more than once", emptyList<String>(), attempts.filter { it.value.get() != 1 }.keys.toList())
+    assertEquals(40, run.completedTargets)
+    assertFalse(run.incomplete)
+  }
+
+  @Test
+  fun aSavedHostnameThatTimedOutIsStillRetriedOnceBecauseItIsNotAnAddressOfTheSweep() {
+    val attempts = AtomicInteger()
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(url, onConnect = { attempts.incrementAndGet(); throw SocketTimeoutException("slow") }, answer = c64Answer)
+    }
+
+    plugin.runDiscovery(listOf("c64u"), false, 8_000, 300, 8, null) { }
+
+    assertEquals(2, attempts.get())
+  }
+
+  @Test
+  fun aSavedCustomPortIsAskedOnceOnEveryAddressOnlyAfterPortEightyIsDone() {
+    val order = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+    plugin.lanHostEnumerator = { hosts("192.168.1", 20) }
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(url, onConnect = { order.add(url.host to url.port); throw ConnectException("refused") }, answer = c64Answer)
+    }
+
+    plugin.runDiscovery(listOf("10.9.9.9:8080"), true, 8_000, 300, 1, null) { }
+
+    val lanAttempts = order.filter { it.first.startsWith("192.168.1.") }
+    assertEquals(20, lanAttempts.count { it.second == 80 })
+    assertEquals(20, lanAttempts.count { it.second == 8080 })
+    assertEquals("port 80 first", List(20) { 80 }, lanAttempts.take(20).map { it.second })
+  }
+
+  // ---- the deadline fits the plan ---------------------------------------------------------------------------
+
+  @Test
+  fun theDeadlineOfASweepIsSizedForTheWholePlanAtTheWidestConcurrency() {
+    assertEquals(13_000, plugin.sweepBudgetMs(1_012, 650))
+    assertEquals(6_500, plugin.sweepBudgetMs(506, 650))
+    assertEquals(DeviceDiscoveryPlugin.MAX_SWEEP_MS, plugin.sweepBudgetMs(100_000, 650))
+  }
+
+  @Test
+  fun aSweepOfTwoNetworksAndASavedCustomPortCompletesInsideTheDeadlineTheCallerAskedFor() {
+    plugin.lanHostEnumerator = { hosts("10.0.0", 253) + hosts("192.168.1", 253) }
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(url, onConnect = { Thread.sleep(100); throw SocketTimeoutException("silent") }, answer = c64Answer)
+    }
+
+    val run = plugin.runDiscovery(listOf("10.0.0.9:8080"), true, 1_000, 200, 8, null) { }
+
+    assertEquals(run.plannedTargets, run.completedTargets)
+    assertTrue("planned ${run.plannedTargets}", run.plannedTargets > 1_000)
+    assertFalse(run.incomplete)
+  }
+
+  @Test
+  fun aSweepThatCouldNotAskEveryAddressInItsTimeIsReportedIncompleteNotAsNothingFound() {
+    plugin.lanHostEnumerator = { hosts("192.168.1", 100) }
+    plugin.httpConnectionFactory = { url ->
+      object : HttpURLConnection(url) {
+        override fun connect() {
+          Thread.sleep(2_000)
+        }
+
+        override fun disconnect() {}
+
+        override fun usingProxy() = false
+
+        override fun getResponseCode() = 200
+      }
+    }
+
+    val sweep = plugin.runDiscovery(emptyList(), true, 1_000, 200, 8, null) { }
+    val light = plugin.runDiscovery(listOf("192.0.2.9"), false, 1_000, 200, 8, null) { }
+
+    assertTrue(sweep.incomplete)
+    assertFalse("a search that does not sweep never claims to be incomplete", light.incomplete)
+  }
+
+  // ---- an ident answer is confirmed on the right ports, through the right network ----------------------------
+
+  private class OneAnswerSocket(private val from: String, private val token: String) : IdentSocket {
+    @Volatile private var sent = false
+    @Volatile private var delivered = false
+
+    override fun send(payload: ByteArray, to: Inet4Address, port: Int) {
+      sent = true
+    }
+
+    override fun receive(timeoutMs: Int): IdentDatagram? {
+      if (sent && !delivered) {
+        delivered = true
+        val body = """{"product":"C64 Ultimate","your_string":"$token"}"""
+        return IdentDatagram(InetAddress.getByName(from), body.toByteArray(StandardCharsets.UTF_8), false)
+      }
+      Thread.sleep(minOf(timeoutMs, 20).toLong())
+      return null
+    }
+
+    override fun close() {}
+  }
+
+  @Test
+  fun anAddressThatAnswersTheBroadcastIsAlsoAskedOnTheCustomPortOfASavedC64() {
+    plugin.identNetworks = { listOf(IdentNetwork("wlan0", ip("10.0.4.9"), 22)) }
+    plugin.identToken = { token }
+    plugin.identSocketFactory = { OneAnswerSocket("10.0.5.77", token) }
+    val asked = Collections.synchronizedList(mutableListOf<String>())
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          asked.add("${url.host}:${url.port}")
+          if (url.host == "c64-old-name" || (url.host == "10.0.5.77" && url.port == 80)) throw ConnectException("refused")
+        },
+        answer = c64Answer,
+      )
+    }
+
+    val run = plugin.runDiscovery(listOf("c64-old-name:8080"), false, 3_000, 300, 8, null) { }
+
+    val found = run.candidates.single { it.address == "10.0.5.77" }
+    assertEquals(8080, found.httpPort)
+    assertTrue(asked.indexOf("10.0.5.77:80") < asked.indexOf("10.0.5.77:8080"))
+  }
+
+  @Test
+  fun anIdentAnswerIsConfirmedOverTheNetworkItCameFromAndNotOverTheDefaultOne() {
+    val androidNetwork = mock(Network::class.java)
+    plugin.identNetworks = { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, androidNetwork)) }
+    plugin.identToken = { token }
+    plugin.identSocketFactory = { OneAnswerSocket("192.168.1.77", token) }
+    val usedNetworks = Collections.synchronizedList(mutableListOf<Network>())
+    plugin.networkConnectionFactory = { network, url ->
+      usedNetworks.add(network)
+      ScriptedConnection(url, onConnect = {}, answer = c64Answer)
+    }
+    plugin.httpConnectionFactory = { throw AssertionError("an ident answer was confirmed over the default network") }
+
+    val run = plugin.runDiscovery(emptyList(), false, 3_000, 300, 8, null) { }
+
+    assertNotNull(run.candidates.singleOrNull { it.address == "192.168.1.77" })
+    assertEquals(listOf(androidNetwork), usedNetworks.toList())
+  }
+
+  @Test
+  fun twoNetworksThatBothUseTheSameAddressRangeAreEachAskedThroughTheirOwnNetwork() {
+    val ethernet = mock(Network::class.java)
+    val wifi = mock(Network::class.java)
+    plugin.identNetworks =
+      { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, ethernet), IdentNetwork("wlan0", ip("192.168.1.30"), 24, wifi)) }
+    plugin.identToken = { token }
+    plugin.identSocketFactory = { OneAnswerSocket("192.168.1.77", token) }
+    val usedNetworks = Collections.synchronizedList(mutableListOf<Network>())
+    plugin.networkConnectionFactory = { network, url ->
+      usedNetworks.add(network)
+      ScriptedConnection(url, onConnect = {}, answer = c64Answer)
+    }
+
+    plugin.runDiscovery(emptyList(), false, 3_000, 300, 8, null) { }
+
+    assertEquals(setOf(ethernet, wifi), usedNetworks.toSet())
+    assertEquals(2, usedNetworks.size)
+  }
+
+  // ---- a 401 is not an Ultimate ------------------------------------------------------------------------------
+
+  private fun probeAnswering(code: Int, body: String): DiscoveryCandidate? {
+    plugin.httpConnectionFactory = { url ->
+      object : HttpURLConnection(url) {
+        override fun connect() {}
+
+        override fun disconnect() {}
+
+        override fun usingProxy() = false
+
+        override fun getResponseCode() = code
+
+        override fun getErrorStream() = body.byteInputStream(StandardCharsets.UTF_8)
+      }
+    }
+    return plugin.runProbes(listOf(DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.5", 80, "test")), 3_000, 500, 1).firstOrNull()
+  }
+
+  @Test
+  fun aPasswordProtectedUltimateIsOnlyWhatAnswers403WithItsForbiddenEnvelope() {
+    assertNotNull(probeAnswering(403, """{"errors":["Forbidden."]}"""))
+    assertTrue(probeAnswering(403, """{"errors":["Forbidden."]}""")!!.requiresPassword)
+  }
+
+  @Test
+  fun aGeneric401IsNotAPasswordProtectedUltimateWhateverItsBodySays() {
+    assertNull(probeAnswering(401, ""))
+    assertNull(probeAnswering(401, "<html>Unauthorized</html>"))
+    assertNull(probeAnswering(401, """{"errors":["Forbidden."]}"""))
+  }
+
+  @Test
+  fun aForbiddenJsonThatIsNotTheUltimatesErrorIsNotAnUltimate() {
+    assertNull(probeAnswering(403, """{"errors":["Something else"]}"""))
+    assertNull(probeAnswering(403, """{"errors":"Forbidden."}"""))
+    assertNull(probeAnswering(403, """{"error":"Forbidden."}"""))
+  }
+}

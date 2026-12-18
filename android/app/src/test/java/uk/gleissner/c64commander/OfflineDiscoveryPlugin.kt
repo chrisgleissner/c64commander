@@ -30,6 +30,7 @@ internal fun offlineDiscoveryPlugin(): DeviceDiscoveryPlugin {
   plugin.identNetworks = { emptyList() }
   plugin.identSocketFactory = { throw AssertionError("a unit test must not open an ident socket on ${it.name}") }
   plugin.lanInterfaceReader = { emptyList() }
+  plugin.networkConnectionFactory = { _, url -> throw AssertionError("a unit test must not send a request to ${url.host} over a network") }
   plugin.httpConnectionFactory = { url ->
     if (url.host != "127.0.0.1" && url.host != "localhost") {
       throw AssertionError("a unit test must not send a request to ${url.host}")
