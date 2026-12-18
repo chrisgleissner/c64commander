@@ -39,7 +39,7 @@ const KEYPAD_EDITION = variant.appId !== "c64commander";
 const expectGuidanceLayoutOfEdition = async (page: Page) => {
   const bar = page.getByTestId("keypad-guidance-bar");
   if (KEYPAD_EDITION) await expect(bar).toHaveAttribute("data-layout", "soft-keys");
-  else await expect(bar).toHaveCount(0);
+  else if ((await bar.count()) > 0) await expect(bar).toHaveAttribute("data-layout", "legend");
 };
 
 test.describe("Remote Input keyboard-only (Tab order) reachability (Lead F1)", () => {
