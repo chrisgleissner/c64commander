@@ -20,8 +20,8 @@ import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
  * why re-acquiring on return is part of the contract rather than a nicety.
  */
 
-const Probe = ({ active }: { active: boolean }) => {
-  useScreenWakeLock(active);
+const Probe = ({ active, maxHoldMs }: { active: boolean; maxHoldMs?: number }) => {
+  useScreenWakeLock(active, maxHoldMs);
   return null;
 };
 
@@ -289,5 +289,37 @@ describe("useScreenWakeLock (HARD27-021)", () => {
     await act(async () => {});
 
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  describe("with a longest hold", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("releases the lock when the time is up and does not take it again when the page returns", async () => {
+      render(<Probe active={true} maxHoldMs={60_000} />);
+      await act(async () => {});
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(release).toHaveBeenCalledTimes(1);
+
+      setVisibility("hidden");
+      setVisibility("visible");
+      await act(async () => {});
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the lock until the time is up", async () => {
+      render(<Probe active={true} maxHoldMs={60_000} />);
+      await act(async () => {});
+
+      await act(async () => {
+        vi.advanceTimersByTime(59_999);
+      });
+
+      expect(release).not.toHaveBeenCalled();
+    });
   });
 });

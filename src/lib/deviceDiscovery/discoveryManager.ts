@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { C64API } from "@/lib/c64api";
@@ -38,6 +39,7 @@ import {
   type DeviceDiscoveryState,
   type DeviceDiscoveryTrigger,
   type PersistedDiscoveredDevice,
+  isAutomaticDiscoveryTrigger,
 } from "@/lib/deviceDiscovery/types";
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -71,6 +73,7 @@ let state: DeviceDiscoveryState = Object.freeze({
   acknowledged: false,
 });
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
+let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates>>> | null = null;
 let scanEpoch = 0;
 const listeners = new Set<() => void>();
 
@@ -109,8 +112,18 @@ export const discardDeviceDiscovery = (): void => {
   });
 };
 
+/**
+ * Ends a search the user started, such as one from the connection wizard, and keeps one the app started by itself:
+ * the startup or resume result may hold a choice nobody has made yet.
+ */
+export const discardUserStartedDeviceDiscovery = (): void => {
+  if (isAutomaticDiscoveryTrigger(state.trigger)) return;
+  discardDeviceDiscovery();
+};
+
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
+  activeSilentScan = null;
   state = Object.freeze({
     phase: "idle",
     trigger: null,
@@ -205,7 +218,9 @@ const normalizeCandidate = (
   lastSeenAt: string,
 ): DeviceDiscoveryCandidate | null => {
   const requiresPassword = Boolean(candidate.requiresPassword);
-  const product = candidate.product?.trim() || (requiresPassword ? "C64 Ultimate" : undefined);
+  const product =
+    candidate.product?.trim() ||
+    (requiresPassword ? thisAppConnectionSurfaceCopy().passwordProtectedProduct : undefined);
   if (!product || !isUltimateProduct(product)) return null;
   const address = candidate.address.trim();
   if (!address) return null;
@@ -390,6 +405,38 @@ const scanAndResolveCandidates = async (
   };
 };
 
+type ScanOutcome = Awaited<ReturnType<typeof scanAndResolveCandidates>>;
+
+const startSilentScan = (options: DiscoveryScanOptions): Promise<ScanOutcome> => {
+  const scan = scanAndResolveCandidates(options);
+  activeSilentScan = scan;
+  const release = () => {
+    if (activeSilentScan === scan) activeSilentScan = null;
+  };
+  scan.then(release, release);
+  return scan;
+};
+
+const runSilentDiscovery = async (options: DiscoveryScanOptions): Promise<DeviceDiscoveryResult> => {
+  try {
+    const { resolved } = await (activeSilentScan ?? startSilentScan(options));
+    addLog("info", "Silent device discovery completed", {
+      trigger: options.trigger,
+      candidates: resolved.candidates.length,
+      scannedHosts: resolved.scannedHosts,
+      unsupported: resolved.unsupported,
+    });
+    return resolved;
+  } catch (error) {
+    addLog(
+      "warn",
+      "Silent device discovery failed",
+      buildErrorLogDetails(error as Error, { trigger: options.trigger }),
+    );
+    return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
+  }
+};
+
 export async function startDeviceDiscovery(
   options: DiscoveryScanOptions & {
     /**
@@ -402,23 +449,8 @@ export async function startDeviceDiscovery(
   },
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
-    try {
-      const { resolved } = await scanAndResolveCandidates(options);
-      addLog("info", "Silent device discovery completed", {
-        trigger: options.trigger,
-        candidates: resolved.candidates.length,
-        scannedHosts: resolved.scannedHosts,
-        unsupported: resolved.unsupported,
-      });
-      return resolved;
-    } catch (error) {
-      addLog(
-        "warn",
-        "Silent device discovery failed",
-        buildErrorLogDetails(error as Error, { trigger: options.trigger }),
-      );
-      return { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
-    }
+    // A silent search joins a scan already running, so the network is never scanned twice at once.
+    return activeDiscovery ?? runSilentDiscovery(options);
   }
 
   if (activeDiscovery) return activeDiscovery;
@@ -442,12 +474,14 @@ export async function startDeviceDiscovery(
   const epoch = scanEpoch;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
-      const { resolved, lastSeenAt } = await scanAndResolveCandidates({
-        ...options,
-        onCandidates: (found) => {
-          if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
-        },
-      });
+      // A visible search takes over a silent scan that is running instead of scanning the network again.
+      const { resolved, lastSeenAt } = await (activeSilentScan ??
+        scanAndResolveCandidates({
+          ...options,
+          onCandidates: (found) => {
+            if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
+          },
+        }));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,

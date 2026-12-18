@@ -48,6 +48,7 @@ import { AboutLicenseNotice } from "@/pages/settings/AboutLicenseNotice";
 import { ArchiveOverrideField } from "@/pages/settings/ArchiveOverrideField";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConnectC64Button } from "@/components/welcome/ConnectC64Button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { requestTourStart } from "@/lib/tour/tourState";
@@ -184,7 +185,9 @@ import {
 } from "@/lib/connection/connectionManager";
 import { DEMO_MODE_DEVICE_LABEL } from "@/lib/connection/demoModeLabels";
 import { DemoProbeNote } from "@/pages/settings/DemoProbeNote";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { DISPLAY_PROFILE_OVERRIDE_LABELS, DISPLAY_PROFILE_OVERRIDE_SEQUENCE } from "@/lib/displayProfiles";
 import { TEXT_SCALE_OPTIONS } from "@/lib/textScale";
@@ -234,6 +237,7 @@ type Theme = "light" | "dark" | "system";
  * closest to the app's own resolved theme, so the swatch shows what selecting the row would
  * actually produce right now rather than an arbitrary mode.
  */
+const connectionCopy = thisAppConnectionSurfaceCopy();
 const resolveAppStyleSwatchColors = (style: AppStyle, preferredMode: AppStyleMode): AppStyleColors | undefined => {
   const mode: AppStyleMode = style.modes.includes(preferredMode) ? preferredMode : style.modes[0];
   return mode === "dark" ? style.dark?.colors : style.light?.colors;
@@ -284,6 +288,7 @@ export default function SettingsPage() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const deviceDiscovery = useDeviceDiscovery();
+  useDiscoveryResultsOnScreen(deviceDiscovery.candidates);
   const { theme, setTheme, resolvedTheme } = useThemeContext();
   const {
     setStyleId,
@@ -1426,6 +1431,7 @@ export default function SettingsPage() {
               defaultOpen
             >
               <div className="space-y-3">
+                <ConnectC64Button testId="settings-connect-c64" variant="default" className="w-full" />
                 <div className="space-y-2 rounded-lg border border-border/70 p-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap min-w-0">
                     <div className="min-w-[9rem] flex-1">
@@ -1704,7 +1710,7 @@ export default function SettingsPage() {
                 <div className="flex flex-col gap-3">
                   <div className="min-w-0 space-y-1">
                     <Label className="text-sm font-medium">Device discovery</Label>
-                    <HelperText>Find nearby C64 Ultimate devices. You can still type an address above.</HelperText>
+                    <HelperText>{connectionCopy.settings.discoveryHelp}</HelperText>
                   </div>
                   <Button
                     ref={discoverDevicesFocusRef}
@@ -1805,7 +1811,7 @@ export default function SettingsPage() {
                                 </p>
                               ) : (
                                 <p id="settings-device-password-help" className="text-xs text-muted-foreground">
-                                  This is the device network password configured on the C64 Ultimate.
+                                  {connectionCopy.picker.passwordHelp}
                                 </p>
                               )}
                               <div className="flex flex-wrap justify-end gap-2">

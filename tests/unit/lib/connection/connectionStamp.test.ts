@@ -226,7 +226,9 @@ describe("which connections count as having connected", () => {
   it("counts the saved device it falls back to when the selected one does not answer", async () => {
     vi.stubGlobal("fetch", answering({ "192.0.2.70": { product: "C64 Ultimate", unique_id: "SPARE1" } }));
     const { manager, store } = await load();
-    store.updateSavedDevice(store.getSelectedSavedDevice()!.id, { host: "192.0.2.1" });
+    const selectedId = store.getSelectedSavedDevice()!.id;
+    store.updateSavedDevice(selectedId, { host: "192.0.2.1" });
+    store.updateSavedDevice(selectedId, { lastKnownUniqueId: "SPARE1" });
     store.addSavedDevice({
       id: "spare",
       name: "Spare",

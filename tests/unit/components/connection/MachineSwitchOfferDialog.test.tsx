@@ -184,7 +184,9 @@ describe("MachineSwitchOfferDialog", () => {
 
     await waitFor(() => expect(getMachineSwitchOffer()).toBeNull());
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem("c64u_machine_switch_declined")).toBe('["attic1"]');
+    expect(JSON.parse(localStorage.getItem("c64u_machine_switch_declined_by_device") ?? "{}")).toEqual({
+      desk: ["attic1"],
+    });
   });
 
   it("treats Escape as Stay", async () => {

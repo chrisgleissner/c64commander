@@ -1,0 +1,182 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
+
+const mocks = vi.hoisted(() => ({
+  discovery: { phase: "complete", acknowledged: false, candidates: [] as unknown[] },
+  connection: { state: "OFFLINE_NO_DEMO" },
+  welcomeActive: false,
+  autoConnect: vi.fn(),
+  returnToOffline: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/hooks/useDeviceDiscovery", () => ({ useDeviceDiscovery: () => mocks.discovery }));
+vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => mocks.connection }));
+vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive }));
+vi.mock("@/hooks/useAutoConnect", () => ({
+  useAutoConnect: () => mocks.autoConnect,
+  returnToOffline: () => mocks.returnToOffline(),
+}));
+vi.mock("@/lib/connection/connectionManager", () => ({ isDemoModePinnedByUser: () => false }));
+
+import { AutoConnectSingle } from "@/components/connection/AutoConnectSingle";
+import {
+  beginAutoConnect,
+  getAutoConnect,
+  markAutoConnected,
+  resetAutoConnectForTests,
+  soleCandidateToAutoConnect,
+} from "@/lib/connection/autoConnectSingle";
+
+const found = {
+  id: "id:AAAAAA",
+  address: "192.0.2.10",
+  httpPort: 80,
+  source: ["lan-scan"],
+  product: "C64 Ultimate",
+  hostname: "c64u-aaaaaa",
+  uniqueId: "AAAAAA",
+  requiresPassword: false,
+} as unknown as DeviceDiscoveryCandidate;
+
+describe("AutoConnectSingle", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    resetAutoConnectForTests();
+    mocks.discovery = { phase: "complete", acknowledged: false, candidates: [found] };
+    mocks.connection = { state: "OFFLINE_NO_DEMO" };
+    mocks.welcomeActive = false;
+    mocks.autoConnect.mockReset();
+    mocks.returnToOffline.mockClear();
+  });
+
+  it("connects to the only C64 a finished search found", () => {
+    render(<AutoConnectSingle />);
+
+    expect(mocks.autoConnect).toHaveBeenCalledWith(found);
+  });
+
+  it.each([
+    [
+      "the search found two C64s",
+      () => (mocks.discovery.candidates = [found, { ...found, id: "id:B", uniqueId: "B" }]),
+    ],
+    ["the search is still running", () => (mocks.discovery.phase = "scanning")],
+    ["the results were dismissed", () => (mocks.discovery.acknowledged = true)],
+    ["the wizard is open and connects by itself", () => (mocks.welcomeActive = true)],
+    ["the app is connected", () => (mocks.connection.state = "REAL_CONNECTED")],
+    ["the app is in Demo Mode", () => (mocks.connection.state = "DEMO_ACTIVE")],
+  ])("connects to nothing when %s", (_name, arrange) => {
+    arrange();
+
+    render(<AutoConnectSingle />);
+
+    expect(mocks.autoConnect).not.toHaveBeenCalled();
+  });
+
+  it("shows which C64 it connected to, with Use it focused first and Not this one second", () => {
+    beginAutoConnect(found);
+    markAutoConnected();
+
+    render(<AutoConnectSingle />);
+
+    expect(screen.getByTestId("auto-connect-device")).toHaveTextContent("C64 Ultimate");
+    const buttons = screen.getByTestId("auto-connect-dialog").querySelectorAll("button");
+    const labels = Array.from(buttons).map((button) => button.getAttribute("data-testid"));
+    expect(labels.indexOf("auto-connect-use-it")).toBeLessThan(labels.indexOf("auto-connect-not-this-one"));
+    expect(screen.getByTestId("auto-connect-use-it")).toHaveAttribute("data-open-focus");
+  });
+
+  it("keeps the C64 and declines nothing when the user presses Use it", async () => {
+    beginAutoConnect(found);
+    markAutoConnected();
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("auto-connect-use-it"));
+    });
+
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(soleCandidateToAutoConnect([found])).toBe(found);
+  });
+
+  it("takes the C64 back, returns to offline and does not take it again when the user presses Not this one", async () => {
+    beginAutoConnect(found);
+    markAutoConnected();
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("auto-connect-not-this-one"));
+    });
+
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+    expect(soleCandidateToAutoConnect([found])).toBeNull();
+  });
+
+  it("says it is connecting, without buttons, while the connection is being made", () => {
+    beginAutoConnect(found);
+
+    render(<AutoConnectSingle />);
+
+    expect(screen.getByTestId("auto-connect-dialog")).toHaveTextContent("Connecting to your C64");
+    expect(screen.queryByTestId("auto-connect-use-it")).toBeNull();
+    expect(screen.queryByTestId("auto-connect-not-this-one")).toBeNull();
+  });
+
+  it("focuses Use it when the connection succeeds while the dialog is already open", async () => {
+    beginAutoConnect(found);
+    render(<AutoConnectSingle />);
+    expect(screen.queryByTestId("auto-connect-use-it")).toBeNull();
+
+    await act(async () => {
+      markAutoConnected();
+    });
+
+    expect(screen.getByTestId("auto-connect-use-it")).toHaveFocus();
+  });
+
+  it("stays out of the way of the welcome while it makes the connection", () => {
+    mocks.welcomeActive = true;
+    beginAutoConnect(found);
+
+    render(<AutoConnectSingle />);
+
+    expect(screen.queryByTestId("auto-connect-dialog")).toBeNull();
+  });
+
+  it("does not end the connection when Escape is pressed while it is being made", async () => {
+    beginAutoConnect(found);
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId("auto-connect-dialog"), { key: "Escape" });
+    });
+
+    expect(getAutoConnect().phase).toBe("connecting");
+    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+  });
+
+  it("keeps the C64 when the dialog is dismissed with Escape", async () => {
+    beginAutoConnect(found);
+    markAutoConnected();
+    render(<AutoConnectSingle />);
+
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId("auto-connect-dialog"), { key: "Escape" });
+    });
+
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+  });
+});

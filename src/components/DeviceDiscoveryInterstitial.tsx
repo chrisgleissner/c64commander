@@ -8,6 +8,7 @@
 
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
@@ -27,6 +28,8 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
+import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -50,6 +53,8 @@ import { addSavedDevice, resolveCanonicalProductFamilyCode, updateSavedDevice } 
 import { setPasswordForDevice } from "@/lib/secureStorage";
 import { reportUserError } from "@/lib/uiErrors";
 
+const NO_CANDIDATES: DeviceDiscoveryCandidate[] = [];
+const surfaceCopy = thisAppConnectionSurfaceCopy();
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
 
@@ -110,6 +115,7 @@ export function DeviceDiscoveryInterstitial() {
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
+  const autoConnectPending = useAutoConnectPending(candidates);
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
@@ -119,6 +125,7 @@ export function DeviceDiscoveryInterstitial() {
   const shouldOffer =
     !sidPlayer &&
     !welcomeActive &&
+    !autoConnectPending &&
     !deviceDiscovery.acknowledged &&
     // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
     (deviceDiscovery.phase === "complete" || (deviceDiscovery.phase === "scanning" && hasCandidates)) &&
@@ -135,6 +142,7 @@ export function DeviceDiscoveryInterstitial() {
   const listHeightHeldFor = useRef<string | null>(null);
   if (open && deviceDiscovery.phase === "scanning") listHeightHeldFor.current = discoveryKey;
   const holdListHeight = listHeightHeldFor.current === discoveryKey;
+  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
   // A typed address is only the subject of connection help while the dialog it was typed into is open.
   useEffect(() => {
     if (!open) recordManualHost(null);
@@ -390,7 +398,7 @@ export function DeviceDiscoveryInterstitial() {
   const dialogTitle = hasCandidates ? "Choose your C64" : "No C64 found";
   const dialogDescription = hasCandidates
     ? "Choose one to control now, save one for later, or enter an address manually in Settings."
-    : "Enter your C64 Ultimate host or IP address.";
+    : surfaceCopy.picker.noneDescription;
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
     ? manualPasswordTarget.host
@@ -569,7 +577,7 @@ export function DeviceDiscoveryInterstitial() {
                 </p>
               ) : (
                 <p id="startup-device-password-help" className="text-xs text-muted-foreground">
-                  This is the device network password configured on the C64 Ultimate.
+                  {surfaceCopy.picker.passwordHelp}
                 </p>
               )}
               <div className="flex flex-wrap justify-end gap-2">

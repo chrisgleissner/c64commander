@@ -7,8 +7,11 @@
  */
 
 import { useEffect, useState } from "react";
+import { useForegroundBudget } from "@/hooks/useForegroundBudget";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { getLifecycleState } from "@/lib/appLifecycle";
+import { getConnectionHelpSheet, subscribeConnectionHelpSheet } from "@/lib/connection/connectionHelpSheet";
+import { subscribeNetworkEdges, subscribeNetworkTransport } from "@/lib/connection/networkStatusWatch";
 import type { SituationId } from "@/lib/connection/connectionHelp";
 import {
   discoverConnection,
@@ -45,6 +48,27 @@ type WatchMode = {
   searchWithoutIdentity: boolean;
   /** The discovery that follows a find; the search that opens the picker lets the user choose among several. */
   connectWith: Extract<DiscoveryTrigger, "manual" | "resume">;
+  /** The welcome's connect step is where the user asked to connect, so it leaves Demo Mode for a C64 that answers. */
+  connectFromDemoMode: boolean;
+  /** Stops watching once the app has been in the foreground this long; undefined keeps watching without a limit. */
+  foregroundBudgetMs?: number;
+};
+
+/** Stops the never-connected watch after this much foreground time, so an idle phone does not search for ever. */
+export const FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS = 15 * 60_000;
+
+/** A new network, or help the user opened, is a reason to look again after the watch gave up. */
+const subscribeSetupWatchRestarts = (restart: () => void) => {
+  const unsubscribers = [
+    subscribeNetworkEdges((edge) => {
+      if (edge === "online") restart();
+    }),
+    subscribeNetworkTransport(restart),
+    subscribeConnectionHelpSheet(() => {
+      if (getConnectionHelpSheet().open) restart();
+    }),
+  ];
+  return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
 };
 
 const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: WatchMode): SetupWatchDeps => ({
@@ -64,19 +88,26 @@ const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: Watch
 });
 
 /** A C64 found after the user chose Demo Mode, or after the app connected by itself, changes nothing. */
-const connectFoundDevice = async (trigger: WatchMode["connectWith"]) => {
+const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMode) => {
   const { state } = getConnectionSnapshot();
-  if (state === "DEMO_ACTIVE" || state === "REAL_CONNECTED" || state === "DISCOVERING") return;
+  if (state === "REAL_CONNECTED" || state === "DISCOVERING") return;
+  if (state === "DEMO_ACTIVE" && !connectFromDemoMode) return;
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
-  await discoverConnection(trigger);
+  await discoverConnection(connectWith);
 };
 
 function useWatch(active: boolean, host: string | null, mode: WatchMode): boolean {
-  const { publishDiscovery, restartOnExpiry, restartAfterFind, connectWith } = mode;
+  const { publishDiscovery, restartOnExpiry, restartAfterFind, foregroundBudgetMs } = mode;
   const [watching, setWatching] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  const budgetUsedUp = useForegroundBudget(
+    active && foregroundBudgetMs !== undefined,
+    foregroundBudgetMs ?? 0,
+    subscribeSetupWatchRestarts,
+  );
+  const mayWatch = active && !budgetUsedUp;
   useEffect(() => {
-    if (!active) return undefined;
+    if (!mayWatch) return undefined;
     let stopped = false;
     const watch = startSetupWatch({
       host,
@@ -89,7 +120,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
       onFound: ({ authRequired }) => {
         setWatching(false);
         if (publishDiscovery && !host) return;
-        connectFoundDevice(connectWith)
+        connectFoundDevice(mode)
           .catch((error) => {
             addLog("warn", "Setup watch found the C64 but could not connect", {
               error: (error as Error)?.message ?? String(error),
@@ -107,7 +138,7 @@ function useWatch(active: boolean, host: string | null, mode: WatchMode): boolea
       watch.stop();
       setWatching(false);
     };
-  }, [active, host, mode, epoch]);
+  }, [mayWatch, host, mode, epoch]);
   return watching;
 }
 
@@ -117,6 +148,7 @@ const SETUP_CARD_WATCH: WatchMode = {
   restartAfterFind: false,
   searchWithoutIdentity: false,
   connectWith: "manual",
+  connectFromDemoMode: false,
 };
 const WELCOME_WATCH: WatchMode = {
   publishDiscovery: true,
@@ -124,6 +156,7 @@ const WELCOME_WATCH: WatchMode = {
   restartAfterFind: true,
   searchWithoutIdentity: false,
   connectWith: "manual",
+  connectFromDemoMode: true,
 };
 const FIRST_SETUP_WATCH: WatchMode = {
   publishDiscovery: false,
@@ -131,6 +164,8 @@ const FIRST_SETUP_WATCH: WatchMode = {
   restartAfterFind: false,
   searchWithoutIdentity: true,
   connectWith: "resume",
+  connectFromDemoMode: false,
+  foregroundBudgetMs: FIRST_SETUP_WATCH_FOREGROUND_BUDGET_MS,
 };
 
 /** Runs the background setup watch while a setup card for one of the watched situations is visible. */

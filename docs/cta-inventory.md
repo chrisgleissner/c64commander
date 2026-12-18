@@ -190,7 +190,7 @@ persistent status badge that appear on every page).
 | Page     | Route       |                        CTAs | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------- | ----------- | --------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Home     | `/`         |                    120 (+4) | Dashboard: always-visible search, machine actions, quick config, LED, drives, printer, SID mixer, streams, config snapshots. Home search stays visible in a fixed card; Connect C64, Listen and play, and the device tour offer can collapse. **Screen colors** (`home-video-screen-colors`) was added as the first row of the Quick Config → Video card, taking the page from 113 to 114; it is unconditional and works while disconnected, and the controls of the sheet it opens are an overlay scope counted separately (§4.1). `+1` **Game Mode** tile behind `remote_input_enabled` and the device's streaming capability, first in the Quick actions grid (§3.2.1 order: safe first, destructive last). `+1` Remote Input tile behind `remote_input_enabled` (stable, enabled and user-visible by default in C64 Commander; disabled and hidden in C64U Remote per `variants/feature-flags/c64u-remote.yaml`). `+2` Content Explorer **Live View** card (`live-view-card`) beneath the quick actions — one Audio toggle (`av-audio-toggle`, `audio_mirror_enabled`) and one Video toggle (`av-video-toggle`, `video_mirror_enabled`) sharing the single app-wide A/V mirror session; both user-visible and non-developer, off by default until the phone stream receiver ships. Mounted only when the device advertises streaming (code-verified — see note below). `+4` the promoted tiles (Radio, Last, Recent, Live) moved into the Quick actions grid in 0.10.0-rc2 when the "Listen and play" section was removed. `-1` net from folding **Reboot** and **Power Off** into a single **Power** tile: two tiles out, one in. Power Cycle and Reboot (Clr Mem) were already flag-gated and out of this count. The four rows of the Power sheet are an overlay scope counted separately (§4.1). This total is derived from those deltas rather than re-counted on device.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Settings | `/settings` |                    87 (+16) | Connection, devices, display (+2 native Android full-screen toggles), feature flags, network/cache, notifications, dev-mode, build info. Includes the 3 SID chip controls in the SID Radio group (one switch plus a two-button chip choice, §4.5), which are shown whenever on-device playback is on. The Crossfade group gained a fifth length (4 s), taking the page from 80 to 81. `+5` the Text size choice (four buttons) and the Allow-circuit-override checkbox, which gained a `data-testid` when its row became the target, taking it to 86. `+6` Content Explorer **Play and disk** controls: Search inside disk images (`in_image_search_enabled`), Answer cartridge boot menu (`launch_safety_enabled`, default on) plus its Menu key select and Boot settle input, and Video/Audio stream port inputs (shown when `audio_mirror_enabled` or `video_mirror_enabled`) (code-verified — see note below). `+4` the Game Mode block in **Remote Input**: `settings-joystick-key-layout`, `settings-game-mode-joystick`, `settings-game-mode-on-launch`, and (for a Custom layout) the nine press-to-bind slots `settings-joystick-bind-<slot>` with their `settings-joystick-clear-<slot>` companions. The **Keep device settings after a restart** checkbox (`settings-persist-config-to-flash`) in Device safety is unconditional and takes the page from 86 to 87. The Screen colors select (`settings-vic-palette`) was removed from the Live View streaming block and its controls now live on Home (§4.1); it sat among the mirror-gated stream controls that the `(+N)` tallies above never counted, so its removal changes no number here. `+2` the `demo_mode_enabled` flag (already in the `stable` group) flipped from off to on by default, so the **Automatic Demo Mode** checkbox and a new **Preview Demo Mode** button in the Devices group are now counted for the first time, taking the page from 87 to 89. `+1` the **Mute C64 seeking** select (`settings-c64-seek-mute`) below Disk first-PRG load in Play and disk, taking it to 90. `+2` the **SID emulation** choice (`settings-sid-engine-residfp`, `settings-sid-engine-sidlite`), which was developer-only and is now shown whenever on-device playback is on, taking it to 92. On Android the same group has a third button, **Fast & accurate** (`settings-sid-engine-sidplayez`), shown only where libSidplayEZ runs; it is not counted in the 92, which is measured on the web build. The Radio playlist limit input adds one control, taking it to 93. `-11 +1` the Audio processing controls (switch, three sliders, Reset, six preset buttons) moved to the Sound card on Play; the section keeps one **Open the Sound card** button. `+4` the **App mode** section: its header toggle and the three choice buttons (`device-less-choice-full-app`, `device-less-choice-demo-mode`, `device-less-choice-sid-player`), counted from the code and not yet enumerated on hardware. |
+| Settings | `/settings` |                    87 (+16) | Connection, devices, display (+2 native Android full-screen toggles), feature flags, network/cache, notifications, dev-mode, build info. Includes the 3 SID chip controls in the SID Radio group (one switch plus a two-button chip choice, §4.5), which are shown whenever on-device playback is on. The Crossfade group gained a fifth length (4 s), taking the page from 80 to 81. `+5` the Text size choice (four buttons) and the Allow-circuit-override checkbox, which gained a `data-testid` when its row became the target, taking it to 86. `+6` Content Explorer **Play and disk** controls: Search inside disk images (`in_image_search_enabled`), Answer cartridge boot menu (`launch_safety_enabled`, default on) plus its Menu key select and Boot settle input, and Video/Audio stream port inputs (shown when `audio_mirror_enabled` or `video_mirror_enabled`) (code-verified — see note below). `+4` the Game Mode block in **Remote Input**: `settings-joystick-key-layout`, `settings-game-mode-joystick`, `settings-game-mode-on-launch`, and (for a Custom layout) the nine press-to-bind slots `settings-joystick-bind-<slot>` with their `settings-joystick-clear-<slot>` companions. The **Keep device settings after a restart** checkbox (`settings-persist-config-to-flash`) in Device safety is unconditional and takes the page from 86 to 87. The Screen colors select (`settings-vic-palette`) was removed from the Live View streaming block and its controls now live on Home (§4.1); it sat among the mirror-gated stream controls that the `(+N)` tallies above never counted, so its removal changes no number here. `+2` the `demo_mode_enabled` flag (already in the `stable` group) flipped from off to on by default, so the **Automatic Demo Mode** checkbox and a new **Preview Demo Mode** button in the Devices group are now counted for the first time, taking the page from 87 to 89. `+1` the **Mute C64 seeking** select (`settings-c64-seek-mute`) below Disk first-PRG load in Play and disk, taking it to 90. `+2` the **SID emulation** choice (`settings-sid-engine-residfp`, `settings-sid-engine-sidlite`), which was developer-only and is now shown whenever on-device playback is on, taking it to 92. On Android the same group has a third button, **Fast & accurate** (`settings-sid-engine-sidplayez`), shown only where libSidplayEZ runs; it is not counted in the 92, which is measured on the web build. The Radio playlist limit input adds one control, taking it to 93. `-11 +1` the Audio processing controls (switch, three sliders, Reset, six preset buttons) moved to the Sound card on Play; the section keeps one **Open the Sound card** button. `+4` the **App mode** section: its header toggle and the three choice buttons (`device-less-choice-full-app`, `device-less-choice-demo-mode`, `device-less-choice-sid-player`), counted from the code and not yet enumerated on hardware. `+1` the **Connect your C64** button (`settings-connect-c64`), first control of the Connection section, counted from the code. |
 | Play     | `/play`     | 49 (+2 Sound card, +2, +20 SID Radio, +18) | Transport, volume, playback flags, playlist, type filters, HVSC. The five type checkboxes became three (Songs, Progs, Disks) and the filter gained the toggle that folds it on the compact profile, 31 → 30 (code-verified). Include subfolders moved off this page into the Add items sheet (32 → 31). `+2` the **Game Mode** and Remote Input buttons, shown only while playing, behind `remote_input_enabled`, last in the sheet-actions row. `+20` the seekable progress bar, the **Listen on** group and the **SID Radio** controls, behind `c64u_sid_radio_enabled` / `c64u_local_engine_enabled`. `+17` **Find a tune** (open, search box, **Play all** over the results, per-row play and seed-a-station), the composer and the tune position on the metadata lines, the tune-notes reveal, **Play all N tunes**, and the six sleep-timer choices. The playback settings' own tune list was removed when the credits-line one arrived, so the net count is unchanged by it. `+2` the **Sound card** with its section closed: the toggle and the On/Off switch (§4.2). Its body controls (open card: ambiance arrows, chips and Previous, the tone curve, Reset, its four touch-only band and gain buttons, tone presets, Normalize volume, the two notched sliders and My sounds) are counted separately. `+1` **Share** (`tune-share`) on the About this tune row, rendered only for a tune whose HVSC path is known. `+1` the **sleep timer badge** beside the Play title (`app-bar-sleep-timer`), rendered only while a sleep timer is armed. |
 | Config   | `/config`   |                          30 | Search + 22 config-category accordions (each expands to config-item rows).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Disks    | `/disks`    |                     27 (+2) | Drive A/B/Soft-IEC controls, disk library. `+1` the **Disk collection** card toggle; `+1` Content Explorer **New disk** button (`new_disk_enabled`); the per-disk **Open (Disk Explorer)…** overflow action (`disk_explorer_enabled`) and the New-disk / Disk-contents dialogs it opens are documented in §4.3/§5 (code-verified — see note below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -255,9 +255,16 @@ not-connected / empty / single-device).
   - Resume — button — `home-tile-action.resume-session` — R✅ I✅ `[disabled: nothing has been played yet]`
   - Recent — button — `home-tile-action.recently-played` — R✅ I✅ `[disabled: nothing has been opened yet]`
   - Live View — button — `home-tile-home.section.live-view` — R✅ I✅ `[disabled: no device, or Live View off]`
-- **Connect a C64** (`home-connect-c64`) — button — `home-connect-c64-setup` — R✅ I✅
+- **Connect a C64** (`home-connect-c64`) — button — `home-connect-c64-wizard` ("Connect your C64",
+  the main button, opens the connection wizard by hand) — R✅ I✅ ; Connection settings — button —
+  `home-connect-c64-setup` — R✅ I✅ `[only when the selected C64 has connected before; opens Settings
+  → Connection]`
   `[visible only in the offline arrangement, in place of Quick actions]`; Use SID Player — button —
   `home-connect-c64-use-sid-player` — opens the Enter confirmation (SID Player, `SPM-HOME-04`); not yet verified on hardware
+- **Connect your C64 in Demo Mode** (`home-connect-c64-demo`) — button —
+  `home-connect-c64-demo-wizard` ("Connect your C64") — R✅ I✅ `[visible only in Demo Mode;
+  the card above is hidden there]`; opens the connection wizard by hand, and closing it leaves
+  Demo Mode as it was
 - **Lighting** — the card naming the look currently on the machine (chips `home-lighting-profile-chip`, `home-lighting-automation-chip`, `home-lighting-lock-chip` are display-only). Code-verified, not yet enumerated on hardware.
   - Why this look? — button — `home-lighting-why` — opens the **Context Lens** sheet
   - Hold look / Resume auto — button — `home-lighting-lock-toggle` — one button, two labels: it holds the current look against automation, or releases it again
@@ -746,6 +753,9 @@ past it to anything below.
   flash write. Enabling it reveals the warning block
   `settings-persist-config-to-flash-warning`, which is display-only and explains
   the hold-RESTORE-at-power-up recovery)_
+- **Connection** (first control): Connect your C64 — button — `settings-connect-c64` — R✅ I✅ —
+  the first control inside the section, opens the connection wizard by hand; reads
+  "Connect another C64" while a C64 is connected
 - **Devices**: Add device — button — `settings-add-device` — R✅ I✅ — opens the
   **Add device** dialog (`settings-add-device-dialog`), which saves nothing and leaves
   the connection alone until the new device answers: the shared saved-device editor
@@ -905,6 +915,9 @@ single chip]` ; C64 ROMs (`settings-local-engine-roms`, shown whenever on-device
   top of the page and moves the ring onto it.
 - Take the tour — card `docs-tour-card`, button `docs-tour-start` — R✅ I✅ — after the contents;
   one row on the compact profile (button reads "Start")
+- Inside the Fix connection problems chapter, after its steps: Connect your C64 — button —
+  `docs-connect-c64` — R✅ I✅ — opens the connection wizard by hand ("Connect another C64" while a C64
+  is connected)
 - Chapter toggles, in page order: Get started, Play a tune from HVSC, Find a tune fast, Build
   and order a playlist, Use SID Radio, Listen here or on your C64, Mount and run a disk, Type on
   the C64 with Remote Input, Play a game with Game Mode (… and the keypad on `c64u-remote`),
@@ -1017,20 +1030,28 @@ who dismissed the offer or turned Automatic Demo Mode off; the other two are tha
 **Demo Mode dialog** (`demo-interstitial-*`, a modal decision interstitial shown at
 most once per session, on both automatic routes into Demo Mode — a failed probe, and a
 platform that reports no network at all — while the `demo_mode_enabled` flag and the
-Demo Mode setting are both on): explanation — text — `demo-interstitial-message` —
-display only ; attempted hostname — text — `demo-interstitial-hostname` — display only
-`[not shown with no network]` ; C64U hostname / IP — text input —
-`demo-interstitial-host-input` — R✅ I✅ `[not shown with no network]` ; host error —
-text — `demo-interstitial-host-error` — display only `[only after a rejected hostname]`
-; Retry connection / Try again — button — `demo-interstitial-retry` — R✅ I✅ (the label
-reads "Try again" with no network) ; Save & retry — button —
-`demo-interstitial-save-retry` — R✅ I✅ `[not shown with no network]` ; Continue in Demo
-Mode — button — `demo-interstitial-continue` — R✅ I✅.
+Demo Mode setting are both on). Its title is "Connect your C64" for somebody who never
+reached a C64 and "Can't reach your C64" for somebody who did. In DOM and focus order:
+explanation — text — `demo-interstitial-message` — display only ; Connect your C64 —
+button — `demo-interstitial-connect` — R✅ I✅ — the control the dialog opens on, it opens
+the wizard by hand (see the Welcome overlay) and hides the dialog while the wizard is open ; Continue in
+Demo Mode — button — `demo-interstitial-continue` — R✅ I✅ ; with no network, Try again —
+button — `demo-interstitial-retry` — R✅ I✅ ; then, with a network, the C64 name or address
+— text input — `demo-interstitial-host-input` — R✅ I✅ `[not shown with no network]`
+(empty for a first-time user whose stored address is the built-in default) ; host error —
+text — `demo-interstitial-host-error` — display only `[only after a rejected hostname]` ;
+Save & retry — button — `demo-interstitial-save-retry` — R✅ I✅ `[not shown with no
+network]` ; Retry connection — button — `demo-interstitial-retry` — R✅ I✅ `[not shown with
+no network]`. The attempted address `demo-interstitial-hostname` is named only for
+somebody whose C64 connected before.
 
-With no network the dialog drops the hostname field, its error line and Save & retry:
-neither editing a hostname nor re-saving one can make a device reachable until a network
-comes back, so the only decisions left are to continue or to try again. The route to
-real hardware also stays in **Settings → Device → Connection**.
+Closing the wizard without connecting shows this dialog again, as it was. A C64 that
+connects in the wizard ends the offer.
+
+With no network the dialog drops the hostname field, its error line, Save & retry and
+Retry connection: neither editing a hostname nor re-saving one can make a device
+reachable until a network comes back, so the decisions left are to connect, continue or
+try again. The route to real hardware also stays in **Settings → Device → Connection**.
 
 **Mode dialogs** (`mode-dialog-*`, `mode-sheet`; one host, opened from Settings, the Quick menu, Home's
 connect card and the SID Player badge): Enter confirmation (`mode-dialog-enter`) —
@@ -1686,7 +1707,7 @@ Placements, with `<prefix>`:
 - `welcome` — inline on the Connect your C64 step of the first-run welcome; it omits
   Try again because the step has its own check action
 - `home` — on Home (§4.1) while no C64 answers, outside Demo Mode and SID Player; in
-  the offline arrangement it sits inside **Connect a C64 Ultimate** (`home-connect-c64`)
+  the offline arrangement it sits inside **Connect a C64** (`home-connect-c64`)
   in place of that card's general advice
 - `live-view` — inside the Live View card when a stream could not start or stopped
   arriving (`live-view-connection-help-primary` only; none when the firmware lacks
@@ -1701,8 +1722,8 @@ one app-level sheet that every "Show me how" opens. It holds the unprefixed card
 app opens it by itself once per C64 and session to offer setup after the first
 connection.
 
-**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for eligible new
-installs. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
+**Welcome overlay** (`welcome-overlay`) — the guided first-run surface for new
+installs and for updated installs that never connected. The shared footer has Skip / Back / Next — buttons — `welcome-skip`,
 `welcome-back`, `welcome-next` — each at least 44 px. On Connect your C64, the primary button reads Try again while
 the app is looking for a device and Enter address while a found device awaits
 selection. The header's `welcome-progress` reports the current step. On the
@@ -1720,8 +1741,55 @@ C64 answers, the overlay advances to Connected, then Next hands over to the tour
 ends the welcome and leaves the app offline; it does not enter Demo Mode or start the
 tour. Back behavior is defined by the current step.
 
+On an updated install that never connected and already took or skipped the tour, the
+overlay opens once on **Let's connect your C64** (`data-welcome-step="connect"`) with a two-step
+counter and no greeting or choices. Back is disabled there, and Escape and the left soft
+key do nothing, except that while the address form is open they close it. Connected
+shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
+leaves the tour record unchanged.
+
+While nothing was found, Connect your C64 starts with the question "Is your C64 connected to your
+home network?" (`welcome-network-question`): three buttons in one group, `welcome-network-cable`
+("With a cable"), `welcome-network-wifi` ("With Wi-Fi") and `welcome-network-unsure` ("I'm not sure"),
+each at least 44 px and `aria-pressed` for the chosen one. Choosing one shows its steps below
+(`welcome-network-steps`; each step `welcome-network-step` is a reading stop that the keypad ring
+stops on and scrolls into view, with no OK action), then the remote control steps of the help card. The
+answer is kept while the automatic check runs and when a found C64 hides the question and it
+returns. The question is absent while a found C64 is offered, and while the help card diagnoses that the
+C64 or something at its address answered (remote control off, not a C64, password needed) or that the
+phone is off the home network; it returns, with the answer kept, when the diagnosis changes back.
+
+Opened by hand (`openWelcome({ mode: "manual" })`), the overlay starts on Connect your C64
+(`data-welcome-step="connect"`) without a step counter. Its leaving button is **Close**
+(`welcome-skip`); Close, Escape and the left soft key close it and change nothing: not the
+connection, the start-up mode, the tour record, the welcome record or the page underneath.
+There is no Back button on that first screen. While a C64 is connected it shows
+`data-welcome-step="current"` instead of Connected: the connected C64's name as the title,
+and the primary button **Connect another C64** (`welcome-next`). That opens
+`data-welcome-step="another"`: a search for other C64s with found-device cards (the connected
+one is not listed), **Search again** (`welcome-search-again`, shown when no search runs),
+the primary button **Enter address** that opens the same address form, and Back
+(`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
+returns to `current` with the new one. An address typed there is checked first and saved as a new
+device, never over the connected one; Nothing answered, a refused connection, a busy C64 and "not a C64" show in the status line
+(`welcome-connect-result`) and change nothing; the typed address becomes the one the help card is about. The connected
+C64 is never listed as another one, at any of its addresses. A C64 that connects while the wizard is open ends a
+Demo Mode or SID Player start-up mode. Close also ends a search the wizard started, so no result or failure
+of it is left to open a picker or the Demo Mode offer. Close, Back and a new address also cancel a check of a
+typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
+overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
+button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
+changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Connect your C64 in Diagnostics
+closes the Diagnostics sheet first.
+
 **Other entries into connection help**
 
+- Connect your C64 — button — `diagnostics-connect-c64` — at the top of Diagnostics, only while no
+  real C64 is connected (below the problem card when there is one; alone otherwise); opens the
+  connection wizard by hand. Tapping the status badge while offline opens Diagnostics, so the badge
+  reaches it too; the switch device sheet opens only with two saved devices and carries no such button
+- Connect your C64 in app search — action `action.connect-c64` — found by connect, setup, wizard,
+  Wi-Fi, find, not working, cable; opens the connection wizard by hand
 - Turn on file access, Turn on menu access, or Turn on file and menu access — button —
   `diagnostics-connection-help-setup` — at the top of Diagnostics, only while a real C64 is
   connected with that service switched off; the label names what it turns on
@@ -1761,6 +1829,23 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
   app is restarted. Escape and closing the dialog in any other way do the same
 - Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
   connects to it
+
+---
+
+### 5.2.4 Connected to your C64 (`auto-connect-dialog`)
+
+Opens when a search found exactly one C64 that needs no password, nobody has connected to a C64 before, and
+Demo Mode or SID Player was not chosen on purpose. The app has already connected to that C64 and the dialog
+shows which one it is (`auto-connect-device`). While the connection is being made the dialog is titled
+"Connecting to your C64", has no buttons and ignores Escape; the wizard shows no dialog until it ends. The device picker and the wizard's found list stay quiet while
+this connection is made; the wizard's connect step makes the connection itself and shows the same dialog.
+Code-verified against source; the R/I marks are omitted, as in §5.1.
+
+- Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
+  Escape and closing the dialog in any other way do the same
+- Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
+  earlier device again with its firmware and verification summary as they were, takes the connection back to
+  offline and does not connect to that C64 by itself again in this session
 
 ---
 

@@ -26,12 +26,17 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 import {
+  DEFERRED_SWITCH_MAX_AGE_MS,
   installNetworkTypeRecovery,
   isNetworkTypeSwitch,
   NETWORK_TYPE_QUIET_MS,
   subscribeNetworkTypeSettled,
 } from "@/lib/connection/networkTypeRecovery";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
+import {
+  NETWORK_SWITCH_SCAN_MIN_GAP_MS,
+  resetNetworkSwitchScanLimitForTests,
+} from "@/lib/connection/networkSwitchScanLimit";
 
 type Transport = "wifi" | "ethernet" | "cellular" | "vpn" | "unknown" | "none";
 
@@ -41,16 +46,27 @@ const settle = () => vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
 describe("network type recovery", () => {
   let mayRun: ReturnType<typeof vi.fn>;
   let uninstall: () => void;
+  let retry: () => void;
 
   beforeEach(() => {
     vi.useFakeTimers();
     resetNetworkStatusWatchForTests();
+    resetNetworkSwitchScanLimitForTests();
     mocks.state = "OFFLINE_NO_DEMO";
     mocks.discoverConnection.mockClear();
     mocks.revalidate.mockClear();
     mocks.addLog.mockClear();
     mayRun = vi.fn(() => true);
-    uninstall = installNetworkTypeRecovery({ mayRun });
+    retry = () => undefined;
+    uninstall = installNetworkTypeRecovery({
+      mayRun,
+      subscribeRetry: (listener) => {
+        retry = listener;
+        return () => {
+          retry = () => undefined;
+        };
+      },
+    });
   });
 
   afterEach(() => {
@@ -130,6 +146,7 @@ describe("network type recovery", () => {
     await settle();
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
 
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
     finish();
     await settle();
     expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
@@ -162,6 +179,114 @@ describe("network type recovery", () => {
     await settle();
 
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(["UNKNOWN", "DISCOVERING"])(
+    "keeps a switch that arrives while the connection is %s and handles it once that ends",
+    async (busyState) => {
+      mocks.state = busyState;
+      report("cellular");
+      report("wifi");
+      await settle();
+      expect(mocks.discoverConnection).not.toHaveBeenCalled();
+
+      mocks.state = "OFFLINE_NO_DEMO";
+      retry();
+      await settle();
+
+      expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+      expect(mocks.discoverConnection).toHaveBeenCalledWith("resume");
+    },
+  );
+
+  it("keeps a switch that arrives while the app is hidden and handles it once the app is visible", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+    retry();
+    await settle();
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+
+    mayRun.mockReturnValue(true);
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles a kept switch only once, and does not tell the listeners about it a second time", async () => {
+    const listener = vi.fn();
+    const stop = subscribeNetworkTypeSettled(listener);
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+    mayRun.mockReturnValue(true);
+    retry();
+    await settle();
+    retry();
+    await settle();
+    stop();
+
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a kept switch that is older than the time it stays worth acting on", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+    await vi.advanceTimersByTimeAsync(DEFERRED_SWITCH_MAX_AGE_MS + 1);
+
+    mayRun.mockReturnValue(true);
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("replaces a kept switch with a newer one", async () => {
+    mayRun.mockReturnValue(false);
+    report("cellular");
+    report("wifi");
+    await settle();
+    mayRun.mockReturnValue(true);
+    report("cellular");
+    await settle();
+    retry();
+    await settle();
+
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("starts at most one search in 30 s however many times the phone changes network", async () => {
+    report("cellular");
+    report("wifi");
+    await settle();
+    report("cellular");
+    await settle();
+    report("ethernet");
+    await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
+    report("cellular");
+    report("wifi");
+    await settle();
+    expect(mocks.discoverConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks a connected C64 on every switch, because that is no search", async () => {
+    mocks.state = "REAL_CONNECTED";
+    report("wifi");
+    report("cellular");
+    await settle();
+    report("wifi");
+    await settle();
+
+    expect(mocks.revalidate).toHaveBeenCalledTimes(2);
   });
 
   it("does nothing once the recovery has been removed", async () => {
@@ -197,6 +322,7 @@ describe("network type recovery", () => {
     report("cellular");
     report("wifi");
     await settle();
+    await vi.advanceTimersByTimeAsync(NETWORK_SWITCH_SCAN_MIN_GAP_MS);
     report("cellular");
     report("ethernet");
     await settle();

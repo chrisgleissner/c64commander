@@ -82,10 +82,10 @@ describe("checking a typed address before saving it", () => {
 
   it.each([
     ["nothing answers", failed("timeout"), "no-answer"],
-    ["the connection is refused", failed("refused"), "no-answer"],
+    ["the connection is refused", failed("refused"), "refused"],
     ["the name does not resolve", failed("dns"), "no-answer"],
     ["a web server that is not a C64 answers", failed("not-ultimate"), "not-a-c64"],
-    ["something answers with an HTTP error", failed("http-error"), "not-a-c64"],
+    ["something answers with an HTTP error", failed("http-error"), "busy"],
   ] as const)("changes nothing when %s", async (_name, probe, status) => {
     const { save, store, api } = await load();
     seedConnectedDevice(store);
@@ -102,6 +102,58 @@ describe("checking a typed address before saving it", () => {
     expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing and starts no connection when the check is canceled while the address is still being probed", async () => {
+    const { save, store, api } = await load();
+    seedConnectedDevice(store);
+    const before = snapshotOf(store);
+    const runtimeBefore = api.getC64APIConfigSnapshot();
+    const controller = new AbortController();
+    mocks.probe.mockImplementation(async () => {
+      controller.abort();
+      return answered(SAME_MACHINE);
+    });
+
+    const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", {
+      trigger: "manual",
+      signal: controller.signal,
+    });
+
+    expect(outcome).toEqual({ status: "cancelled", host: "192.0.2.99" });
+    expect(snapshotOf(store)).toBe(before);
+    expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
+    expect(mocks.discoverConnection).not.toHaveBeenCalled();
+    expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  it("ends a check at once when it is canceled during a probe that never answers, and lets the next check start", async () => {
+    const { save } = await load();
+    const controller = new AbortController();
+    mocks.probe.mockImplementationOnce(() => new Promise(() => undefined));
+
+    const cancelled = save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { signal: controller.signal });
+    await vi.waitFor(() => expect(mocks.probe).toHaveBeenCalledTimes(1));
+    expect(mocks.probe.mock.calls[0][0]).toMatchObject({ signal: controller.signal });
+    controller.abort();
+
+    const first = await Promise.race([cancelled, new Promise<string>((resolve) => setTimeout(resolve, 500, "late"))]);
+    expect(first).toEqual({ status: "cancelled", host: "192.0.2.99" });
+
+    mocks.probe.mockResolvedValueOnce(failed("timeout"));
+    await expect(save.checkAndSaveHost("192.0.2.98", "192.0.2.10")).resolves.toMatchObject({ status: "no-answer" });
+  });
+
+  it("does not probe an address whose check was canceled while it waited behind another check", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { signal: controller.signal });
+
+    expect(outcome.status).toBe("cancelled");
+    expect(mocks.probe).not.toHaveBeenCalled();
   });
 
   it("keeps the identity, password flag and stamp of the saved device when the typed address has a typo", async () => {
@@ -262,6 +314,45 @@ describe("checking a typed address before saving it", () => {
 
       expect(outcome).toEqual({ status: "saved", host: "192.0.2.99", deviceId: "other", switchRequired: true });
       expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
+    });
+
+    it("uses the entry that already has the typed address when another entry stands for the same machine", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      const machine = {
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+      } as const;
+      const draft = { name: "", httpPort: 80, ftpPort: 21, telnetPort: 23, hasPassword: false, ...machine };
+      store.addSavedDevice({ ...draft, id: "ethernet", host: "192.0.2.30" });
+      store.addSavedDevice({ ...draft, id: "wifi", host: "192.0.2.31" });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.31", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toEqual({ status: "saved", host: "192.0.2.31", deviceId: "wifi", switchRequired: true });
+      expect(store.getSavedDeviceById("ethernet")?.host).toBe("192.0.2.30");
+      expect(store.getSavedDeviceById("wifi")?.host).toBe("192.0.2.31");
+    });
+
+    it("moves the entry of the machine to the typed address when no entry has that address", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      const machine = {
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-bbbbbb",
+        lastKnownUniqueId: "BBBBBB",
+      } as const;
+      store.addSavedDevice({
+        ...{ name: "", httpPort: 80, ftpPort: 21, telnetPort: 23, hasPassword: false, ...machine },
+        id: "ethernet",
+        host: "192.0.2.30",
+      });
+
+      const outcome = await save.checkAndSaveHost("192.0.2.31", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toMatchObject({ status: "saved", deviceId: "ethernet", switchRequired: true });
+      expect(store.getSavedDeviceById("ethernet")?.host).toBe("192.0.2.31");
     });
 
     it("saves a C64 that asks for a password as a new device without identity", async () => {

@@ -19,8 +19,8 @@ export type WelcomePanelProps = {
   title: string;
   stepNumber: number;
   stepCount: number;
-  /** Where the left soft key goes on this step: "none" on the first, "back" on the others. */
-  backAction: "none" | "back";
+  /** Where the left soft key goes on this step: "none" on the first, "back" on the others, "close" when it closes. */
+  backAction: "none" | "back" | "close";
   onEscape: () => void;
   footer: Omit<GuidedPanelFooterProps, "testIdPrefix">;
   footerStatus?: ReactNode;
@@ -47,7 +47,16 @@ export function WelcomePanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const compact = useDisplayProfile().profile === "compact";
 
-  useEffect(() => isolateApp(), []);
+  useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    const release = isolateApp();
+    return () => {
+      release?.();
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -72,7 +81,7 @@ export function WelcomePanel({
       aria-labelledby={TITLE_ID}
       data-testid="welcome-overlay"
       data-welcome-step={step}
-      data-back-action={backAction}
+      data-back-action={backAction === "close" ? undefined : backAction}
       onKeyDown={onKeyDown}
     >
       <div

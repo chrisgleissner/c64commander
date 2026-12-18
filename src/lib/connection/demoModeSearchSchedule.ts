@@ -9,6 +9,7 @@
 import { getOfflineDiscoverySweepGapMs, OFFLINE_DISCOVERY_SWEEP_MAX_GAP_MS } from "@/lib/query/c64PollingGovernance";
 
 export const FIRST_DEMO_SEARCH_DELAY_MS = 30_000;
+export const DEMO_SEARCH_RETRY_AFTER_SKIP_MS = 30_000;
 
 /**
  * How long to wait before the next search for a C64 while Demo Mode is active. The first search comes soon after

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getInfoMock = vi.fn();
 const addLogMock = vi.fn();
 const normalizeTransportErrorSpy = vi.fn();
+const selected = vi.hoisted(() => ({ device: null as { id: string } | null }));
 
 vi.mock("@/lib/c64api", () => ({
   C64API: class {
@@ -99,7 +100,7 @@ vi.mock("@/lib/connection/reachabilityEvents", () => ({
 vi.mock("@/lib/savedDevices/store", () => ({
   completeSavedDeviceVerification: vi.fn(),
   getSavedDevicesSnapshot: () => ({ summaries: {}, verifiedByDeviceId: {} }),
-  getSelectedSavedDevice: () => null,
+  getSelectedSavedDevice: () => selected.device,
   resolveCanonicalProductFamilyCode: () => null,
 }));
 
@@ -111,7 +112,12 @@ vi.mock("@/lib/logging", () => ({
 // getHttpStatusFromError chokepoint is the behaviour under test: it recognises
 // 401/403 from an annotated error whose message does not start with "HTTP".
 
-import { probeDeviceReachability, probeInfoOnce, probeOnce } from "@/lib/connection/connectionManager";
+import {
+  probeDeviceReachability,
+  probeInfoOnce,
+  probeOnce,
+  probeSelectedDevice,
+} from "@/lib/connection/connectionManager";
 
 const DEVICE_ANSWER = { product: "Ultimate 64", errors: [] };
 
@@ -186,5 +192,42 @@ describe("a device that keeps not answering", () => {
     await probeOnce();
     await probeOnce();
     expect(probeFailureLogs()).toBe(2);
+  });
+});
+
+describe("a probe that outlives a change of the selected device", () => {
+  beforeEach(() => {
+    getInfoMock.mockReset();
+    selected.device = { id: "first" };
+  });
+
+  afterEach(() => {
+    selected.device = null;
+  });
+
+  it("is reported as a selection change, not as the first device not answering", async () => {
+    getInfoMock.mockImplementationOnce(async () => {
+      selected.device = { id: "second" };
+      return DEVICE_ANSWER;
+    });
+
+    expect(await probeSelectedDevice()).toBe("selection-changed");
+  });
+
+  it("reads a failed probe as unreachable and an answer as reachable while the selection stays", async () => {
+    getInfoMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await probeSelectedDevice()).toBe("unreachable");
+
+    getInfoMock.mockResolvedValueOnce(DEVICE_ANSWER);
+    expect(await probeSelectedDevice()).toBe("reachable");
+  });
+
+  it("keeps probeOnce false for a selection change, for callers that only need an answer", async () => {
+    getInfoMock.mockImplementationOnce(async () => {
+      selected.device = { id: "second" };
+      return DEVICE_ANSWER;
+    });
+
+    expect(await probeOnce()).toBe(false);
   });
 });

@@ -167,6 +167,7 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import { getProbeRecord } from "@/lib/connection/connectionHelpState";
 import {
   declineMachineSwitchOffer,
   getMachineSwitchOffer,
@@ -246,6 +247,18 @@ describe("probeDeviceReachability (lines 262-267)", () => {
     const result = await probeDeviceReachability({ deviceHost: "c64u", password: null, timeoutMs: 500 });
     expect(result.ok).toBe(true);
     expect(getInfoMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 500 }));
+  });
+
+  it("records nothing for a typed-address check that was canceled while it ran", async () => {
+    const canceled = new AbortController();
+    getInfoMock.mockImplementationOnce(async () => {
+      canceled.abort();
+      throw new Error("request timed out");
+    });
+
+    await probeDeviceReachability({ deviceHost: "198.51.100.77:80", signal: canceled.signal });
+
+    expect(getProbeRecord("198.51.100.77:80")).toBeNull();
   });
 
   it("reports unreachable when the host does not answer /v1/info", async () => {
@@ -437,8 +450,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getMachineSwitchOffer()).toBeNull();
     });
 
-    it("still switches when the selected device has no recorded unique id, as before", async () => {
-      getInfoMock.mockResolvedValueOnce(atticAnswer).mockResolvedValueOnce(atticAnswer);
+    it("asks when the selected device has no recorded unique id, because the answering one may be another C64", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
       getSavedDevicesSnapshotMock.mockReturnValue(
         snapshotWith([{ ...desk, lastKnownUniqueId: null, lastKnownHostname: null }, attic]),
       );
@@ -446,8 +459,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await discoverConnection("startup");
       await flushAsync();
 
-      expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
-      expect(getMachineSwitchOffer()).toBeNull();
+      expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
     });
   });
 
@@ -549,7 +562,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       host: "u64",
       httpPort: 80,
       hasPassword: false,
-      lastKnownUniqueId: null,
+      lastKnownUniqueId: "uidB",
+      lastKnownHostname: "u64host",
       lastKnownProduct: "c64u",
       ftpPort: 21,
       telnetPort: 23,

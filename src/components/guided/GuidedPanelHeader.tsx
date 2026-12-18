@@ -23,20 +23,22 @@ export function GuidedPanelHeader({ titleId, title, stepNumber, stepCount, testI
       <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold leading-tight" data-guided-type="title">
         {title}
       </h2>
-      <p
-        className="shrink-0 self-center whitespace-nowrap rounded-md bg-muted px-2 py-0.5 text-sm tabular-nums text-muted-foreground"
-        data-guided-type="caption"
-        data-testid={`${testIdPrefix}-progress`}
-        data-step={stepNumber}
-        data-step-count={stepCount}
-      >
-        <span aria-hidden="true" className="block whitespace-nowrap text-center leading-tight">
-          {stage} {stepNumber}/{stepCount}
-        </span>
-        <span className="sr-only">
-          {stage}. Step {stepNumber} of {stepCount}
-        </span>
-      </p>
+      {stepCount > 1 ? (
+        <p
+          className="shrink-0 self-center whitespace-nowrap rounded-md bg-muted px-2 py-0.5 text-sm tabular-nums text-muted-foreground"
+          data-guided-type="caption"
+          data-testid={`${testIdPrefix}-progress`}
+          data-step={stepNumber}
+          data-step-count={stepCount}
+        >
+          <span aria-hidden="true" className="block whitespace-nowrap text-center leading-tight">
+            {stage} {stepNumber}/{stepCount}
+          </span>
+          <span className="sr-only">
+            {stage}. Step {stepNumber} of {stepCount}
+          </span>
+        </p>
+      ) : null}
     </div>
   );
 }
