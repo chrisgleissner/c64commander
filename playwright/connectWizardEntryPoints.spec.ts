@@ -40,7 +40,6 @@ const runSearchAction = async (page: Page, query: string, entryId: string) => {
 };
 
 const dismissNoC64Found = async (page: Page) => {
-  await expect(badge(page)).toHaveAttribute("data-connection-state", "OFFLINE_NO_DEMO", { timeout: 30_000 });
   await page.getByRole("button", { name: "Not now" }).click({ timeout: 30_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 };
@@ -190,6 +189,7 @@ test.describe("Connect your C64 while nothing is connected", () => {
   const openDiagnosticsEntry = async (page: Page) => {
     await page.setViewportSize(PHONE);
     await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(badge(page)).toHaveAttribute("data-connection-state", "OFFLINE_NO_DEMO", { timeout: 30_000 });
     await dismissNoC64Found(page);
     await expect(page.getByTestId("home-connect-c64-wizard")).toBeVisible();
 
