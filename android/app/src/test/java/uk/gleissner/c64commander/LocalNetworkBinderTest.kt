@@ -478,17 +478,53 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsRepeatedAtTheNextReconcileButNotInALoop() {
+  fun aLookupWithoutAnAddressIsNotRepeatedOnTheNextCallbacks() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
     h.lookups[0].answer(null, "no answer within 3000 ms")
-    assertEquals(1, h.lookups.size)
+    repeat(3) { h.binder.reconcile() }
 
-    h.binder.reconcile()
+    assertEquals(1, h.lookups.size)
+    assertEquals(emptyList<Int?>(), h.system.calls)
+  }
+
+  @Test
+  fun aLookupWithoutAnAddressIsRepeatedWhenTheAppResumes() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+
+    h.binder.onResume()
     assertEquals(2, h.lookups.size)
     h.lookups[1].answer("192.168.1.146")
+
     assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun aLookupWithoutAnAddressIsRepeatedWhenTheSetOfNetworksChanges() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+
+    h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
+    h.binder.reconcile()
+
+    assertEquals(2, h.lookups.size)
+    assertEquals(listOf(2, 4), h.lookups[1].networks.sorted())
+  }
+
+  @Test
+  fun aLookupWithoutAnAddressIsRepeatedForAnotherHost() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null)
+
+    h.binder.setC64Host("other")
+    h.binder.setC64Host("c64u")
+
+    assertEquals(listOf("c64u", "other", "c64u"), h.lookups.map { it.host })
   }
 
   @Test
@@ -498,34 +534,56 @@ class LocalNetworkBinderTest {
 
     repeat(3) {
       h.lookups.last().answer(null, "no answer within 3000 ms")
-      h.binder.reconcile()
+      h.binder.onResume()
     }
     assertEquals(1, h.warnings.size)
     assertEquals(true, h.warnings.single().contains("c64u"))
 
     h.binder.setC64Host("other")
     h.lookups.last().answer(null)
+    h.binder.onResume()
     h.lookups.last().answer(null)
     assertEquals(2, h.warnings.size)
   }
 
   @Test
-  fun anAnswerForAnotherHostOrAnOlderSetOfNetworksIsIgnored() {
+  fun anAnswerForAnotherHostIsIgnored() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val first = h.lookups.single()
     h.binder.setC64Host("other")
     first.answer("192.168.1.146")
     assertEquals(emptyList<Int?>(), h.system.calls)
+    assertEquals(emptyList<Inet4Address?>(), h.targets)
+  }
 
+  @Test
+  fun anAnswerAfterTheC64WasNoLongerWantedIsIgnoredAndNotLogged() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val first = h.lookups.single()
+    h.binder.setC64Host(null)
+
+    first.answer(null, "no answer within 3000 ms")
+
+    assertEquals(emptyList<String>(), h.warnings)
+  }
+
+  @Test
+  fun anAnswerForAnOlderSetOfNetworksIsIgnoredAndDoesNotStartAnotherLookup() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    val older = h.lookups[0]
     h.system.set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet)
     h.binder.reconcile()
-    val older = h.lookups[2]
-    h.system.set(mobile, mobile, wifiWithoutInternet)
-    h.binder.reconcile()
+    assertEquals(2, h.lookups.size)
+
     older.answer("192.168.1.146")
 
+    assertEquals(2, h.lookups.size)
     assertEquals(emptyList<Int?>(), h.system.calls)
+    h.lookups[1].answer("192.168.1.146")
+    assertEquals(4, h.system.bound)
   }
 
   @Test

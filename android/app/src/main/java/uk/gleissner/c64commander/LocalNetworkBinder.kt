@@ -26,8 +26,8 @@ internal interface NetworkSystem<N> {
 
 /**
  * Binds the app's traffic to the local network that contains the C64's address while Android uses mobile data
- * by default. All calls come from the main thread. A host name is looked up through [resolve] on the local
- * networks, and the address found is kept until the host or the set of local networks changes.
+ * by default. All calls come from the main thread. A host name is looked up on the local networks through
+ * [resolve]; the result, also a failure, holds until the host or the set of networks changes or the app resumes.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
@@ -39,6 +39,7 @@ internal class LocalNetworkBinder<N>(
   private var host: String? = null
   private var cached: Pair<Set<N>, Inet4Address>? = null
   private var resolvingOn: Set<N>? = null
+  private var failedOn: Set<N>? = null
   private var request = 0
   private var warnedFor: String? = null
   private var target: Inet4Address? = null
@@ -51,6 +52,7 @@ internal class LocalNetworkBinder<N>(
       host = next
       cached = null
       resolvingOn = null
+      failedOn = null
       warnedFor = null
     }
     reconcile()
@@ -59,6 +61,7 @@ internal class LocalNetworkBinder<N>(
   /** Back in the foreground: a binding that is no longer right is repaired, and a refused bind is tried again. */
   fun onResume() {
     failedFor = null
+    failedOn = null
     reconcile()
   }
 
@@ -95,7 +98,7 @@ internal class LocalNetworkBinder<N>(
       if (knownOn == networks) return address
       cached = null
     }
-    if (networks.isEmpty() || resolvingOn == networks || !LocalNetworks.isMobile(snapshot.default)) return null
+    if (networks.isEmpty() || resolvingOn == networks || failedOn == networks || !LocalNetworks.isMobile(snapshot.default)) return null
     resolvingOn = networks
     val token = ++request
     resolve(name, networks.toList()) { resolution -> onResolved(token, name, networks, resolution) }
@@ -106,6 +109,7 @@ internal class LocalNetworkBinder<N>(
     if (token != request || name != host) return
     resolvingOn = null
     val address = resolution.address
+    if (address == null) failedOn = networks
     if (address != null) {
       cached = networks to address
       reconcile()
