@@ -218,12 +218,32 @@ describe("connectionManager startup coverage", () => {
       trigger: "startup",
       includeLanScan: true,
       timeoutMs: 8000,
+      sequence: expect.any(Number),
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(persistDiscoveredDevice).not.toHaveBeenCalled();
     expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     expect(getConnectionSnapshot().deviceInfo).toBeNull();
     expect(getConnectionSnapshot().lastProbeError).toBeNull();
+  });
+
+  it("gives the scan before the startup window and the scan when it expires the same sequence, and a later run another", async () => {
+    const { discoverConnection, initializeConnectionManager } =
+      await import("../../../src/lib/connection/connectionManager");
+
+    await initializeConnectionManager();
+    void discoverConnection("startup");
+    await vi.advanceTimersByTimeAsync(5000);
+
+    const sequences = () => startDeviceDiscovery.mock.calls.map(([options]) => options.sequence);
+    expect(startDeviceDiscovery).toHaveBeenCalledTimes(2);
+    expect(sequences()[0]).toEqual(expect.any(Number));
+    expect(sequences()[1]).toBe(sequences()[0]);
+
+    void discoverConnection("startup");
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(sequences()[2]).not.toBe(sequences()[0]);
   });
 
   it("falls through to the normal startup probe when clean-install discovery finds no devices", async () => {
@@ -245,6 +265,7 @@ describe("connectionManager startup coverage", () => {
       trigger: "startup",
       includeLanScan: true,
       timeoutMs: 8000,
+      sequence: expect.any(Number),
     });
     expect(fetch).toHaveBeenCalled();
     expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
@@ -290,6 +311,7 @@ describe("connectionManager startup coverage", () => {
       trigger: "startup",
       includeLanScan: true,
       timeoutMs: 8000,
+      sequence: expect.any(Number),
     });
     expect(persistDiscoveredDevice).not.toHaveBeenCalled();
     expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
