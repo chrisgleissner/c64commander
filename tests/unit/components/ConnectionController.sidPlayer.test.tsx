@@ -101,4 +101,38 @@ describe("ConnectionController in SID Player", () => {
       vi.useRealTimers();
     }
   });
+
+  describe("a change of network type", () => {
+    const switchFromMobileDataToWifi = async () => {
+      const { recordNetworkStatus } = await import("@/lib/connection/networkStatusWatch");
+      const { NETWORK_TYPE_QUIET_MS } = await import("@/lib/connection/networkTypeRecovery");
+      recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+      recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 100);
+      });
+    };
+
+    it("starts no search in SID Player", async () => {
+      vi.useFakeTimers();
+      try {
+        await renderController("sid-player");
+        await switchFromMobileDataToWifi();
+        expect(discoverConnectionMock).not.toHaveBeenCalledWith("resume");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("starts a search in Full App", async () => {
+      vi.useFakeTimers();
+      try {
+        await renderController(null);
+        await switchFromMobileDataToWifi();
+        expect(discoverConnectionMock).toHaveBeenCalledWith("resume");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
