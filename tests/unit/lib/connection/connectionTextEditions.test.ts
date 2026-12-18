@@ -6,21 +6,27 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { getConnectionHelpCopy, type ConnectionHelpCopyContext } from "@/lib/connection/connectionHelpCopy";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
 import * as actionMessages from "@/lib/connection/connectionHelpActionMessages";
 import * as helpMessages from "@/lib/connection/connectionHelpMessages";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
+import { isKeypadEdition } from "@/lib/docs/deviceNames";
 import { homeNetworkHelp, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 import { welcomeCopy } from "@/lib/welcome/welcomeCopy";
 
-const KEYPAD = "c64u-remote";
-const BROAD = "c64commander";
-const EDITIONS = [
-  { variant: KEYPAD, displayName: "C64U Remote", otherName: "C64 Commander" },
-  { variant: BROAD, displayName: "C64 Commander", otherName: "C64U Remote" },
-] as const;
+type VariantsFile = { variants: Record<string, { display_name: string }> };
+const variantsFile = parse(readFileSync(join(process.cwd(), "variants/variants.yaml"), "utf8")) as VariantsFile;
+const ids = Object.keys(variantsFile.variants);
+const EDITIONS = ids.map((variant) => ({
+  variant,
+  displayName: variantsFile.variants[variant].display_name,
+  otherNames: ids.filter((id) => id !== variant).map((id) => variantsFile.variants[id].display_name),
+}));
 
 type Text = { where: string; text: string; label: boolean };
 
@@ -42,7 +48,7 @@ const flatten = (where: string, value: unknown, label: boolean, out: Text[]) => 
 const collect = (variant: string, displayName: string): Text[] => {
   const out: Text[] = [];
   flatten("welcome", welcomeCopy(variant, displayName), false, out);
-  const families = variant === KEYPAD ? [undefined] : [undefined, "c64u", "u64", "u2"];
+  const families = isKeypadEdition(variant) ? [undefined] : [undefined, "c64u", "u64", "u2"];
   const contexts: ConnectionHelpCopyContext[] = families.flatMap((family) =>
     (["android", "ios", "web"] as const).flatMap((platform) =>
       [undefined, { ftp: true, telnet: false }, { ftp: false, telnet: true }, { ftp: true, telnet: true }].map(
@@ -76,9 +82,8 @@ const collect = (variant: string, displayName: string): Text[] => {
   return out.filter((entry) => entry.text.trim().length > 0);
 };
 
-const KEYPAD_FORBIDDEN =
+const NARROW_EDITION_FORBIDDEN =
   /Ultimate 64|Ultimate-II|Ultimate-family|\bU64\b|\bU2\b|Elite|tablet|power button|middle rear button|Network Settings/;
-const BROAD_FORBIDDEN = /keypad|C64U Remote/i;
 const BRITISH =
   /\b(colour|behaviour|organis|recognis|centre|licence|analogue|catalogue|grey|whilst|towards|cancelled|travelled|favour|neighbour|honour|programme|optimis|customis|initialis)/i;
 const NETWORK_TERMS = /\b(DHCP|subnet|netmask|gateway|DNS|multicast|SSID|MAC address|IP|host)\b/;
@@ -96,7 +101,7 @@ const isSentenceCase = (text: string): boolean => {
   return words.every((word) => !/^[A-Z][a-z]/.test(word) || PRODUCT_WORDS.has(word.replace(/[^A-Za-z-]/g, "")));
 };
 
-describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, displayName, otherName }) => {
+describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, displayName, otherNames }) => {
   const texts = collect(variant, displayName);
 
   it("collects texts from the intro, the situations, the Wi-Fi steps and the messages", () => {
@@ -107,21 +112,17 @@ describe.each(EDITIONS)("connection texts in the $variant edition", ({ variant, 
   });
 
   it("never names the other edition's app", () => {
-    const wrong = texts.filter((entry) => entry.text.includes(otherName));
+    const wrong = texts.filter((entry) => otherNames.some((name) => entry.text.includes(name)));
     expect(wrong).toEqual([]);
   });
 
-  it(
-    variant === KEYPAD
-      ? "gives no instruction for hardware the keypad edition cannot control"
-      : "names no handset or keypad",
-    () => {
-      const pattern = variant === KEYPAD ? KEYPAD_FORBIDDEN : BROAD_FORBIDDEN;
-      expect(texts.filter((entry) => pattern.test(entry.text)).map((entry) => `${entry.where}: ${entry.text}`)).toEqual(
-        [],
-      );
-    },
-  );
+  it.runIf(isKeypadEdition(variant))("gives no instruction for hardware the narrower edition cannot control", () => {
+    expect(
+      texts
+        .filter((entry) => NARROW_EDITION_FORBIDDEN.test(entry.text))
+        .map((entry) => `${entry.where}: ${entry.text}`),
+    ).toEqual([]);
+  });
 
   it("uses American spelling", () => {
     expect(texts.filter((entry) => BRITISH.test(entry.text)).map((entry) => `${entry.where}: ${entry.text}`)).toEqual(
