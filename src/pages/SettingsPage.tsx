@@ -221,6 +221,7 @@ import { applyScreenOrientationMode } from "@/lib/native/screenOrientation";
 import { variant } from "@/generated/variant";
 import { shareSettingsExport } from "@/lib/config/settingsExportShare";
 import {
+  discardUserStartedDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
   searchNetworkAddresses,
@@ -809,10 +810,21 @@ export default function SettingsPage() {
     }
   });
 
+  const discoverStartedHere = useRef(false);
+  useEffect(
+    () => () => {
+      if (discoverStartedHere.current) discardUserStartedDeviceDiscovery();
+    },
+    [],
+  );
+
   const handleDiscoverDevices = trace(async function handleDiscoverDevices() {
+    discoverStartedHere.current = true;
     try {
       await searchNetworkAddresses("settings");
+      discoverStartedHere.current = false;
     } catch (error) {
+      discoverStartedHere.current = false;
       reportUserError({
         operation: "DEVICE_DISCOVERY",
         title: "Unable to discover devices",

@@ -125,6 +125,7 @@ const {
   mockSwitchSavedDevice,
   mockEvaluateNewDeviceReachability,
   mockStartDeviceDiscovery,
+  mockDiscardUserStartedDeviceDiscovery,
   mockPersistDiscoveredDevice,
   mockResolveDiscoveredCandidateIdentity,
   mockGetConnectionSnapshot,
@@ -166,6 +167,7 @@ const {
     elapsedMs: 0,
     unsupported: false,
   })),
+  mockDiscardUserStartedDeviceDiscovery: vi.fn(),
   mockResolveDiscoveredCandidateIdentity: vi.fn(async (candidate: unknown, _password?: string) => candidate),
   mockPersistDiscoveredDevice: vi.fn((candidate: { address: string; httpPort: number }) => ({
     deviceId: "discovered-device",
@@ -294,6 +296,7 @@ vi.mock("@/hooks/useDeviceDiscovery", () => ({
 
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: mockStartDeviceDiscovery,
+  discardUserStartedDeviceDiscovery: mockDiscardUserStartedDeviceDiscovery,
   searchNetworkAddresses: (trigger: string) =>
     mockStartDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: 10_000 }),
   persistDiscoveredDevice: mockPersistDiscoveredDevice,
@@ -849,6 +852,7 @@ beforeEach(() => {
   featureFlagsRef.current.keypad_input_enabled = true;
   mockSetFeatureFlag.mockReset();
   mockStartDeviceDiscovery.mockReset();
+  mockDiscardUserStartedDeviceDiscovery.mockClear();
   mockStartDeviceDiscovery.mockResolvedValue({
     candidates: [],
     scannedHosts: 0,
@@ -1441,6 +1445,37 @@ describe("SettingsPage", () => {
       });
     });
     expect(hostInput).not.toBeDisabled();
+  });
+
+  it("ends the search of the network that Settings started when the page is left", async () => {
+    mockStartDeviceDiscovery.mockImplementationOnce(() => new Promise(() => undefined));
+    const view = renderSettingsPage();
+    fireEvent.click(screen.getByTestId("settings-discover-devices"));
+    await waitFor(() => expect(mockStartDeviceDiscovery).toHaveBeenCalled());
+
+    view.unmount();
+
+    expect(mockDiscardUserStartedDeviceDiscovery).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends no search when the page is left and Settings started none, or the one it started has finished", async () => {
+    const idle = renderSettingsPage();
+    idle.unmount();
+    expect(mockDiscardUserStartedDeviceDiscovery).not.toHaveBeenCalled();
+
+    mockStartDeviceDiscovery.mockResolvedValueOnce({
+      candidates: [],
+      scannedHosts: 0,
+      elapsedMs: 1,
+      unsupported: false,
+    });
+    const finished = renderSettingsPage();
+    fireEvent.click(screen.getByTestId("settings-discover-devices"));
+    await waitFor(() => expect(mockStartDeviceDiscovery).toHaveBeenCalled());
+    await act(async () => undefined);
+    finished.unmount();
+
+    expect(mockDiscardUserStartedDeviceDiscovery).not.toHaveBeenCalled();
   });
 
   it("marks the C64s listed by a Settings discovery run as on screen until the page is left", () => {

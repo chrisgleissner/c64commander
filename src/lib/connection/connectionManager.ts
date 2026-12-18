@@ -210,8 +210,8 @@ const toDeviceDiscoveryTrigger = (trigger: DiscoveryTrigger): DeviceDiscoveryTri
   return "startup";
 };
 
-// HARD18-007: a badge tap ("manual") sweeps saved devices and the LAN like startup/resume/settings, or a device
-// that changed IP after a power-cycle strands the app offline: every tap re-probes only the stale stored host.
+// HARD18-007: a badge tap ("manual") searches like startup/resume/settings, or a device that changed IP strands
+// the app offline. None of them asks every address of the network; only "Search this network" does.
 const shouldAttemptAutomaticDeviceDiscovery = (trigger: DiscoveryTrigger) =>
   trigger === "startup" || trigger === "resume" || trigger === "settings" || trigger === "manual";
 
