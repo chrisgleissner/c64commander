@@ -391,7 +391,7 @@ const INTERFERENCES: Interference[] = [
   },
 ];
 
-const OUTCOMES: Outcome[] = ["ok", "fail"];
+const OUTCOMES: Outcome[] = ["ok", "fail", "hang"];
 
 const EXPECTED_AWAITS: Record<string, string[]> = {
   "startup: selected silent, another saved C64 of unknown identity answers": [
@@ -418,16 +418,8 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "mirror-stop",
     "fetch:10.0.0.2",
     "demo-server-stop",
-    "password",
   ],
-  "startup: selected answers": [
-    "network-status",
-    "password",
-    "fetch:10.0.0.1",
-    "demo-server-stop",
-    "password",
-    "password",
-  ],
+  "startup: selected answers": ["network-status", "password", "fetch:10.0.0.1", "demo-server-stop"],
   "resume: selected moved to a new address, another C64 answers and asks a question": [
     "network-status",
     "password",
@@ -446,9 +438,8 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "scan",
     "password",
     "fetch:10.0.0.9",
+    "password",
     "demo-server-stop",
-    "password",
-    "password",
   ],
   "manual: nothing saved answers, the search finds an unsaved C64": [
     "network-status",
@@ -462,9 +453,8 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "network-status",
     "network-status",
     "scan",
+    "password",
     "demo-server-stop",
-    "password",
-    "password",
   ],
   "startup: nothing answers and the search finds nothing": [
     "network-status",
@@ -495,7 +485,7 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "fetch:127.0.0.1",
     "network-status",
   ],
-  "switch: the user connects to a saved C64": ["fetch:10.0.0.2", "demo-server-stop", "password"],
+  "switch: the user connects to a saved C64": ["fetch:10.0.0.2", "demo-server-stop"],
   "manual: another caller's search is running when the run starts": [
     "scan",
     "network-status",
@@ -508,9 +498,8 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "network-status",
     "network-status",
     "network-status",
+    "password",
     "demo-server-stop",
-    "password",
-    "password",
   ],
 };
 
@@ -543,6 +532,7 @@ const apiConsistentWithState = (report: Report) => {
 const play = async (
   scenario: Scenario,
   pause: { index: number; interference: Interference; outcome: Outcome } | null,
+  check: (report: Report) => void,
 ): Promise<{ calls: string[]; report: Report }> => {
   await setUpWorld();
   await scenario.setup();
@@ -564,16 +554,36 @@ const play = async (
     const before = getDeviceDiscoveryState();
     report.candidatesAtInterference = before.candidates.map((candidate) => candidate.address);
     report.acknowledgedAtInterference = before.acknowledged;
-    const acted = pause.interference.act();
+    let actionDone = false;
+    const acted = pause.interference.act().finally(() => {
+      actionDone = true;
+    });
+    void acted.catch(() => undefined);
     await vi.advanceTimersByTimeAsync(1000);
     hold.release(pause.outcome);
     await vi.advanceTimersByTimeAsync(120_000);
-    await acted;
+    if (!actionDone) report.problems.push("the user's action still waits for a step that never finishes");
   } else if (pause) {
     report.problems.push(`pause point ${pause.index} was not reached`);
   }
   world.free = true;
   await vi.advanceTimersByTimeAsync(120_000);
+  check(report);
+  if (world.lateReleases.length > 0) {
+    const settledProblems = report.problems.length;
+    world.lateReleases.forEach((release) => release());
+    await vi.advanceTimersByTimeAsync(120_000);
+    const problemsBefore = report.problems.slice(0, settledProblems);
+    report.problems.length = 0;
+    check(report);
+    const late = report.problems.filter((problem) => !problemsBefore.includes(problem));
+    report.problems.splice(
+      0,
+      report.problems.length,
+      ...problemsBefore,
+      ...late.map((p) => `after the step finished late: ${p}`),
+    );
+  }
   return { calls, report };
 };
 
@@ -617,8 +627,7 @@ describe("connection races", () => {
   it.each(SCENARIOS.map((scenario) => [scenario.name, scenario] as const))(
     "%s: every await, every interference, success and failure",
     async (_name, scenario) => {
-      const baseline = await play(scenario, null);
-      settledChecks(baseline.report, null, scenario, null);
+      const baseline = await play(scenario, null, (report) => settledChecks(report, null, scenario, null));
       expect(baseline.report.problems).toEqual([]);
       expect(baseline.calls, "the awaits of this scenario changed: add the new ones to EXPECTED_AWAITS").toEqual(
         EXPECTED_AWAITS[scenario.name],
@@ -627,9 +636,10 @@ describe("connection races", () => {
       for (let index = 0; index < baseline.calls.length; index += 1) {
         for (const interference of INTERFERENCES) {
           for (const outcome of OUTCOMES) {
-            process.stderr.write(`PLAY #${index} ${baseline.calls[index]} ${interference.name} ${outcome}\n`);
-            const { report } = await play(scenario, { index, interference, outcome });
-            settledChecks(report, interference, scenario, { name: baseline.calls[index]!, outcome });
+            const pause = { name: baseline.calls[index]!, outcome };
+            const { report } = await play(scenario, { index, interference, outcome }, (current) =>
+              settledChecks(current, interference, scenario, pause),
+            );
             for (const problem of report.problems) {
               failures.push(`#${index} ${baseline.calls[index]} ${outcome} | ${interference.name} | ${problem}`);
             }

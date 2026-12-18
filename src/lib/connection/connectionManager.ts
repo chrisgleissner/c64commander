@@ -10,6 +10,7 @@ import type { ProbeRequestOptions, SelectedProbeResult } from "@/lib/connection/
 import {
   type DeviceInfo,
   applyC64APIConfigFromStorage,
+  type StoredC64APIConfig,
   applyC64APIRuntimeConfig,
   buildBaseUrlFromDeviceHost,
   getC64API,
@@ -19,15 +20,9 @@ import {
 } from "@/lib/c64api";
 import { buildDeviceHostWithHttpPort, hasPersistedDeviceHostConfig } from "@/lib/c64api/hostConfig";
 import { getPassword as loadStoredPassword, getPasswordForDevice } from "@/lib/secureStorage";
-import {
-  clearRuntimeFtpPasswordOverride,
-  clearRuntimeFtpPortOverride,
-  setRuntimeFtpPasswordOverride,
-  setRuntimeFtpPortOverride,
-  setStoredFtpPort,
-} from "@/lib/ftp/ftpConfig";
-import { clearRuntimeArchiveOverride, setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
-import { clearRuntimeHvscBaseUrl, setRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
+import { setRuntimeFtpPasswordOverride, setRuntimeFtpPortOverride, setStoredFtpPort } from "@/lib/ftp/ftpConfig";
+import { setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
+import { setRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
 import { setStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 import {
   getActiveMockBaseUrl,
@@ -35,7 +30,6 @@ import {
   getActiveMockToken,
   isSimulatedDeviceAvailable,
   startMockServer,
-  stopMockServer,
 } from "@/lib/mock/mockServer";
 import {
   loadAutomaticDemoModeEnabled,
@@ -99,6 +93,15 @@ import {
   startDeviceDiscovery,
 } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
+import {
+  PASSWORD_UNREADABLE_MESSAGE,
+  clearDemoRouting,
+  isDemoServerStarted,
+  markDemoServerStarted,
+  readStoredConfigForTransition,
+  stopDemoServer,
+  waitForDemoServerStop,
+} from "@/lib/connection/transitionSteps";
 import {
   awaitSearchOwnedByRun,
   beginNewDiscoveryRun,
@@ -350,7 +353,6 @@ let snapshot: ConnectionSnapshot = {
 const listeners = new Set<() => void>();
 let activeDiscovery: { abort: AbortController; cancel: () => void } | null = null;
 let demoInterstitialShownThisSession = false;
-let demoServerStartedThisSession = false;
 let stickyRealDeviceLock = false;
 let demoModePinnedByUser = false;
 let demoModePinnedWithoutNetwork = false;
@@ -440,9 +442,10 @@ export const noteReachable = (host: string, source: ReachabilitySource, deviceIn
     previousState: snapshot.state,
     trigger,
   });
-  // transitionToRealConnected sets REAL_CONNECTED before its throwing awaits (stopDemoServer, config apply), so
-  // this fire-and-forget path is guarded against an unhandled rejection and a half-promoted connection.
-  void transitionToRealConnected(trigger).catch((error) => {
+  // Fire-and-forget: guarded against an unhandled rejection.
+  const runtime = getC64APIConfigSnapshot();
+  const runtimeIsThisHost = normalizeReachabilityHost(runtime.baseUrl) === normalizedHost;
+  void transitionToRealConnected(trigger, runtimeIsThisHost ? runtime : undefined).catch((error) => {
     addLog("warn", "Reachability-triggered connection promotion failed", {
       host: normalizedHost,
       source,
@@ -538,21 +541,6 @@ const cancelActiveDiscovery = () => {
   activeDiscovery = null;
 };
 
-const stopDemoServer = async () => {
-  try {
-    await stopMockServer();
-  } finally {
-    demoServerStartedThisSession = false;
-    clearRuntimeFtpPortOverride();
-    clearRuntimeFtpPasswordOverride();
-    clearRuntimeArchiveOverride();
-    clearRuntimeHvscBaseUrl();
-    // applyC64APIConfigFromStorage() re-routes to the real device and clears the
-    // mock token via applyC64APIRuntimeConfig.
-    await applyC64APIConfigFromStorage();
-  }
-};
-
 let connectionTransitionCount = 0;
 /** Changes with every state transition, so work that spans awaits can tell the connection moved on under it. */
 export const getConnectionTransitionCount = () => connectionTransitionCount;
@@ -638,12 +626,22 @@ const transitionToRealConnected = async (
   probedDeviceInfo: DeviceInfo | null = null,
 ) => {
   if (isSidPlayerActive()) return;
+  const owner = beginNewDiscoveryRun();
+  cancelActiveDiscovery();
+  const read = runtimeConfig
+    ? { config: runtimeConfig, passwordUnreadable: false }
+    : await readStoredConfigForTransition(trigger);
+  if (!owner.isCurrent()) return;
+  if (read.passwordUnreadable) {
+    commitOffline(trigger, read.config);
+    setSnapshot({ lastProbeError: PASSWORD_UNREADABLE_MESSAGE });
+    await stopDemoServer();
+    return;
+  }
   machineSwitch.clearMachineSwitchOffer();
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
   const leavingDemoMode = snapshot.state === "DEMO_ACTIVE";
   clearPinnedDemoMode();
-  supersedeDiscoveryRuns();
-  cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-real-connected");
   // HARD19-004 (D1): REST just answered, contradicting a pinned Unhealthy/Unavailable verdict that would keep the
@@ -652,22 +650,22 @@ const transitionToRealConnected = async (
   if (pinnedHealth && (pinnedHealth.overallHealth === "Unhealthy" || pinnedHealth.overallHealth === "Unavailable")) {
     setHealthCheckStateSnapshot({ latestResult: null });
   }
+  clearDemoRouting();
+  applyC64APIRuntimeConfig(read.config.baseUrl, read.config.password, read.config.deviceHost);
   transitionTo("REAL_CONNECTED", trigger);
   logDiscoveryDecision("REAL_CONNECTED", trigger, { mode: "real" });
-  await stopDemoServer();
-  if (runtimeConfig) {
-    applyC64APIRuntimeConfig(runtimeConfig.baseUrl, runtimeConfig.password, runtimeConfig.deviceHost);
-  } else {
-    await applyC64APIConfigFromStorage();
-  }
   const runtimeBaseUrl = normalizeUrl(getC64APIConfigSnapshot().baseUrl);
-  const activeMockUrl = normalizeUrl(getActiveMockBaseUrl());
-  if (!activeMockUrl && runtimeBaseUrl && !isRuntimeUsingTestTarget(runtimeBaseUrl)) {
+  if (
+    runtimeBaseUrl &&
+    runtimeBaseUrl !== normalizeUrl(getActiveMockBaseUrl()) &&
+    !isRuntimeUsingTestTarget(runtimeBaseUrl)
+  ) {
     stickyRealDeviceLock = true;
   }
   addLog("info", "Connection switched to real device", { trigger });
   if (!isSimulatedDeviceTarget()) stampSelectedSavedDeviceConnected();
   if (leavingDemoMode) setSnapshot({ deviceInfo: probedDeviceInfo });
+  await stopDemoServer();
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();
   }
@@ -814,18 +812,26 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   return true;
 };
 
-export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
-  const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
+const commitOffline = (trigger: DiscoveryTrigger, config: StoredC64APIConfig) => {
   clearPinnedDemoMode();
-  supersedeDiscoveryRuns();
-  cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-offline");
+  clearDemoRouting();
+  applyC64APIRuntimeConfig(config.baseUrl, config.password, config.deviceHost);
   transitionTo("OFFLINE_NO_DEMO", trigger);
   logDiscoveryDecision("OFFLINE_NO_DEMO", trigger, { mode: "offline" });
-  await stopDemoServer();
-  await applyC64APIConfigFromStorage();
+};
+
+export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
+  const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
+  const owner = beginNewDiscoveryRun();
+  cancelActiveDiscovery();
+  const read = await readStoredConfigForTransition(trigger);
+  if (!owner.isCurrent()) return;
+  commitOffline(trigger, read.config);
+  if (read.passwordUnreadable) setSnapshot({ lastProbeError: PASSWORD_UNREADABLE_MESSAGE });
   if (!alreadyOffline) addLog("info", "Connection switched to offline", { trigger });
+  await stopDemoServer();
 };
 
 /** The network went away or the device stopped answering: show it offline until a probe finds it again. */
@@ -918,9 +924,10 @@ const transitionToDemoActive = async (
   const hasMockServerOverride =
     typeof window !== "undefined" &&
     Boolean((window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl);
-  const shouldStartDemoServer = !demoServerStartedThisSession && (!isTestProbeEnabled() || hasMockServerOverride);
+  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
 
   const transitionsAtEntry = connectionTransitionCount;
+  await waitForDemoServerStop();
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {
@@ -939,7 +946,7 @@ const transitionToDemoActive = async (
     return;
   }
   if (startedMock) {
-    demoServerStartedThisSession = true;
+    markDemoServerStarted();
     applyC64APIRuntimeConfig(startedMock.baseUrl, undefined, getDeviceHostFromBaseUrl(startedMock.baseUrl), {
       mockToken: startedMock.token,
     });
@@ -986,7 +993,7 @@ const transitionToSmokeMockConnected = async (trigger: DiscoveryTrigger) => {
   cancelActiveDiscovery();
   dismissDemoInterstitial();
   const { baseUrl, ftpPort, token } = await startMockServer();
-  demoServerStartedThisSession = true;
+  markDemoServerStarted();
   const mockHost = getDeviceHostFromBaseUrl(baseUrl);
   applyC64APIRuntimeConfig(baseUrl, undefined, mockHost, { mockToken: token });
   pointServicesAtMock(baseUrl, ftpPort, token ?? null);

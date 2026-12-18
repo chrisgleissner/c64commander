@@ -52,7 +52,7 @@ vi.mock("../../../src/lib/c64api", async () => {
   const actual = await vi.importActual<typeof import("../../../src/lib/c64api")>("../../../src/lib/c64api");
   return {
     ...actual,
-    applyC64APIRuntimeConfig: vi.fn(),
+    applyC64APIRuntimeConfig: vi.fn(actual.applyC64APIRuntimeConfig),
   };
 });
 

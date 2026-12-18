@@ -37,6 +37,8 @@ vi.mock("@/lib/c64api", () => ({
   resolveDeviceHostFromStorage: () => "u64",
   getDeviceHostFromBaseUrl: (url: string) => url.replace(/^https?:\/\//, ""),
   applyC64APIConfigFromStorage: vi.fn(),
+  resolveStoredC64APITarget: () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
+  readC64APIConfigFromStorage: async () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
   applyC64APIRuntimeConfig: (...args: unknown[]) => applyC64APIRuntimeConfigMock(...args),
 }));
 
@@ -715,9 +717,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     // unverified rather than rolled back.
     expect(selectSavedDeviceMock).toHaveBeenCalledWith("flaky");
     expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
-    // A failed verification never promotes to REAL_CONNECTED, so the runtime
-    // API is not retargeted via transitionToRealConnected.
-    expect(applyC64APIRuntimeConfigMock).not.toHaveBeenCalled();
+    // A failed verification never promotes to REAL_CONNECTED, so the runtime API is never pointed at the candidate.
+    expect(applyC64APIRuntimeConfigMock.mock.calls.map(([baseUrl]) => baseUrl)).not.toContain("http://192.0.2.80");
   });
 
   it("stamps only the reachable device's identity, never the still-selected powered-off device (HARD16-001)", async () => {

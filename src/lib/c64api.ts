@@ -3422,11 +3422,23 @@ export function applyC64APIRuntimeConfig(
   );
 }
 
-export async function applyC64APIConfigFromStorage() {
+export type StoredC64APIConfig = { baseUrl: string; deviceHost: string; password?: string };
+
+export const resolveStoredC64APITarget = (): Omit<StoredC64APIConfig, "password"> => {
+  const deviceHost = resolveDeviceHostFromStorage();
+  const baseUrl = resolvePlatformApiBaseUrl(deviceHost, buildBaseUrlFromDeviceHost(deviceHost));
+  return { baseUrl, deviceHost };
+};
+
+/** Reads the stored target and password without applying them, so a caller can apply them in one synchronous step. */
+export async function readC64APIConfigFromStorage(): Promise<StoredC64APIConfig> {
   const savedPassword = await loadStoredPassword();
-  const resolvedDeviceHost = resolveDeviceHostFromStorage();
-  const resolvedBaseUrl = resolvePlatformApiBaseUrl(resolvedDeviceHost, buildBaseUrlFromDeviceHost(resolvedDeviceHost));
-  applyC64APIRuntimeConfig(resolvedBaseUrl, savedPassword ?? undefined, resolvedDeviceHost);
+  return { ...resolveStoredC64APITarget(), password: savedPassword ?? undefined };
+}
+
+export async function applyC64APIConfigFromStorage() {
+  const config = await readC64APIConfigFromStorage();
+  applyC64APIRuntimeConfig(config.baseUrl, config.password, config.deviceHost);
 }
 
 export const C64_DEFAULTS = {

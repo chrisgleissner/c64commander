@@ -19,8 +19,8 @@ import { sanitizeSavedDeviceNameInput } from "@/lib/savedDevices/deviceEditor";
 import { TELNET_DEFAULT_PORT as DEFAULT_TELNET_PORT } from "@/lib/telnet/telnetTypes";
 import type { DiagnosticsDeviceAttribution } from "@/lib/diagnostics/deviceAttribution";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { forgetMachineSwitchDeclined, forgetMachineSwitchDeclinedAbout } from "@/lib/connection/machineSwitchDeclined";
-import { machineOfferKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { forgetMachineSwitchDeclined } from "@/lib/connection/machineSwitchDeclined";
+import { forgetDeclinesAboutRemovedMachine } from "@/lib/savedDevices/machineIdentity";
 import { registerSavedDevicesForDeviceScope } from "@/lib/deviceInteraction/deviceScope";
 
 export type ProductFamilyCode = "C64U" | "U64" | "U64E" | "U64E2" | "U2";
@@ -948,15 +948,6 @@ export const selectSavedDevice = (deviceId: string) => {
   });
   broadcastSafetyConfigUpdate("selectedDeviceId", deviceId);
   return nextSnapshot;
-};
-
-const forgetDeclinesAboutRemovedMachine = (snapshot: SavedDevicesSnapshot, deviceId: string) => {
-  const machineKey = machineOfferKey(savedEntryMachineIdentity(snapshot, deviceId));
-  const stillSaved = snapshot.devices.some(
-    (device) =>
-      device.id !== deviceId && machineOfferKey(savedEntryMachineIdentity(snapshot, device.id)) === machineKey,
-  );
-  if (machineKey && !stillSaved) forgetMachineSwitchDeclinedAbout(machineKey);
 };
 
 export const removeSavedDevice = (deviceId: string) => {

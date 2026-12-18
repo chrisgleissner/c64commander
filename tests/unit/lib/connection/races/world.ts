@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-export type Outcome = "ok" | "fail";
+export type Outcome = "ok" | "fail" | "hang";
 
 export type Machine = { host: string; uniqueId: string; hostname: string; reachable: boolean };
 
@@ -18,6 +18,7 @@ export const world = {
   free: true,
   hold: null as Hold | null,
   heldName: null as string | null,
+  lateReleases: [] as Array<() => void>,
   machines: new Map<string, Machine>(),
   scanFinds: [] as string[],
   scanDelaysMs: [] as number[],
@@ -35,6 +36,7 @@ export const resetWorld = () => {
   world.free = true;
   world.hold = null;
   world.heldName = null;
+  world.lateReleases = [];
   world.machines = new Map();
   world.scanFinds = [];
   world.scanDelaysMs = [];
@@ -55,6 +57,7 @@ export const gate = async (name: string): Promise<void> => {
     world.heldName = name;
     world.hold.reached();
     const outcome = await world.hold.promise;
+    if (outcome === "hang") return new Promise<void>((resolve) => world.lateReleases.push(resolve));
     if (outcome === "fail") throw new Error(`Injected failure at ${name}`);
     return;
   }
