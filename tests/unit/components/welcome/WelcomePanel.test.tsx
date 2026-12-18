@@ -7,6 +7,7 @@
  */
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: "medium" }) }));
@@ -82,6 +83,30 @@ describe("WelcomePanel", () => {
       fireEvent.keyDown(screen.getByTestId("welcome-next"), { key: "Escape" });
 
       expect(onEscape).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it for an Escape that arrives right after it is put on the page, before its passive effects have run", async () => {
+      document.body.innerHTML = '<div id="root"></div><div id="host"></div>';
+      const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const wasActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+      globals.IS_REACT_ACT_ENVIRONMENT = false;
+      const onEscape = vi.fn();
+      const root = createRoot(document.getElementById("host") as HTMLElement);
+      const onPage = new Promise<void>((resolve) => {
+        new MutationObserver((_records, observer) => {
+          if (!document.querySelector('[data-testid="welcome-overlay"]')) return;
+          observer.disconnect();
+          document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          resolve();
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+
+      root.render(panel("close", onEscape));
+      await onPage;
+
+      expect(onEscape).toHaveBeenCalledTimes(1);
+      root.unmount();
+      globals.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment;
     });
 
     it("leaves Escape to a dialog opened above it", () => {

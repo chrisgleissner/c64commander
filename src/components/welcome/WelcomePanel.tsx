@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { GuidedPanelFooter, type GuidedPanelFooterProps } from "@/components/guided/GuidedPanelFooter";
 import { GuidedPanelHeader } from "@/components/guided/GuidedPanelHeader";
@@ -74,9 +74,10 @@ export function WelcomePanel({
 
   // While focus has not yet moved into the dialog, or after a tap on its text left it on the page,
   // Escape never reaches the dialog's own handler. Outside every dialog it still closes this one.
+  // A layout effect, so the listener exists as soon as the dialog is on the page and not a frame later.
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const closeFromOutside = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
