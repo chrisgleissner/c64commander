@@ -60,7 +60,7 @@ export function AutoConnectSingle() {
   }, [autoConnect, candidate, ready]);
 
   const notThisOne = () => {
-    takeBackAutoConnected();
+    if (!takeBackAutoConnected()) return;
     returnToOffline().catch((error: unknown) =>
       addLog("warn", "Returning to offline after declining a C64 failed", buildErrorLogDetails(error as Error)),
     );

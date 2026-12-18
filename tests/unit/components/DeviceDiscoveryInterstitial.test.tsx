@@ -665,7 +665,7 @@ describe("DeviceDiscoveryInterstitial", () => {
         select: false,
         passwordPresent: false,
       });
-      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device");
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) });
     });
   });
 
@@ -711,7 +711,7 @@ describe("DeviceDiscoveryInterstitial", () => {
         passwordPresent: true,
       });
       expect(setPasswordForDevice).toHaveBeenCalledWith("saved-device", "secret");
-      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device");
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) });
     });
   });
 
@@ -792,7 +792,9 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     fireEvent.click(screen.getByTestId("startup-use-discovered-device-id:38c1ba"));
 
-    await waitFor(() => expect(switchSavedDevice).toHaveBeenCalledWith("saved-device"));
+    await waitFor(() =>
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) }),
+    );
     await waitFor(() => expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).not.toBeDisabled());
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Discovered device selected" }));
     expect(reportUserError).not.toHaveBeenCalled();

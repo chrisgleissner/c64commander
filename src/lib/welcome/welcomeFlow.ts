@@ -42,9 +42,10 @@ export const resolveStep = (
   mode: WelcomeMode = "first-run",
   searchingForAnother = false,
 ): WelcomeStep => {
-  if (step !== "connect" || !c64Connected) return step;
-  if (mode !== "manual") return "connected";
-  return searchingForAnother ? "another" : "current";
+  if (step !== "connect") return step;
+  if (mode === "manual" && searchingForAnother) return "another";
+  if (!c64Connected) return step;
+  return mode === "manual" ? "current" : "connected";
 };
 
 export const stepBefore = (step: WelcomeStep): WelcomeStep => {

@@ -279,10 +279,9 @@ export async function probeInfoOnce(
 /** The answer of a verification; `superseded` is set when something else claimed the connection while it ran. */
 export type TargetVerification = ProbeInfoResult & { superseded?: true };
 
-export async function verifyCurrentConnectionTarget(options?: {
-  deviceHost?: string;
-  password?: string | null;
-}): Promise<TargetVerification> {
+type VerifyTargetOptions = { deviceHost?: string; password?: string | null; isCurrent?: () => boolean };
+
+export async function verifyCurrentConnectionTarget(options?: VerifyTargetOptions): Promise<TargetVerification> {
   clearPinnedDemoMode();
   const discoveryRun = beginDiscoveryRun("switch");
   cancelActiveDiscovery();
@@ -305,7 +304,7 @@ export async function verifyCurrentConnectionTarget(options?: {
         timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
       })
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
-  if (!discoveryRun.isCurrent()) {
+  if (!discoveryRun.isCurrent() || options?.isCurrent?.() === false) {
     return { ...result, superseded: true };
   }
   if (result.ok) {

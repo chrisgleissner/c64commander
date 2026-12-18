@@ -110,7 +110,10 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
   });
 
   it("raises no error toast when the connection fails while the dialog is still waiting", async () => {
-    mocks.switchSavedDevice.mockRejectedValue(new Error("Unable to connect to 192.0.2.10."));
+    mocks.switchSavedDevice.mockImplementation(async () => {
+      selectSavedDevice("found");
+      throw new Error("Unable to connect to 192.0.2.10.");
+    });
     await startAttempt();
 
     await act(async () => undefined);
@@ -135,7 +138,7 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     expect(mocks.reportUserError).not.toHaveBeenCalled();
   });
 
-  it("goes offline once when the connection works late and the attempted C64 is still the selected one", async () => {
+  it("leaves the connection to whoever took the C64 back when the connection works late", async () => {
     addSavedDevice({
       id: "found",
       name: "Found",
@@ -156,7 +159,7 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
+    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
   });
 
   it("leaves the connection alone when the connection works late and another C64 is selected by now", async () => {

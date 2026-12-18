@@ -18,18 +18,17 @@ import {
 } from "@/lib/connection/autoConnectSingle";
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
-import { setStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { applySavedDeviceTarget } from "@/lib/savedDevices/abandonedSwitch";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
-import { setStoredTelnetPort } from "@/lib/telnet/telnetConfig";
+import { getPasswordForDevice } from "@/lib/secureStorage";
 
 /** Puts the connection back to offline on the device that is selected again after a C64 was taken back. */
 export const returnToOffline = async (): Promise<void> => {
   const { devices, selectedDeviceId } = getSavedDevicesSnapshot();
   const selected = devices.find((device) => device.id === selectedDeviceId);
   if (selected) {
-    setStoredFtpPort(selected.ftpPort);
-    setStoredTelnetPort(selected.telnetPort);
+    applySavedDeviceTarget(selected, selected.hasPassword ? await getPasswordForDevice(selected.id) : null);
   }
   await transitionToOfflineNoDemo("manual");
 };
@@ -42,7 +41,6 @@ export function useAutoConnect() {
   return useCallback(
     (candidate: DeviceDiscoveryCandidate) => {
       if (!beginAutoConnect(candidate)) return;
-      let attemptedDeviceId: string | null = null;
       const isWaiting = () => {
         const { phase, candidate: current } = getAutoConnect();
         return phase === "connecting" && current === candidate;
@@ -50,24 +48,16 @@ export function useAutoConnect() {
       connectCandidate(candidate, undefined, {
         isCurrent: isWaiting,
         failureIsNotShown: true,
-        onPersisted: (deviceId) => {
-          attemptedDeviceId = deviceId;
-          recordAutoConnectAttempt(deviceId);
-        },
+        onPersisted: recordAutoConnectAttempt,
       })
-        .then(async (connected) => {
-          const stillWaiting = isWaiting();
-          if (connected && stillWaiting) {
-            markAutoConnected();
-            return;
-          }
-          if (stillWaiting) takeBackAutoConnected();
-          const attemptIsStillSelected = getSavedDevicesSnapshot().selectedDeviceId === attemptedDeviceId;
-          if (stillWaiting || (connected && attemptIsStillSelected)) await returnToOffline();
+        .then(async (outcome) => {
+          if (!isWaiting()) return;
+          if (outcome === "connected") markAutoConnected();
+          else if (takeBackAutoConnected()) await returnToOffline();
         })
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           addLog("warn", "Connecting to the only C64 that was found failed", buildErrorLogDetails(error as Error));
-          takeBackAutoConnected();
+          if (takeBackAutoConnected()) await returnToOffline();
         });
     },
     [connectCandidate],

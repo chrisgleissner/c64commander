@@ -91,7 +91,8 @@ describe("welcome flow", () => {
   it("shows a connected C64 as the current one in the wizard opened by hand, and never as Connected", () => {
     expect(resolveStep("connect", true, "manual")).toBe("current");
     expect(resolveStep("connect", true, "manual", true)).toBe("another");
-    expect(resolveStep("connect", false, "manual", true)).toBe("connect");
+    expect(resolveStep("connect", false, "manual", true)).toBe("another");
+    expect(resolveStep("connect", false, "manual")).toBe("connect");
     expect(resolveStep("connect", true, "update")).toBe("connected");
     expect(resolveStep("connect", true)).toBe("connected");
   });

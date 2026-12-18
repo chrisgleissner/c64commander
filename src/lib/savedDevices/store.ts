@@ -539,7 +539,7 @@ export const updateSnapshot = (
   return snapshot as SavedDevicesSnapshot;
 };
 
-const updateRuntime = (update: (currentSnapshot: SavedDevicesSnapshot) => SavedDevicesSnapshot) => {
+export const updateRuntime = (update: (currentSnapshot: SavedDevicesSnapshot) => SavedDevicesSnapshot) => {
   const envelope = loadEnvelope();
   const currentSnapshot = snapshot ?? buildSnapshot(envelope);
   snapshot = update(currentSnapshot);

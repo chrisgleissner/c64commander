@@ -12,3 +12,11 @@ export const SAVED_DEVICE_SWITCH_SUPERSEDED: SupersededSavedDeviceSwitch = Objec
 
 export const isSupersededSavedDeviceSwitch = (value: unknown): value is SupersededSavedDeviceSwitch =>
   value === SAVED_DEVICE_SWITCH_SUPERSEDED;
+
+export type CanceledSavedDeviceSwitch = { readonly canceled: true };
+
+/** The caller no longer wanted the switch: nothing of it was committed, or it was undone before this was returned. */
+export const SAVED_DEVICE_SWITCH_CANCELED: CanceledSavedDeviceSwitch = Object.freeze({ canceled: true });
+
+export const isCanceledSavedDeviceSwitch = (value: unknown): value is CanceledSavedDeviceSwitch =>
+  value === SAVED_DEVICE_SWITCH_CANCELED;

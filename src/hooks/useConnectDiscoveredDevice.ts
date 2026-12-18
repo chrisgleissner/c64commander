@@ -11,8 +11,13 @@ import { toast } from "@/hooks/use-toast";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { persistDiscoveredDevice, resolveDiscoveredCandidateIdentity } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
-import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
-import { setPasswordForDevice } from "@/lib/secureStorage";
+import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
+import {
+  isCanceledSavedDeviceSwitch,
+  isSupersededSavedDeviceSwitch,
+} from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { undoPersistedCandidate, type PersistedCandidateWrite } from "@/lib/savedDevices/undoPersistedCandidate";
+import { getPasswordForDevice, setPasswordForDevice } from "@/lib/secureStorage";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { reportUserError } from "@/lib/uiErrors";
 
@@ -32,54 +37,82 @@ export type ConnectAttempt = {
   failureIsNotShown?: boolean;
 };
 
+/** How a connection to a found C64 ended. "canceled" and "superseded" mean the caller has nothing to report. */
+export type ConnectOutcome = "connected" | "failed" | "canceled" | "superseded";
+
+const attemptsPerDevice = new Map<string, number>();
+const countAttempt = (deviceId: string, change: 1 | -1) =>
+  attemptsPerDevice.set(deviceId, (attemptsPerDevice.get(deviceId) ?? 0) + change);
+
+const giveUp = async (write: PersistedCandidateWrite): Promise<"canceled"> => {
+  if ((attemptsPerDevice.get(write.deviceId) ?? 0) <= 1) await undoPersistedCandidate(write);
+  return "canceled";
+};
+
 export function useConnectDiscoveredDevice(onConnected: () => void, options: { announceSelection?: boolean } = {}) {
   const { announceSelection = true } = options;
   const switchSavedDevice = useSavedDeviceSwitching();
   const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
 
   const connectCandidate = useCallback(
-    async (candidate: DeviceDiscoveryCandidate, password?: string, attempt?: ConnectAttempt): Promise<boolean> => {
+    async (
+      candidate: DeviceDiscoveryCandidate,
+      password?: string,
+      attempt?: ConnectAttempt,
+    ): Promise<ConnectOutcome> => {
       setBusyCandidateId(candidate.id);
       const isCurrent = () => attempt?.isCurrent() ?? true;
+      let write: PersistedCandidateWrite | null = null;
       try {
         // HARD12-003: persist without selecting, then store the password (a native
         // keystore write that can throw) BEFORE switching. switchSavedDevice selects
         // and verifies the device anyway, so a keystore failure here cannot strand a
         // half-selected device — the user stays on their current device.
         const identity = await resolveDiscoveredCandidateIdentity(candidate, password);
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return "canceled";
+        const before = getSavedDevicesSnapshot();
         const persisted = persistDiscoveredDevice(identity, { select: false, passwordPresent: Boolean(password) });
+        const entry = getSavedDevicesSnapshot().devices.find((device) => device.id === persisted.deviceId);
+        write = {
+          deviceId: persisted.deviceId,
+          earlier: before.devices.find((device) => device.id === persisted.deviceId) ?? null,
+          earlierSummary: before.summaries[persisted.deviceId],
+          earlierPassword: undefined,
+          written: { host: entry?.host ?? persisted.host, httpPort: entry?.httpPort ?? 80 },
+        };
+        countAttempt(persisted.deviceId, 1);
         attempt?.onPersisted?.(persisted.deviceId);
         if (password) {
+          write.earlierPassword = await getPasswordForDevice(persisted.deviceId);
           await setPasswordForDevice(persisted.deviceId, password);
         }
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return await giveUp(write);
         const verification = await (attempt
           ? switchSavedDevice(persisted.deviceId, { isCurrent })
           : switchSavedDevice(persisted.deviceId));
-        if (isSupersededSavedDeviceSwitch(verification)) return false;
+        if (isCanceledSavedDeviceSwitch(verification)) return await giveUp(write);
+        if (isSupersededSavedDeviceSwitch(verification)) return "superseded";
+        if (!isCurrent()) return "canceled";
         if (isOfflineSwitchResult(verification)) {
           throw new Error(
             verification.error ??
               `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
           );
         }
-        if (!isCurrent()) return true;
         if (announceSelection) toast({ title: "Discovered device selected" });
         onConnected();
-        return true;
+        return "connected";
       } catch (error) {
         if (!isCurrent()) {
-          addLog(
-            "info",
-            "A connection attempt that was given up ended with an error",
-            buildErrorLogDetails(error as Error),
-          );
-          return false;
+          addLog("warn", "A connection attempt that was given up ended with an error", {
+            ...buildErrorLogDetails(error as Error),
+            candidate: candidate.address,
+          });
+          return write ? await giveUp(write).catch(() => "canceled" as const) : "canceled";
         }
         if (attempt?.failureIsNotShown) {
           addLog("warn", "Connecting to a discovered device failed", buildErrorLogDetails(error as Error));
-          return false;
+          return "failed";
         }
         reportUserError({
           operation: "DEVICE_DISCOVERY_SELECT",
@@ -88,8 +121,9 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
           error,
           deviceHost: candidate.address,
         });
-        return false;
+        return "failed";
       } finally {
+        if (write) countAttempt(write.deviceId, -1);
         setBusyCandidateId(null);
       }
     },
