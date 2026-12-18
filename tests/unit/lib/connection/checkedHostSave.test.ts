@@ -369,6 +369,33 @@ describe("checking a typed address before saving it", () => {
       expect(store.getSavedDevicesSnapshot().devices).toHaveLength(2);
     });
 
+    it("saves a machine that now has the address of another saved machine as its own entry and leaves that entry as it was", async () => {
+      const { save, store } = await load();
+      seedConnectedDevice(store);
+      store.addSavedDevice({
+        id: "attic",
+        name: "Attic",
+        host: "192.0.2.99",
+        httpPort: 80,
+        ftpPort: 2121,
+        telnetPort: 2323,
+        lastKnownProduct: "C64U",
+        lastKnownHostname: "c64u-cccccc",
+        lastKnownUniqueId: "CCCCCC",
+        hasPassword: true,
+      });
+      const atticBefore = JSON.stringify(store.getSavedDeviceById("attic"));
+
+      const outcome = await save.checkAndSaveHost("192.0.2.99", OLD.host, { asNewDevice: true });
+
+      expect(outcome).toMatchObject({ status: "saved", host: "192.0.2.99", switchRequired: true });
+      const { deviceId } = outcome as { deviceId: string };
+      expect(deviceId).not.toBe("attic");
+      expect(store.getSavedDeviceById(deviceId)).toMatchObject({ host: "192.0.2.99", lastKnownUniqueId: "BBBBBB" });
+      expect(JSON.stringify(store.getSavedDeviceById("attic"))).toBe(atticBefore);
+      expect(store.getSavedDevicesSnapshot().devices).toHaveLength(3);
+    });
+
     it("uses the entry that already has the typed address when another entry stands for the same machine", async () => {
       const { save, store } = await load();
       seedConnectedDevice(store);
