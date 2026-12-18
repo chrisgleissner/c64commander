@@ -77,6 +77,12 @@ import { notifyAuthRequired } from "@/lib/auth/authChallenge";
 import { clearConnectivityErrorToastsForHost } from "@/lib/uiErrors";
 import { registerReachabilityListener, type ReachabilitySource } from "@/lib/connection/reachabilityEvents";
 import {
+  rememberSelectedSavedDeviceIdentity,
+  setSavedDeviceSwitchProbeWindow,
+} from "@/lib/connection/selectedDeviceIdentity";
+
+export { setSavedDeviceSwitchProbeWindow } from "@/lib/connection/selectedDeviceIdentity";
+import {
   getActiveReachabilityHosts,
   isActiveMockHost,
   normalizeReachabilityHost,
@@ -85,7 +91,6 @@ import {
   completeSavedDeviceVerification,
   getSavedDevicesSnapshot,
   getSelectedSavedDevice,
-  resolveCanonicalProductFamilyCode,
   selectSavedDevice,
 } from "@/lib/savedDevices/store";
 import {
@@ -361,62 +366,6 @@ const MANUAL_DISCOVERY_FALLBACK_COOLDOWN_MS = 15_000;
 
 const emit = () => {
   listeners.forEach((listener) => listener());
-};
-
-const rememberSelectedSavedDeviceIdentity = (deviceInfo: DeviceInfo | null | undefined) => {
-  const product = resolveCanonicalProductFamilyCode(deviceInfo?.product ?? null);
-  if (!product) return;
-
-  const selectedDevice = getSelectedSavedDevice();
-  if (!selectedDevice) return;
-
-  const hostname = deviceInfo?.hostname?.trim() || null;
-  const uniqueId = deviceInfo?.unique_id?.trim() || null;
-
-  // HARD12-011: while a switch is flipping the selection, an in-flight /v1/info from the previous device must
-  // not restamp the new selection's identity, so deviceInfo whose unique id differs from the selected one is
-  // rejected inside that window only.
-  if (
-    savedDeviceSwitchProbeWindow &&
-    uniqueId &&
-    selectedDevice.lastKnownUniqueId &&
-    uniqueId !== selectedDevice.lastKnownUniqueId
-  ) {
-    addLog("debug", "Ignoring device identity from a different device during a saved-device switch", {
-      arrivingUniqueId: uniqueId,
-      selectedUniqueId: selectedDevice.lastKnownUniqueId,
-    });
-    return;
-  }
-
-  const savedDevices = getSavedDevicesSnapshot();
-  const summary = savedDevices.summaries[selectedDevice.id];
-  const runtimeVerified = savedDevices.verifiedByDeviceId[selectedDevice.id] ?? null;
-
-  if (
-    selectedDevice.lastKnownProduct === product &&
-    selectedDevice.lastKnownHostname === hostname &&
-    selectedDevice.lastKnownUniqueId === uniqueId &&
-    summary?.lastVerifiedProduct === product &&
-    runtimeVerified?.product === product
-  ) {
-    return;
-  }
-
-  completeSavedDeviceVerification(selectedDevice.id, {
-    product: deviceInfo?.product ?? product,
-    hostname,
-    unique_id: uniqueId,
-    firmware_version: deviceInfo?.firmware_version ?? null,
-  });
-};
-
-// HARD12-011: true only between selectSavedDevice and applyC64APIRuntimeConfig
-// during executeSavedDeviceSwitch — the window in which a late /v1/info from the
-// previous device could otherwise restamp the newly selected device.
-let savedDeviceSwitchProbeWindow = false;
-export const setSavedDeviceSwitchProbeWindow = (open: boolean) => {
-  savedDeviceSwitchProbeWindow = open;
 };
 
 const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
