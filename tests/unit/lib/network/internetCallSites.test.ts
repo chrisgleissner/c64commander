@@ -194,7 +194,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   };
   const collectHolders = (node: ts.Node) => {
     if (
-      ts.isVariableDeclaration(node) &&
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
       ts.isIdentifier(node.name) &&
       node.initializer &&
       holdsGlobal(node.initializer)
@@ -491,6 +491,12 @@ describe("findInternetCallSites", () => {
     ],
     ["a renamed global fetch in a default parameter", "const run = ({ fetch: f } = window) => f(url);", ["fetch"]],
     ["the global fetch as a default parameter value", "const run = (load = window.fetch) => load(url);", ["fetch"]],
+    ["a parameter that defaults to a global object", "function f(g = globalThis) { return g.fetch(url); }", ["fetch"]],
+    [
+      "an arrow parameter that defaults to a cast global object",
+      "const f = (g = window as Window) => g.fetch(url);",
+      ["fetch"],
+    ],
     ["a destructuring assignment from a global object", "let f; ({ fetch: f } = globalThis);", ["fetch"]],
     ["Reflect.get on a global object", 'Reflect.get(globalThis, "fetch")(url);', ["Reflect.get(fetch)"]],
     [
@@ -568,6 +574,8 @@ describe("findInternetCallSites", () => {
     ["a switch case that declares fetch", "switch (x) { case 1: { const fetch = f; fetch(url); } }"],
     ["a named function expression", "const a = function fetch() { return fetch(); };"],
     ["a variable that does not hold a global object", "const g = other; g.fetch(url);"],
+    ["a parameter that defaults to another object", "function f(g = other) { return g.fetch(url); }"],
+    ["a parameter without a default", "function f(g) { return g.fetch(url); }"],
     ["a plugin that is not CapacitorHttp", 'const n = registerPlugin("NetworkRouting");'],
     ["Reflect.get on another object", 'Reflect.get(config, "fetch");'],
     ["Reflect.get of another key", 'Reflect.get(globalThis, "location");'],
