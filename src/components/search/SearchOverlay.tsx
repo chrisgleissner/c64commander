@@ -56,6 +56,9 @@ import { cn } from "@/lib/utils";
 /** At most five rows per group before a "More in ..." row (spec.md section 5.7). */
 const ROWS_PER_GROUP = 5;
 
+/** How many further frames the field is offered focus when the first attempt did not take it. */
+const FOCUS_ATTEMPT_FRAMES = 10;
+
 const GROUP_LABELS: Readonly<Record<SearchGroup, string>> = {
   action: "Actions",
   page: "Pages",
@@ -252,9 +255,16 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
   }, [close]);
 
   useEffect(() => {
-    // After the paint, so the field is in the document and the keyboard opens once.
-    const raf = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(raf);
+    // After the paint, so the field is in the document and the keyboard opens once. A focus the page
+    // takes back in the same frame is tried again for a few frames instead of being given up on.
+    let frame = 0;
+    let remaining = FOCUS_ATTEMPT_FRAMES;
+    const focusField = () => {
+      inputRef.current?.focus();
+      if (document.activeElement !== inputRef.current && remaining-- > 0) frame = requestAnimationFrame(focusField);
+    };
+    frame = requestAnimationFrame(focusField);
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const activate = useCallback(

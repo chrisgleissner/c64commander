@@ -158,6 +158,7 @@ const sourceFiles = (dir: string): string[] =>
 const SURFACE_SOURCES = sourceFiles("src");
 
 const WRONG_INLINE_WORDING = /C64 Ultimate|host or IP|\bIP address\b|\bhostname\b|\bIP\b/;
+const WORDING_MAY_BE_PRESENT = /C64\s+Ultimate|host\s+or\s+IP|\bIP\b|\bhostname\b/;
 
 /** Text that matches the pattern and is not about connecting to the C64, each with the reason. */
 const NOT_ABOUT_CONNECTING = new Map<string, string>([
@@ -192,8 +193,7 @@ const FILES_NAMING_THE_PRODUCT = new Map<string, string>([
   ["src/lib/telnet/telnetMock.ts", "Text of a simulated device menu."],
 ]);
 
-const inlineTexts = (file: string): string[] => {
-  const source = readFileSync(join(process.cwd(), file), "utf8");
+const inlineTexts = (file: string, source = readFileSync(join(process.cwd(), file), "utf8")): string[] => {
   const parsed = ts.createSourceFile(
     file,
     source,
@@ -222,11 +222,14 @@ const inlineTexts = (file: string): string[] => {
 
 describe("inline text of the connection surfaces", () => {
   it("has no inline text with a product name or network term, in any component or in the connection messages", () => {
-    const wrong = SURFACE_SOURCES.flatMap((file) =>
-      (FILES_NAMING_THE_PRODUCT.has(file) ? [] : inlineTexts(file))
+    const wrong = SURFACE_SOURCES.flatMap((file) => {
+      if (FILES_NAMING_THE_PRODUCT.has(file)) return [];
+      const source = readFileSync(join(process.cwd(), file), "utf8");
+      if (!WORDING_MAY_BE_PRESENT.test(source)) return [];
+      return inlineTexts(file, source)
         .filter((text) => WRONG_INLINE_WORDING.test(text) && !NOT_ABOUT_CONNECTING.has(text))
-        .map((text) => `${file}: ${text}`),
-    );
+        .map((text) => `${file}: ${text}`);
+    });
 
     expect(wrong).toEqual([]);
   });
@@ -251,6 +254,12 @@ describe("inline text of the connection surfaces", () => {
     const found = inlineTexts("src/pages/settings/connectionSaveRefusal.ts");
 
     expect(found.some((text) => text.includes("We couldn’t reach"))).toBe(true);
+  });
+
+  it("keeps the cheap pre-filter at least as wide as the wording rule, across line breaks in the source", () => {
+    const samples = ["C64 Ultimate", "C64\n   Ultimate", "host or IP", "host\n or IP", "IP address", "hostname"];
+
+    expect(samples.filter((sample) => !WORDING_MAY_BE_PRESENT.test(sample))).toEqual([]);
   });
 
   it("finds the wording the rule is about, so an empty result means the surfaces are clean", () => {

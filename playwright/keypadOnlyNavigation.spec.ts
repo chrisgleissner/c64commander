@@ -58,6 +58,9 @@ const settle = async (page: Page) => {
 const guidanceBarTop = (page: Page) =>
   page.getByTestId("keypad-guidance-bar").evaluate((element) => element.getBoundingClientRect().top);
 
+/** "soft-keys" where the bar draws the key row's picture and no breadcrumb, "legend" where it draws both. */
+const guidanceLayout = (page: Page) => page.getByTestId("keypad-guidance-bar").getAttribute("data-layout");
+
 /** Sheets and menus open with a slide or zoom, so a box measured mid-animation is not where it settles. */
 const waitForAnimations = (page: Page) =>
   page.evaluate(() =>
@@ -873,9 +876,11 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     await waitForAnimations(page);
     const bar = page.getByTestId("keypad-guidance-bar");
     await expect(bar).toHaveAttribute("data-visible", "true");
-    // On the compact screen the OK cap stands alone in this menu; the word "Select" cut entry names off.
+    // In the legend layout the OK cap stands alone in this menu, since the word "Select" cut entry names off.
+    // The soft-key layout has no breadcrumb to cut and keeps the word beside the key picture.
     await expect(bar.getByTestId("keypad-guidance-center")).toBeVisible();
-    await expect(bar.getByTestId("keypad-guidance-center").locator(".keypad-guidance-action")).toHaveText("");
+    const okWord = (await guidanceLayout(page)) === "soft-keys" ? "Select" : "";
+    await expect(bar.getByTestId("keypad-guidance-center").locator(".keypad-guidance-action")).toHaveText(okWord);
 
     const problems: string[] = [];
     for (let index = 0; index < count; index += 1) {
@@ -1059,11 +1064,15 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
         px: box.getBoundingClientRect().width - range.getBoundingClientRect().width,
       };
     });
-    expect(spare.whole, "The badge's name is drawn whole in the guidance bar").toBe(true);
-    expect(
-      spare.px,
-      "The badge's name leaves room for a wider fallback font than the one measured here",
-    ).toBeGreaterThan(8);
+    if ((await guidanceLayout(page)) === "soft-keys") {
+      await expect(page.getByTestId("keypad-guidance-breadcrumb")).toBeHidden();
+    } else {
+      expect(spare.whole, "The badge's name is drawn whole in the guidance bar").toBe(true);
+      expect(
+        spare.px,
+        "The badge's name leaves room for a wider fallback font than the one measured here",
+      ).toBeGreaterThan(8);
+    }
 
     const expected: Array<[string, RegExp]> = [
       ["home-drives-reset", /^Drives: reset$/],
@@ -1212,6 +1221,10 @@ test.describe("Keypad-only navigation on the smallest screen", () => {
     await settle(page);
     await page.keyboard.press("ArrowDown");
     const crumb = page.getByTestId("keypad-guidance-breadcrumb").locator(".keypad-guidance-breadcrumb-text");
+    if ((await guidanceLayout(page)) === "soft-keys") {
+      await expect(page.getByTestId("keypad-guidance-breadcrumb")).toBeHidden();
+      return;
+    }
     await expect(crumb).toBeVisible();
 
     // Widen the key legend until the breadcrumb beside it has 2rem left, as Remote Input's Keys mode does.
