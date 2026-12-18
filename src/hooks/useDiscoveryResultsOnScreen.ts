@@ -7,10 +7,12 @@
  */
 
 import { useEffect } from "react";
+import { usePageActivity } from "@/hooks/usePageActivity";
 import { registerDiscoveryResultsOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
-/** Marks these C64s as shown while the calling component is mounted. */
+/** Marks these C64s as shown while the calling component is mounted on the page that is on screen. */
 export function useDiscoveryResultsOnScreen(candidates: readonly DeviceDiscoveryCandidate[]) {
-  useEffect(() => registerDiscoveryResultsOnScreen(candidates), [candidates]);
+  const pageActive = usePageActivity();
+  useEffect(() => (pageActive ? registerDiscoveryResultsOnScreen(candidates) : undefined), [candidates, pageActive]);
 }
