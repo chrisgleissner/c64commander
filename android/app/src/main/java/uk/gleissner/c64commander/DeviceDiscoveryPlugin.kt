@@ -362,17 +362,17 @@ class DeviceDiscoveryPlugin : Plugin() {
       // pool in submission order under one deadline, so widening the sweep to a saved
       // custom port must not push the default sweep past the budget.
       lanHosts.own.forEach { host ->
-        val target = DiscoveryTarget(host = host, source = "lan-scan")
+        val target = DiscoveryTarget(host = host, source = LAN_SCAN_SOURCE)
         targets.putIfAbsent(targetKey(target), target)
       }
       savedCustomPorts.forEach { port ->
         lanHosts.own.forEach { host ->
-          val target = DiscoveryTarget(host = host, port = port, source = "lan-scan")
+          val target = DiscoveryTarget(host = host, port = port, source = LAN_SCAN_SOURCE)
           targets.putIfAbsent(targetKey(target), target)
         }
       }
       lanHosts.extended.forEach { host ->
-        val target = DiscoveryTarget(host = host, source = "lan-scan", tier = 1)
+        val target = DiscoveryTarget(host = host, source = LAN_SCAN_SOURCE, tier = 1)
         targets.putIfAbsent(targetKey(target), target)
       }
     }
@@ -463,7 +463,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   internal fun extendedDeadlineMs(timeoutMs: Int): Int =
     (timeoutMs * EXTENDED_DEADLINE_PERCENT / 100).coerceAtMost(MAX_SEARCH_DEADLINE_MS).coerceAtLeast(timeoutMs)
 
-  /** Sized for the whole plan inside the longest deadline it may get; further blocks never raise it beyond 32. */
+  /** Sized for the whole plan inside the longest deadline it may get; with further blocks at most 40 workers. */
   internal fun probeWorkers(
     targets: List<DiscoveryTarget>,
     timeoutMs: Int,
@@ -521,12 +521,13 @@ class DeviceDiscoveryPlugin : Plugin() {
     var retried = 0
     var firstBlockAttemptsOpen = targets.count { it.tier == 0 }
     var extensionDecided = targets.none { it.tier > 0 }
+    var ownBlockAnswered = false
 
     // The further blocks only get more time when the own block has not produced a C64 by the end of its first
-    // attempts or by the caller's deadline, whichever comes first.
+    // attempts or by the caller's deadline, whichever comes first. A saved host that answers does not count.
     fun decideExtension() {
       extensionDecided = true
-      if (candidatesByKey.isEmpty()) {
+      if (!ownBlockAnswered) {
         deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(extendedDeadlineMs(timeoutMs).toLong())
       }
     }
@@ -547,6 +548,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         }
         if (outcome.attempt == 0 && outcome.target.tier == 0) firstBlockAttemptsOpen -= 1
         outcome.result.candidate?.let { candidate ->
+          if (outcome.target.tier == 0 && outcome.target.source == LAN_SCAN_SOURCE) ownBlockAnswered = true
           reportCandidate(candidate, onCandidate)
           candidatesByKey.getOrPut(candidateGroupKey(candidate)) { mutableListOf() }.add(candidate)
         }
@@ -843,7 +845,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
     internal const val EXTENDED_DEADLINE_PERCENT = 300
-    internal const val MAX_FURTHER_BLOCKS_CONCURRENCY = 32
+    internal const val MAX_FURTHER_BLOCKS_CONCURRENCY = 40
+    internal const val LAN_SCAN_SOURCE = "lan-scan"
     internal const val MAX_SEARCH_DEADLINE_MS = 30_000
     private const val RETRY_RANK_STEP = 100
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"

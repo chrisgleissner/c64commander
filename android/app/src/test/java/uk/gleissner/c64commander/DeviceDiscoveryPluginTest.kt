@@ -823,6 +823,12 @@ class DeviceDiscoveryPluginTest {
   private fun furtherBlocks() =
     (0 until 768).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 256}.${it % 256}", 80, "lan-scan", tier = 1) }
 
+  // The own blocks of two networks (506 addresses) and the three further blocks of a /22.
+  private fun largestPlan() =
+    ownBlock() +
+      (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.9.$it", 80, "lan-scan") } +
+      furtherBlocks()
+
   private fun elapsedMsOf(block: () -> Unit): Long {
     val startedAt = System.nanoTime()
     block()
@@ -866,6 +872,49 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
+  fun everyFirstAttemptOfTheLargestPlanRunsInsideTheExtendedDeadline() {
+    // 1,274 silent addresses; the pool of 40 needs 3.2 s for the first attempts and the extended deadline is 3.6 s.
+    val targets = largestPlan()
+    val probed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          probed.add(url.host)
+          Thread.sleep(100)
+          throw SocketTimeoutException("connect timed out")
+        },
+        answer = infoAnswer,
+      )
+    }
+
+    plugin.runProbes(targets, 1_200, 100, 24)
+
+    assertEquals(targets.size, probed.size)
+  }
+
+  @Test
+  fun aSavedHostThatAnswersDoesNotCountAsAC64OfTheOwnBlock() {
+    silentBlocks(setOf("c64u"), 65)
+    val savedHost = DeviceDiscoveryPlugin.DiscoveryTarget("c64u", 80, "hostname")
+    val targets = listOf(savedHost) + ownBlock() + furtherBlocks()
+
+    val elapsedMs = elapsedMsOf { plugin.runProbes(targets, 800, 65, 24) }
+
+    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
+  }
+
+  @Test
+  fun aC64OfAFurtherBlockDoesNotEndTheExtensionEarly() {
+    // The C64 is the first address of the further blocks, so it answers while the own block is still being probed.
+    silentBlocks(setOf("192.0.3.0"), 65)
+
+    val elapsedMs = elapsedMsOf { plugin.runProbes(ownBlock() + furtherBlocks(), 800, 65, 24) }
+
+    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
+  }
+
+  @Test
   fun aC64ThatConnectedAndThenStoppedAnsweringIsAskedOnlyOnce() {
     val attempts = mutableListOf<String>()
     plugin.httpConnectionFactory = { url ->
@@ -897,9 +946,10 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun aLargerNetworkIsSizedForItsWholePlanAndNeverAboveThirtyTwoWorkers() {
-    // 1,021 addresses at 650 ms inside 80% of 24 s would need 35 workers.
-    assertEquals(32, plugin.probeWorkers(ownBlock() + furtherBlocks(), 8_000, 650, 24))
+  fun aLargerNetworkIsSizedForItsWholePlanAndNeverAboveFortyWorkers() {
+    // 1,021 addresses at 650 ms inside 80% of 24 s need 35 workers; 1,275 would need 44.
+    assertEquals(35, plugin.probeWorkers(ownBlock() + furtherBlocks(), 8_000, 650, 24))
+    assertEquals(40, plugin.probeWorkers(largestPlan(), 8_000, 650, 24))
   }
 
   @Test
