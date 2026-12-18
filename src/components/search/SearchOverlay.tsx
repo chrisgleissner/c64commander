@@ -261,7 +261,12 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
     let remaining = FOCUS_ATTEMPT_FRAMES;
     const focusField = () => {
       inputRef.current?.focus();
-      if (document.activeElement !== inputRef.current && remaining-- > 0) frame = requestAnimationFrame(focusField);
+      const field = inputRef.current;
+      const overlay = field?.closest('[role="dialog"]') ?? null;
+      const active = document.activeElement;
+      const userMovedFocusWithinOverlay = active !== field && active !== overlay && overlay?.contains(active);
+      if (active !== field && !userMovedFocusWithinOverlay && remaining-- > 0)
+        frame = requestAnimationFrame(focusField);
     };
     frame = requestAnimationFrame(focusField);
     return () => cancelAnimationFrame(frame);

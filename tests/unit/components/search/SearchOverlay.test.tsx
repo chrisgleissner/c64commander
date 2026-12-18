@@ -204,6 +204,30 @@ describe("SearchOverlay", () => {
       }
     });
 
+    it("stops offering the field focus once the user has moved focus to another control in the overlay", async () => {
+      const realFocus = HTMLInputElement.prototype.focus;
+      let attempts = 0;
+      const spy = vi.spyOn(HTMLInputElement.prototype, "focus").mockImplementation(function (
+        this: HTMLInputElement,
+        options?: FocusOptions,
+      ) {
+        attempts += 1;
+        if (attempts === 1) screen.getByTestId("search-close").focus();
+        else realFocus.call(this, options);
+      });
+      try {
+        renderOverlay();
+        await open();
+        await waitFor(() => expect(attempts).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        expect(attempts).toBe(1);
+        expect(document.activeElement).toBe(screen.getByTestId("search-close"));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("advances aria-activedescendant on Down and returns it on Up", async () => {
       renderOverlay();
       await open();
