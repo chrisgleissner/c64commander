@@ -297,7 +297,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   private fun readWifiWithoutInternet(): Boolean =
     try {
       val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-      manager != null && LocalNetworks.wifiWithoutInternet(LocalNetworks.readDefault(manager), LocalNetworks.readAll(manager))
+      manager != null && LocalNetworks.wifiWithoutInternet(LocalNetworks.readDefault(manager), LocalNetworks.readAll(manager), C64Target.address)
     } catch (error: Exception) {
       AppLogger.warn(
         context,
@@ -313,7 +313,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   private fun readLinkWithoutInternet(): String =
     try {
       val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-      manager?.let { LocalNetworks.linkWithoutInternet(LocalNetworks.readDefault(it), LocalNetworks.readAll(it)) }.orEmpty()
+      manager?.let { LocalNetworks.linkWithoutInternet(LocalNetworks.readDefault(it), LocalNetworks.readAll(it), C64Target.address) }.orEmpty()
     } catch (error: Exception) {
       AppLogger.warn(
         context,

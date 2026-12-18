@@ -52,14 +52,19 @@ internal object LocalNetworks {
    * Android keeps a network that failed its internet check but does not use it as the default while mobile data
    * has internet, so requests that follow the default network go to mobile data.
    */
-  fun <N> wifiWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>): Boolean =
-    linkWithoutInternet(default, all) != null
+  fun <N> wifiWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>, c64: Inet4Address? = null): Boolean =
+    linkWithoutInternet(default, all, c64) != null
 
-  /** "ethernet" or "wifi" for the network that [wifiWithoutInternet] is about, so that text can name the right one. */
-  fun <N> linkWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>): String? {
+  /**
+   * "ethernet" or "wifi" for the network that [wifiWithoutInternet] is about. With the address of the C64 that is
+   * the network the binder binds to, the first one that contains it; without it, the first one that lacks internet.
+   */
+  fun <N> linkWithoutInternet(default: NetworkFacts<N>?, all: List<NetworkFacts<N>>, c64: Inet4Address? = null): String? {
     if (!isMobile(default)) return null
-    val unvalidated = candidates(all).firstOrNull { !it.validated } ?: return null
-    return if (unvalidated.flags.ethernet) LINK_ETHERNET else LINK_WIFI
+    val network =
+      if (c64 == null) candidates(all).firstOrNull { !it.validated } else candidatesContaining(all, c64).firstOrNull()
+    if (network == null || network.validated) return null
+    return if (network.flags.ethernet) LINK_ETHERNET else LINK_WIFI
   }
 
   const val LINK_WIFI = "wifi"

@@ -11,6 +11,8 @@ package uk.gleissner.c64commander
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import java.net.Inet4Address
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -26,13 +28,19 @@ class LocalNetworksTest {
     vpn: Boolean = false,
     validated: Boolean = true,
     siteLocalIpv4: Boolean = true,
+    subnets: List<Ipv4Subnet> = emptyList(),
   ) =
     NetworkFacts(
       id,
       DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular),
       validated,
       siteLocalIpv4,
+      subnets,
     )
+
+  private fun subnet(address: String, prefixLength: Int) = Ipv4Subnet(ipv4(address), prefixLength)
+
+  private fun ipv4(text: String) = InetAddress.getByName(text) as Inet4Address
 
   private val mobile = facts(1, cellular = true, siteLocalIpv4 = false)
 
@@ -71,6 +79,34 @@ class LocalNetworksTest {
     assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true))))
     assertEquals(null, LocalNetworks.linkWithoutInternet(wifi, listOf(mobile, wifi)))
     assertEquals(null, LocalNetworks.linkWithoutInternet<Int>(null, listOf(wifi)))
+  }
+
+  @Test
+  fun theLinkNamedIsTheOneThatHoldsTheC64NotTheFirstOneWithoutInternet() {
+    val wired = facts(4, ethernet = true, validated = false, subnets = listOf(subnet("172.16.0.2", 16)))
+    val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
+    val all = listOf(mobile, wired, wifi)
+
+    assertEquals("ethernet", LocalNetworks.linkWithoutInternet(mobile, all))
+    assertEquals("wifi", LocalNetworks.linkWithoutInternet(mobile, all, ipv4("192.168.1.146")))
+    assertEquals("ethernet", LocalNetworks.linkWithoutInternet(mobile, all, ipv4("172.16.9.9")))
+    assertEquals(true, LocalNetworks.wifiWithoutInternet(mobile, all, ipv4("192.168.1.146")))
+  }
+
+  @Test
+  fun noLinkIsNamedWhenNoNetworkWithoutInternetHoldsTheC64() {
+    val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
+
+    assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wifi), ipv4("10.9.8.7")))
+    assertEquals(false, LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, wifi), ipv4("10.9.8.7")))
+  }
+
+  @Test
+  fun noLinkIsNamedWhenTheNetworkThatHoldsTheC64HasInternetEvenIfAnotherHasNot() {
+    val wired = facts(4, ethernet = true, validated = false, subnets = listOf(subnet("172.16.0.2", 16)))
+    val wifi = facts(2, wifi = true, subnets = listOf(subnet("192.168.1.20", 24)))
+
+    assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wired, wifi), ipv4("192.168.1.146")))
   }
 
   @Test
