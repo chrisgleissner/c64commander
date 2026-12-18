@@ -9,7 +9,12 @@
 import { useCallback } from "react";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { transitionToOfflineNoDemo } from "@/lib/connection/connectionManager";
-import { beginAutoConnect, markAutoConnected, takeBackAutoConnected } from "@/lib/connection/autoConnectSingle";
+import {
+  beginAutoConnect,
+  getAutoConnect,
+  markAutoConnected,
+  takeBackAutoConnected,
+} from "@/lib/connection/autoConnectSingle";
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { setStoredFtpPort } from "@/lib/ftp/ftpConfig";
@@ -36,14 +41,26 @@ export function useAutoConnect() {
   return useCallback(
     (candidate: DeviceDiscoveryCandidate) => {
       if (!beginAutoConnect(candidate)) return;
-      connectCandidate(candidate)
+      let attemptedDeviceId: string | null = null;
+      const isWaiting = () => {
+        const { phase, candidate: current } = getAutoConnect();
+        return phase === "connecting" && current === candidate;
+      };
+      connectCandidate(candidate, undefined, {
+        isCurrent: isWaiting,
+        onPersisted: (deviceId) => {
+          attemptedDeviceId = deviceId;
+        },
+      })
         .then(async (connected) => {
-          if (connected) {
+          const stillWaiting = isWaiting();
+          if (connected && stillWaiting) {
             markAutoConnected();
             return;
           }
-          takeBackAutoConnected();
-          await returnToOffline();
+          if (stillWaiting) takeBackAutoConnected();
+          const attemptIsStillSelected = getSavedDevicesSnapshot().selectedDeviceId === attemptedDeviceId;
+          if (stillWaiting || (connected && attemptIsStillSelected)) await returnToOffline();
         })
         .catch((error: unknown) => {
           addLog("warn", "Connecting to the only C64 that was found failed", buildErrorLogDetails(error as Error));

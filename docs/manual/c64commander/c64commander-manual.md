@@ -49,7 +49,7 @@ First, connect both to the same local network, using Ethernet or Wi-Fi. Mobile d
 
 Open the network settings for your machine.
 
-- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left.
+- **C64 Ultimate** — Hold **C=** and press **RESTORE** to open the menu, then choose **Network Services & Timezone**. If you see a list of files or drives instead, press the **←** key at the top left once.
 - **Ultimate 64, Elite and Elite II** — Briefly press the power button, then press **F2** and open **Network Settings**.
 - **Ultimate-II+(L)** — Press the middle button on the rear of the cartridge, then press **F2** and open **Network Settings**.
 
@@ -371,7 +371,7 @@ Here are short recipes for the things you will do most. Follow the numbered step
 ### Connect by Hand
 
 1. Open **Settings → Connection**, or use the startup prompt when discovery finds nothing.
-2. Enter a hostname or IP address.
+2. Enter the **Address of your C64**.
 3. Choose **Save & Connect** or **Connect**.
 4. Enter the network password if asked.
 
@@ -1148,7 +1148,7 @@ Tap the chevron to open a row and read the checks one by one. That tells a sleep
 
 Tap a device to switch to it. First the app lets go of any keys you were holding on the old device and stops following its playback. Then it points itself at the new device's address and ports, and checks that it answers. Meanwhile the new device shows a **Verifying** pill; once it responds, it becomes the active device.
 
-You add and edit saved devices in **Settings → Connection**, under **Saved devices**. **Add device** asks for a **Device name**, the **C64U hostname / IP** and the **HTTP**, **FTP** and **Telnet** ports. The **Network Password** is set on the **Connection** card for the device in use: switch to a device, then fill it in. **Delete device** removes the device in use.
+You add and edit saved devices in **Settings → Connection**, under **Saved devices**. **Add device** asks for a **Device name**, the **Address of your C64** and the **HTTP**, **FTP** and **Telnet** ports. The **Network Password** is set on the **Connection** card for the device in use: switch to a device, then fill it in. **Delete device** removes the device in use.
 
 **Save & Connect** waits for the device to answer before it keeps a new address; a new name or port is saved straight away. With only one device saved, there is nothing to switch to: `#` says so, and a long-press on the badge acts as a tap.
 
@@ -1182,7 +1182,7 @@ To share a report about a recent error:
 4. Open the three-dot menu and choose **Share all** for the full report, or **Share filtered** for a plain list of just the rows you filtered to.
 5. Pick an app in the share sheet (mail, chat, or notes) to send or save the report.
 
-**Share all** produces a small ZIP file holding the app's logs, traces, errors and recent actions, a health snapshot, and details of your app version, your phone or tablet, and the active C64: its name, host address and firmware. Your network password is never in it. Its hostname or IP address may be, so send it only to people you trust, or to support.
+**Share all** produces a small ZIP file holding the app's logs, traces, errors and recent actions, a health snapshot, and details of your app version, your phone or tablet, and the active C64: its name, host address and firmware. Your network password is never in it. Its address may be, so send it only to people you trust, or to support.
 
 Afterward, use **Clear all** for a clean slate. It asks you to confirm, then shows **Diagnostics cleared**.
 

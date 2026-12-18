@@ -178,7 +178,7 @@ describe("the setup steps opened from the first-launch hint", () => {
   it("shows all three configuration paths before discovery identifies the machine", () => {
     const copy = getConnectionHelpCopy("first-setup", { variant: "c64commander", platform: "android" });
     expect(copy.steps[0]).toMatch(
-      /C64 Ultimate: Hold C= and press RESTORE to open the menu\.\nIf you see a list of files or drives instead, press the ← key at the top left\.\nChoose NETWORK SERVICES & TIMEZONE/,
+      /C64 Ultimate: Hold C= and press RESTORE to open the menu\.\nIf you see a list of files or drives instead, press the ← key at the top left once\.\nChoose NETWORK SERVICES & TIMEZONE/,
     );
     expect(copy.steps[0]).not.toMatch(/F1/);
     expect(copy.steps[0].match(/← key/g)).toHaveLength(1);
@@ -192,7 +192,7 @@ describe("the setup steps opened from the first-launch hint", () => {
     const remote = getConnectionHelpCopy("c64-forgot-settings", { ...context, variant: "c64u-remote" });
     expect(commander.steps[0]).toMatch(/middle rear button.*F2.*Network Settings/);
     expect(remote.steps[0]).toMatch(
-      /RESTORE to open the menu\.\n.*← key at the top left\.\nChoose NETWORK SERVICES & TIMEZONE/,
+      /RESTORE to open the menu\.\n.*← key at the top left once\.\nChoose NETWORK SERVICES & TIMEZONE/,
     );
   });
 

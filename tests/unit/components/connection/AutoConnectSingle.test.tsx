@@ -7,7 +7,7 @@
  */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock("@/hooks/useAutoConnect", () => ({
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({ isDemoModePinnedByUser: () => false }));
 
-import { AutoConnectSingle } from "@/components/connection/AutoConnectSingle";
+import { AUTO_CONNECT_CLOSE_AFTER_MS, AutoConnectSingle } from "@/components/connection/AutoConnectSingle";
 import {
   beginAutoConnect,
   getAutoConnect,
@@ -178,5 +178,65 @@ describe("AutoConnectSingle", () => {
 
     expect(getAutoConnect().phase).toBe("idle");
     expect(mocks.returnToOffline).not.toHaveBeenCalled();
+  });
+
+  describe("when the connection takes long", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("offers no way out and ignores Escape until 15 s have passed", async () => {
+      beginAutoConnect(found);
+      render(<AutoConnectSingle />);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS - 1);
+        fireEvent.keyDown(screen.getByTestId("auto-connect-dialog"), { key: "Escape" });
+      });
+
+      expect(AUTO_CONNECT_CLOSE_AFTER_MS).toBe(15_000);
+      expect(screen.queryByTestId("auto-connect-close")).toBeNull();
+      expect(getAutoConnect().phase).toBe("connecting");
+    });
+
+    it("shows Close after 15 s, and Close takes the C64 back and returns to offline", async () => {
+      beginAutoConnect(found);
+      render(<AutoConnectSingle />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
+      });
+
+      fireEvent.click(screen.getByTestId("auto-connect-close"));
+
+      expect(getAutoConnect().phase).toBe("idle");
+      expect(soleCandidateToAutoConnect([found])).toBeNull();
+      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets Escape close the dialog once Close is shown", async () => {
+      beginAutoConnect(found);
+      render(<AutoConnectSingle />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
+      });
+
+      await act(async () => {
+        fireEvent.keyDown(screen.getByTestId("auto-connect-dialog"), { key: "Escape" });
+      });
+
+      expect(getAutoConnect().phase).toBe("idle");
+      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows no Close once the connection succeeded", async () => {
+      beginAutoConnect(found);
+      render(<AutoConnectSingle />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
+        markAutoConnected();
+      });
+
+      expect(screen.queryByTestId("auto-connect-close")).toBeNull();
+      expect(screen.getByTestId("auto-connect-use-it")).toBeInTheDocument();
+    });
   });
 });

@@ -14,6 +14,7 @@ import { ToastAction, type ToastActionElement } from "@/components/ui/toast";
 import { isHandledUiError } from "@/lib/fileValidation";
 import { addErrorLog, addLog, buildErrorLogDetails } from "@/lib/logging";
 import { isDnsFailureMessage } from "@/lib/c64api/dnsFailure";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { getDeviceStateSnapshot } from "@/lib/deviceInteraction/deviceStateStore";
@@ -52,7 +53,7 @@ type DedupEntry = {
 const dedupMap = new Map<string, DedupEntry>();
 
 export const DEVICE_NOT_CONNECTED_MESSAGE = "Device not connected. Check connection settings.";
-const OFFLINE_NOTICE_TITLE = "C64 Ultimate not reachable";
+const OFFLINE_NOTICE_TITLE = thisAppConnectionSurfaceCopy().notices.notReachable;
 const OFFLINE_NOTICE_DESCRIPTION = "It reconnects by itself when it is back on the network.";
 const SHOW_ME_HOW_LABEL = "Show me how";
 let offlineNoticeShown = false;

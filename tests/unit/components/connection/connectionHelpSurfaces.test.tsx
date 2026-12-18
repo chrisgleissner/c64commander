@@ -38,6 +38,8 @@ import { getWelcomeMode, isWelcomeActive, resetWelcomeSessionForTests } from "@/
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { registerRepairActionHandler } from "@/lib/connection/connectionHelpActions";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
+import { variant } from "@/generated/variant";
+import { appDeviceName } from "@/lib/docs/deviceNames";
 import { BADGE_EXPLANATION } from "@/lib/connection/connectionHelpMessages";
 import {
   closeConnectionHelp,
@@ -232,7 +234,7 @@ describe("LiveViewConnectionHelpCard", () => {
     );
     const requirements = screen.getByTestId("live-view-requirements");
     expect(requirements).toHaveTextContent("What Live View needs");
-    const expected = liveViewRequirements("phone or tablet");
+    const expected = liveViewRequirements(appDeviceName(variant.appId));
     expect(screen.getAllByTestId(/^live-view-requirement-/).map((item) => item.getAttribute("data-testid"))).toEqual(
       expected.map((item) => `live-view-requirement-${item.id}`),
     );

@@ -96,6 +96,7 @@ import { isNativePlatform } from "@/lib/native/platform";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
+import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
 import { savedEntryIsMachine } from "@/lib/savedDevices/sameDevice";
 import { deviceInfoMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { stampSelectedSavedDeviceConnected } from "@/lib/savedDevices/connectionStamp";
@@ -832,10 +833,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   if (await tryReachableSavedDeviceFallback(trigger, isCurrentRun)) return true;
   if (!isCurrentRun()) return false;
 
-  setSnapshot({
-    lastProbeAtMs: Date.now(),
-    lastProbeError: "Searching the local network for C64 Ultimate devices.",
-  });
+  setSnapshot({ lastProbeAtMs: Date.now(), lastProbeError: thisAppConnectionSurfaceCopy().notices.searching });
   addLog("info", "Automatic device discovery fallback started", { trigger });
 
   const result = await startDeviceDiscovery({

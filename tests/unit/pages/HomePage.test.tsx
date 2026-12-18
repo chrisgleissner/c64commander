@@ -2505,7 +2505,7 @@ describe("HomePage offline arrangement", () => {
   });
 
   it("puts the Connect a C64 card after the tiles that work without one, as its copy says", () => {
-    // The card reads "Everything above works without one" and was drawn above those tiles.
+    // The card reads "Everything above works without it" and was drawn above those tiles.
     renderWithRouter(<HomePage />);
     const tiles = screen.getByTestId("home-promoted-actions");
     const card = screen.getByTestId("home-connect-c64");

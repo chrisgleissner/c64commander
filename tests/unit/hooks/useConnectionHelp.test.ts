@@ -120,7 +120,7 @@ describe("deriveConnectionHelp", () => {
     expect(derive({ connectionHelp: getConnectionHelpState() }, "c64u-remote").copy.steps[0]).toBe(
       [
         "Hold C= and press RESTORE to open the menu.",
-        "If you see a list of files or drives instead, press the ← key at the top left.",
+        "If you see a list of files or drives instead, press the ← key at the top left once.",
         "Choose NETWORK SERVICES & TIMEZONE.",
       ].join("\n"),
     );
