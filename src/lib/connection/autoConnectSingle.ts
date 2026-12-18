@@ -55,6 +55,10 @@ const writeDeclined = (keys: Set<string>) => {
 
 const isDeclined = (candidate: DeviceDiscoveryCandidate) => readDeclined().has(candidateKey(candidate));
 
+/** Whether a found C64 must not be connected to by itself: the user turned it down, or an automatic connection is under way. */
+export const isAutomaticConnectionBlocked = (candidate: DeviceDiscoveryCandidate): boolean =>
+  isDeclined(candidate) || snapshot.phase !== "idle";
+
 const onlyCandidateWithoutPassword = (
   candidates: readonly DeviceDiscoveryCandidate[],
 ): DeviceDiscoveryCandidate | null => {

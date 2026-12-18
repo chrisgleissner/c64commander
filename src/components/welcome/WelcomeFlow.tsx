@@ -18,13 +18,14 @@ import { useAutoConnect } from "@/hooks/useAutoConnect";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
+import { useOwnedAttempt } from "@/hooks/useOwnedAttempt";
 import { useConnectionProbeState } from "@/hooks/useConnectionState";
 import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
 import { useWelcomeConnectWatch } from "@/hooks/useSetupWatch";
 import { useWelcomeConnectCheck } from "@/hooks/useWelcomeConnectCheck";
 import { useWelcomeFoundDevices } from "@/hooks/useWelcomeFoundDevices";
 import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
-import { soleCandidateToAutoConnect } from "@/lib/connection/autoConnectSingle";
+import { isAutomaticConnectionBlocked, soleCandidateToAutoConnect } from "@/lib/connection/autoConnectSingle";
 import { recordManualHost } from "@/lib/connection/connectionHelpState";
 import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
@@ -99,6 +100,7 @@ export default function WelcomeFlow() {
   const { devices: foundDevices, searching, phase: discoveryPhase } = useWelcomeFoundDevices();
   const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
   const check = useWelcomeConnectCheck();
+  const foundDeviceAttempt = useOwnedAttempt();
   const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
   const autoConnecting =
     useAutoConnectPending(foundCandidates, discoveryPhase) &&
@@ -173,17 +175,17 @@ export default function WelcomeFlow() {
   useEffect(() => {
     if (!choosingDevice || addressOpen || busyCandidateId !== null) return;
     const match = findWelcomeDeviceForHost(devices, configuredHost);
-    if (!match || triedByName.current.has(match.id)) return;
+    if (!match || triedByName.current.has(match.id) || isAutomaticConnectionBlocked(match)) return;
     triedByName.current.add(match.id);
-    void connectCandidate(match);
-  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices]);
+    void connectCandidate(match, undefined, foundDeviceAttempt.begin());
+  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices, foundDeviceAttempt]);
 
   const useFoundDevice = (device: WelcomeFoundDevice, password?: string) => {
     if (device.candidate === null) {
       goToConnect();
       return;
     }
-    void connectCandidate(device.candidate, password);
+    void connectCandidate(device.candidate, password, foundDeviceAttempt.begin());
   };
 
   const choose = async (choice: WelcomeChoice) => {
@@ -214,6 +216,7 @@ export default function WelcomeFlow() {
   const onSkip = () => {
     if (applying.current) return;
     check.cancel();
+    foundDeviceAttempt.cancel();
     if (mode === "manual") {
       void leaveWelcome(mode);
       return;
@@ -231,6 +234,7 @@ export default function WelcomeFlow() {
   const goBack = async () => {
     if (applying.current) return;
     check.cancel();
+    foundDeviceAttempt.cancel();
     if (mode === "manual") {
       if (addressOpen) setAddressOpen(false);
       else if (searchingForAnother) setSearchingForAnother(false);
@@ -279,6 +283,10 @@ export default function WelcomeFlow() {
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
+  const closeAddress = () => {
+    check.cancel();
+    setAddressOpen(false);
+  };
   const leaveSidPlayerAndConnect = async () => {
     if (applying.current) return;
     applying.current = true;
@@ -409,7 +417,7 @@ export default function WelcomeFlow() {
           addressOpen={addressOpen}
           addressInitialValue={getConfiguredHost()}
           onOpenAddress={openAddress}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
         />
@@ -425,7 +433,7 @@ export default function WelcomeFlow() {
           addressOpen={addressOpen}
           addressInitialValue=""
           onSearchAgain={searchAgain}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={(input) => connectAddress(input, true)}
           onUseFound={useFoundDevice}
         />

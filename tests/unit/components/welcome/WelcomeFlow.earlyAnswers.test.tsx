@@ -104,6 +104,7 @@ vi.mock("@/lib/native/deviceDiscovery", () => ({
 }));
 
 import WelcomeFlow from "@/components/welcome/WelcomeFlow";
+import { beginAutoConnect, resetAutoConnectForTests, takeBackAutoConnected } from "@/lib/connection/autoConnectSingle";
 import { resetDeviceDiscoveryStateForTests, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 
 type FoundEvent = { scanId: string; candidate: Record<string, unknown> };
@@ -142,6 +143,8 @@ describe("the welcome connect step with the real discovery store", () => {
     localStorage.clear();
     sessionStorage.clear();
     resetDeviceDiscoveryStateForTests();
+    resetAutoConnectForTests();
+    mocks.connectCandidate.mockClear();
     mocks.nativeDiscover.mockReset();
     mocks.autoConnect.mockReset();
     mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
@@ -203,5 +206,18 @@ describe("the welcome connect step with the real discovery store", () => {
 
     expect(mocks.autoConnect).toHaveBeenCalledTimes(1);
     expect(mocks.autoConnect.mock.calls[0][0]).toMatchObject({ address: "192.0.2.20" });
+  });
+
+  it("does not connect by its name to a C64 that was taken back after it connected by itself", async () => {
+    await startSearch();
+    await completeSearch([answer("192.0.2.20", "AAA", "c64u")]);
+    const candidate = mocks.autoConnect.mock.calls[0][0];
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
+
+    await act(async () => void beginAutoConnect(candidate));
+    await act(async () => takeBackAutoConnected());
+
+    expect(screen.getAllByTestId(/^welcome-found-device-/)).toHaveLength(1);
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
   });
 });
