@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { buildBaseUrlFromDeviceHost, getC64APIConfigSnapshot, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
+import { buildBaseUrlFromDeviceHost, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
 import {
   declineDemoMode,
   discoverConnection,
@@ -17,6 +17,7 @@ import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { isUntouchedBootstrapDefault } from "@/lib/home/offlineArrangement";
 import { addLog } from "@/lib/logging";
+import { getCachedPassword, getPasswordForDevice } from "@/lib/secureStorage";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
 import {
   deviceInfoMachineIdentity,
@@ -92,6 +93,19 @@ const probeWithinDeadline = async (
   }
 };
 
+/**
+ * An address is probed without credentials, so a mistyped address never receives a saved password. Only an address
+ * that asks for one, while the selected device is the one being moved, is asked again with that device's password.
+ */
+const probeAddress = async (host: string, options: HostSaveOptions): Promise<ProbeInfoResult | null> => {
+  const probe = await probeWithinDeadline(host, null, options.signal);
+  if (!probe || options.asNewDevice || verdictOf(probe) !== "needs-password") return probe;
+  const selected = getSelectedSavedDevice();
+  const password = selected ? await getPasswordForDevice(selected.id) : null;
+  if (!password || options.signal?.aborted) return probe;
+  return probeWithinDeadline(host, password, options.signal);
+};
+
 const identityOf = (answer: DeviceInfo) => ({
   lastKnownProduct: resolveCanonicalProductFamilyCode(answer.product),
   lastKnownHostname: answer.hostname?.trim() || null,
@@ -131,7 +145,7 @@ const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | nul
     updateSavedDevice(ofMachine.id, identityOf(answer));
     return ofMachine.id;
   }
-  return atAddress?.id ?? null;
+  return null;
 };
 
 const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {
@@ -164,7 +178,7 @@ const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
 };
 
 const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInfo | null, options: HostSaveOptions) => {
-  updateC64APIConfig(buildBaseUrlFromDeviceHost(host), getC64APIConfigSnapshot().password, host);
+  updateC64APIConfig(buildBaseUrlFromDeviceHost(host), getCachedPassword() ?? undefined, host);
   // A new address clears the stored identity, so what the answering device reported is written after it.
   if (answer) updateSavedDevice(selected.id, identityOf(answer));
   const trigger = options.trigger ?? "settings";
@@ -232,9 +246,7 @@ export const checkAndSaveHost = (
   runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
-    // A new device is another machine, so the selected device's password does not belong in the probe.
-    const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await probeWithinDeadline(host, password, options.signal);
+    const probe = await probeAddress(host, options);
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
