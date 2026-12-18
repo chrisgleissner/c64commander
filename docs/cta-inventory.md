@@ -1827,7 +1827,8 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 - Stay — button — `machine-switch-offer-stay` — focused when the dialog opens; keeps the
   selected C64 unchanged and the question is not asked again for that machine. The choice
   is stored per saved device in localStorage, so it survives restarts, and it is dropped when
-  that saved device is removed. Escape and closing the dialog in any other way do the same
+  that saved device is removed. Escape and closing the dialog in any other way only close it
+  for now: nothing is stored and the question is not asked again until the app restarts
 - Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
   connects to it
 

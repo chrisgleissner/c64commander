@@ -65,9 +65,22 @@ export const declineMachineSwitchOffer = () => {
   publish(null);
 };
 
+const dismissedThisSession = new Set<string>();
+const dismissalKey = ({ fromDeviceId, uniqueId }: MachineSwitchOffer) => `${fromDeviceId}:${uniqueId}`;
+
+/** The user closed the question without answering: it is not asked again until the app restarts. */
+export const dismissMachineSwitchOffer = () => {
+  if (!offer) return;
+  dismissedThisSession.add(dismissalKey(offer));
+  addLog("info", "The question about switching to another C64 was closed without an answer", {
+    deviceId: offer.deviceId,
+  });
+  publish(null);
+};
+
 /** Asks the user whether to switch; asking again for the device already offered changes nothing. */
 export const offerMachineSwitch = (next: MachineSwitchOffer) => {
-  if (offer?.deviceId === next.deviceId) return;
+  if (offer?.deviceId === next.deviceId || dismissedThisSession.has(dismissalKey(next))) return;
   addLog("info", "Another C64 answered; asking before switching to it", { deviceId: next.deviceId });
   publish(next);
 };
@@ -148,6 +161,7 @@ export const pickFallbackDevice = <T extends AnsweredDevice>(
 export const resetMachineSwitchOfferForTests = () => {
   offer = null;
   pendingOffer = null;
+  dismissedThisSession.clear();
   listeners.clear();
   clearMachineSwitchDeclinedForTests();
 };
