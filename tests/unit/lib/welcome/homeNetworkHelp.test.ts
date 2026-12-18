@@ -6,14 +6,22 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { C64U_OPEN_MENU_LINES } from "@/lib/connection/connectionHelpCopy";
 import { SITUATION_IDS } from "@/lib/connection/connectionHelp";
+import { isKeypadEdition } from "@/lib/docs/deviceNames";
 import { asksWhetherOnHomeNetwork, homeNetworkHelp, type HomeNetworkAnswer } from "@/lib/welcome/homeNetworkHelp";
 
 const ANSWERS: HomeNetworkAnswer[] = ["cable", "wifi", "unsure"];
-const KEYPAD = "c64u-remote";
-const BROAD = "c64commander";
+const variantsFile = parse(readFileSync(join(process.cwd(), "variants/variants.yaml"), "utf8")) as {
+  variants: Record<string, unknown>;
+};
+const variantIds = Object.keys(variantsFile.variants);
+const NARROW = variantIds.find((id) => isKeypadEdition(id))!;
+const BROAD = variantIds.find((id) => !isKeypadEdition(id))!;
 
 const FORBIDDEN = /\b(HTTP|REST|FTP|Telnet|IP|host|socket|timeout|timed out|error|WebView)\b/;
 const textOf = (answer: HomeNetworkAnswer, variantId: string) => {
@@ -22,7 +30,7 @@ const textOf = (answer: HomeNetworkAnswer, variantId: string) => {
 };
 
 describe("the steps for getting a C64 onto the home network", () => {
-  it.each(ANSWERS.flatMap((answer) => [KEYPAD, BROAD].map((variant) => ({ answer, variant }))))(
+  it.each(ANSWERS.flatMap((answer) => [NARROW, BROAD].map((variant) => ({ answer, variant }))))(
     "uses plain words and American spelling: $answer, $variant",
     ({ answer, variant }) => {
       const text = textOf(answer, variant);
@@ -32,20 +40,20 @@ describe("the steps for getting a C64 onto the home network", () => {
   );
 
   it.each(ANSWERS)("opens the C64 Ultimate menu with the one set of lines connection help uses: %s", (answer) => {
-    const menuStep = homeNetworkHelp(answer, KEYPAD).steps.find((step) => step.startsWith(C64U_OPEN_MENU_LINES[0]));
+    const menuStep = homeNetworkHelp(answer, NARROW).steps.find((step) => step.startsWith(C64U_OPEN_MENU_LINES[0]));
     expect(menuStep?.split("\n").slice(0, C64U_OPEN_MENU_LINES.length)).toEqual([...C64U_OPEN_MENU_LINES]);
     expect(menuStep).not.toMatch(/F1/);
   });
 
   it("sends a cable to WIRED NETWORK SETUP and asks for Link Up and an address other than 0.0.0.0", () => {
-    const steps = homeNetworkHelp("cable", KEYPAD).steps;
+    const steps = homeNetworkHelp("cable", NARROW).steps;
     expect(steps[0]).toBe("Plug a network cable into your C64 Ultimate and into your router.");
     expect(steps[1]).toContain("Choose WIRED NETWORK SETUP.");
     expect(steps[2]).toBe("Under Status it should say Link Up and show an address other than 0.0.0.0.");
   });
 
   it("sends Wi-Fi to WI-FI NETWORK SETUP and warns before the list of networks that opening it disconnects", () => {
-    const steps = homeNetworkHelp("wifi", KEYPAD).steps;
+    const steps = homeNetworkHelp("wifi", NARROW).steps;
     expect(steps[0]).toContain("Choose WI-FI NETWORK SETUP.");
     const warning = steps.findIndex((step) => step.includes("opening it disconnects your C64"));
     const openList = steps.findIndex((step) => step.includes("choose Select AP from list"));
@@ -57,13 +65,13 @@ describe("the steps for getting a C64 onto the home network", () => {
   });
 
   it("tells somebody whose C64 shows Link Down to choose Enable, in case Wi-Fi is switched off, before Connect to last AP", () => {
-    const step = homeNetworkHelp("wifi", KEYPAD).steps.find((text) => text.includes("Link Down"));
+    const step = homeNetworkHelp("wifi", NARROW).steps.find((text) => text.includes("Link Down"));
     expect(step).toContain("choose Enable in case Wi-Fi was switched off");
     expect(step!.indexOf("choose Enable")).toBeLessThan(step!.indexOf("Connect to last AP"));
   });
 
   it("recommends a cable to somebody who is not sure, and offers Wi-Fi only after it", () => {
-    const help = homeNetworkHelp("unsure", KEYPAD);
+    const help = homeNetworkHelp("unsure", NARROW);
     expect(help.lead).toBe("A cable is the simplest way to connect, and Live View needs one.");
     expect(help.steps[0]).toContain("Plug a network cable");
     expect(help.steps[1]).toContain("WIRED NETWORK SETUP");
@@ -71,10 +79,10 @@ describe("the steps for getting a C64 onto the home network", () => {
   });
 
   it.each(ANSWERS)("names only the C64 Ultimate in the keypad edition: %s", (answer) => {
-    const help = homeNetworkHelp(answer, KEYPAD);
+    const help = homeNetworkHelp(answer, NARROW);
     expect(help.heading).toBeNull();
     expect(help.otherModels).toBeNull();
-    expect(textOf(answer, KEYPAD)).not.toMatch(/Ultimate 64|Ultimate-II|U64|U2/);
+    expect(textOf(answer, NARROW)).not.toMatch(/Ultimate 64|Ultimate-II|U64|U2/);
   });
 
   it.each(ANSWERS)("labels the C64 Ultimate steps and adds one neutral sentence for other models: %s", (answer) => {
