@@ -322,9 +322,9 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
   });
 
   // The unique id is user-configurable, so a different Ultimate can report the selected device's id.
-  it("switches to a different device that shares the selected device's custom unique id but not its hostname as a different device", async () => {
+  it("asks before it switches to a device that shares the selected device's custom unique id but not its hostname", async () => {
     const attic = { product: "Ultimate-64", hostname: "ultimate-attic", unique_id: "DUAL01" };
-    getInfoMock.mockResolvedValueOnce(attic).mockResolvedValueOnce(attic);
+    getInfoMock.mockResolvedValueOnce(attic);
     getSavedDevicesSnapshotMock.mockReturnValue(
       snapshotWith([
         {
@@ -342,8 +342,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     await discoverConnection("startup");
     await flushAsync();
 
-    expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
-    expect(prepareForDeviceRetargetMock).toHaveBeenCalledWith("selected", "attic", { sameDevice: false });
+    expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+    expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "dual01" });
   });
 
   describe("a saved device that is a different C64", () => {

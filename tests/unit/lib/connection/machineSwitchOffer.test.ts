@@ -45,12 +45,27 @@ describe("compareMachines", () => {
     );
   });
 
+  it("names a different machine when the unique ids are equal and both hostnames are known and differ", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "a1", hostname: "Attic" })).toBe(
+      "different",
+    );
+  });
+
+  it("does not mistake a hostname that differs only in case or spacing for a conflict", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "A1", hostname: " Desk " })).toBe("same");
+  });
+
   it.each([
     ["the answering device has no unique id", { uniqueId: "A1", hostname: "desk" }, { uniqueId: null }],
     ["neither has a unique id", {}, {}],
     [
-      "the ids are equal but the hostnames differ",
+      "the ids are equal and the answering machine has no hostname",
       { uniqueId: "A1", hostname: "desk" },
+      { uniqueId: "A1", hostname: null },
+    ],
+    [
+      "the ids are equal and the selected entry has no hostname",
+      { uniqueId: "A1", hostname: null },
       { uniqueId: "A1", hostname: "attic" },
     ],
   ])("cannot tell when %s", (_name, selected, answered) => {
@@ -92,6 +107,21 @@ describe("pickFallbackDevice", () => {
 
     expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
     expect(publishPendingMachineSwitchOffer()).toBe(true);
+  });
+
+  it("asks about a machine that shares the selected machine's unique id, and Stay is remembered for it", () => {
+    snapshot.value = {
+      devices: [{ id: "selected", lastKnownUniqueId: "SHARED1", lastKnownHostname: "desk" }],
+      verifiedByDeviceId: {},
+    };
+
+    expect(pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "shared1" });
+    declineMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
   it("still takes any answering device when no device is selected", () => {

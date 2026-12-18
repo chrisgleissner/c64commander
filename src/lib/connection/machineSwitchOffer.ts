@@ -22,17 +22,27 @@ export type MachineComparison = "same" | "different" | "unverified" | "unknown";
 
 const normalizeId = (uniqueId: string | null | undefined) => uniqueId?.trim().toLowerCase() || null;
 
+const normalizeName = (hostname: string | null | undefined) => hostname?.trim().toLowerCase() || null;
+
+/** Both hostnames are known and differ. */
+const namesConflict = (selected: MachineIdentity, answered: MachineIdentity) => {
+  const selectedName = normalizeName(selected.hostname);
+  const answeredName = normalizeName(answered.hostname);
+  return Boolean(selectedName && answeredName && selectedName !== answeredName);
+};
+
 /**
- * "different" when both unique ids are known and unequal. "unverified" when the selected entry has no unique id yet
- * but the machine that answered has one: the entry may be any machine, so the user is asked. A missing id on the
- * answering side, or equal ids with differing hostnames, cannot tell the machines apart, so the app keeps its
- * earlier behavior and switches.
+ * "different" when both unique ids are known and unequal, or equal while both hostnames are known and unequal: the
+ * user can set a unique id, so two machines may share one. "unverified" when the selected entry has no unique id yet
+ * but the machine that answered has one: the entry may be any machine, so the user is asked. A missing id or a
+ * missing hostname cannot tell the machines apart, so the app keeps its earlier behavior and switches.
  */
 export const compareMachines = (selected: MachineIdentity, answered: MachineIdentity): MachineComparison => {
   if (isSameMachine(selected, answered)) return "same";
   const selectedId = normalizeId(selected.uniqueId);
   const answeredId = normalizeId(answered.uniqueId);
   if (selectedId && answeredId && selectedId !== answeredId) return "different";
+  if (selectedId && selectedId === answeredId && namesConflict(selected, answered)) return "different";
   return !selectedId && answeredId ? "unverified" : "unknown";
 };
 
