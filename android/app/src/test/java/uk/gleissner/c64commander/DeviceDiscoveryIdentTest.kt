@@ -1,0 +1,423 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+package uk.gleissner.c64commander
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.getcapacitor.Bridge
+import com.getcapacitor.Plugin
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Collections
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import android.net.Network
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.never
+import org.mockito.Mockito.`when`
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class DeviceDiscoveryIdentTest {
+  private lateinit var plugin: DeviceDiscoveryPlugin
+  private val warnings = Collections.synchronizedList(mutableListOf<String>())
+
+  private fun ip(text: String) = InetAddress.getByName(text) as Inet4Address
+
+  private val wifi = IdentNetwork("wlan0", ip("192.168.1.20"), 24)
+  private val token = "0123456789abcdef0123456789abcdef"
+
+  @Before
+  fun setUp() {
+    plugin = offlineDiscoveryPlugin()
+  }
+
+  /** Records every packet sent and plays back scripted answers, so no packet leaves the machine. */
+  private class FakeSocket(private val answers: List<IdentDatagram>, private val failSend: Boolean = false) : IdentSocket {
+    val sent = Collections.synchronizedList(mutableListOf<Triple<String, String, Int>>())
+    @Volatile var closed = false
+    private var next = 0
+
+    override fun send(payload: ByteArray, to: Inet4Address, port: Int) {
+      if (failSend) throw java.io.IOException("Network is unreachable")
+      sent.add(Triple(String(payload, StandardCharsets.US_ASCII), to.hostAddress!!, port))
+    }
+
+    @Synchronized
+    override fun receive(timeoutMs: Int): IdentDatagram? {
+      if (sent.isNotEmpty() && next < answers.size) return answers[next++]
+      Thread.sleep(minOf(timeoutMs, 20).toLong())
+      return null
+    }
+
+    override fun close() {
+      closed = true
+    }
+  }
+
+  private fun answer(from: String, body: String, truncated: Boolean = false) =
+    IdentDatagram(ip(from), body.toByteArray(StandardCharsets.UTF_8), truncated)
+
+  private fun json(token: String, product: String = "C64 Ultimate", hostname: String = "c64u") =
+    """{"product":"$product","firmware_version":"1.1.0","hostname":"$hostname","your_string":"$token"}"""
+
+  private fun ident(socket: FakeSocket, networks: List<IdentNetwork> = listOf(wifi)) =
+    IdentBroadcast(
+      networks = { networks },
+      openSocket = { socket },
+      newToken = { token },
+      warn = { message, _ -> warnings.add(message) },
+    )
+
+  private fun hintsFrom(socket: FakeSocket, windowMs: Int = 300, networks: List<IdentNetwork> = listOf(wifi)): List<IdentHint> {
+    val hints = Collections.synchronizedList(mutableListOf<IdentHint>())
+    ident(socket, networks).find(windowMs, { false }) { hints.add(it) }
+    return hints.toList()
+  }
+
+  @Test
+  fun theRequestIsJsonFollowedByTheTokenAndGoesOnlyToTheBroadcastAddressOfTheNetworkOnPort64ThreeTimes() {
+    val socket = FakeSocket(emptyList())
+
+    hintsFrom(socket, windowMs = 300)
+
+    assertEquals(3, socket.sent.size)
+    socket.sent.forEach { (payload, to, port) ->
+      assertEquals("json$token", payload)
+      assertEquals("192.168.1.255", to)
+      assertEquals(64, port)
+    }
+    assertTrue("the request fits the 32 characters the firmware reads after json", token.length <= 32)
+    assertTrue(socket.closed)
+  }
+
+  @Test
+  fun theBroadcastAddressFollowsThePrefixOfTheNetwork() {
+    assertEquals("10.0.7.255", IdentNetwork("eth0", ip("10.0.5.9"), 22).broadcast.hostAddress)
+    assertEquals("172.16.255.255", IdentNetwork("eth0", ip("172.16.40.7"), 16).broadcast.hostAddress)
+    assertEquals("192.168.1.127", IdentNetwork("wlan0", ip("192.168.1.20"), 25).broadcast.hostAddress)
+  }
+
+  @Test
+  fun anAnswerWithTheTokenFromAHostOfTheNetworkBecomesAHint() {
+    val hints = hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token)))))
+
+    assertEquals(listOf(IdentHint("192.168.1.77", "c64u", "C64 Ultimate")), hints)
+  }
+
+  @Test
+  fun anAnswerWithAnotherTokenIsIgnored() {
+    assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json("someone-elses-token"))))))
+  }
+
+  @Test
+  fun anAnswerFromAnAddressOutsideThePrefixOfTheNetworkIsIgnored() {
+    assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.2.77", json(token))))))
+  }
+
+  @Test
+  fun anAnswerFromAPublicAddressIsIgnoredEvenWhenTheNetworkClaimsToContainIt() {
+    val strange = IdentNetwork("wlan0", ip("192.168.1.20"), 0)
+
+    assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("203.0.113.9", json(token)))), networks = listOf(strange)))
+  }
+
+  @Test
+  fun anAnswerThatIsNotJsonIsIgnoredAndLogged() {
+    assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", "not json at all")))))
+    assertTrue(warnings.any { it.contains("192.168.1.77") })
+  }
+
+  @Test
+  fun anAnswerThatFilledTheReceiveBufferIsIgnored() {
+    assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token), truncated = true)))))
+  }
+
+  @Test
+  fun aHostThatAnswersSeveralTimesIsOneHint() {
+    val same = answer("192.168.1.77", json(token))
+
+    assertEquals(1, hintsFrom(FakeSocket(listOf(same, same, same))).size)
+  }
+
+  @Test
+  fun noMoreThanTheLimitOfAnswersIsAccepted() {
+    val answers = (1..60).map { answer("192.168.1.${it + 100}", json(token)) }
+
+    val hints = hintsFrom(FakeSocket(answers), windowMs = 600)
+
+    assertEquals(IdentBroadcast.MAX_ANSWERS, hints.size)
+  }
+
+  @Test
+  fun aNetworkWhoseBroadcastFailsIsLoggedAndSkippedWhileTheOthersAreAsked() {
+    val failing = FakeSocket(emptyList(), failSend = true)
+    val working = FakeSocket(listOf(answer("10.0.0.50", json(token))))
+    val second = IdentNetwork("eth0", ip("10.0.0.9"), 24)
+    val sockets = mapOf(wifi to failing, second to working)
+
+    val hints = Collections.synchronizedList(mutableListOf<IdentHint>())
+    IdentBroadcast(
+      networks = { listOf(wifi, second) },
+      openSocket = { sockets.getValue(it) },
+      newToken = { token },
+      warn = { message, _ -> warnings.add(message) },
+    ).find(300, { false }) { hints.add(it) }
+
+    assertEquals(listOf("10.0.0.50"), hints.map { it.address })
+    assertTrue(warnings.any { it.contains("wlan0") })
+    assertTrue(failing.closed)
+  }
+
+  @Test
+  fun aSocketThatCannotBeOpenedSkipsTheNetworkAndIsLogged() {
+    IdentBroadcast(
+      networks = { listOf(wifi) },
+      openSocket = { throw java.net.SocketException("Permission denied") },
+      newToken = { token },
+      warn = { message, _ -> warnings.add(message) },
+    ).find(300, { false }) { }
+
+    assertTrue(warnings.any { it.contains("wlan0") })
+  }
+
+  @Test
+  fun aCancelledSearchStopsSendingAndReturnsPromptly() {
+    val socket = FakeSocket(emptyList())
+    val startedAt = System.nanoTime()
+
+    ident(socket).find(1_500, { true }) { }
+
+    assertTrue(socket.sent.isEmpty())
+    assertTrue("took ${(System.nanoTime() - startedAt) / 1_000_000} ms", (System.nanoTime() - startedAt) / 1_000_000 < 600)
+  }
+
+  @Test
+  fun theRandomTokenFitsWhatTheFirmwareReadsAndDiffersEveryTime() {
+    val tokens = (1..20).map { IdentBroadcast.randomToken() }.toSet()
+
+    assertEquals(20, tokens.size)
+    assertTrue(tokens.all { it.length in 1..32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } })
+  }
+
+  // ---- the search around it ------------------------------------------------
+
+  private val infoAnswer = """{"product":"C64 Ultimate","hostname":"c64u","unique_id":"abc123"}"""
+
+  private class AnsweringConnection(url: URL, private val body: String) : HttpURLConnection(url) {
+    override fun connect() {}
+
+    override fun disconnect() {}
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode() = 200
+
+    override fun getInputStream() = body.byteInputStream(StandardCharsets.UTF_8)
+  }
+
+  private fun searchWith(socket: FakeSocket, includeLanScan: Boolean, known: List<String> = emptyList()): Pair<ProbeRun, List<String>> {
+    val requested = Collections.synchronizedList(mutableListOf<String>())
+    plugin.httpConnectionFactory = { url ->
+      requested.add("${url.host}:${url.port}")
+      if (url.host == "192.168.1.77") AnsweringConnection(url, infoAnswer) else throw java.net.ConnectException("refused")
+    }
+    plugin.identNetworks = { listOf(wifi) }
+    plugin.identSocketFactory = { socket }
+    plugin.identToken = { token }
+    val run = plugin.runDiscovery(known, includeLanScan, 3_000, 300, 8, null) { }
+    return run to requested.toList()
+  }
+
+  @Test
+  fun aSearchWithoutASweepAsksOnlyTheKnownHostsAndTheAddressesThatAnsweredTheBroadcast() {
+    plugin.lanHostEnumerator = { throw AssertionError("an automatic search must not enumerate the address block") }
+    val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
+
+    val (run, requested) = searchWith(socket, includeLanScan = false, known = listOf("c64u"))
+
+    assertEquals(setOf("c64u:80", "192.168.1.77:80"), requested.toSet())
+    assertEquals(listOf("192.168.1.77"), run.candidates.map { it.address })
+    assertEquals(3, socket.sent.size)
+  }
+
+  @Test
+  fun aSearchWithoutASweepAndWithoutAnAnswerSendsNoRequestToAnyOtherAddress() {
+    plugin.lanHostEnumerator = { throw AssertionError("an automatic search must not enumerate the address block") }
+
+    val (run, requested) = searchWith(FakeSocket(emptyList()), includeLanScan = false)
+
+    assertEquals(emptyList<String>(), requested)
+    assertTrue(run.candidates.isEmpty())
+  }
+
+  @Test
+  fun anAddressThatAnsweredTheBroadcastButIsNoUltimateIsNotACandidate() {
+    val socket = FakeSocket(listOf(answer("192.168.1.99", json(token))))
+
+    val (run, requested) = searchWith(socket, includeLanScan = false)
+
+    assertEquals(listOf("192.168.1.99:80"), requested)
+    assertTrue(run.candidates.isEmpty())
+  }
+
+  @Test
+  fun aSweepAsksTheAddressesOfTheOwnBlockAndTheBroadcastAddressAnswerIsNotProbedTwice() {
+    plugin.lanHostEnumerator = { listOf("192.168.1.76", "192.168.1.77", "192.168.1.78") }
+    val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
+
+    val (run, requested) = searchWith(socket, includeLanScan = true)
+
+    assertEquals(listOf("192.168.1.76:80", "192.168.1.77:80", "192.168.1.78:80"), requested.sorted())
+    assertEquals(listOf("192.168.1.77"), run.candidates.map { it.address })
+  }
+
+  @Test
+  fun aBroadcastIsSentOncePerNetworkWhetherOrNotTheSearchSweeps() {
+    val second = IdentNetwork("eth0", ip("10.0.0.9"), 24)
+    val sockets = mapOf(wifi to FakeSocket(emptyList()), second to FakeSocket(emptyList()))
+    plugin.httpConnectionFactory = { throw java.net.ConnectException("refused") }
+    plugin.identNetworks = { listOf(wifi, second) }
+    plugin.identSocketFactory = { sockets.getValue(it) }
+    plugin.identToken = { token }
+
+    plugin.runDiscovery(emptyList(), false, 3_000, 300, 8, null) { }
+
+    assertEquals(listOf("192.168.1.255", "10.0.0.255"), sockets.values.map { it.sent.first().second })
+    assertFalse(sockets.values.any { socket -> socket.sent.any { it.third != 64 } })
+    assertNull(sockets.values.firstOrNull { it.sent.size != 3 })
+  }
+
+  // ---- the socket and the network it belongs to ------------------------------
+
+  private val loopback = ip("127.0.0.1")
+
+  @Test
+  fun theSocketIsBoundToTheAndroidNetworkItWasOpenedFor() {
+    val androidNetwork = mock(Network::class.java)
+
+    UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)).close()
+
+    verify(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
+  }
+
+  @Test
+  fun aNetworkWithoutAnAndroidNetworkIsStillOpenedBySourceAddress() {
+    UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, null)).close()
+  }
+
+  @Test
+  fun aSocketThatCannotBeBoundToItsNetworkIsNotOpenedAndTheErrorNamesTheNetwork() {
+    val androidNetwork = mock(Network::class.java)
+    doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
+
+    val failure = runCatching { UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)) }.exceptionOrNull()
+
+    assertTrue(failure is java.io.IOException)
+    assertTrue(failure!!.message!!.contains("wlan0"))
+  }
+
+  @Test
+  fun aNetworkWhoseSocketCannotBeBoundIsSkippedAndLoggedWhileTheOthersAreAsked() {
+    val androidNetwork = mock(Network::class.java)
+    doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
+    val unbindable = IdentNetwork("rmnet0", loopback, 8, androidNetwork)
+    val other = FakeSocket(emptyList())
+
+    IdentBroadcast(
+      networks = { listOf(unbindable, wifi) },
+      openSocket = { if (it === unbindable) UdpIdentSocket(it) else other },
+      newToken = { token },
+      warn = { message, _ -> warnings.add(message) },
+    ).find(300, { false }) { }
+
+    assertTrue(warnings.any { it.contains("rmnet0") })
+    assertEquals(3, other.sent.size)
+  }
+
+  @Test
+  fun manyAnswersThatAreNotJsonLogTheFirstOneAndTheCountAtTheEnd() {
+    val answers = (1..5).map { answer("192.168.1.${70 + it}", "not json $it") }
+
+    hintsFrom(FakeSocket(answers))
+
+    assertEquals(2, warnings.size)
+    assertTrue(warnings[0].contains("192.168.1.71"))
+    assertTrue(warnings[1].contains("5"))
+  }
+
+  // ---- a probe that finishes after the search has resolved ---------------------
+
+  private class LateSocket(private val from: String, private val body: String, private val answerAfterMs: Long) : IdentSocket {
+    private var firstSentAt = 0L
+    private var delivered = false
+
+    override fun send(payload: ByteArray, to: Inet4Address, port: Int) {
+      if (firstSentAt == 0L) firstSentAt = System.nanoTime()
+    }
+
+    override fun receive(timeoutMs: Int): IdentDatagram? {
+      Thread.sleep(minOf(timeoutMs, 20).toLong())
+      val waitedMs = (System.nanoTime() - firstSentAt) / 1_000_000
+      if (firstSentAt == 0L || delivered || waitedMs < answerAfterMs) return null
+      delivered = true
+      return IdentDatagram(InetAddress.getByName(from), body.toByteArray(StandardCharsets.UTF_8), false)
+    }
+
+    override fun close() {}
+  }
+
+  private class StubbornConnection(url: URL, private val holdMs: Long, private val body: String) : HttpURLConnection(url) {
+    override fun connect() {}
+
+    override fun disconnect() {}
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode(): Int {
+      val endsAt = System.nanoTime() + holdMs * 1_000_000
+      while (System.nanoTime() < endsAt) {
+        try {
+          Thread.sleep(20)
+        } catch (interrupted: InterruptedException) {
+          // Like a socket read, this connection keeps going when interrupted.
+        }
+      }
+      return 200
+    }
+
+    override fun getInputStream() = body.byteInputStream(StandardCharsets.UTF_8)
+  }
+
+  @Test
+  fun aProbeOfAnAnswerThatFinishesAfterTheDeadlineReportsNothingAndIsNotInTheResult() {
+    plugin.httpConnectionFactory = { url -> StubbornConnection(url, holdMs = 900, body = infoAnswer) }
+    plugin.identNetworks = { listOf(wifi) }
+    plugin.identSocketFactory = { LateSocket("192.168.1.77", json(token), answerAfterMs = 700) }
+    plugin.identToken = { token }
+    val reported = Collections.synchronizedList(mutableListOf<String>())
+
+    val run = plugin.runDiscovery(emptyList(), false, 1_000, 3_000, 8, null) { reported.add(it.address) }
+    Thread.sleep(1_500)
+
+    assertTrue(run.candidates.isEmpty())
+    assertEquals(emptyList<String>(), reported.toList())
+  }
+}
