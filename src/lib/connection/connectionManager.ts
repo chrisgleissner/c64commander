@@ -258,10 +258,9 @@ export async function probeOnce(options: ProbeRequestOptions = {}): Promise<bool
 }
 
 /**
- * Read-only reachability probe of an ARBITRARY host, without committing it as the
- * active device or mutating connection state. Used to validate a device before it is
- * saved (so we never persist an unreachable entry). A `/v1/info` answer — including a
- * 401/403 (reachable but password-gated) — means the host is reachable.
+ * Read-only reachability probe of an ARBITRARY host, without committing it as the active device or mutating
+ * connection state. Used to validate a device before it is saved. A `/v1/info` answer, including a 401/403
+ * (reachable but password-gated), means the host is reachable.
  */
 export async function probeDeviceReachability(options: {
   deviceHost: string;
