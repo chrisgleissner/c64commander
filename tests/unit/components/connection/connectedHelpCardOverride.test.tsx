@@ -50,7 +50,13 @@ describe("ConnectedHelpCard with a situation that the caller already knows", () 
 
   it("names the wired network when the phone is on Ethernet", () => {
     act(() => {
-      recordNetworkStatus({ online: true, supported: true, transport: "ethernet" });
+      recordNetworkStatus({
+        online: true,
+        supported: true,
+        transport: "ethernet",
+        wifiWithoutInternet: true,
+        linkWithoutInternet: "ethernet",
+      });
     });
 
     render(<ConnectedHelpCard situation="wifi-not-used" />);
