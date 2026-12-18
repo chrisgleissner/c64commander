@@ -24,6 +24,10 @@ export const machineIdentityKey = ({ uniqueId, hostname }: MachineIdentity): str
   return id && name ? JSON.stringify([id, name]) : null;
 };
 
+/** The unique id and hostname together; the unique id alone where the hostname is not known. */
+export const machineOfferKey = (identity: MachineIdentity): string =>
+  machineIdentityKey(identity) ?? normalize(identity.uniqueId) ?? "";
+
 /** True only when both identities are known and name the same machine; unknown means "cannot tell". */
 export const isSameMachine = (left: MachineIdentity, right: MachineIdentity): boolean => {
   const key = machineIdentityKey(left);

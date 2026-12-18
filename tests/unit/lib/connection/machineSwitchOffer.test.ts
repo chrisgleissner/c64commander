@@ -275,28 +275,6 @@ describe("offers, declines and dismissals name a machine by unique id and hostna
     expect(pickFallbackDevice("selected", [entry("cellar", "SHARED1", "cellar")])).toBeNull();
     expect(publishPendingMachineSwitchOffer()).toBe(true);
   });
-
-  it("honors a decline stored by an earlier version as the unique id alone", () => {
-    localStorage.setItem("c64u_machine_switch_declined_by_device", JSON.stringify({ selected: ["attic1"] }));
-
-    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
-    expect(publishPendingMachineSwitchOffer()).toBe(false);
-  });
-
-  it("ignores a stored decline of the unique id alone when another saved device also has that id", () => {
-    snapshot.value = {
-      devices: [
-        { id: "selected", lastKnownUniqueId: "DESK01", lastKnownHostname: "desk" },
-        { id: "attic", lastKnownUniqueId: "ATTIC1", lastKnownHostname: "attic" },
-        { id: "cellar", lastKnownUniqueId: "ATTIC1", lastKnownHostname: "cellar" },
-      ],
-      verifiedByDeviceId: {},
-    };
-    localStorage.setItem("c64u_machine_switch_declined_by_device", JSON.stringify({ selected: ["attic1"] }));
-
-    expect(pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")])).toBeNull();
-    expect(publishPendingMachineSwitchOffer()).toBe(true);
-  });
 });
 
 describe("a machine the user closed the question about does not hide the others", () => {

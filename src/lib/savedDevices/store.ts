@@ -20,7 +20,7 @@ import { TELNET_DEFAULT_PORT as DEFAULT_TELNET_PORT } from "@/lib/telnet/telnetT
 import type { DiagnosticsDeviceAttribution } from "@/lib/diagnostics/deviceAttribution";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { forgetMachineSwitchDeclined, forgetMachineSwitchDeclinedAbout } from "@/lib/connection/machineSwitchDeclined";
-import { machineIdentityKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { machineOfferKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { registerSavedDevicesForDeviceScope } from "@/lib/deviceInteraction/deviceScope";
 
 export type ProductFamilyCode = "C64U" | "U64" | "U64E" | "U64E2" | "U2";
@@ -799,13 +799,14 @@ export const addSavedDevice = (
   });
 };
 
-const forgetVerifiedIdentityAfterHostEdit = (updated: SavedDevicesSnapshot, deviceId: string | null) =>
-  deviceId === null
-    ? updated
-    : updateRuntime((current) => ({
-        ...current,
-        verifiedByDeviceId: { ...current.verifiedByDeviceId, [deviceId]: null },
-      }));
+const forgetVerifiedIdentityAfterHostEdit = (updated: SavedDevicesSnapshot, deviceId: string | null) => {
+  if (deviceId === null) return updated;
+  forgetMachineSwitchDeclined(deviceId);
+  return updateRuntime((current) => ({
+    ...current,
+    verifiedByDeviceId: { ...current.verifiedByDeviceId, [deviceId]: null },
+  }));
+};
 
 export const updateSavedDevice = (deviceId: string, update: Partial<Omit<SavedDevice, "id">>) => {
   let hostEdited = false;
@@ -953,7 +954,7 @@ export const selectSavedDevice = (deviceId: string) => {
 export const removeSavedDevice = (deviceId: string) => {
   forgetMachineSwitchDeclined(deviceId);
   const removedIdentity = savedEntryMachineIdentity(getSavedDevicesSnapshot(), deviceId);
-  forgetMachineSwitchDeclinedAbout(machineIdentityKey(removedIdentity), removedIdentity.uniqueId ?? null);
+  forgetMachineSwitchDeclinedAbout(machineOfferKey(removedIdentity) || null);
   return updateSnapshot((envelope) => {
     const remaining = envelope.devices.filter((device) => device.id !== deviceId);
     const nextSummaries = { ...envelope.summaries };

@@ -29,11 +29,10 @@ const writeDeclined = (declined: DeclinedByDevice) => {
   }
 };
 
-/** `legacyUniqueId` is the unique id alone, which is how earlier versions stored a decline. */
-export const isMachineSwitchDeclined = (fromDeviceId: string, machineKey: string, legacyUniqueId: string | null) => {
-  const stored = readDeclined()[fromDeviceId] ?? [];
-  return stored.includes(machineKey) || (legacyUniqueId !== null && stored.includes(legacyUniqueId));
-};
+const dismissedThisSession = new Map<string, Set<string>>();
+
+export const isMachineSwitchDeclined = (fromDeviceId: string, machineKey: string) =>
+  (readDeclined()[fromDeviceId] ?? []).includes(machineKey);
 
 export const rememberMachineSwitchDeclined = (fromDeviceId: string, machineKey: string) => {
   const declined = readDeclined();
@@ -41,25 +40,31 @@ export const rememberMachineSwitchDeclined = (fromDeviceId: string, machineKey: 
   writeDeclined(declined);
 };
 
-/** Called when a saved device is deleted, so its answers do not stay in storage. */
+/** A question closed without an answer is not asked again until the app restarts. */
+export const dismissMachineSwitchForSession = (fromDeviceId: string, machineKey: string) => {
+  dismissedThisSession.set(fromDeviceId, (dismissedThisSession.get(fromDeviceId) ?? new Set()).add(machineKey));
+};
+
+export const isMachineSwitchDismissed = (fromDeviceId: string, machineKey: string) =>
+  dismissedThisSession.get(fromDeviceId)?.has(machineKey) ?? false;
+
+/** The saved device was deleted or now points at another machine: its answers belonged to the machine it had. */
 export const forgetMachineSwitchDeclined = (fromDeviceId: string) => {
+  dismissedThisSession.delete(fromDeviceId);
   const declined = readDeclined();
   if (!(fromDeviceId in declined)) return;
   delete declined[fromDeviceId];
   writeDeclined(declined);
 };
 
-/**
- * Called when a saved device is deleted: nobody can say any more that an answer about its machine, which an earlier
- * version stored as the unique id alone, was not about another machine that later got the same unique id.
- */
-export const forgetMachineSwitchDeclinedAbout = (machineKey: string | null, uniqueId: string | null) => {
-  const forgotten = new Set([machineKey, uniqueId?.trim().toLowerCase()].filter((key): key is string => Boolean(key)));
-  if (forgotten.size === 0) return;
+/** The machine's saved entry was deleted: a machine that later has the same identity key is asked about again. */
+export const forgetMachineSwitchDeclinedAbout = (machineKey: string | null) => {
+  if (!machineKey) return;
+  dismissedThisSession.forEach((keys) => keys.delete(machineKey));
   const declined = readDeclined();
   let changed = false;
   for (const [fromDeviceId, keys] of Object.entries(declined)) {
-    const kept = keys.filter((key) => !forgotten.has(key));
+    const kept = keys.filter((key) => key !== machineKey);
     if (kept.length === keys.length) continue;
     changed = true;
     if (kept.length > 0) declined[fromDeviceId] = kept;
@@ -69,6 +74,7 @@ export const forgetMachineSwitchDeclinedAbout = (machineKey: string | null, uniq
 };
 
 export const clearMachineSwitchDeclinedForTests = () => {
+  dismissedThisSession.clear();
   try {
     localStorage.removeItem(DECLINED_STORAGE_KEY);
   } catch (error) {
