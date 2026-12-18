@@ -128,6 +128,22 @@ test.describe("a C64 appears while Demo Mode is active", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
+  test("a C64 listed by Settings is offered once Settings is left, with visited pages kept", async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as Window & { __c64uCacheVisitedPages?: boolean }).__c64uCacheVisitedPages = true;
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => connectionState(page), { timeout: 20_000 }).toBe("DEMO_ACTIVE");
+
+    await page.waitForTimeout(9_000);
+    await page.getByTestId("tab-settings").click();
+    await page.getByTestId("settings-discover-devices").click();
+    await expect(page.getByText("C64-Ultimate-A1B2C3").first()).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("tab-home").click();
+
+    await expect(page.getByTestId("app-toast-title")).toHaveText("Found your C64. Connect?", { timeout: 90_000 });
+  });
+
   test("the keypad connects to the found C64 through the Quick menu and leaves Demo Mode", async ({ page }) => {
     await expect(page.getByTestId("demo-found-connect")).toBeVisible({ timeout: 75_000 });
     server.setReachable(true);
