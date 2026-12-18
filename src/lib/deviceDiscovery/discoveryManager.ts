@@ -159,6 +159,11 @@ export const acknowledgeDeviceDiscoveryResults = () => {
   setState({ acknowledged: true });
 };
 
+/** Shows a finished result again after it was acknowledged for another reason than the user's dismissal. */
+export const reopenDeviceDiscoveryResults = () => {
+  if (state.phase === "complete" && state.acknowledged) setState({ acknowledged: false });
+};
+
 const normalizeToken = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
 
 // A user-set unique id can repeat across devices, so it identifies a candidate only together with the hostname.

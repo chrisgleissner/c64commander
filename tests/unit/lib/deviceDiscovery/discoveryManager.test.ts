@@ -229,6 +229,31 @@ describe("device discovery manager", () => {
     expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
   });
 
+  it("shows a completed result again when it is reopened, and only a completed one", async () => {
+    discover.mockResolvedValue({
+      candidates: [{ address: "192.0.2.13", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64 Elite" }],
+      scannedHosts: 254,
+      elapsedMs: 120,
+      unsupported: false,
+    });
+    const {
+      getDeviceDiscoveryState,
+      startDeviceDiscovery,
+      acknowledgeDeviceDiscoveryResults,
+      reopenDeviceDiscoveryResults,
+    } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    reopenDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().phase).toBe("idle");
+    await startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+    acknowledgeDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().acknowledged).toBe(true);
+
+    reopenDeviceDiscoveryResults();
+
+    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
+  });
+
   it("does not acknowledge when no completed discovery result is present (HARD19-028)", async () => {
     const { getDeviceDiscoveryState, acknowledgeDeviceDiscoveryResults } =
       await import("@/lib/deviceDiscovery/discoveryManager");

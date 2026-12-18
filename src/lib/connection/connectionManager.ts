@@ -88,7 +88,11 @@ import {
   resolveCanonicalProductFamilyCode,
   selectSavedDevice,
 } from "@/lib/savedDevices/store";
-import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  acknowledgeDeviceDiscoveryResults,
+  reopenDeviceDiscoveryResults,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
 import {
   isDeviceConfirmedOffline,
@@ -832,9 +836,9 @@ const tryAutomaticDeviceDiscoveryFallback = async (
       return true;
     }
   }
-  if (machineSwitch.publishPendingMachineSwitchOfferUnlessSelectedFound(result.candidates)) {
-    return transitionToOfflineNoDemo(trigger).then(() => true);
-  }
+  const offerOutcome = machineSwitch.publishPendingMachineSwitchOfferUnlessSelectedFound(result.candidates);
+  if (offerOutcome === "asked") return transitionToOfflineNoDemo(trigger).then(() => true);
+  if (offerOutcome === "others-found") reopenDeviceDiscoveryResults();
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),
     lastProbeError: null,

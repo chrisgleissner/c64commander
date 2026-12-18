@@ -144,9 +144,11 @@ vi.mock("@/lib/connection/relocateSavedDevice", () => ({
 }));
 
 const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
+const reopenDeviceDiscoveryResultsMock = vi.fn();
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
   acknowledgeDeviceDiscoveryResults: () => acknowledgeDeviceDiscoveryResultsMock(),
+  reopenDeviceDiscoveryResults: () => reopenDeviceDiscoveryResultsMock(),
 }));
 
 vi.mock("@/lib/connection/deviceRetarget", () => ({
@@ -170,6 +172,7 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import { machineIdentityKey } from "@/lib/savedDevices/machineIdentity";
 import { getProbeRecord } from "@/lib/connection/connectionHelpState";
 import {
   declineMachineSwitchOffer,
@@ -180,7 +183,9 @@ import {
 } from "@/lib/connection/machineSwitchOffer";
 
 const machineSwitchOfferFor = (deviceId: string) =>
-  offerMachineSwitch({ deviceId, fromDeviceId: "selected", uniqueId: "attic1" });
+  offerMachineSwitch({ deviceId, fromDeviceId: "selected", machineKey: "attic1" });
+
+const atticKey = (uniqueId: string) => machineIdentityKey({ uniqueId, hostname: "ultimate-attic" });
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -344,7 +349,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     await flushAsync();
 
     expect(selectSavedDeviceMock).not.toHaveBeenCalled();
-    expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "dual01" });
+    expect(getMachineSwitchOffer()).toEqual({
+      deviceId: "attic",
+      fromDeviceId: "selected",
+      machineKey: atticKey("DUAL01"),
+    });
   });
 
   describe("a saved device that is a different C64", () => {
@@ -370,7 +379,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
       expect(prepareForDeviceRetargetMock).not.toHaveBeenCalled();
       expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     });
 
@@ -387,7 +400,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await discoverConnection("startup");
       await flushAsync();
 
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
       expect(acknowledgeDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     });
@@ -409,6 +426,27 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await flushAsync();
 
       expect(getMachineSwitchOffer()).toBeNull();
+    });
+
+    it("shows the search results, and no offer, when the search finds a C64 nobody asked about besides the held-back one", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "203.0.113.77", host: "203.0.113.77", uniqueId: "CELLAR1", hostname: "ultimate-cellar" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(reopenDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     });
 
     it("follows the selected device to its new address and drops the offer when the search finds it", async () => {
@@ -495,7 +533,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       stop();
 
       expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(3);
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
       expect(announced).toHaveBeenCalledTimes(1);
     });
 
@@ -550,7 +592,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await flushAsync();
 
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
     });
   });
 

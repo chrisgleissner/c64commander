@@ -13,10 +13,16 @@ import {
   rememberMachineSwitchDeclined,
 } from "@/lib/connection/machineSwitchDeclined";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
-import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
-import { isSameMachine, savedEntryMachineIdentity, type MachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { getSavedDevicesSnapshot, type SavedDevicesSnapshot } from "@/lib/savedDevices/store";
+import {
+  isSameMachine,
+  machineIdentityKey,
+  savedEntryMachineIdentity,
+  type MachineIdentity,
+} from "@/lib/savedDevices/machineIdentity";
 
-export type MachineSwitchOffer = Readonly<{ deviceId: string; fromDeviceId: string; uniqueId: string }>;
+/** `machineKey` names the machine the offer is about by its unique id and hostname together. */
+export type MachineSwitchOffer = Readonly<{ deviceId: string; fromDeviceId: string; machineKey: string }>;
 
 export type MachineComparison = "same" | "different" | "unverified" | "unknown";
 
@@ -46,6 +52,10 @@ export const compareMachines = (selected: MachineIdentity, answered: MachineIden
   return !selectedId && answeredId ? "unverified" : "unknown";
 };
 
+/** The unique id and hostname together; the unique id alone where the hostname is not known. */
+const machineKeyOf = (identity: MachineIdentity) =>
+  machineIdentityKey(identity) ?? normalizeId(identity.uniqueId) ?? "";
+
 let offer: MachineSwitchOffer | null = null;
 const listeners = new Set<() => void>();
 
@@ -70,29 +80,87 @@ export const clearMachineSwitchOffer = () => {
 /** The user said no: this machine is not offered again for that saved device, also after a restart. */
 export const declineMachineSwitchOffer = () => {
   if (!offer) return;
-  rememberMachineSwitchDeclined(offer.fromDeviceId, offer.uniqueId);
+  rememberMachineSwitchDeclined(offer.fromDeviceId, offer.machineKey);
   addLog("info", "Switching to another C64 was declined", { deviceId: offer.deviceId });
   publish(null);
 };
 
 const dismissedThisSession = new Set<string>();
-const dismissalKey = ({ fromDeviceId, uniqueId }: MachineSwitchOffer) => `${fromDeviceId}:${uniqueId}`;
+const dismissalKey = (fromDeviceId: string, machineKey: string) => `${fromDeviceId}:${machineKey}`;
 
 /** The user closed the question without answering: it is not asked again until the app restarts. */
 export const dismissMachineSwitchOffer = () => {
   if (!offer) return;
-  dismissedThisSession.add(dismissalKey(offer));
+  dismissedThisSession.add(dismissalKey(offer.fromDeviceId, offer.machineKey));
   addLog("info", "The question about switching to another C64 was closed without an answer", {
     deviceId: offer.deviceId,
   });
   publish(null);
 };
 
-/** Asks the user whether to switch; asking again for the device already offered changes nothing. */
-export const offerMachineSwitch = (next: MachineSwitchOffer) => {
-  if (offer?.deviceId === next.deviceId || dismissedThisSession.has(dismissalKey(next))) return;
+/**
+ * Asks the user whether to switch; asking again for the device already offered changes nothing. Returns whether
+ * the question is on screen for that device afterwards.
+ */
+export const offerMachineSwitch = (next: MachineSwitchOffer): boolean => {
+  if (offer?.deviceId === next.deviceId) return true;
+  if (dismissedThisSession.has(dismissalKey(next.fromDeviceId, next.machineKey))) return false;
   addLog("info", "Another C64 answered; asking before switching to it", { deviceId: next.deviceId });
   publish(next);
+  return true;
+};
+
+/**
+ * Declines stored before the machine key existed hold the unique id alone. Such an entry still applies to a
+ * machine with that unique id while no saved device other than the two compared shares the id, because only then
+ * can it have meant this machine.
+ */
+const legacyDeclineIdFor = (
+  snapshot: SavedDevicesSnapshot,
+  fromDeviceId: string,
+  candidateDeviceId: string,
+  identity: MachineIdentity,
+) => {
+  const id = normalizeId(identity.uniqueId);
+  const sharedWithAnother = snapshot.devices.some(
+    (device) =>
+      device.id !== fromDeviceId &&
+      device.id !== candidateDeviceId &&
+      normalizeId(savedEntryMachineIdentity(snapshot, device.id).uniqueId) === id,
+  );
+  return id && !sharedWithAnother ? id : null;
+};
+
+const isTurnedDown = (
+  snapshot: SavedDevicesSnapshot,
+  fromDeviceId: string,
+  candidateDeviceId: string,
+  identity: MachineIdentity,
+) => {
+  const machineKey = machineKeyOf(identity);
+  return (
+    dismissedThisSession.has(dismissalKey(fromDeviceId, machineKey)) ||
+    isMachineSwitchDeclined(
+      fromDeviceId,
+      machineKey,
+      legacyDeclineIdFor(snapshot, fromDeviceId, candidateDeviceId, identity),
+    )
+  );
+};
+
+/** The candidate is the saved device: the same machine, or its address and port when no identity says otherwise. */
+const candidateIsSavedDevice = (
+  snapshot: SavedDevicesSnapshot,
+  deviceId: string | null | undefined,
+  candidate: DeviceDiscoveryCandidate,
+) => {
+  const device = snapshot.devices.find((entry) => entry.id === deviceId);
+  if (!device) return false;
+  const saved = savedEntryMachineIdentity(snapshot, device.id);
+  const found = { uniqueId: candidate.uniqueId, hostname: candidate.hostname };
+  if (isSameMachine(saved, found)) return true;
+  const sameEndpoint = candidate.address === device.host && (candidate.httpPort ?? device.httpPort) === device.httpPort;
+  return sameEndpoint && compareMachines(saved, found) !== "different";
 };
 
 type AnsweredDevice = { device: { id: string }; identity: MachineIdentity };
@@ -110,31 +178,36 @@ export const dropPendingMachineSwitchOffer = () => {
  */
 export const publishPendingMachineSwitchOffer = (): boolean => {
   if (!pendingOffer) return false;
-  offerMachineSwitch(pendingOffer);
+  const asked = offerMachineSwitch(pendingOffer);
   pendingOffer = null;
-  return true;
+  return asked;
 };
 
 export const hasPendingMachineSwitchOffer = () => pendingOffer !== null;
 
+/** "others-found": the offer was dropped because the search found C64s the user was not asked about. */
+export type PendingOfferOutcome = "none" | "asked" | "others-found";
+
 /**
  * Like publishPendingMachineSwitchOffer, for a search that found machines. A phone's scan includes every saved
- * address, so the held-back machine is itself a candidate; only the selected machine among the candidates
- * makes the question moot.
+ * address, so the held-back machine is itself a candidate; only the selected machine among the candidates makes the
+ * question moot. A candidate that is neither of the two is a C64 the user has not been asked about: the offer is
+ * dropped, so the caller can show the search results and the user can choose among all of them.
  */
 export const publishPendingMachineSwitchOfferUnlessSelectedFound = (
   candidates: readonly DeviceDiscoveryCandidate[],
-): boolean => {
+): PendingOfferOutcome => {
+  if (!pendingOffer) return "none";
   const snapshot = getSavedDevicesSnapshot();
-  const selected = snapshot.devices.find((device) => device.id === snapshot.selectedDeviceId);
-  const identity = selected ? savedEntryMachineIdentity(snapshot, selected.id) : {};
-  const selectedFound = candidates.some(
-    (candidate) =>
-      candidate.address === selected?.host ||
-      (Boolean(identity.uniqueId) &&
-        isSameMachine(identity, { uniqueId: candidate.uniqueId, hostname: candidate.hostname })),
-  );
-  return !selectedFound && publishPendingMachineSwitchOffer();
+  if (candidates.some((candidate) => candidateIsSavedDevice(snapshot, snapshot.selectedDeviceId, candidate))) {
+    return "none";
+  }
+  const heldBackDeviceId = pendingOffer.deviceId;
+  if (candidates.every((candidate) => candidateIsSavedDevice(snapshot, heldBackDeviceId, candidate))) {
+    return publishPendingMachineSwitchOffer() ? "asked" : "none";
+  }
+  pendingOffer = null;
+  return "others-found";
 };
 
 /**
@@ -157,14 +230,14 @@ export const pickFallbackDevice = <T extends AnsweredDevice>(
   const taken = comparisons.find(({ kind }) => kind === "same") ?? comparisons.find(({ kind }) => kind === "unknown");
   if (taken) return taken.entry;
   const candidate = comparisons.find(
-    ({ entry }) => selectedId && !isMachineSwitchDeclined(selectedId, normalizeId(entry.identity.uniqueId) ?? ""),
+    ({ entry }) => selectedId && !isTurnedDown(snapshot, selectedId, entry.device.id, entry.identity),
   );
   if (!candidate || !selectedId) {
     clearMachineSwitchOffer();
     return null;
   }
-  const uniqueId = normalizeId(candidate.entry.identity.uniqueId) ?? "";
-  pendingOffer = { deviceId: candidate.entry.device.id, fromDeviceId: selectedId, uniqueId };
+  const machineKey = machineKeyOf(candidate.entry.identity);
+  pendingOffer = { deviceId: candidate.entry.device.id, fromDeviceId: selectedId, machineKey };
   return null;
 };
 
