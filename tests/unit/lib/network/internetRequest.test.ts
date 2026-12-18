@@ -97,6 +97,29 @@ describe("internetRequest", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
+  it("rejects an aborted request at once and cancels it on the platform by its id", async () => {
+    nativeRequest.mockReturnValue(new Promise(() => {}));
+    nativeCancel.mockReset().mockResolvedValue(undefined);
+    const controller = new AbortController();
+
+    const pending = internetRequest({ url: "https://archive.example/search" }, controller.signal);
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    const { requestId } = nativeRequest.mock.calls[0][0];
+    expect(nativeCancel).toHaveBeenCalledWith({ requestId });
+  });
+
+  it("does not start a request whose signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(internetRequest({ url: "https://archive.example/search" }, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(nativeRequest).not.toHaveBeenCalled();
+  });
+
   it("refuses a request body on Android instead of dropping it", async () => {
     await expect(internetRequest({ url: "https://x.example/", method: "POST", data: { a: 1 } })).rejects.toThrow(
       "Internet request with a body is not supported: https://x.example/",
@@ -142,6 +165,29 @@ describe("internetFetch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/plain");
     expect(await response.text()).toBe("hello");
+  });
+
+  it.each(["no-store", "reload", "no-cache"] as const)(
+    "asks caches not to answer for the cache mode %s on Android, as fetch would",
+    async (cache) => {
+      nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("x") });
+
+      await internetFetch("https://hvsc.example/a", { cache });
+
+      expect(nativeRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: { "cache-control": "no-cache", pragma: "no-cache" } }),
+      );
+    },
+  );
+
+  it("keeps a cache-control header that the caller set and sends none for the default cache mode", async () => {
+    nativeRequest.mockResolvedValue({ status: 200, headers: {}, data: base64("x") });
+
+    await internetFetch("https://hvsc.example/a", { cache: "no-store", headers: { "Cache-Control": "max-age=0" } });
+    await internetFetch("https://hvsc.example/a", { cache: "default" });
+
+    expect(nativeRequest.mock.calls[0][0].headers["cache-control"]).toBe("max-age=0");
+    expect(nativeRequest.mock.calls[1][0].headers).toEqual({});
   });
 
   it("builds a Response without a body for a status that cannot carry one", async () => {
