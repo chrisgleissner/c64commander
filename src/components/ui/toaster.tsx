@@ -15,8 +15,10 @@ import { requestDiagnosticsOpen } from "@/lib/diagnostics/diagnosticsOverlay";
 import { APP_SETTINGS_KEYS, loadNotificationDurationMs } from "@/lib/config/appSettings";
 import { KEYPAD_GUIDANCE_RESERVE_EVENT } from "@/lib/ui/keypadGuidanceReserve";
 import { SKIP_ATTR } from "@/lib/input/discovery";
+import { isReachingForToastAction } from "@/lib/input/toastAction";
 import { selfClosingDurationMs, staysUntilHandled } from "@/lib/ui/toastPersistence";
 
+const ACTION_IN_USE_RECHECK_MS = 500;
 const TOAST_RESERVED_HEIGHT_VAR = "--app-toast-reserved-height";
 
 const reserveToastStripHeight = (heightPx: number) => {
@@ -115,8 +117,9 @@ const TOAST_BUTTON_CLASS =
 
 function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, variant, ...props }: ToastItemProps) {
   const persistent = staysUntilHandled({ variant });
-  const hasButtons = persistent || Boolean(action);
-  const durationMs = selfClosingDurationMs({ action }, noticeDurationMs);
+  const hasAction = Boolean(action);
+  const hasButtons = persistent || hasAction;
+  const durationMs = selfClosingDurationMs({ title, description, action }, noticeDurationMs);
   const needsDetails = variant === "destructive" && !action;
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
@@ -126,9 +129,16 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
   // flag stays set when a toast is removed under the pointer, and a notice has no Close button.
   useEffect(() => {
     if (persistent || !open) return undefined;
-    const timer = window.setTimeout(() => dismissRef.current(id), durationMs);
+    const closeUnlessInUse = () => {
+      if (hasAction && isReachingForToastAction()) {
+        timer = window.setTimeout(closeUnlessInUse, ACTION_IN_USE_RECHECK_MS);
+        return;
+      }
+      dismissRef.current(id);
+    };
+    let timer = window.setTimeout(closeUnlessInUse, durationMs);
     return () => window.clearTimeout(timer);
-  }, [persistent, open, id, durationMs]);
+  }, [persistent, hasAction, open, id, durationMs]);
 
   // Radix dismisses on a rightward swipe itself; a leftward one is dismissed here.
   const handleSwipeEnd: NonNullable<ComponentProps<typeof Toast>["onSwipeEnd"]> = (e) => {

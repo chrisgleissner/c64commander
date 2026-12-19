@@ -167,14 +167,14 @@ describe("useDemoModeSearch", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
-  it("closes the notice by itself after 10 s without connecting", async () => {
+  it("closes the notice by itself after the notification duration without connecting", async () => {
     mocks.startDeviceDiscovery.mockResolvedValue(searchResult([found()]));
     render(<Harness state="DEMO_ACTIVE" />);
     await runFirstSearch();
     expect(screen.getByTestId("demo-found-connect")).toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(11_000);
+      await vi.advanceTimersByTimeAsync(11_100);
     });
 
     expect(screen.queryByTestId("app-toast")).toBeNull();

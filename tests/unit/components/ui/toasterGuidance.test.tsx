@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __clearToastStateForTests, toast } from "@/hooks/use-toast";
 import { Toaster } from "@/components/ui/toaster";
 import { ToastAction } from "@/components/ui/toast";
+import { selfClosingDurationMs } from "@/lib/ui/toastPersistence";
 import { saveNotificationDurationMs, saveNotificationVisibility } from "@/lib/config/appSettings";
 
 const drawn = () => screen.queryAllByTestId("app-toast");
@@ -36,17 +37,17 @@ describe("toasts follow the snackbar guidance", () => {
 
     expect(drawnTitles()).toEqual(["Saved"]);
 
-    advance(4_000);
+    advance(6_000);
     advance(1_000);
 
     expect(drawnTitles()).toEqual(["Mount failed"]);
   });
 
-  it("closes a notice without an action after the default 4 s and not before", () => {
+  it("closes a notice without an action after the default 6 s and not before", () => {
     render(<Toaster />);
     act(() => void toast({ title: "Saved" }));
 
-    advance(3_900);
+    advance(5_900);
     expect(drawnTitles()).toEqual(["Saved"]);
 
     advance(200);
@@ -80,11 +81,16 @@ describe("toasts follow the snackbar guidance", () => {
     return onUndo;
   };
 
-  it("closes a toast with an action by itself after 10 s, and not after the shorter notice duration", () => {
+  it.each([
+    ["10 s by default, 4 s more than a notice without one", undefined, 10_000],
+    ["8 s when Settings says 4 s", 4_000, 8_000],
+    ["14 s when Settings says 10 s", 10_000, 14_000],
+  ])("closes a toast with an action by itself after %s", (_name, setting, durationMs) => {
+    if (setting !== undefined) saveNotificationDurationMs(setting);
     render(<Toaster />);
     const onUndo = raiseUndo();
 
-    advance(9_900);
+    advance(durationMs - 100);
     expect(drawnTitles()).toEqual(["Removed 1 item"]);
 
     advance(200);
@@ -92,15 +98,54 @@ describe("toasts follow the snackbar guidance", () => {
     expect(onUndo).not.toHaveBeenCalled();
   });
 
+  it("gives a longer message 0.3 s more per word beyond eight, and never more than 15 s", () => {
+    const words = (count: number) => Array.from({ length: count }, () => "word").join(" ");
+
+    expect(selfClosingDurationMs({ title: words(8) }, 6_000)).toBe(6_000);
+    expect(selfClosingDurationMs({ title: words(2), description: words(10) }, 6_000)).toBe(7_200);
+    expect(selfClosingDurationMs({ title: words(2), description: words(10), action: {} }, 6_000)).toBe(11_200);
+    expect(selfClosingDurationMs({ title: words(60), action: {} }, 10_000)).toBe(15_000);
+  });
+
   it("runs the action of a toast that is still open", () => {
     render(<Toaster />);
     const onUndo = raiseUndo();
 
-    advance(9_000);
+    advance(5_000);
     act(() => screen.getByRole("button", { name: "Undo" }).click());
     advance(1_000);
 
     expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("keeps a toast with an action while the Quick Menu that offers it is open, then closes it", () => {
+    render(<Toaster />);
+    raiseUndo();
+    const menu = document.createElement("div");
+    menu.dataset.testid = "keypad-quick-menu";
+    menu.dataset.state = "open";
+    document.body.append(menu);
+
+    advance(30_000);
+    expect(drawnTitles()).toEqual(["Removed 1 item"]);
+
+    menu.remove();
+    advance(1_000);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("keeps a toast with an action while its button has focus, then closes it", () => {
+    render(<Toaster />);
+    raiseUndo();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    act(() => undo.focus());
+
+    advance(30_000);
+    expect(drawnTitles()).toEqual(["Removed 1 item"]);
+
+    act(() => undo.blur());
+    advance(1_000);
     expect(drawn()).toHaveLength(0);
   });
 
@@ -110,11 +155,11 @@ describe("toasts follow the snackbar guidance", () => {
     act(() => void toast({ title: "Saved" }));
     expect(drawnTitles()).toEqual(["Saved"]);
 
-    advance(4_000);
+    advance(6_000);
     advance(1_000);
     expect(drawnTitles()).toEqual(["Removed 1 item"]);
 
-    advance(10_000);
+    advance(10_100);
     expect(drawn()).toHaveLength(0);
   });
 
@@ -170,7 +215,7 @@ describe("toasts follow the snackbar guidance", () => {
     act(() => void toast({ title: "Saved" }));
     expect(drawnTitles()).toEqual(["Saved"]);
 
-    advance(4_100);
+    advance(6_100);
     expect(drawn()).toHaveLength(0);
   });
 });

@@ -476,7 +476,7 @@ sender the session is filtering out]` — the mirror pins one sender, so a secon
   - Move to bottom — action — code-verified — moves the row to the last place.
     `[disabled: Shuffle on, playlist loading, a text or type filter is active, or the row is last]`
   - Remove from playlist — action (destructive) — code-verified — removes the row and raises a notification
-    "Removed 1 item" with an **Undo** button that puts the row back at its position. The notification closes itself after 10 s, or earlier when the playlist is replaced. Undo restores rows only and
+    "Removed 1 item" with an **Undo** button that puts the row back at its position. The notification closes itself after the Notifications duration, or earlier when the playlist is replaced. Undo restores rows only and
     never resumes playback that the removal stopped. Removing the playing row stops it. The same notification
     and Undo follow **Remove selected items** and **Clear playlist**. Keypad: notifications are outside the focus
     ring, so Undo is reached through the Quick menu entry "Notification: Undo" (`keypad-quick-menu-toast-action`).
@@ -891,7 +891,7 @@ single chip]` ; C64 ROMs (`settings-local-engine-roms`, shown whenever on-device
   `settings-friendly-sid-names` ; Skip songs that need the C64 ROMs — switch —
   `settings-skip-rom-dependent-songs`
 - **Notifications**: visibility — select — R✅ I✅ ; duration — slider —
-  `settings-notification-duration-slider` — R✅ I✅ (4–10 s in 0.5 s steps, default 4 s; a stored lower value reads as 4 s;
+  `settings-notification-duration-slider` — R✅ I✅ (4–10 s in 0.5 s steps, default 6 s; a stored lower value reads as 4 s;
   it commits on release rather than on every step)
 - **Build/info**: the version block — `settings-about-build-info` — is itself the
   control, with an accessible name of "Build information": repeated taps on it are the
@@ -1970,8 +1970,10 @@ Notifications sit in a strip directly above the tab bar. The page area ends abov
 covers a page control; dialogs and sheets draw over it. Only one notification is drawn at a time,
 the newest. An error, or a notification with an action, that a newer one covers waits behind it
 (errors first; up to two behind a notification that closes itself, one behind an error) and is drawn again when the newer one has gone; a covered notice without an action
-is dropped. Errors stay until closed or used. A notification with an action closes itself after 10 s; a notice
-without an action after the Notifications duration (4 to 10 s, default 4 s). Each notification
+is dropped. Errors stay until closed or used. Every other notification, with or without
+an action, closes itself after the Notifications duration (4 to 10 s, default 6 s), plus 0.3 s per word beyond eight and
+4 s for an action, at most 15 s; one with an action waits while the
+Quick menu is open or while one of its buttons has focus. Each notification
 is one `app-toast` (the container, not a control). Tapping its body does nothing; swiping it
 sideways closes it. A notification carries at most one action. Code-verified against source and
 `playwright/toastPlacement.spec.ts`, **not yet enumerated on hardware**.
@@ -1988,7 +1990,7 @@ sideways closes it. A notification carries at most one action. Code-verified aga
   Read them now when the ROM setting is switched on or the KERNAL and BASIC ROMs have been read, Show me how when the C64 answers again.
 - Connect — button — `demo-found-connect`, inside `app-toast-action` — on the notice "Found your C64. Connect?",
   raised while Demo Mode is active when a search finds a C64. It is shown with notifications set to errors only
-  and closes itself after 10 s, or earlier when Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password
+  and closes itself after the Notifications duration, or earlier when Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password
   is not saved, start the search that leaves Demo Mode and opens the picker or the password prompt. Each C64 is
   announced once per session, and nothing connects until Connect is pressed.
 

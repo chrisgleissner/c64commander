@@ -31,3 +31,10 @@ export const findNewestToastAction = (): ToastActionTarget | null => {
     },
   };
 };
+
+const OPEN_QUICK_MENU = '[data-testid="keypad-quick-menu"][data-state="open"]';
+
+/** The user is on the way to a notification's button: the Quick Menu that offers it is open, or a button of it has focus. */
+export const isReachingForToastAction = (): boolean =>
+  document.querySelector(OPEN_QUICK_MENU) !== null ||
+  document.activeElement?.closest('[data-testid="app-toast"] button') != null;
