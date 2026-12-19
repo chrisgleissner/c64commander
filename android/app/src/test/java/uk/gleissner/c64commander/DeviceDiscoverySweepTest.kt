@@ -217,7 +217,7 @@ class DeviceDiscoverySweepTest {
     val androidNetwork = mock(Network::class.java)
     plugin.identNetworks = { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, androidNetwork)) }
     plugin.identToken = { token }
-    plugin.identSocketFactory = { network -> OneAnswerSocket("192.168.1.77", token, if (network.name == "wlan0") 800 else 0) }
+    plugin.identSocketFactory = { OneAnswerSocket("192.168.1.77", token) }
     val usedNetworks = Collections.synchronizedList(mutableListOf<Network>())
     plugin.networkConnectionFactory = { network, url ->
       usedNetworks.add(network)
@@ -238,7 +238,7 @@ class DeviceDiscoverySweepTest {
     plugin.identNetworks =
       { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, ethernet), IdentNetwork("wlan0", ip("192.168.1.30"), 24, wifi)) }
     plugin.identToken = { token }
-    plugin.identSocketFactory = { OneAnswerSocket("192.168.1.77", token) }
+    plugin.identSocketFactory = { network -> OneAnswerSocket("192.168.1.77", token, if (network.name == "wlan0") 800 else 0) }
     val usedNetworks = Collections.synchronizedList(mutableListOf<Network>())
     plugin.networkConnectionFactory = { network, url ->
       usedNetworks.add(network)
