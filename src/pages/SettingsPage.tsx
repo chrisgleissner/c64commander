@@ -2770,7 +2770,7 @@ export default function SettingsPage() {
                     <SelectItem value="all">All</SelectItem>
                   </SelectContent>
                 </Select>
-                <HelperText>Tap a notification to open Diagnostics. Swipe to dismiss.</HelperText>
+                <HelperText>Swipe a notification sideways to dismiss it.</HelperText>
               </div>
 
               <div className="space-y-2">
@@ -2785,7 +2785,9 @@ export default function SettingsPage() {
                   aria-label="Notification duration"
                   data-testid="settings-notification-duration-slider"
                 />
-                <HelperText>Default 4s. Range 2–8s.</HelperText>
+                <HelperText>
+                  Default 4s. Range 4–10s. Errors and notifications with a button stay until you close them.
+                </HelperText>
               </div>
             </div>
           </SettingsSection>

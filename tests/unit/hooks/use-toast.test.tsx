@@ -8,6 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { createElement } from "react";
 import { __clearToastStateForTests, reducer, useToast } from "@/hooks/use-toast";
 import { saveNotificationVisibility } from "@/lib/config/appSettings";
 
@@ -19,7 +20,7 @@ beforeEach(() => {
 });
 
 describe("toast reducer", () => {
-  it("S2 notice renders alongside a live pinned S3 error toast (ERROR_POLICY §4)", () => {
+  it("keeps a live error waiting behind a newer notice, newest first", () => {
     const stateWithError = {
       toasts: [{ id: "err-1", variant: "destructive" as const, open: true }],
     };
@@ -30,12 +31,12 @@ describe("toast reducer", () => {
 
     const result = reducer(stateWithError, addNotice);
 
-    expect(result.toasts).toHaveLength(2);
-    expect(result.toasts.map((toast) => toast.id)).toEqual(["err-1", "notice-1"]);
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["notice-1", "err-1"]);
   });
 
-  it("S3 error renders alongside a live S2 notice (ERROR_POLICY §4)", () => {
-    const stateWithNotice = { toasts: [{ id: "notice-1", open: true }] };
+  it("drops a notice without an action when a newer toast covers it, and runs its dismiss side effect", () => {
+    const onToastDismiss = vi.fn();
+    const stateWithNotice = { toasts: [{ id: "notice-1", open: true, onToastDismiss }] };
     const addError = {
       type: "ADD_TOAST" as const,
       toast: { id: "err-1", variant: "destructive" as const, open: true },
@@ -43,8 +44,29 @@ describe("toast reducer", () => {
 
     const result = reducer(stateWithNotice, addError);
 
-    expect(result.toasts).toHaveLength(2);
-    expect(result.toasts.map((toast) => toast.id)).toEqual(["err-1", "notice-1"]);
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["err-1"]);
+    expect(onToastDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a covered toast that has an action, because dropping it would take the action away unused", () => {
+    const withAction = { id: "undo", open: true, action: createElement("button") as never };
+
+    const result = reducer({ toasts: [withAction] }, { type: "ADD_TOAST", toast: { id: "next", open: true } });
+
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["next", "undo"]);
+  });
+
+  it("waits an error before a toast with an action when several are covered", () => {
+    const state = {
+      toasts: [
+        { id: "undo", open: true, action: createElement("button") as never },
+        { id: "err", variant: "destructive" as const, open: true },
+      ],
+    };
+
+    const result = reducer(state, { type: "ADD_TOAST", toast: { id: "next", open: true } });
+
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["next", "err"]);
   });
 
   it("S3 error evicts a dismissed S3 error (second failure replaces first)", () => {
@@ -64,23 +86,16 @@ describe("toast reducer", () => {
 
   it("invokes onToastDismiss for a toast dropped by limitToasts, not just an explicit DISMISS_TOAST (HARD9-055)", () => {
     const evictedDismiss = vi.fn();
+    const keptError = { id: "e1", variant: "destructive" as const, open: true };
     const state = {
-      toasts: [
-        { id: "t1", open: true },
-        { id: "t2", open: true, onToastDismiss: evictedDismiss },
-      ],
-    };
-    const addThird = {
-      type: "ADD_TOAST" as const,
-      toast: { id: "t3", open: true },
+      toasts: [keptError, { id: "e2", variant: "destructive" as const, open: true, onToastDismiss: evictedDismiss }],
     };
 
-    const result = reducer(state, addThird);
+    const result = reducer(state, { type: "ADD_TOAST", toast: { id: "e3", open: true } });
 
-    // TOAST_LIMIT is 2: the newest plus the oldest existing toast survive,
-    // and the one pushed out (t2) is still "open" - never explicitly
-    // dismissed - so only limitToasts eviction would have removed it.
-    expect(result.toasts.map((toast) => toast.id)).toEqual(["t3", "t1"]);
+    // Only the newest error waits behind the new toast; the older error is dropped without ever
+    // being dismissed, so only the eviction can run its dismiss side effect.
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["e3", "e1"]);
     expect(evictedDismiss).toHaveBeenCalledTimes(1);
   });
 
@@ -220,39 +235,18 @@ describe("useToast", () => {
     expect(result.current.toasts[0].open).toBe(false);
   });
 
-  it("auto-dismisses a non-destructive notice after 8 s (ERROR_POLICY §4)", () => {
+  it("leaves the time of a notice to the Toaster, so no timer here can cut a 10 s duration short", () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useToast());
 
     act(() => {
       result.current.toast({ title: "Saved" });
     });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
     expect(result.current.toasts[0].open).toBe(true);
-
-    act(() => {
-      vi.advanceTimersByTime(8_000);
-    });
-
-    expect(result.current.toasts[0].open).toBe(false);
-    vi.useRealTimers();
-  });
-
-  it("keeps a notice that asks for a longer duration open past 8 s, then dismisses it", () => {
-    vi.useFakeTimers();
-    const { result } = renderHook(() => useToast());
-
-    act(() => {
-      result.current.toast({ title: "Removed 1 item", duration: 12_000 });
-    });
-    act(() => {
-      vi.advanceTimersByTime(11_000);
-    });
-    expect(result.current.toasts[0].open).toBe(true);
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(result.current.toasts[0].open).toBe(false);
     vi.useRealTimers();
   });
 
@@ -272,29 +266,26 @@ describe("useToast", () => {
     vi.useRealTimers();
   });
 
-  it("auto-dismisses an S2 notice while keeping a live S3 error open", () => {
+  it("draws a waiting error again once the newer notice is dismissed", () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useToast());
 
     act(() => {
       result.current.toast({ title: "Failed", variant: "destructive" });
     });
-
     let noticeId = "";
     act(() => {
       noticeId = result.current.toast({ title: "Saved" }).id;
     });
-
-    expect(noticeId).not.toBe("");
-    expect(result.current.toasts).toHaveLength(2);
-    expect(result.current.toasts[0].title).toBe("Failed");
+    expect(result.current.toasts.map((toast) => toast.title)).toEqual(["Saved", "Failed"]);
 
     act(() => {
-      vi.advanceTimersByTime(8_000);
+      result.current.dismiss(noticeId);
+      vi.advanceTimersByTime(1_000);
     });
 
-    expect(result.current.toasts.find((toast) => toast.id === noticeId)?.open).toBe(false);
-    expect(result.current.toasts.find((toast) => toast.title === "Failed")?.open).toBe(true);
+    expect(result.current.toasts.map((toast) => toast.title)).toEqual(["Failed"]);
+    expect(result.current.toasts[0].open).toBe(true);
     vi.useRealTimers();
   });
 });

@@ -20,7 +20,7 @@ export type CachedArchiveDiskBlob = {
 };
 
 const MAX_DISK_CACHE_ENTRIES = 100;
-const DISK_CACHE_TTL_MS = 10 * 60 * 1000;
+export const DISK_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const diskCache = new Map<string, CachedArchiveDiskBlob>();
 

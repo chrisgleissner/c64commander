@@ -15,6 +15,7 @@ import { requestDiagnosticsOpen } from "@/lib/diagnostics/diagnosticsOverlay";
 import { APP_SETTINGS_KEYS, loadNotificationDurationMs } from "@/lib/config/appSettings";
 import { KEYPAD_GUIDANCE_RESERVE_EVENT } from "@/lib/ui/keypadGuidanceReserve";
 import { SKIP_ATTR } from "@/lib/input/discovery";
+import { staysUntilHandled } from "@/lib/ui/toastPersistence";
 
 const TOAST_RESERVED_HEIGHT_VAR = "--app-toast-reserved-height";
 
@@ -46,6 +47,12 @@ const useToastStripReservation = () => {
   return viewportRef;
 };
 
+/** One toast at a time: the newest open one. Closed ones are drawn only while they leave and nothing is open. */
+const drawnToasts = <T extends { open?: boolean }>(toasts: T[]): T[] => {
+  const newestOpen = toasts.find((toast) => toast.open !== false);
+  return newestOpen ? [newestOpen] : toasts;
+};
+
 export function Toaster() {
   const { toasts, dismiss } = useToast();
   const [duration, setDuration] = useState(loadNotificationDurationMs);
@@ -65,7 +72,7 @@ export function Toaster() {
 
   return (
     <ToastProvider duration={duration}>
-      {toasts.map(
+      {drawnToasts(toasts).map(
         ({
           id,
           title,
@@ -73,7 +80,6 @@ export function Toaster() {
           action,
           onToastDismiss: _onToastDismiss,
           alwaysVisible: _alwaysVisible,
-          informational,
           ...props
         }) => (
           <ToastItem
@@ -83,7 +89,6 @@ export function Toaster() {
             description={description}
             action={action}
             dismiss={dismiss}
-            informational={informational}
             {...props}
           />
         ),
@@ -99,7 +104,6 @@ type ToastItemProps = {
   description?: React.ReactNode;
   action?: React.ReactElement;
   dismiss: (id?: string) => void;
-  informational?: boolean;
   variant?: "default" | "destructive" | null;
   [key: string]: unknown;
 };
@@ -107,7 +111,10 @@ type ToastItemProps = {
 const TOAST_BUTTON_CLASS =
   "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-base font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-function ToastItem({ id, title, description, action, dismiss, informational, variant, ...props }: ToastItemProps) {
+function ToastItem({ id, title, description, action, dismiss, variant, ...props }: ToastItemProps) {
+  const persistent = staysUntilHandled({ variant, action });
+  const needsDetails = variant === "destructive" && !action;
+
   // Radix dismisses on a rightward swipe itself; a leftward one is dismissed here.
   const handleSwipeEnd: NonNullable<ComponentProps<typeof Toast>["onSwipeEnd"]> = (e) => {
     if (e.detail.delta.x < -50) {
@@ -125,11 +132,11 @@ function ToastItem({ id, title, description, action, dismiss, informational, var
       data-testid="app-toast"
       data-toast-id={id}
       variant={variant}
-      // ERROR_POLICY §4: an error toast stays until the user closes it (or it is stale-cleared).
-      // The provider duration is the notice duration, so destructive roots override it (HARD19-037).
-      duration={variant === "destructive" ? Infinity : undefined}
       {...props}
-      {...(informational ? { tabIndex: -1, [SKIP_ATTR]: "" } : {})}
+      // The provider duration is the notice duration. An error or a toast with an action
+      // stays until it is closed or used (HARD19-037).
+      duration={persistent ? Infinity : undefined}
+      {...(persistent ? {} : { tabIndex: -1, [SKIP_ATTR]: "" })}
       onSwipeEnd={handleSwipeEnd}
     >
       <div className="flex items-start gap-1">
@@ -140,27 +147,27 @@ function ToastItem({ id, title, description, action, dismiss, informational, var
             </ToastTitle>
           )}
         </div>
-        {informational ? null : (
-          <>
-            <button
-              type="button"
-              className={`${TOAST_BUTTON_CLASS} border border-current px-3`}
-              data-testid="app-toast-details"
-              onClick={openDetails}
-            >
-              Details
-            </button>
-            <button
-              type="button"
-              className={`${TOAST_BUTTON_CLASS} -mr-2 opacity-80 hover:opacity-100`}
-              aria-label="Close notification"
-              data-testid="app-toast-close"
-              onClick={() => dismiss(id)}
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </>
-        )}
+        {needsDetails ? (
+          <button
+            type="button"
+            className={`${TOAST_BUTTON_CLASS} border border-current px-3`}
+            data-testid="app-toast-details"
+            onClick={openDetails}
+          >
+            Details
+          </button>
+        ) : null}
+        {persistent ? (
+          <button
+            type="button"
+            className={`${TOAST_BUTTON_CLASS} -mr-2 opacity-80 hover:opacity-100`}
+            aria-label="Close notification"
+            data-testid="app-toast-close"
+            onClick={() => dismiss(id)}
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
       {description && (
         <ToastDescription className="line-clamp-3" data-testid="app-toast-description">

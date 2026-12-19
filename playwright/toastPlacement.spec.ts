@@ -169,7 +169,7 @@ test.describe("Persistent error toast placement", () => {
     });
   }
 
-  test("two long error toasts on the smallest screen leave the page a usable area and cover no control @layout", async ({
+  test("a long error toast with a second one waiting behind it leaves the page a usable area and covers no control @layout", async ({
     page,
   }, testInfo) => {
     disableTraceAssertions(testInfo, "Layout-only coverage; trace assertions disabled.");
@@ -200,7 +200,7 @@ test.describe("Persistent error toast placement", () => {
     await controls.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
     await controls.getByRole("button", { name: "Menu", exact: true }).click();
-    await expect(openToasts).toHaveCount(2, { timeout: 20_000 });
+    await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
     await page.waitForTimeout(400);
 
     const pageAreaPx = await page
@@ -209,7 +209,7 @@ test.describe("Persistent error toast placement", () => {
     expect(pageAreaPx, "page area left between the toasts and the top of the screen").toBeGreaterThanOrEqual(
       profile.viewport.height / 3,
     );
-    await expectNoControlUnderToast(page, "Home with two error toasts");
+    await expectNoControlUnderToast(page, "Home with one error toast drawn and one waiting");
   });
 });
 

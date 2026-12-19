@@ -21,7 +21,6 @@ import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 
 const FOUND_NOTICE_TITLE = "Found your C64. Connect?";
-const FOUND_NOTICE_DURATION_MS = 30_000;
 const DEMO_SEARCH_TIMEOUT_MS = 8_000;
 
 const hasSavedPassword = (candidate: DeviceDiscoveryCandidate) =>
@@ -40,6 +39,7 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
   connectRef.current = connectCandidate;
   const mayRunRef = useRef(options.mayRun);
   mayRunRef.current = options.mayRun;
+  const foundNoticeRef = useRef<{ dismiss: () => void } | null>(null);
 
   const search = useMemo(
     () =>
@@ -65,10 +65,10 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
             }
             void discoverConnection("resume");
           };
-          toast({
+          foundNoticeRef.current?.dismiss();
+          foundNoticeRef.current = toast({
             title: FOUND_NOTICE_TITLE,
             alwaysVisible: true,
-            duration: FOUND_NOTICE_DURATION_MS,
             action: (
               <ToastAction
                 altText="Connect to the C64 that was found"
@@ -94,6 +94,8 @@ export function useDemoModeSearch(state: ConnectionState, options: { enabled: bo
     return () => {
       unsubscribe();
       search.leave();
+      foundNoticeRef.current?.dismiss();
+      foundNoticeRef.current = null;
     };
   }, [options.enabled, search, state]);
 }

@@ -85,9 +85,15 @@ describe("clampNotificationDurationMs", () => {
   });
 
   it("rounds to nearest 500ms", () => {
-    expect(clampNotificationDurationMs(3200)).toBe(3000);
-    expect(clampNotificationDurationMs(3300)).toBe(3500);
+    expect(clampNotificationDurationMs(4200)).toBe(4000);
+    expect(clampNotificationDurationMs(4300)).toBe(4500);
     expect(clampNotificationDurationMs(4000)).toBe(4000);
+  });
+
+  it("allows 4 to 10 seconds", () => {
+    expect([NOTIFICATION_DURATION_MIN_MS, NOTIFICATION_DURATION_MAX_MS]).toEqual([4000, 10000]);
+    expect(clampNotificationDurationMs(10_000)).toBe(10_000);
+    expect(clampNotificationDurationMs(12_000)).toBe(10_000);
   });
 
   it("accepts exact boundary values", () => {
@@ -99,6 +105,19 @@ describe("clampNotificationDurationMs", () => {
 describe("loadNotificationDurationMs", () => {
   it("returns default when nothing stored", () => {
     expect(loadNotificationDurationMs()).toBe(DEFAULT_NOTIFICATION_DURATION_MS);
+  });
+
+  it.each(["2000", "3000", "3500"])(
+    "raises a stored %s ms, from the old 2 to 8 s range, to 4 s on reading",
+    (stored) => {
+      localStorage.setItem(APP_SETTINGS_KEYS.NOTIFICATION_DURATION_MS_KEY, stored);
+      expect(loadNotificationDurationMs()).toBe(4000);
+    },
+  );
+
+  it("reads a stored value above the old maximum of 8 s", () => {
+    localStorage.setItem(APP_SETTINGS_KEYS.NOTIFICATION_DURATION_MS_KEY, "9500");
+    expect(loadNotificationDurationMs()).toBe(9500);
   });
 
   it("returns clamped value after save", () => {

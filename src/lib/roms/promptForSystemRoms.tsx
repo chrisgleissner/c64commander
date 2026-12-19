@@ -22,7 +22,7 @@
 
 import { ToastAction, type ToastActionElement } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
-import { saveLocalEngineAutoRoms } from "@/lib/config/appSettings";
+import { loadLocalEngineAutoRoms, saveLocalEngineAutoRoms } from "@/lib/config/appSettings";
 import { ensureSystemRoms } from "@/lib/roms/ensureSystemRoms";
 
 /** Shown once per session: a second copy tells the listener nothing the first did not. */
@@ -35,7 +35,10 @@ export const resetSystemRomPromptForTests = () => {
 export const promptForSystemRoms = (): void => {
   if (prompted) return;
   prompted = true;
-  toast({
+  const dismissWhenSwitchedOn = () => {
+    if (loadLocalEngineAutoRoms()) handle.dismiss();
+  };
+  const handle = toast({
     title: "On-device playback needs the C64 ROMs",
     description:
       "Reading them from the machine you're connected to is switched off, so this is playing with " +
@@ -54,5 +57,7 @@ export const promptForSystemRoms = (): void => {
         Read them now
       </ToastAction>
     ) as ToastActionElement,
+    onToastDismiss: () => window.removeEventListener("c64u-app-settings-updated", dismissWhenSwitchedOn),
   });
+  if (handle.id) window.addEventListener("c64u-app-settings-updated", dismissWhenSwitchedOn);
 };

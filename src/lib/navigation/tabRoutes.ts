@@ -88,7 +88,7 @@ export const createTabJumpShortcut =
     if (index === undefined) {
       if (visible.length < TAB_ROUTES.length && !tabHintShown) {
         tabHintShown = true;
-        toast({ title: `Pages are on keys 1 to ${visible.length}`, alwaysVisible: true, informational: true });
+        toast({ title: `Pages are on keys 1 to ${visible.length}`, alwaysVisible: true });
       }
       return;
     }

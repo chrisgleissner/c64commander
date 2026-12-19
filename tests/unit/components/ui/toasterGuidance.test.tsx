@@ -1,0 +1,131 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __clearToastStateForTests, toast } from "@/hooks/use-toast";
+import { Toaster } from "@/components/ui/toaster";
+import { ToastAction } from "@/components/ui/toast";
+import { saveNotificationDurationMs, saveNotificationVisibility } from "@/lib/config/appSettings";
+
+const drawn = () => screen.queryAllByTestId("app-toast");
+const drawnTitles = () => drawn().map((element) => within(element).queryByTestId("app-toast-title")?.textContent);
+const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+describe("toasts follow the snackbar guidance", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    __clearToastStateForTests();
+    saveNotificationVisibility("all");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("draws one toast at a time and draws the error again when the newer notice has gone", () => {
+    render(<Toaster />);
+    act(() => void toast({ title: "Mount failed", variant: "destructive" }));
+    act(() => void toast({ title: "Saved" }));
+
+    expect(drawnTitles()).toEqual(["Saved"]);
+
+    advance(4_000);
+    advance(1_000);
+
+    expect(drawnTitles()).toEqual(["Mount failed"]);
+  });
+
+  it("closes a notice without an action after the default 4 s and not before", () => {
+    render(<Toaster />);
+    act(() => void toast({ title: "Saved" }));
+
+    advance(3_900);
+    expect(drawnTitles()).toEqual(["Saved"]);
+
+    advance(200);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("lets a notice live for a 10 s setting instead of cutting it off at 8 s", () => {
+    saveNotificationDurationMs(10_000);
+    render(<Toaster />);
+    act(() => void toast({ title: "Saved" }));
+
+    advance(9_000);
+    expect(drawnTitles()).toEqual(["Saved"]);
+
+    advance(1_100);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("keeps a toast with an action until the action is used", () => {
+    const onUndo = vi.fn();
+    render(<Toaster />);
+    act(
+      () =>
+        void toast({
+          title: "Removed 1 item",
+          action: (
+            <ToastAction altText="Undo removal" onClick={onUndo}>
+              Undo
+            </ToastAction>
+          ),
+        }),
+    );
+
+    advance(120_000);
+    expect(drawnTitles()).toEqual(["Removed 1 item"]);
+
+    act(() => screen.getByRole("button", { name: "Undo" }).click());
+    advance(1_000);
+
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("keeps an error until it is closed", () => {
+    render(<Toaster />);
+    act(() => void toast({ title: "Mount failed", variant: "destructive" }));
+
+    advance(120_000);
+    expect(drawnTitles()).toEqual(["Mount failed"]);
+
+    act(() => screen.getByTestId("app-toast-close").click());
+    advance(1_000);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("gives an error one action, its own, and gives the other toasts none that opens the error log", () => {
+    render(<Toaster />);
+    act(() => void toast({ title: "Mount failed", variant: "destructive" }));
+    expect(screen.getAllByTestId("app-toast-details")).toHaveLength(1);
+
+    act(() => __clearToastStateForTests());
+    act(
+      () =>
+        void toast({
+          title: "Mount failed",
+          variant: "destructive",
+          action: (
+            <ToastAction altText="Retry" onClick={() => undefined}>
+              Retry
+            </ToastAction>
+          ),
+        }),
+    );
+    expect(screen.queryByTestId("app-toast-details")).toBeNull();
+    expect(within(screen.getByTestId("app-toast-action")).getAllByRole("button")).toHaveLength(1);
+
+    act(() => __clearToastStateForTests());
+    act(() => void toast({ title: "Saved" }));
+    expect(screen.queryByTestId("app-toast-details")).toBeNull();
+    expect(screen.queryByTestId("app-toast-close")).toBeNull();
+  });
+});
