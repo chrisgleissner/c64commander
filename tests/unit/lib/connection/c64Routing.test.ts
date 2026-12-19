@@ -347,6 +347,23 @@ describe("C64 routing", () => {
       }
     });
 
+    it("removes its abort listener when the wait ends by timeout while the platform never answers", async () => {
+      vi.useFakeTimers();
+      try {
+        routing.setC64Wanted.mockImplementationOnce(() => new Promise(() => undefined));
+        const controller = new AbortController();
+        const removed = vi.spyOn(controller.signal, "removeEventListener");
+
+        const running = withProbeRouting("c64u", async () => "probe result", controller.signal);
+        await vi.advanceTimersByTimeAsync(4_600);
+
+        await expect(running).resolves.toBe("probe result");
+        expect(removed).toHaveBeenCalledWith("abort", expect.any(Function));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("probes as before and says so when no local network resolves the name", async () => {
       routing.setC64Wanted.mockResolvedValueOnce({ state: "failed", address: null });
       const task = vi.fn(async () => "probe result");

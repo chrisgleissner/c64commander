@@ -93,6 +93,7 @@ import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
 import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
 import { isNativePlatform } from "@/lib/native/platform";
+import { probeOnRoutedNetwork } from "@/lib/connection/routedProbe";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
@@ -1174,12 +1175,9 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   if (trigger === "manual") {
     const manualProbeTimeoutMs = Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000;
     setSnapshot({ lastProbeAtMs: Date.now() });
-    const verdict = await Promise.race<SelectedProbeResult>([
+    const verdict = await probeOnRoutedNetwork(resolveDeviceHostFromStorage(), manualProbeTimeoutMs, () =>
       probeSelectedDevice({ timeoutMs: manualProbeTimeoutMs }),
-      new Promise<SelectedProbeResult>((resolve) => {
-        setTimeout(() => resolve("unreachable"), manualProbeTimeoutMs);
-      }),
-    ]);
+    );
     if (verdict === "selection-changed") {
       if (discoveryRun.isCurrent()) transitionTo(settledConnectionState, null);
       return;

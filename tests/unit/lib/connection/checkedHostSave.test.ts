@@ -142,15 +142,47 @@ describe("checking a typed address before saving it", () => {
     expect(mocks.routedHosts).toEqual(["192.0.2.99"]);
   });
 
-  it("hands the cancel signal to the routing, so that a cancel ends the wait for the lookup of a typed name", async () => {
+  it("hands the routing a signal that a cancel of the caller ends, so that the wait for a typed name stops", async () => {
     const { save, store } = await load();
     seedConnectedDevice(store);
     const controller = new AbortController();
-    mocks.probe.mockResolvedValue(failed("timeout"));
+    let endedWithCaller = false;
+    mocks.endRoutingWait = () => {
+      expect(mocks.routedSignals[0]?.aborted).toBe(false);
+      controller.abort();
+      endedWithCaller = mocks.routedSignals[0]?.aborted ?? false;
+    };
 
     await save.checkAndSaveHost("c64u", "192.0.2.10", { trigger: "manual", signal: controller.signal });
 
-    expect(mocks.routedSignals).toEqual([controller.signal]);
+    expect(endedWithCaller).toBe(true);
+  });
+
+  it("ends the routing wait and the probe together at one deadline for the whole check", async () => {
+    vi.useFakeTimers();
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    mocks.probe.mockReturnValue(new Promise(() => undefined));
+
+    const pending = save.checkAndSaveHost("c64u", OLD.host, {});
+    await vi.advanceTimersByTimeAsync(5_900);
+    expect(mocks.routedSignals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(mocks.routedSignals[0]?.aborted).toBe(true);
+    await expect(pending).resolves.toEqual({ status: "no-answer", host: "c64u" });
+  });
+
+  it("removes its listener from the signal of the caller when the check is over", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    const controller = new AbortController();
+    const removed = vi.spyOn(controller.signal, "removeEventListener");
+    mocks.probe.mockResolvedValue(failed("timeout"));
+
+    await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual", signal: controller.signal });
+
+    expect(removed).toHaveBeenCalledWith("abort", expect.any(Function));
   });
 
   it("probes nothing and reports the check as canceled when the cancel came during the routing wait", async () => {

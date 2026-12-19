@@ -18,15 +18,15 @@ type Outcome = "answered" | "cancelled" | "timeout";
 const waitFor = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<{ outcome: Outcome; value?: T }> =>
   new Promise((resolve) => {
     if (signal?.aborted) return resolve({ outcome: "cancelled" });
-    const onAbort = () => resolve({ outcome: "cancelled" });
-    const timer = setTimeout(() => resolve({ outcome: "timeout" }), LOOKUP_WAIT_MS + PLATFORM_ANSWER_MARGIN_MS);
+    const finish = (result: { outcome: Outcome; value?: T }) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const onAbort = () => finish({ outcome: "cancelled" });
+    const timer = setTimeout(() => finish({ outcome: "timeout" }), LOOKUP_WAIT_MS + PLATFORM_ANSWER_MARGIN_MS);
     signal?.addEventListener("abort", onAbort, { once: true });
-    void promise
-      .then((value) => resolve({ outcome: "answered", value }))
-      .finally(() => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-      });
+    void promise.then((value) => finish({ outcome: "answered", value }));
   });
 
 /**

@@ -70,17 +70,15 @@ const verdictOf = (
   return "no-answer";
 };
 
-const probeWithinDeadline = async (
+const probeUntilAborted = async (
   deviceHost: string,
   password: string | null,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<ProbeInfoResult | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const ended = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), HOST_CHECK_DEADLINE_MS);
     onAbort = () => resolve(null);
-    signal?.addEventListener("abort", onAbort, { once: true });
+    signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
     return await Promise.race([
@@ -88,8 +86,24 @@ const probeWithinDeadline = async (
       ended,
     ]);
   } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+};
+
+/** One signal that ends when the caller cancels or the whole check, routing included, has run for the deadline. */
+const withCheckDeadline = async <T>(
+  callerSignal: AbortSignal | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> => {
+  const check = new AbortController();
+  const onCallerAbort = () => check.abort();
+  callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+  const timer = setTimeout(() => check.abort(), HOST_CHECK_DEADLINE_MS);
+  try {
+    return await run(check.signal);
+  } finally {
     clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
   }
 };
 
@@ -235,10 +249,8 @@ export const checkAndSaveHost = (
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     // A new device is another machine, so the selected device's password does not belong in the probe.
     const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await withProbeRouting(
-      host,
-      () => probeWithinDeadline(host, password, options.signal),
-      options.signal,
+    const probe = await withCheckDeadline(options.signal, (signal) =>
+      withProbeRouting(host, () => probeUntilAborted(host, password, signal), signal),
     );
     if (options.signal?.aborted) return { status: "cancelled" as const, host };
     if (!probe) {

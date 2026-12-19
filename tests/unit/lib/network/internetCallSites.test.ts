@@ -417,11 +417,14 @@ const NOT_INTERNET: Allowance[] = [
   },
 ];
 
+const isScannedSourceName = (name: string) =>
+  /\.(tsx?|m?js)$/.test(name) && !/\.(test|d|generated)\.(tsx?|m?js)$/.test(name);
+
 const sourceFiles = (directory: string): string[] =>
   readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
     if (statSync(path).isDirectory()) return name === "generated" ? [] : sourceFiles(path);
-    return /\.(ts|tsx)$/.test(name) && !/\.(test|d|generated)\.tsx?$/.test(name) ? [path] : [];
+    return isScannedSourceName(name) ? [path] : [];
   });
 
 let cachedCounts: Counts | null = null;
@@ -441,6 +444,22 @@ const countCallSites = (): Counts => {
 };
 
 const allowedFiles = new Set(NOT_INTERNET.map((entry) => entry.file));
+
+describe("source files that are scanned", () => {
+  it.each(["a.ts", "a.tsx", "a.js", "a.mjs"])("includes %s", (name) => {
+    expect(isScannedSourceName(name)).toBe(true);
+  });
+
+  it.each(["a.test.ts", "a.test.js", "a.d.ts", "a.generated.ts", "a.css", "a.json"])("leaves out %s", (name) => {
+    expect(isScannedSourceName(name)).toBe(false);
+  });
+
+  it("flags a request in a JavaScript module of the source tree", () => {
+    expect(findInternetCallSites("module.js", "export const load = () => fetch(url);")).toEqual([
+      { symbol: "fetch", line: 1 },
+    ]);
+  });
+});
 
 describe("internet call sites", () => {
   it("finds no request that leaves outside the internet helper and the allowlist", () => {

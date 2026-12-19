@@ -86,6 +86,10 @@ vi.mock("../../../src/lib/native/platform", () => ({
   getPlatform: () => "android",
 }));
 
+vi.mock("../../../src/lib/connection/c64Routing", () => ({
+  withProbeRouting: async <T>(_host: string, task: () => Promise<T>) => task(),
+}));
+
 const getNetworkStatus = vi.fn(async () => ({ online: false, supported: true }));
 vi.mock("../../../src/lib/native/deviceDiscovery", () => ({
   DeviceDiscovery: { getNetworkStatus: () => getNetworkStatus() },
