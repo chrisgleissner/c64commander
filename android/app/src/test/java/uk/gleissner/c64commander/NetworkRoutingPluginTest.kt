@@ -978,7 +978,7 @@ class NetworkRoutingPluginTest {
     answers.forEach { (network, id) ->
       val connection = mock(java.net.HttpURLConnection::class.java)
       `when`(connection.responseCode).thenReturn(200)
-      `when`(connection.inputStream).thenAnswer { """{"unique_id":"$id"}""".byteInputStream() }
+      `when`(connection.inputStream).thenAnswer { """{"product":"C64 Ultimate","unique_id":"$id"}""".byteInputStream() }
       `when`(network.openConnection(any<java.net.URL>())).thenAnswer {
         asked.add(network)
         connection
@@ -1007,7 +1007,7 @@ class NetworkRoutingPluginTest {
     listOf(wired, wireless).forEach { network ->
       val connection = mock(java.net.HttpURLConnection::class.java)
       `when`(connection.responseCode).thenReturn(200)
-      `when`(connection.inputStream).thenAnswer { """{"unique_id":"ID-WIFI"}""".byteInputStream() }
+      `when`(connection.inputStream).thenAnswer { """{"product":"C64 Ultimate","unique_id":"ID-WIFI"}""".byteInputStream() }
       `when`(network.openConnection(any<java.net.URL>())).thenAnswer {
         asked.add(network)
         connection
@@ -1059,6 +1059,30 @@ class NetworkRoutingPluginTest {
     val (_, urls) = twoNetworksHoldingTheC64()
 
     assertEquals(2, urls.size)
+    assertEquals(null, connectivity.bound)
+  }
+
+  @Test
+  fun aBodyThatIsNotJsonEndsTheIdentityCheckAsNoC64InsteadOfLeavingItPending() {
+    val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
+    val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, wired, wireless)
+    listOf(wired, wireless).forEach { network ->
+      val connection = mock(java.net.HttpURLConnection::class.java)
+      `when`(connection.responseCode).thenReturn(200)
+      `when`(connection.inputStream).thenAnswer { "<html>router</html>".byteInputStream() }
+      `when`(network.openConnection(any<java.net.URL>())).thenReturn(connection)
+    }
+    plugin.load()
+    val call = mock(PluginCall::class.java)
+    `when`(call.getBoolean("wanted")).thenReturn(true)
+    `when`(call.getString("host")).thenReturn(c64)
+    `when`(call.getInt("settleWithinMs")).thenReturn(3_000)
+    plugin.setC64Wanted(call)
+    idle()
+
+    assertEquals("failed", answerOf(call).getString("state"))
     assertEquals(null, connectivity.bound)
   }
 }

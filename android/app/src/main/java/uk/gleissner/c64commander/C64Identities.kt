@@ -25,7 +25,9 @@ internal object C64Identities {
   private const val MAX_BYTES = 16 * 1024
 
   /**
-   * Any HTTP answer means a machine answered; its unique id is in the body of a successful `/v1/info`. The whole
+   * Only 401 and 403 mean a C64 that hides its id. A 200 counts when it names a product, and carries the unique id.
+   * Every other status means no C64 answers here; a body that is not JSON throws, and the plugin reports
+   * that as no C64 as well. The whole
    * exchange ends after [DEADLINE_MS] plus at most one read timeout, however slowly the body arrives.
    */
   fun read(network: Network, address: Inet4Address, httpPort: Int = DEFAULT_HTTP_PORT, deadlineMs: Long = DEADLINE_MS): C64Identity {
@@ -36,7 +38,8 @@ internal object C64Identities {
       connection.readTimeout = READ_TIMEOUT_MS
       connection.instanceFollowRedirects = false
       val status = connection.responseCode
-      if (status != HttpURLConnection.HTTP_OK) return C64Identity(true, null)
+      if (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN) return C64Identity(true, null)
+      if (status != HttpURLConnection.HTTP_OK) return C64Identity.NOT_ANSWERING
       val body =
         connection.inputStream.use { stream ->
           val buffer = ByteArray(MAX_BYTES)
@@ -49,16 +52,21 @@ internal object C64Identities {
           }
           String(buffer, 0, length, Charsets.UTF_8)
         }
-      return C64Identity(true, uniqueIdOf(body, address))
+      return identityOf(body, address)
     } finally {
       connection.disconnect()
     }
   }
 
-  private fun uniqueIdOf(body: String, address: Inet4Address): String? =
-    try {
-      JSONObject(body).optString("unique_id").trim().takeIf { it.isNotEmpty() }
-    } catch (error: JSONException) {
-      throw IOException("The answer of ${address.hostAddress} to /v1/info is not JSON", error)
-    }
+  /** A 200 counts as a C64 only when it names a product and reports no error, as the typed-address check requires. */
+  private fun identityOf(body: String, address: Inet4Address): C64Identity {
+    val info =
+      try {
+        JSONObject(body)
+      } catch (error: JSONException) {
+        throw IOException("The answer of ${address.hostAddress} to /v1/info is not JSON", error)
+      }
+    val isC64 = info.optString("product").isNotBlank() && (info.optJSONArray("errors")?.length() ?: 0) == 0
+    return if (isC64) C64Identity(true, info.optString("unique_id").trim().takeIf { it.isNotEmpty() }) else C64Identity.NOT_ANSWERING
+  }
 }

@@ -151,4 +151,22 @@ class C64IdentitiesTest {
 
     assertEquals("http://192.168.1.146:8064/v1/info", asked)
   }
+
+  @Test
+  fun aDeviceThatAnswersWithAStatusOtherThan200Or401Or403IsNotAC64() {
+    listOf("404 Not Found", "302 Found", "500 Internal Server Error", "204 No Content").forEach { status ->
+      assertEquals(status, C64Identity.NOT_ANSWERING, C64Identities.read(networkAnswering(http(status, "")), address))
+    }
+  }
+
+  @Test
+  fun a401AnswerMeansAC64ThatHidesItsId() {
+    assertEquals(C64Identity(true, null), C64Identities.read(networkAnswering(http("401 Unauthorized", "")), address))
+  }
+
+  @Test
+  fun aJsonAnswerThatNamesNoProductOrReportsErrorsIsNotAC64() {
+    listOf("""{"unique_id":"A1B2C3"}""", """{"product":"","unique_id":"A1B2C3"}""", """{"product":"C64 Ultimate","errors":["x"]}""", """{"hello":"world"}""")
+      .forEach { body -> assertEquals(body, C64Identity.NOT_ANSWERING, C64Identities.read(networkAnswering(http("200 OK", body)), address)) }
+  }
 }
