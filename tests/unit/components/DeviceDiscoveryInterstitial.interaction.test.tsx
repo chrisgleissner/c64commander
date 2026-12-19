@@ -299,6 +299,22 @@ describe("what a person is typing in the picker, whatever the search reports", (
     expect(isCandidateInteractionActive()).toBe(true);
   });
 
+  it("releases the interaction when the picker closes because a connection came up, so no later search is held back", async () => {
+    const view = renderDialog();
+    await flushLazyConnectionHelp();
+    fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+    expect(isCandidateInteractionActive()).toBe(true);
+
+    connectionState = { state: "REAL_CONNECTED" };
+    view.rerender(
+      <MemoryRouter>
+        <DeviceDiscoveryInterstitial />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(isCandidateInteractionActive()).toBe(false));
+  });
+
   it("lets the automatic connection go on once an empty address field has lost the focus", async () => {
     await openEmptyPicker();
     fireEvent.pointerDown(hostField());

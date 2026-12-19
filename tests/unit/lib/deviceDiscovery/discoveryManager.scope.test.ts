@@ -420,16 +420,101 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
   });
 
-  it("ends the search of every address that Settings asked for while the app's own light search ran", async () => {
-    pendingSearches();
+  it("leaving Settings drops the sweep that Settings added to the app's own search that has not started it, and keeps what the search found", async () => {
+    const finishers = pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
+    const automatic = manager.startDeviceDiscovery({ trigger: "resume" });
     await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
     void manager.searchNetworkAddresses("settings");
+    expect(manager.getDeviceDiscoveryState().trigger).toBe("settings");
 
     manager.discardUserStartedDeviceDiscovery();
+    finishers[0](result([ultimate("192.0.2.10")]));
+    const found = await automatic;
 
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
+    const state = manager.getDeviceDiscoveryState();
+    expect(state.phase).toBe("complete");
+    expect(state.trigger).toBe("resume");
+    expect(state.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
+  });
+
+  it("leaving Settings cancels the sweep that Settings added to the app's own search and keeps the light result", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const automatic = manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    void manager.searchNetworkAddresses("settings");
+    finishers[0](result([ultimate("192.0.2.10")]));
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+
+    manager.discardUserStartedDeviceDiscovery();
+    expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(1) });
+    finishers[1](result([], { cancelled: true }));
+    const found = await automatic;
+
+    expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
+    expect(manager.getDeviceDiscoveryState().trigger).toBe("resume");
+    expect(manager.getDeviceDiscoveryState().phase).toBe("complete");
+  });
+
+  it("a search that Settings started itself is discarded as a whole when the page is left", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const search = manager.searchNetworkAddresses("settings");
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+
+    manager.discardUserStartedDeviceDiscovery();
+    finishers[0](result([ultimate("192.0.2.10")]));
+    const found = await search;
+
+    expect(found.candidates).toEqual([]);
     expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
+  });
+
+  it("a request made after the late end of a discarded search joins the newer search instead of starting a third one", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const first = manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    manager.discardDeviceDiscovery();
+    const second = manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+    finishers[0](result());
+    await first;
+    await settle();
+
+    const third = manager.startDeviceDiscovery({ trigger: "resume" });
+    await settle();
+
+    expect(discover).toHaveBeenCalledTimes(2);
+    finishers[1](result());
+    await second;
+    await third;
+  });
+
+  it("the sweep asked for after the late end of a discarded search is kept by the newer search", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const first = manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    manager.discardDeviceDiscovery();
+    const second = manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+    finishers[0](result());
+    await first;
+    await settle();
+
+    const sweep = manager.searchNetworkAddresses("settings");
+    await settle();
+    finishers[1](result());
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
+    finishers[2](result());
+    await second;
+    await sweep;
+
+    expect(discover.mock.calls.map(([options]) => options.includeLanScan)).toEqual([false, false, true]);
   });
 
   it("keeps a search that the app started by itself when the page of another search is left", async () => {

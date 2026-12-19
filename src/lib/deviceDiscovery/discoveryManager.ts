@@ -96,7 +96,15 @@ type ScanScope = "light" | "sweep";
  * What one visible search owns: its scope and the sweep that a request added to it. Only the search that holds the
  * record reads or clears it, so a search that was abandoned cannot take a request that belongs to a later one.
  */
-type VisibleRun = { scope: ScanScope; sweepTimeoutMs: number | null; startedByUser: boolean };
+type VisibleRun = {
+  scope: ScanScope;
+  sweepTimeoutMs: number | null;
+  trigger: DeviceDiscoveryTrigger;
+  startedByUser: boolean;
+  /** A person asked for the sweep of a run that the app had started by itself. */
+  sweepAddedByUser: boolean;
+  sweepStarted: boolean;
+};
 
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
 let activeRun: VisibleRun | null = null;
@@ -169,12 +177,28 @@ const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): vo
   });
 };
 
+/** Drops the sweep that a person added to a search the app started, and lets that search end as it was. */
+const endSweepAddedByUser = (run: VisibleRun) => {
+  if (!run.sweepAddedByUser) return;
+  run.sweepAddedByUser = false;
+  run.sweepTimeoutMs = null;
+  run.scope = "light";
+  if (run.sweepStarted) cancelNativeScan(visibleScanId);
+  setState({ scope: "light", trigger: run.trigger });
+};
+
 /**
- * Ends a search the user started, such as one from the connection wizard, and keeps one the app started by itself:
- * the startup or resume result may hold a choice nobody has made yet.
+ * Ends a search the user started, such as one from the connection wizard. A search the app started by itself keeps
+ * running, because its startup or resume result may hold a choice nobody has made yet; only the sweep that a
+ * person added to it ends.
  */
 export const discardUserStartedDeviceDiscovery = (): void => {
-  if (activeRun ? !activeRun.startedByUser : isAutomaticDiscoveryTrigger(state.trigger)) return;
+  if (activeRun) {
+    if (activeRun.startedByUser) discardScans({ includeSilentScan: false });
+    else endSweepAddedByUser(activeRun);
+    return;
+  }
+  if (isAutomaticDiscoveryTrigger(state.trigger)) return;
   discardScans({ includeSilentScan: false });
 };
 
@@ -445,7 +469,7 @@ const joinRunningDiscovery = (options: DiscoveryScanOptions) => {
 const askForSweepAfterRunningLightSearch = (run: VisibleRun, options: DiscoveryScanOptions) => {
   run.scope = "sweep";
   run.sweepTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  run.startedByUser ||= !isAutomaticDiscoveryTrigger(options.trigger);
+  if (!run.startedByUser && !isAutomaticDiscoveryTrigger(options.trigger)) run.sweepAddedByUser = true;
   setState({ scope: "sweep" });
   cancelNativeScan(visibleScanId);
   if (isAutomaticDiscoveryTrigger(state.trigger) && !isAutomaticDiscoveryTrigger(options.trigger)) {
@@ -515,7 +539,10 @@ export async function startDeviceDiscovery(
   const record: VisibleRun = {
     scope: scopeOf(options),
     sweepTimeoutMs: null,
+    trigger: options.trigger,
     startedByUser: !isAutomaticDiscoveryTrigger(options.trigger),
+    sweepAddedByUser: false,
+    sweepStarted: false,
   };
   activeRun = record;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
@@ -548,19 +575,20 @@ export async function startDeviceDiscovery(
         first = discardedOutcome();
       }
       const sweepTimeoutMs = record.sweepTimeoutMs ?? (sweepOwed ? (options.timeoutMs ?? DEFAULT_TIMEOUT_MS) : null);
+      const askEveryAddress = (timeoutMs: number) => {
+        record.sweepStarted = true;
+        return scanAndResolveCandidates({
+          ...options,
+          includeLanScan: true,
+          timeoutMs,
+          scanId: (visibleScanId = nextScanId()),
+          onCandidates: (found) => publishFound(unionOfCandidates(first.resolved.candidates, found)),
+        });
+      };
       const { resolved, lastSeenAt } =
         sweepTimeoutMs === null || epoch !== scanEpoch
           ? first
-          : mergeOutcomes(
-              first,
-              await scanAndResolveCandidates({
-                ...options,
-                includeLanScan: true,
-                timeoutMs: sweepTimeoutMs,
-                scanId: (visibleScanId = nextScanId()),
-                onCandidates: (found) => publishFound(unionOfCandidates(first.resolved.candidates, found)),
-              }),
-            );
+          : mergeOutcomes(first, await askEveryAddress(sweepTimeoutMs));
       if (epoch !== scanEpoch) {
         addLog("info", "Discarded a device discovery result that arrived after the scan was abandoned", {
           trigger: options.trigger,

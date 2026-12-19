@@ -226,6 +226,7 @@ class DeviceDiscoveryIdentSearchTest {
       .apply { isDaemon = true }
       .start()
     assertTrue(connecting.await(5, TimeUnit.SECONDS))
+    Thread.sleep(IdentBroadcast.IDENT_WINDOW_MS + 500L)
 
     scan.cancel()
     val returnedInTime = returned.await(3, TimeUnit.SECONDS)
