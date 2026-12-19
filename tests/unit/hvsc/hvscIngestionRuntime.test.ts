@@ -168,8 +168,8 @@ vi.mock("@/lib/hvsc/hvscSongLengthService", () => ({
 
 vi.mock("@/lib/hvsc/hvscReleaseService", () => ({
   HVSC_NO_NETWORK_MESSAGE: "No internet connection. HVSC downloads from the internet.",
-  buildHvscBaselineUrl: vi.fn(),
-  buildHvscUpdateUrl: vi.fn(),
+  buildHvscBaselineUrl: vi.fn(() => "https://example.com/HVSC_84-all-of-them.7z"),
+  buildHvscUpdateUrl: vi.fn(() => "https://example.com/HVSC_Update_84.7z"),
   fetchLatestHvscVersions: vi.fn(),
 }));
 

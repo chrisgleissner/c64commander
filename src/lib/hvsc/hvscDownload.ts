@@ -115,7 +115,7 @@ export const fetchContentLength = async (url: string, signal?: AbortSignal) => {
     if (signal?.aborted) return null;
     addLog("warn", "Failed to read HVSC content length", {
       url: redactDemoToken(url),
-      error: (error as Error).message,
+      error: redactDemoToken((error as Error).message),
     });
     return null;
   }
@@ -645,7 +645,10 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
     await deleteCachedArchive(archivePath);
     addLog("info", "HVSC download started", { archiveName, url: redactDemoToken(downloadUrl) });
     const downloadHeapBefore = readHeapUsageBytes();
-    const totalBytesHint = options.expectedSizeBytesHint ?? (await fetchContentLength(downloadUrl));
+    const totalBytesHint =
+      options.expectedSizeBytesHint !== undefined
+        ? options.expectedSizeBytesHint
+        : await fetchContentLength(downloadUrl);
     expectedSizeBytes = totalBytesHint;
     if (shouldUseNativeDownload()) {
       const cacheDir = getHvscCacheDir();

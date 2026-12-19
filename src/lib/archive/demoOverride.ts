@@ -37,8 +37,10 @@ export const clearRuntimeArchiveOverride = () => {
 
 export const getRuntimeArchiveOverride = (): ArchiveRuntimeOverride | null => runtimeOverride;
 
-/** [text] without Demo Mode's per-boot token, which also appears in the path of the simulated HVSC release. */
-export const redactDemoToken = (text: string): string => {
-  const token = runtimeOverride?.token;
-  return token ? text.split(token).join("[redacted]") : text;
-};
+const LOOPBACK_URL = /\b([a-z][a-z0-9+.-]*:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?)\/[^\s"'<>]*/gi;
+
+/**
+ * [text] with every loopback URL cut to scheme, host and port. Demo Mode's simulated device lives on loopback and its
+ * per-boot token is in the path, so this holds also after the override was cleared while a request was still running.
+ */
+export const redactDemoToken = (text: string): string => text.replace(LOOPBACK_URL, "$1/...");

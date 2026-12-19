@@ -142,22 +142,25 @@ describe("hvscDownload", () => {
     expect(vi.mocked(addLog)).not.toHaveBeenCalledWith("warn", "Failed to read HVSC content length", expect.anything());
   });
 
-  it("keeps Demo Mode's token out of the log when the size request fails", async () => {
+  it("keeps Demo Mode's token out of the log when the size request fails, also after the override was cleared", async () => {
     setRuntimeArchiveOverride({ host: "127.0.0.1:41234", token: "per-boot-secret-token" });
-    try {
-      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("boom")));
+    clearRuntimeArchiveOverride();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("failed for http://127.0.0.1:41234/hvsc/per-boot-secret-token/archive.7z")),
+    );
 
-      await fetchContentLength("http://127.0.0.1:41234/hvsc/per-boot-secret-token/archive.7z");
+    await fetchContentLength("http://127.0.0.1:41234/hvsc/per-boot-secret-token/archive.7z");
 
-      expect(JSON.stringify(vi.mocked(addLog).mock.calls)).not.toContain("per-boot-secret-token");
-      expect(vi.mocked(addLog)).toHaveBeenCalledWith(
-        "warn",
-        "Failed to read HVSC content length",
-        expect.objectContaining({ url: "http://127.0.0.1:41234/hvsc/[redacted]/archive.7z" }),
-      );
-    } finally {
-      clearRuntimeArchiveOverride();
-    }
+    expect(JSON.stringify(vi.mocked(addLog).mock.calls)).not.toContain("per-boot-secret-token");
+    expect(vi.mocked(addLog)).toHaveBeenCalledWith(
+      "warn",
+      "Failed to read HVSC content length",
+      expect.objectContaining({
+        url: "http://127.0.0.1:41234/...",
+        error: "failed for http://127.0.0.1:41234/...",
+      }),
+    );
   });
 
   // ── getErrorMessage ──
@@ -785,12 +788,24 @@ describe("hvscDownload", () => {
 
         expect(vi.mocked(addLog)).toHaveBeenCalledWith("info", "HVSC download started", {
           archiveName: "hvsc-baseline-84.7z",
-          url: "http://127.0.0.1:41234/hvsc/[redacted]/archive.7z",
+          url: "http://127.0.0.1:41234/...",
         });
         expect(JSON.stringify(vi.mocked(addLog).mock.calls)).not.toContain("per-boot-secret-token");
       } finally {
         clearRuntimeArchiveOverride();
       }
+    });
+
+    it("does not measure the archive again when the size check of the install gave no size", async () => {
+      (globalThis.fetch as any).mockResolvedValue({ ok: true, headers: { get: () => "2" }, body: null });
+      vi.mocked(Filesystem.stat).mockResolvedValue({ size: 2 } as any);
+
+      await downloadArchive(makeOptions({ expectedSizeBytesHint: null })).catch(() => undefined);
+
+      const methods = (globalThis.fetch as any).mock.calls.map(
+        ([, init]: [unknown, RequestInit | undefined]) => init?.method,
+      );
+      expect(methods).not.toContain("HEAD");
     });
 
     it("retains in-memory buffer when requested", async () => {
