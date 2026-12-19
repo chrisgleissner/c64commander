@@ -822,7 +822,8 @@ comment to satisfy a reviewer — add the clarity the comment was standing in fo
 
 ### Kotlin test names
 
-Count the words of the name: `startResolvesOnSuccess` has four. An acronym, a number or a code identifier is one word.
+Count the words of the name: `startResolvesOnSuccess` has four. An acronym, a number, a code identifier or a hyphenated
+word is one word. Java has no such names, so tests written in Java keep camelCase.
 
 1. **Up to five words: camelCase.** `startResolvesOnSuccess`
 2. **Six words or more: a sentence in backticks.** `` `a failed cut still restarts the track` ``

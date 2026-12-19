@@ -193,7 +193,7 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun `probe accepts c6 4 u product`() {
+  fun probeAcceptsC64uProduct() {
     val port = startInfoServer(200, """{"product":"c64u"}""")
     assertNotNull(probeOne(target("127.0.0.1", port), 1_000))
   }

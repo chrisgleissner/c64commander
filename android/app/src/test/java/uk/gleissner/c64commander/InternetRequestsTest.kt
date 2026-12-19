@@ -684,7 +684,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun `the cancellation is checked before the connection is made after it and before the answer is returned`() {
+  fun `the cancellation is checked before the connection is made, after that and before the answer returns`() {
     val (connection, url) = mockedConnection()
     val seen = mutableListOf<String>()
 

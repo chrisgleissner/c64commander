@@ -301,7 +301,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun `buildIngestionFailureMessage classifies an unsupported seven zip method`() {
+  fun `buildIngestionFailureMessage classifies an unsupported 7-Zip method`() {
     val method: Method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "buildIngestionFailureMessage",

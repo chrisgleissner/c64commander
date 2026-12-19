@@ -203,7 +203,7 @@ class SidAudioPluginTest {
   }
 
   @Test
-  fun `releases buffers by id, whatever width the ids arrive in`() {
+  fun `releases buffers by ID, whatever width the IDs arrive in`() {
     val a = plugin.store.create(48000, retained = true)
     val b = plugin.store.create(48000, retained = true)
     plugin.releaseBuffers(call("releaseBuffers", "bufferIds" to JSONArray(listOf(a.id.toInt(), b.id))))

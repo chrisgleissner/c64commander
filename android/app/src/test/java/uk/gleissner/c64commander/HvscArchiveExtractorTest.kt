@@ -211,7 +211,7 @@ class HvscArchiveExtractorTest {
   }
 
   @Test
-  fun `cancellation stops long-running seven zip extraction`() {
+  fun `cancellation stops a long-running 7-Zip extraction`() {
     val script = File.createTempFile("fake-7zz-", ".sh")
     script.writeText(
             "#!/usr/bin/env bash\n" +
@@ -274,7 +274,7 @@ class HvscArchiveExtractorTest {
   }
 
   @Test
-  fun `cancellation stops a wedged seven zip probe, HARD9-074`() {
+  fun `cancellation stops a wedged 7-Zip probe, HARD9-074`() {
     // Regression: probeSevenZipArchive ("7zz l -slt") previously had no
     // cancellation monitor at all, unlike extractSevenZipToRawTree ("7zz x").
     // A pathological/wedged archive would block probe()'s useLines/waitFor
