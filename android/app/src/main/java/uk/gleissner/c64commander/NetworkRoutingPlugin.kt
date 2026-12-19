@@ -107,6 +107,16 @@ class NetworkRoutingPlugin : Plugin() {
       LinkedBlockingQueue(LOOKUP_QUEUE),
       daemonThreads("NetworkRoutingLookup"),
     )
+  /** The identity checks of two networks run beside each other and never take a thread of the name lookups. */
+  internal var identities: ExecutorService =
+    ThreadPoolExecutor(
+      IDENTITY_THREADS,
+      IDENTITY_THREADS,
+      0L,
+      TimeUnit.MILLISECONDS,
+      LinkedBlockingQueue(IDENTITY_QUEUE),
+      daemonThreads("NetworkRoutingIdentity"),
+    )
   internal var lookupTimeoutMs = LOOKUP_TIMEOUT_MS
   internal val deadlines = Executors.newSingleThreadScheduledExecutor(daemonThreads("NetworkRoutingDeadline"))
   internal var tracker = InternetRequestTracker(deadlines, onExpiredWhileWaiting = ::expireWaiting)
@@ -205,6 +215,7 @@ class NetworkRoutingPlugin : Plugin() {
     requests.shutdown()
     resolver.shutdown()
     lookups.shutdown()
+    identities.shutdown()
     deadlines.shutdown()
     super.handleOnDestroy()
   }
@@ -319,7 +330,7 @@ class NetworkRoutingPlugin : Plugin() {
       if (delivered.compareAndSet(false, true)) mainHandler.post { deliver(identity) }
     }
     try {
-      lookups.execute {
+      identities.execute {
         deliverOnce(
           try {
             C64Identities.read(network, address)
@@ -407,6 +418,8 @@ class NetworkRoutingPlugin : Plugin() {
     private const val INTERNET_REQUEST_QUEUE = 64
     private const val LOOKUP_THREADS = 2
     private const val LOOKUP_QUEUE = 4
+    private const val IDENTITY_THREADS = 2
+    private const val IDENTITY_QUEUE = 4
     private const val LOOKUP_TIMEOUT_MS = 3_000L
     private const val MAX_SETTLE_MS = 10_000
 

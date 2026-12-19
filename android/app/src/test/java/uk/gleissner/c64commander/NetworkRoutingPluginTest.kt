@@ -70,6 +70,7 @@ class NetworkRoutingPluginTest {
   private val executor = TestExecutor()
   private val resolver = TestExecutor()
   private val lookups = TestExecutor()
+  private val identities = TestExecutor()
   private lateinit var plugin: NetworkRoutingPlugin
   private val bindingChanges = mutableListOf<String>()
   private val bindingListener: () -> Unit = { bindingChanges.add("changed") }
@@ -87,6 +88,7 @@ class NetworkRoutingPluginTest {
     plugin.requests = executor
     plugin.resolver = resolver
     plugin.lookups = lookups
+    plugin.identities = identities
     plugin.cancellableDns = false
     NetworkBindingEvents.subscribe(bindingListener)
   }
@@ -993,5 +995,33 @@ class NetworkRoutingPluginTest {
 
     assertEquals(setOf(wired, wireless), asked.toSet())
     assertSame(wireless, connectivity.bound)
+  }
+
+  @Test
+  fun theIdentityChecksRunOnTheirOwnThreadsAndAreNotHeldUpByNameLookupsThatFillTheLookupThreads() {
+    val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
+    val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, wired, wireless)
+    val asked = mutableListOf<android.net.Network>()
+    listOf(wired, wireless).forEach { network ->
+      val connection = mock(java.net.HttpURLConnection::class.java)
+      `when`(connection.responseCode).thenReturn(200)
+      `when`(connection.inputStream).thenAnswer { """{"unique_id":"ID-WIFI"}""".byteInputStream() }
+      `when`(network.openConnection(any<java.net.URL>())).thenAnswer {
+        asked.add(network)
+        connection
+      }
+    }
+    plugin.load()
+    lookups.deferred = true
+
+    wantC64()
+    idle()
+
+    assertEquals(setOf(wired, wireless), asked.toSet())
+    assertTrue(lookups.tasks.isEmpty())
+    lifecycle("handleOnDestroy")
+    assertTrue(identities.shutDown)
   }
 }

@@ -101,4 +101,38 @@ class C64IdentitiesTest {
       assertFalse(expected.message.isNullOrEmpty())
     }
   }
+
+  @Test
+  fun aBodyThatTricklesInEndsAtTheTotalDeadlineAlthoughNoSingleReadTimesOut() {
+    val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).also { servers.add(it) }
+    Thread {
+        val client = try { server.accept() } catch (_: IOException) { return@Thread }
+        client.use {
+          val reader = it.getInputStream().bufferedReader()
+          generateSequence { reader.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+          val out = it.getOutputStream()
+          out.write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".toByteArray())
+          try {
+            repeat(1000) {
+              out.write(' '.code)
+              out.flush()
+              Thread.sleep(50)
+            }
+          } catch (_: IOException) {}
+        }
+      }
+      .apply { isDaemon = true }
+      .start()
+    val network = mock(Network::class.java)
+    `when`(network.openConnection(any<URL>())).thenAnswer { URL("http://127.0.0.1:${server.localPort}/v1/info").openConnection() }
+
+    val started = System.nanoTime()
+    try {
+      C64Identities.read(network, address, deadlineMs = 400)
+      throw AssertionError("a trickling body must fail at the deadline")
+    } catch (expected: IOException) {
+      assertTrue(expected.message!!.contains("took longer than 400 ms"))
+    }
+    assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000)
+  }
 }
