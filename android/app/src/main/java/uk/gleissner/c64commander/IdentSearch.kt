@@ -31,6 +31,7 @@ internal class IdentSearch(
 ) {
   private val connections = ScanHandle()
   private val confirmations = java.util.Collections.synchronizedList(mutableListOf<Future<*>>())
+  private var ended = false
   private val answered = AtomicInteger()
   private val pool =
     Executors.newFixedThreadPool(MAX_CONFIRMATIONS) { runnable ->
@@ -80,6 +81,10 @@ internal class IdentSearch(
   /** Stops the broadcast, the confirmations and every connection they opened. Safe to call more than once. */
   fun end() {
     ident.cancel()
+    synchronized(confirmations) {
+      ended = true
+      confirmations.forEach { it.cancel(true) }
+    }
     pool.shutdownNow()
     connections.cancel()
   }
@@ -87,12 +92,15 @@ internal class IdentSearch(
   private fun confirmAnswer(hint: IdentHint) {
     val open = ports.filter { port -> !isCovered(hint.address, port) }
     if (open.isEmpty()) return
-    confirmations.add(
-      pool.submit {
-        confirmFirstPort(hint, open)?.let(report)
-        answered.incrementAndGet()
-      },
-    )
+    synchronized(confirmations) {
+      if (ended) return
+      confirmations.add(
+        pool.submit {
+          confirmFirstPort(hint, open)?.let(report)
+          answered.incrementAndGet()
+        },
+      )
+    }
   }
 
   private fun confirmFirstPort(hint: IdentHint, open: List<Int>): DiscoveryCandidate? {

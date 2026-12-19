@@ -107,6 +107,17 @@ class DeviceDiscoveryIdentSearchTest {
   }
 
   @Test
+  fun aProductThatIsNotANonBlankStringIsNotAHint() {
+    val broadcast = IdentBroadcast({ listOf(network) }, { throw AssertionError() }, { token }, { _, _ -> })
+    listOf("null", "123", "true", """{"name":"C64"}""", "[]", "\"\"", "\"   \"").forEach { product ->
+      val body = """{"product":$product,"your_string":"$token"}"""
+      val datagram = IdentDatagram(ip("192.168.1.77"), body.toByteArray(), false)
+
+      assertNull("product $product was taken as a hint", broadcast.answerToHint(network, token, datagram))
+    }
+  }
+
+  @Test
   fun answersThatNameNoProductDoNotUseUpTheAllowanceThatLaterGenuineAnswersNeed() {
     val junk = (1..IdentBroadcast.MAX_ANSWERS + 8).map { "192.168.1.${it + 100}" to identBody(null) }
     val genuine = "192.168.1.50" to identBody()
@@ -180,6 +191,47 @@ class DeviceDiscoveryIdentSearchTest {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
     while (System.nanoTime() < deadline && liveThreads("device-discovery-hint") > baseline) Thread.sleep(20)
     assertEquals("a worker of the ident search survived", baseline, liveThreads("device-discovery-hint"))
+  }
+
+  @Test
+  fun cancellingTheSearchEndsTheWaitForAConfirmationThatIgnoresInterruptsAndClosedConnections() {
+    val connecting = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    plugin.identSocketFactory = { AnsweringSocket(listOf("192.168.1.77" to identBody())) }
+    plugin.httpConnectionFactory = { url ->
+      object : HttpURLConnection(url) {
+        override fun connect() {
+          connecting.countDown()
+          var released = false
+          while (!released) {
+            try {
+              released = release.await(30, TimeUnit.SECONDS)
+            } catch (interrupted: InterruptedException) {
+              continue
+            }
+          }
+        }
+
+        override fun disconnect() {}
+
+        override fun usingProxy() = false
+      }
+    }
+    val scan = ScanHandle()
+    val returned = CountDownLatch(1)
+    Thread {
+        plugin.runDiscovery(emptyList(), false, 20_000, 5_000, 4, scan) { }
+        returned.countDown()
+      }
+      .apply { isDaemon = true }
+      .start()
+    assertTrue(connecting.await(5, TimeUnit.SECONDS))
+
+    scan.cancel()
+    val returnedInTime = returned.await(3, TimeUnit.SECONDS)
+    release.countDown()
+
+    assertTrue("the search waited for a confirmation that cannot end", returnedInTime)
   }
 
   // ---- the probe limit is shared by every instance of the plugin ---------------------------------------------

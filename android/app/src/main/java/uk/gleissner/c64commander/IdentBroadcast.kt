@@ -245,7 +245,7 @@ internal class IdentBroadcast(
     return IdentHint(
       address = from.hostAddress ?: return null,
       hostname = json.optString("hostname").trim().ifEmpty { null },
-      product = json.optString("product").trim().ifEmpty { null } ?: return null,
+      product = (json.opt("product") as? String)?.trim()?.ifEmpty { null } ?: return null,
       network = network.network,
     )
   }
