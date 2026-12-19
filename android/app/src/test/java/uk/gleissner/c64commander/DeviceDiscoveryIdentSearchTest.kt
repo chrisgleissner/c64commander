@@ -169,7 +169,17 @@ class DeviceDiscoveryIdentSearchTest {
       object : HttpURLConnection(url) {
         override fun connect() {
           connecting.countDown()
-          if (!disconnected.await(30, TimeUnit.SECONDS)) throw IOException("never closed")
+          val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+          var closed = false
+          while (!closed) {
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) throw IOException("never closed")
+            try {
+              closed = disconnected.await(remaining, TimeUnit.NANOSECONDS)
+            } catch (interrupted: InterruptedException) {
+              continue
+            }
+          }
           throw IOException("closed")
         }
 

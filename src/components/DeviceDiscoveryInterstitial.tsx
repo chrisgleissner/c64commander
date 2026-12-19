@@ -45,7 +45,7 @@ import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessage
 import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
-  discardDeviceDiscovery,
+  discardUserStartedDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
   networkSearchAvailable,
@@ -144,7 +144,7 @@ export function DeviceDiscoveryInterstitial() {
   };
 
   const dismissCurrentDiscovery = () => {
-    if (searchingNetwork) discardDeviceDiscovery();
+    if (searchingNetwork) discardUserStartedDeviceDiscovery();
     recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
@@ -202,6 +202,14 @@ export function DeviceDiscoveryInterstitial() {
     recordManualHost(null);
     if (interacting) releaseInteraction();
   }, [open, interacting]);
+
+  useEffect(() => {
+    if (passwordIntent && !candidates.some((candidate) => candidate.id === passwordIntent.candidate.id)) {
+      setPasswordIntent(null);
+      setPasswordInput("");
+      setPasswordError(null);
+    }
+  }, [candidates, passwordIntent]);
 
   const searchThisNetwork = () => {
     setSearchingNetwork(true);

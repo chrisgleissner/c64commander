@@ -13,6 +13,7 @@ import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { beginWelcomeIfDue, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
 import { MemoryRouter } from "react-router-dom";
 import { clearLogs, getLogs } from "@/lib/logging";
+import { keepPinnedCards } from "@/lib/deviceDiscovery/candidates";
 import type { DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
 
 const persistDiscoveredDevice = vi.fn(() => ({
@@ -36,7 +37,7 @@ const updateSavedDevice = vi.fn();
 const reportUserError = vi.fn();
 const toast = vi.fn();
 const acknowledgeDeviceDiscoveryResults = vi.fn();
-const discardDeviceDiscovery = vi.fn();
+const discardUserStartedDeviceDiscovery = vi.fn();
 const searchNetworkAddresses = vi.fn(async (_trigger: string) => ({ candidates: [] }));
 
 let neverConnected = true;
@@ -81,7 +82,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
     resolveDiscoveredCandidateIdentity(candidate, password),
   acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),
   networkSearchAvailable: () => searchSupport.available,
-  discardDeviceDiscovery: (...args: unknown[]) => discardDeviceDiscovery(...args),
+  discardUserStartedDeviceDiscovery: (...args: unknown[]) => discardUserStartedDeviceDiscovery(...args),
   searchNetworkAddresses: (trigger: string) => searchNetworkAddresses(trigger),
 }));
 
@@ -334,6 +335,22 @@ describe("what a person is typing in the picker, whatever the search reports", (
     expect(isCandidateInteractionActive()).toBe(true);
   });
 
+  it("closes the password form when discovery removes its card", async () => {
+    discoveryState = { ...discoveryState, phase: "scanning", candidates: [protectedById] };
+    const view = renderDialog();
+    await flushLazyConnectionHelp();
+    fireEvent.click(screen.getByTestId(`startup-use-discovered-device-${protectedById.id}`));
+    fireEvent.change(passwordField(), { target: { value: "secret" } });
+    setSearch({ phase: "complete", candidates: [namedSameMachine] });
+    view.rerender(
+      <MemoryRouter>
+        <DeviceDiscoveryInterstitial />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("startup-device-password-input")).toBeNull();
+    expect(isCandidateInteractionActive()).toBe(false);
+  });
+
   for (const [interactionName, interaction] of Object.entries(INTERACTIONS)) {
     for (const [eventName, event] of Object.entries(EVENTS)) {
       it(`keeps ${interactionName}, with its text and its focus, when ${eventName}`, async () => {
@@ -346,7 +363,14 @@ describe("what a person is typing in the picker, whatever the search reports", (
         const field = interaction.field();
         expect(document.activeElement).toBe(field);
 
-        setSearch(event);
+        setSearch(
+          interactionName.includes("found C64")
+            ? {
+                ...event,
+                candidates: keepPinnedCards([protectedById], event.candidates, new Set([protectedById.id])),
+              }
+            : event,
+        );
         view.rerender(
           <MemoryRouter>
             <DeviceDiscoveryInterstitial />

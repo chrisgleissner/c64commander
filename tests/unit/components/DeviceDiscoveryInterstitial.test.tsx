@@ -36,7 +36,7 @@ const updateSavedDevice = vi.fn();
 const reportUserError = vi.fn();
 const toast = vi.fn();
 const acknowledgeDeviceDiscoveryResults = vi.fn();
-const discardDeviceDiscovery = vi.fn();
+const discardUserStartedDeviceDiscovery = vi.fn();
 const searchNetworkAddresses = vi.fn(async (_trigger: string) => ({ candidates: [] }));
 
 let neverConnected = true;
@@ -81,7 +81,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
     resolveDiscoveredCandidateIdentity(candidate, password),
   acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),
   networkSearchAvailable: () => searchSupport.available,
-  discardDeviceDiscovery: (...args: unknown[]) => discardDeviceDiscovery(...args),
+  discardUserStartedDeviceDiscovery: (...args: unknown[]) => discardUserStartedDeviceDiscovery(...args),
   searchNetworkAddresses: (trigger: string) => searchNetworkAddresses(trigger),
 }));
 
@@ -161,7 +161,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     persistDiscoveredDevice.mockClear();
     resolveDiscoveredCandidateIdentity.mockClear();
     acknowledgeDeviceDiscoveryResults.mockClear();
-    discardDeviceDiscovery.mockClear();
+    discardUserStartedDeviceDiscovery.mockClear();
     searchNetworkAddresses.mockClear();
     searchSupport.available = true;
     setPasswordForDevice.mockClear();
@@ -236,7 +236,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
       fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
 
-      expect(discardDeviceDiscovery).toHaveBeenCalledTimes(1);
+      expect(discardUserStartedDeviceDiscovery).toHaveBeenCalledTimes(1);
     });
 
     it("does not stop anything when no search of the network runs", () => {
@@ -245,7 +245,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
       fireEvent.click(screen.getByTestId("startup-device-discovery-dismiss"));
 
-      expect(discardDeviceDiscovery).not.toHaveBeenCalled();
+      expect(discardUserStartedDeviceDiscovery).not.toHaveBeenCalled();
     });
 
     it("is offered next to a list of C64s, with a way to enter an address", () => {

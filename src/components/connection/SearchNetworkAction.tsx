@@ -8,13 +8,14 @@
 
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 
 export type SearchNetworkActionProps = {
   onSearch: () => void;
   testIdPrefix: string;
   disabled?: boolean;
-  /** The search is running: the button stays where it is, and keeps focus, but reports it and ignores taps. */
+  /** The search is running or waits for the one before it: the button stays where it is, and keeps focus, but reports it and ignores taps. */
   running?: boolean;
 };
 
@@ -25,6 +26,8 @@ export function SearchNetworkAction({
   disabled = false,
   running = false,
 }: SearchNetworkActionProps) {
+  const waiting = Boolean(useDeviceDiscovery().sweepRequested);
+  const runningLabel = waiting ? SEARCH_NETWORK_COPY.waiting : SEARCH_NETWORK_COPY.searching;
   const explanationId = `${testIdPrefix}-search-network-explanation`;
   return (
     <div className="space-y-2" data-testid={`${testIdPrefix}-search-network-action`}>
@@ -41,10 +44,10 @@ export function SearchNetworkAction({
         data-testid={`${testIdPrefix}-search-network`}
       >
         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-        {running ? SEARCH_NETWORK_COPY.searching : SEARCH_NETWORK_COPY.action}
+        {running ? runningLabel : SEARCH_NETWORK_COPY.action}
       </Button>
       <p className="sr-only" role="status" data-testid={`${testIdPrefix}-search-network-running`}>
-        {running ? SEARCH_NETWORK_COPY.searching : ""}
+        {running ? runningLabel : ""}
       </p>
       <p id={explanationId} className="text-base text-muted-foreground" data-guided-type="caption">
         {SEARCH_NETWORK_COPY.explanation}

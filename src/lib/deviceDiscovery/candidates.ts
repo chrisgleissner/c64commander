@@ -143,7 +143,11 @@ export const addDiscoveredCandidate = (
  * names it. The final result keeps the key it was shown with, so the card the user is typing a password into stays
  * the same card.
  */
-const keepShownIdentities = (shown: DeviceDiscoveryCandidate[], final: DeviceDiscoveryCandidate[]) => {
+const keepShownIdentities = (
+  shown: DeviceDiscoveryCandidate[],
+  final: DeviceDiscoveryCandidate[],
+  pinned: ReadonlySet<string>,
+) => {
   const finalIds = new Set(final.map((candidate) => candidate.id));
   const adopted = new Set<string>();
   return final.map((candidate) => {
@@ -151,6 +155,8 @@ const keepShownIdentities = (shown: DeviceDiscoveryCandidate[], final: DeviceDis
     const own = new Set(candidateAddresses(candidate).map(normalizeToken));
     const earlier = shown.find(
       (other) =>
+        !pinned.has(other.id) &&
+        !conflictingCard(other, candidate) &&
         !finalIds.has(other.id) &&
         !adopted.has(other.id) &&
         candidateAddresses(other).some((address) => own.has(normalizeToken(address))),
@@ -170,28 +176,22 @@ const conflictingToken = (left: string | null | undefined, right: string | null 
   return first !== "" && second !== "" && first !== second;
 };
 
-/**
- * A card a person is working in keeps its identity whatever the search reports. When the result no longer has that
- * id, the entry for the same machine takes it over, so the card is not duplicated; a machine with another unique id
- * or hostname is never taken for it, even when an address is shared. Without such an entry the card stays as it was.
- */
+export const conflictingCard = (card: DeviceDiscoveryCandidate, fresh: DeviceDiscoveryCandidate) =>
+  candidateAddresses(card).some((address) => candidateAddresses(fresh).includes(address)) &&
+  (card.uniqueId && fresh.uniqueId
+    ? conflictingToken(card.uniqueId, fresh.uniqueId)
+    : conflictingToken(card.hostname, fresh.hostname));
+
 export const keepPinnedCards = (
   shown: readonly DeviceDiscoveryCandidate[],
   next: DeviceDiscoveryCandidate[],
   pinned: ReadonlySet<string>,
 ): DeviceDiscoveryCandidate[] => {
   let result = next;
-  for (const id of pinned) {
-    const card = shown.find((candidate) => candidate.id === id);
-    if (!card || result.some((candidate) => candidate.id === id)) continue;
-    const own = new Set(candidateAddresses(card).map(normalizeToken));
-    const sameMachine = result.find(
-      (candidate) =>
-        !conflictingIdentity(candidate, card) &&
-        candidateAddresses(candidate).some((address) => own.has(normalizeToken(address))),
-    );
-    result = sameMachine
-      ? result.map((candidate) => (candidate === sameMachine ? { ...candidate, id } : candidate))
+  for (const card of shown) {
+    if (!pinned.has(card.id) || next.some((fresh) => conflictingCard(card, fresh))) continue;
+    result = result.some((fresh) => fresh.id === card.id)
+      ? result.map((fresh) => (fresh.id === card.id ? card : fresh))
       : [...result, card];
   }
   return result;
@@ -206,7 +206,7 @@ export const keepShownOrder = (
   finalCandidates: DeviceDiscoveryCandidate[],
   pinned: ReadonlySet<string> = new Set(),
 ) => {
-  const final = keepPinnedCards(shown, keepShownIdentities(shown, finalCandidates), pinned);
+  const final = keepShownIdentities(shown, finalCandidates, pinned);
   const position = new Map(shown.map((candidate, index) => [candidate.id, index]));
   return [...final].sort(
     (left, right) => (position.get(left.id) ?? shown.length) - (position.get(right.id) ?? shown.length),

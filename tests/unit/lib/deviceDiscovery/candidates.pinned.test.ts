@@ -40,11 +40,14 @@ const namedAnswer = candidate("id:u1@ultimate", "192.0.2.10", {
 });
 
 describe("a card a person is working in", () => {
-  it("keeps its id when the finished search lists the same C64 under another id", () => {
-    const finished = keepShownOrder([protectedByAddress, namedAnswer], [namedAnswer], new Set([protectedByAddress.id]));
+  it("keeps its own data when the finished search lists the same address under another id", () => {
+    const finished = keepPinnedCards(
+      [protectedByAddress, namedAnswer],
+      [namedAnswer],
+      new Set([protectedByAddress.id]),
+    );
 
-    expect(finished.map((entry) => entry.id)).toEqual([protectedByAddress.id]);
-    expect(finished[0].hostname).toBe("ultimate");
+    expect(finished).toEqual([namedAnswer, protectedByAddress]);
   });
 
   it("is replaced by the other card of the same C64 when nothing is pinned", () => {
@@ -68,7 +71,7 @@ describe("a card a person is working in", () => {
 
     const kept = keepPinnedCards([pinned], [reassigned, named], new Set([pinned.id]));
 
-    expect(kept.map((entry) => entry.id)).toEqual([reassigned.id, named.id, pinned.id]);
+    expect(kept.map((entry) => entry.id)).toEqual([reassigned.id, named.id]);
     expect(kept.find((entry) => entry.id === reassigned.id)?.uniqueId).toBe("U2");
   });
 });

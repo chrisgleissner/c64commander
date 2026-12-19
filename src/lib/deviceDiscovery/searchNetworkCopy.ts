@@ -9,5 +9,6 @@
 export const SEARCH_NETWORK_COPY = {
   action: "Search this network",
   searching: "Searching this network",
+  waiting: "Waiting to search this network",
   explanation: "Asks every address on this network. Use it only on a network you own or may search.",
 } as const;

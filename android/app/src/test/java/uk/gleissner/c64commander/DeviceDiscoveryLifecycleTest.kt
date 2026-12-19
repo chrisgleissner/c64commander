@@ -138,6 +138,38 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
+  fun aSearchInterruptedWhileItEndsAfterACancelIsReportedAsCancelledAndNotAsAFailure() {
+    val connecting = CountDownLatch(1)
+    val releaseIdent = CountDownLatch(1)
+    plugin.identNetworks = {
+      releaseIdent.await(20, TimeUnit.SECONDS)
+      emptyList()
+    }
+    plugin.httpConnectionFactory = { url -> HoldingConnection(url, holdMs = 10_000, onConnect = { connecting.countDown() }) }
+    val results = ConcurrentHashMap<String, JSObject>()
+    val done = CountDownLatch(1)
+    val call = discoverCall("interrupted", "192.0.2.50", results, done, timeoutMs = 20_000)
+    plugin.discover(call)
+    assertTrue(connecting.await(5, TimeUnit.SECONDS))
+    plugin.cancelDiscovery(cancelCall("interrupted"))
+    awaitThreadIn(IdentSearch::class.java.name)
+
+    plugin.shutDown()
+
+    assertTrue("the cancelled search was not reported as cancelled", done.await(3, TimeUnit.SECONDS))
+    assertTrue(results.getValue("interrupted").getBoolean("cancelled"))
+    releaseIdent.countDown()
+  }
+
+  private fun awaitThreadIn(className: String) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (Thread.getAllStackTraces().values.none { stack -> stack.any { it.className == className && it.methodName == "await" } }) {
+      assertTrue("no thread reached $className.await", System.nanoTime() < deadline)
+      Thread.sleep(10)
+    }
+  }
+
+  @Test
   fun cancellingWhileAnIdentAnswerIsBeingProbedEndsTheSearchAtOnceEvenIfThatProbeIgnoresTheCancel() {
     val probing = CountDownLatch(1)
     plugin.identNetworks = { listOf(IdentNetwork("wlan0", ip("192.168.1.20"), 24)) }

@@ -67,6 +67,7 @@ vi.mock("@/hooks/useConnectionHelp", () => ({
   useConnectionHelp: () => ({ diagnosis: { id: mocks.situation, likely: [] } }),
 }));
 vi.mock("@/hooks/useConnectionState", () => ({ useConnectionProbeState: () => mocks.connection }));
+vi.mock("@/hooks/useDeviceDiscovery", () => ({ useDeviceDiscovery: () => ({}) }));
 vi.mock("@/hooks/useWelcomeFoundDevices", () => ({ useWelcomeFoundDevices: () => mocks.found }));
 vi.mock("@/hooks/useWelcomeConnectCheck", () => ({ useWelcomeConnectCheck: () => mocks.check }));
 vi.mock("@/hooks/useSetupWatch", () => ({

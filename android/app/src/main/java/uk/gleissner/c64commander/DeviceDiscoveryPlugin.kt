@@ -152,8 +152,13 @@ class DeviceDiscoveryPlugin : Plugin() {
           payload.put("elapsedMs", elapsedMillis(requestedAt))
           answer.resolve(payload)
         } catch (error: Exception) {
-          AppLogger.error(context, logTag, "Device discovery failed", "DeviceDiscoveryPlugin", error)
-          answer.reject("Device discovery failed: ${error.message}", error)
+          if (handle.isCancelled) {
+            AppLogger.warn(context, logTag, "A cancelled device discovery ended early", "DeviceDiscoveryPlugin", error)
+            answer.resolve(cancelledPayload(requestedAt))
+          } else {
+            AppLogger.error(context, logTag, "Device discovery failed", "DeviceDiscoveryPlugin", error)
+            answer.reject("Device discovery failed: ${error.message}", error)
+          }
         } finally {
           scanId?.let { scans.remove(it, handle) }
         }

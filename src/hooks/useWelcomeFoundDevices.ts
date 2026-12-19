@@ -30,12 +30,15 @@ export function useWelcomeFoundDevices(): {
   const candidates = discovery.acknowledged ? NO_CANDIDATES : discovery.candidates;
   const devices = useMemo(() => foundDevicesFor(candidates, connectedInfo), [candidates, connectedInfo]);
   const searching =
-    discovery.phase === "scanning" || connection.state === "UNKNOWN" || connection.state === "DISCOVERING";
+    Boolean(discovery.sweepRequested) ||
+    discovery.phase === "scanning" ||
+    connection.state === "UNKNOWN" ||
+    connection.state === "DISCOVERING";
   return {
     devices,
     searching,
     phase: discovery.phase,
     incomplete: discovery.incomplete,
-    sweeping: discovery.phase === "scanning" && discovery.scope === "sweep",
+    sweeping: Boolean(discovery.sweepRequested || discovery.scope === "sweep"),
   };
 }

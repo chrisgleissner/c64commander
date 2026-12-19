@@ -82,7 +82,7 @@ const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: Watch
     const [relocated] = await Promise.all([relocateSelectedDevice(() => search, isCurrent), search]);
     return relocated;
   },
-  isBusy: () => getConnectionSnapshot().state === "DISCOVERING",
+  isBusy: () => getConnectionSnapshot().state === "DISCOVERING" || isCandidateInteractionActive(),
   isForeground: () => getLifecycleState() !== "background",
   canDiscover: getPlatform() === "android",
 });
@@ -92,10 +92,6 @@ const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMod
   const { state } = getConnectionSnapshot();
   if (state === "REAL_CONNECTED" || state === "DISCOVERING") return;
   if (state === "DEMO_ACTIVE" && !connectFromDemoMode) return;
-  if (isCandidateInteractionActive()) {
-    logSetupJourney("info", "Connection setup", { step: "setup-watch-found-while-user-works" });
-    return;
-  }
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   await discoverConnection(connectWith);
 };

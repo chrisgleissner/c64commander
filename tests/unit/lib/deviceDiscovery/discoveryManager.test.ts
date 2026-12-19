@@ -148,8 +148,8 @@ describe("device discovery manager", () => {
     discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
-    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    const silent = startDeviceDiscovery({ trigger: "resume", silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual" });
     expect(getDeviceDiscoveryState().phase).toBe("scanning");
     finish({
       candidates: [
@@ -173,8 +173,8 @@ describe("device discovery manager", () => {
     discover.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
     const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
-    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    const silent = startDeviceDiscovery({ trigger: "resume", silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual" });
     fail(new Error("scan broke"));
     await Promise.all([silent, visible]);
 

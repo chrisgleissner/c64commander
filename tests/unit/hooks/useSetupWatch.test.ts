@@ -100,17 +100,35 @@ describe("useSetupWatch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("does not connect while a person works in a field of the picker or the wizard, and watches again afterwards", async () => {
-    probeMock.mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate" }, error: null, restOutcome: "ok" });
-    setCandidateInteraction("wizard-address", true);
-    renderHook(() => useWelcomeConnectWatch(true, "c64u"));
-
-    await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
-
-    expect(probeMock).toHaveBeenCalled();
-    expect(discoverConnectionMock).not.toHaveBeenCalled();
-    resetCandidateInteractionForTests();
-  });
+  it.each([
+    ["setup", () => useSetupWatch("c64-not-answering", "c64u"), "ok"],
+    ["first setup", () => useFirstSetupWatch("c64-not-answering", "c64u"), "ok"],
+    ["welcome", () => useWelcomeConnectWatch(true, "c64u"), "auth"],
+  ] as const)(
+    "checks again after an in-flight %s result arrives during interaction",
+    async (_mode, useWatch, outcome) => {
+      const found = { ok: outcome === "ok", deviceInfo: null, error: null, restOutcome: outcome };
+      let answer!: (value: typeof found) => void;
+      probeMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      probeMock.mockResolvedValue(found);
+      renderHook(useWatch);
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      setCandidateInteraction("wizard-address", true);
+      await act(async () => answer(found));
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      expect(probeMock).toHaveBeenCalledTimes(1);
+      resetCandidateInteractionForTests();
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      expect(probeMock).toHaveBeenCalledTimes(2);
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("connects through the normal path when the C64 answers", async () => {
     probeMock.mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate" }, error: null, restOutcome: "ok" });

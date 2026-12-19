@@ -779,7 +779,7 @@ past it to anything below.
   `[visible with the reachability hint; registered in the host field focus group]` ;
   Save & Connect / Refresh connection / Discover devices
   (`settings-discover-devices`) — button — R✅ I✅ (asks every address of the phone's own network, once per
-  tap; the help text under it says so) ; discovered device Use —
+  tap; labeled "Waiting to search" until the running search ends, then "Searching"; available during a light search) ; discovered device Use —
   button — `settings-use-discovered-device-*` — R✅ I✅ `[visible after scan]` ;
   discovered-device password — password/button — `settings-device-password-*` —
   R✅ I✅ `[visible when a discovered device requires a network password]` ;
@@ -1080,7 +1080,7 @@ Search this network — button — `startup-search-network` — R✅ I✅ `[in e
 C64, after a search that stopped or did not finish, and below a list of C64s]`, 44 px high, with the sentence "Asks every address on this network. Use it only on a
 network you own or may search." in `startup-search-network-explanation`, which the button names as its
 description. One tap asks every address once; while it runs the button stays where it is and keeps the focus,
-reads "Searching this network", is `aria-busy` and ignores taps, a screen-reader status `startup-search-network-running`
+reads "Waiting to search this network" until the running search has ended and then "Searching this network", is `aria-busy` and ignores taps, a screen-reader status `startup-search-network-running`
 says so, and Not now / Close end it. Where the app cannot ask the network (iOS, web) the button is not shown and
 Enter an address remains. With no C64 the title is "No C64 found", "Search
 stopped" after an error, or "Search not finished" when the search of the whole network ran out of time ;
@@ -1764,7 +1764,7 @@ closed; with a C64 listed the footer button holds the address entry) and **Searc
 (`welcome-search-network`, in `welcome-search-network-action` with its explanation
 `welcome-search-network-explanation`; 44 px high, reachable and operable with the focus ring and OK). One
 tap asks every address of the phone's own network once; while it runs the button stays in place with the focus,
-reads "Searching this network" and ignores taps (`welcome-search-network-running` is its screen-reader status), and
+reads "Waiting to search this network" until the running search has ended and then "Searching this network" and ignores taps (`welcome-search-network-running` is its screen-reader status), and
 nothing asks the network when the step only opens. Where the app cannot ask the network (iOS, web) the button is not
 shown. Both stay on the
 step while the automatic search runs, after it stopped with an error and beside a found C64.

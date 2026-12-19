@@ -50,6 +50,7 @@ export type DeviceDiscoveryState = {
   incomplete: boolean;
   /** What the running search asks: a sweep also asks every address of the network. Absent while no search runs. */
   scope?: "light" | "sweep";
+  sweepRequested?: boolean;
   // HARD19-028: the user dismissed this completed discovery result ("Not now" /
   // Open Settings). Reset to false whenever a fresh scan starts, so background
   // reconnection resumes for this result set but a *new* result re-arms the

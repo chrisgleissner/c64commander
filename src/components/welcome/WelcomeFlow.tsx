@@ -460,7 +460,7 @@ export default function WelcomeFlow() {
           onUseFound={useFoundDevice}
           networkSearch={{
             supported: networkSearchAvailable(),
-            running: searchingNetwork,
+            running: searchingNetwork || sweeping,
             onSearch: searchThisNetwork,
           }}
         />

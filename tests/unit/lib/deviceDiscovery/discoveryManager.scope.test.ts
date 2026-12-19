@@ -76,34 +76,62 @@ describe("a search for every address is never answered by a search that does not
     listeners.clear();
   });
 
-  it("asks every address once after a silent light search that was already running", async () => {
-    const finishers = pendingSearches();
-    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "resume", silent: true });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+  it.each(["complete", "discard"] as const)(
+    "keeps a silent light search independent of a waiting sweep that will %s",
+    async (choice) => {
+      const finishers = pendingSearches();
+      const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+      const silent = manager.startDeviceDiscovery({ trigger: "resume", silent: true });
+      await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
 
-    const sweep = manager.searchNetworkAddresses("settings");
-    finishers[0](result());
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-    finishers[1](result([ultimate("192.168.1.77")]));
-    const found = await sweep;
+      const sweep = manager.searchNetworkAddresses("settings");
+      const automatic = manager.startDeviceDiscovery({ trigger: "resume" });
+      expect(manager.getDeviceDiscoveryState()).toMatchObject({
+        scope: "light",
+        trigger: "resume",
+        sweepRequested: true,
+      });
+      if (choice === "discard") manager.discardUserStartedDeviceDiscovery(sweep);
+      finishers[0](result([ultimate("192.168.1.10")]));
+      expect((await silent).candidates.map((card) => card.address)).toEqual(["192.168.1.10"]);
+      expect((await automatic).candidates.map((card) => card.address)).toEqual(["192.168.1.10"]);
 
-    expect(optionsOf(0).includeLanScan).toBe(false);
-    expect(optionsOf(1).includeLanScan).toBe(true);
-    expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.168.1.77"]);
-  });
+      if (choice === "discard") {
+        expect((await sweep).candidates).toEqual([]);
+        expect(discover).toHaveBeenCalledTimes(1);
+        expect(manager.getDeviceDiscoveryState()).toMatchObject({
+          phase: "complete",
+          trigger: "resume",
+          sweepRequested: false,
+        });
+      } else {
+        await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+        finishers[1](result([ultimate("192.168.1.77")]));
+        expect((await sweep).candidates.map((card) => card.address).sort()).toEqual(["192.168.1.10", "192.168.1.77"]);
+        expect(optionsOf(1).includeLanScan).toBe(true);
+      }
+    },
+  );
 
   it("asks every address once after a visible light search that was already running, however often it is asked", async () => {
     const finishers = pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
+    const automatic = manager.startDeviceDiscovery({ trigger: "startup" });
     await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
 
     const first = manager.searchNetworkAddresses("settings");
     const second = manager.searchNetworkAddresses("settings");
+    expect(cancelDiscovery).not.toHaveBeenCalled();
+    expect(manager.getDeviceDiscoveryState()).toMatchObject({
+      trigger: "startup",
+      scope: "light",
+      sweepRequested: true,
+    });
+    emit(scanIdOf(0), ultimate("192.168.1.10", { hostname: undefined, uniqueId: undefined }));
     finishers[0](result([ultimate("192.168.1.10")]));
+    expect((await automatic).candidates.map((card) => card.address)).toEqual(["192.168.1.10"]);
     await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-    finishers[1](result([ultimate("192.168.1.77")]));
+    finishers[1](result([ultimate("192.168.1.10"), ultimate("192.168.1.77")]));
     const [one, two] = await Promise.all([first, second]);
 
     expect(discover).toHaveBeenCalledTimes(2);
@@ -301,37 +329,6 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     expect(manager.getDeviceDiscoveryState().phase).toBe("complete");
   });
 
-  it("ends the visible light search it was added to at once, so the sweep does not wait for it", async () => {
-    const finishers = pendingSearches();
-    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-
-    void manager.searchNetworkAddresses("settings");
-
-    expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(0) });
-    finishers[0](result());
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-    finishers[1](result());
-  });
-
-  it("reports what the running search asks: light first, a sweep once it was asked for, nothing at the end", async () => {
-    const finishers = pendingSearches();
-    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-    expect(manager.getDeviceDiscoveryState().scope).toBe("light");
-
-    const sweep = manager.searchNetworkAddresses("settings");
-    expect(manager.getDeviceDiscoveryState().scope).toBe("sweep");
-    finishers[0](result());
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-    finishers[1](result());
-    await sweep;
-
-    expect(manager.getDeviceDiscoveryState().scope).toBeUndefined();
-  });
-
   it("keeps the card a person is working in, under its id, when the search ends with the same C64 listed by name", async () => {
     const finishers = pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
@@ -350,7 +347,10 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     finishers[0](result([named]));
     await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
 
-    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id)).toEqual([addressCardId]);
+    expect(manager.getDeviceDiscoveryState().candidates.find((card) => card.id === addressCardId)).toMatchObject({
+      hostname: null,
+      requiresPassword: true,
+    });
     interaction.resetCandidateInteractionForTests();
   });
 
@@ -374,36 +374,51 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     interaction.resetCandidateInteractionForTests();
   });
 
-  it("starts a new search with the card a person is working in, so its password field and text stay", async () => {
+  it("keeps a password card unchanged during a later search, then drops it when released", async () => {
     const finishers = pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
     const interaction = await import("@/lib/deviceDiscovery/candidateInteraction");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-    emit(scanIdOf(0), ultimate("192.0.2.10", { requiresPassword: true }));
-    finishers[0](result([ultimate("192.0.2.10", { requiresPassword: true })]));
-    await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
-    const cardId = manager.getDeviceDiscoveryState().candidates[0].id;
-    interaction.setCandidateInteraction("picker", true, [cardId]);
-
-    void manager.searchNetworkAddresses("settings");
-
-    expect(manager.getDeviceDiscoveryState().phase).toBe("scanning");
-    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id)).toEqual([cardId]);
+    const first = manager.searchNetworkAddresses("settings");
+    const protectedDevice = ultimate("192.0.2.10", {
+      requiresPassword: true,
+      hostname: undefined,
+      uniqueId: undefined,
+    });
+    finishers[0](result([protectedDevice]));
+    await first;
+    const card = manager.getDeviceDiscoveryState().candidates[0];
+    interaction.setCandidateInteraction("picker", true, [card.id]);
+    const second = manager.searchNetworkAddresses("settings");
+    expect(manager.getDeviceDiscoveryState().candidates).toEqual([card]);
+    const answer = ultimate("192.0.2.10");
+    emit(scanIdOf(1), answer);
+    expect(manager.getDeviceDiscoveryState().candidates.find((candidate) => candidate.id === card.id)).toBe(card);
+    finishers[1](result([answer]));
+    await second;
     interaction.resetCandidateInteractionForTests();
+    expect(manager.getDeviceDiscoveryState().candidates).toHaveLength(1);
+    expect(manager.getDeviceDiscoveryState().candidates[0].uniqueId).toBe(answer.uniqueId);
   });
 
-  it("starts a new search with an empty list when nobody works in a card", async () => {
+  it("removes a pinned password card when another known machine answers at its address", async () => {
     const finishers = pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    void manager.startDeviceDiscovery({ trigger: "startup" });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-    finishers[0](result([ultimate("192.0.2.10")]));
-    await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
-
-    void manager.searchNetworkAddresses("settings");
-
-    expect(manager.getDeviceDiscoveryState().candidates).toEqual([]);
+    const interaction = await import("@/lib/deviceDiscovery/candidateInteraction");
+    const first = manager.searchNetworkAddresses("settings");
+    finishers[0](
+      result([ultimate("192.0.2.10", { hostname: "original", requiresPassword: true, uniqueId: undefined })]),
+    );
+    await first;
+    const card = manager.getDeviceDiscoveryState().candidates[0];
+    interaction.setCandidateInteraction("picker", true, [card.id]);
+    const second = manager.searchNetworkAddresses("settings");
+    emit(scanIdOf(1), ultimate("192.0.2.10", { hostname: "replacement" }));
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.hostname)).toEqual([
+      "replacement",
+    ]);
+    finishers[1](result([ultimate("192.0.2.10", { hostname: "replacement" })]));
+    await second;
+    interaction.resetCandidateInteractionForTests();
   });
 
   it("ends the sweep that Settings started when the page is left, also after a resume joined it", async () => {
@@ -425,12 +440,14 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
     const automatic = manager.startDeviceDiscovery({ trigger: "resume" });
     await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-    void manager.searchNetworkAddresses("settings");
-    expect(manager.getDeviceDiscoveryState().trigger).toBe("settings");
+    const sweep = manager.searchNetworkAddresses("settings");
+    expect(manager.getDeviceDiscoveryState().trigger).toBe("resume");
 
     manager.discardUserStartedDeviceDiscovery();
+    expect(cancelDiscovery).not.toHaveBeenCalled();
     finishers[0](result([ultimate("192.0.2.10")]));
     const found = await automatic;
+    expect((await sweep).candidates).toEqual([]);
 
     expect(discover).toHaveBeenCalledTimes(1);
     expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
@@ -440,24 +457,53 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     expect(state.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
   });
 
-  it("leaving Settings cancels the sweep that Settings added to the app's own search and keeps the light result", async () => {
-    const finishers = pendingSearches();
-    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
-    const automatic = manager.startDeviceDiscovery({ trigger: "resume" });
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
-    void manager.searchNetworkAddresses("settings");
-    finishers[0](result([ultimate("192.0.2.10")]));
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-
-    manager.discardUserStartedDeviceDiscovery();
-    expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(1) });
-    finishers[1](result([], { cancelled: true }));
-    const found = await automatic;
-
-    expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.0.2.10"]);
-    expect(manager.getDeviceDiscoveryState().trigger).toBe("resume");
-    expect(manager.getDeviceDiscoveryState().phase).toBe("complete");
-  });
+  it.each(["running", "complete", "error", "late error"] as const)(
+    "discarding a %s sweep restores the acknowledged automatic result",
+    async (phase) => {
+      let failSweep!: (error: Error) => void;
+      const finishers = pendingSearches();
+      const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+      const automatic = manager.startDeviceDiscovery({ trigger: "resume", sequence: 7 });
+      finishers[0](result([ultimate("192.0.2.10")]));
+      await automatic;
+      manager.acknowledgeDeviceDiscoveryResults();
+      const saved = manager.getDeviceDiscoveryState();
+      if (phase === "error" || phase === "late error")
+        discover.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              failSweep = reject;
+            }),
+        );
+      const sweep = manager.searchNetworkAddresses("settings");
+      await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+      emit(scanIdOf(1), ultimate("192.0.2.77"));
+      if (phase === "complete") {
+        finishers[1](result([ultimate("192.0.2.77")]));
+        await sweep;
+      } else if (phase === "error") {
+        failSweep(new Error("sweep failed"));
+        await sweep;
+      }
+      manager.discardUserStartedDeviceDiscovery(sweep);
+      if (phase === "running") {
+        expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(1) });
+        emit(scanIdOf(1), ultimate("192.0.2.99"));
+        finishers[1](result([ultimate("192.0.2.77")]));
+        expect((await sweep).candidates).toEqual([]);
+      }
+      if (phase === "late error") {
+        failSweep(new Error("cancelled sweep failed"));
+        expect((await sweep).candidates).toEqual([]);
+      }
+      expect(manager.getDeviceDiscoveryState()).toMatchObject({
+        phase: "complete",
+        trigger: "resume",
+        acknowledged: true,
+        candidates: saved.candidates,
+      });
+    },
+  );
 
   it("a search that Settings started itself is discarded as a whole when the page is left", async () => {
     const finishers = pendingSearches();
