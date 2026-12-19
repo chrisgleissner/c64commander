@@ -38,12 +38,14 @@ export const routeProbe = async (
   host: string,
   signal?: AbortSignal,
   httpPort?: number,
+  identity?: string,
 ): Promise<"routed" | "cancelled"> => {
   const request = NetworkRouting.setC64Wanted({
     wanted: true,
     host,
     settleWithinMs: LOOKUP_WAIT_MS,
     ...(httpPort === undefined ? {} : { httpPort }),
+    ...(identity === undefined ? {} : { identity }),
   }).catch((error: unknown) => {
     addLog(
       "warn",

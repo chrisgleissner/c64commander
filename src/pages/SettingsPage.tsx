@@ -838,15 +838,17 @@ export default function SettingsPage() {
     candidate: DeviceDiscoveryCandidate,
     suppliedPassword?: string,
   ) {
-    if (candidate.requiresPassword && !suppliedPassword && !hasSavedPasswordForDiscoveredDevice(candidate)) {
+    const askForPassword = () => {
       setDiscoveryPasswordCandidate(candidate);
       setDiscoveryPasswordInput("");
       setDiscoveryPasswordError(null);
-      return;
-    }
+    };
+    const needsPassword = candidate.requiresPassword && !suppliedPassword;
+    if (needsPassword && !hasSavedPasswordForDiscoveredDevice(candidate)) return askForPassword();
     if (busyCandidateId) return;
     const outcome = await connectCandidate(candidate, suppliedPassword);
     if (outcome === "connected") clearDiscoveryPassword();
+    else if (outcome === "failed" && needsPassword) askForPassword();
   });
 
   const handleConfirmDiscoveryPassword = trace(async function handleConfirmDiscoveryPassword() {

@@ -7,6 +7,7 @@
  */
 
 import { Suspense, lazy, useEffect } from "react";
+import { LazyDialogBoundary } from "@/components/diagnostics/LazyDialogBoundary";
 import { addLog } from "@/lib/logging";
 
 const loadOverlay = () => import("@/components/diagnostics/GlobalDiagnosticsOverlay");
@@ -34,8 +35,14 @@ export const LazyGlobalDiagnosticsOverlay = () => {
     void preloadGlobalDiagnosticsOverlay();
   }, []);
   return (
-    <Suspense fallback={null}>
-      <Overlay />
-    </Suspense>
+    <LazyDialogBoundary
+      operation="DIAGNOSTICS_LOAD"
+      title="Diagnostics could not be opened"
+      description="Its code did not load. Reload the app and try again."
+    >
+      <Suspense fallback={null}>
+        <Overlay />
+      </Suspense>
+    </LazyDialogBoundary>
   );
 };

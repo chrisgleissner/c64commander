@@ -121,7 +121,7 @@ import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
 import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
 import { isNativePlatform } from "@/lib/native/platform";
-import { probeOnRoutedNetwork } from "@/lib/connection/routedProbe";
+import { onRoutedNetwork, probeOnRoutedNetwork } from "@/lib/connection/routedProbe";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
@@ -318,9 +318,11 @@ export async function verifyCurrentConnectionTarget(options?: VerifyTargetOption
         })
       : null;
   const result = switchConfig
-    ? await probeInfoWithConnectionConfig(switchConfig, {
-        timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
-      })
+    ? await onRoutedNetwork(switchConfig.deviceHost, () =>
+        probeInfoWithConnectionConfig(switchConfig, {
+          timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
+        }),
+      )
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
   if (!discoveryRun.isCurrent()) return { ...result, superseded: true };
   if (result.ok) {
@@ -372,7 +374,7 @@ let demoModePinnedWithoutNetwork = false;
 /** Demo Mode the user chose stays until they leave it; nothing probes for a real device meanwhile. */
 export const isDemoModePinnedByUser = () => demoModePinnedByUser;
 let demoModeDeclinedByUser = false;
-let activeManualDiscovery: { trigger: DiscoveryTrigger; promise: Promise<void> } | null = null;
+let activeManualDiscovery: { trigger: DiscoveryTrigger; promise: Promise<void>; run: RunClaim } | null = null;
 // HARD18-007: rate-limits the manual sweep+LAN-scan escalation (activeManualDiscovery only
 // coalesces overlapping taps, not repeated taps once each has finished failing).
 let lastManualDiscoveryFallbackAtMs = 0;
@@ -803,7 +805,7 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
   const relocated = await relocateSelectedDevice(async () => result.candidates, discoveryRun.isCurrent);
   if (!discoveryRun.isCurrent()) return false;
-  if (relocated) {
+  if (relocated || machineSwitch.isSelectedDeviceAmong(result.candidates)) {
     const verdict = await probeSelectedDevice();
     if (!discoveryRun.isCurrent() || verdict === "selection-changed") return true;
     if (verdict === "reachable") {
@@ -1302,7 +1304,7 @@ async function runDiscoverConnectionSteps(trigger: DiscoveryTrigger, claim: RunC
 }
 
 export async function discoverConnection(trigger: DiscoveryTrigger): Promise<void> {
-  if (isManualDiscoveryTrigger(trigger) && activeManualDiscovery) {
+  if (isManualDiscoveryTrigger(trigger) && activeManualDiscovery?.run.isCurrent()) {
     addLog("info", "Manual discovery request coalesced while another discovery is in flight", {
       activeTrigger: activeManualDiscovery.trigger,
       requestedTrigger: trigger,
@@ -1315,7 +1317,7 @@ export async function discoverConnection(trigger: DiscoveryTrigger): Promise<voi
     return promise;
   }
 
-  activeManualDiscovery = { trigger, promise };
+  activeManualDiscovery = { trigger, promise, run: joinCurrentDiscoveryRun() };
   try {
     await promise;
   } finally {

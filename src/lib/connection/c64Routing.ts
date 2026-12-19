@@ -47,8 +47,8 @@ const warn = (message: string, error: unknown) =>
 type RoutingRequest = { wanted: boolean; host?: string; identity?: string; httpPort?: number };
 
 let told: string | null = null;
-let probeHost: string | null = null;
-let probePort: { httpPort?: number } = {};
+/** The route of the newest probe. An older probe that ends later leaves it alone. */
+let probeRoute: RoutingRequest | null = null;
 let latestInstall = 0;
 let installedInstall: number | null = null;
 
@@ -63,7 +63,7 @@ const send = (request: RoutingRequest) => {
 };
 
 const tell = () => {
-  if (probeHost !== null) return send({ wanted: true, host: probeHost, ...probePort });
+  if (probeRoute !== null) return send(probeRoute);
   const wanted = isC64Wanted();
   const host = wanted ? selectedC64Host() : null;
   if (host === null) return send({ wanted });
@@ -73,7 +73,7 @@ const tell = () => {
 };
 
 /**
- * Runs [task], a probe of an address that is typed but not saved yet, with the app routed to the local network
+ * Runs [task], a probe of a C64 that may not be saved or selected yet, with the app routed to the local network
  * that holds that address, also when the address is a name that a local network has to resolve first. The saved
  * C64 is routed again afterwards, whatever the probe's outcome. Resolves to null when [signal] ended the wait.
  */
@@ -84,17 +84,21 @@ export const withProbeRouting = async <T>(
 ): Promise<T | null> => {
   const probe = getPlatform() === "android" ? normalizeReachabilityHost(host) : null;
   if (probe === null) return task();
-  probeHost = probe;
-  probePort = portField(host);
-  told = JSON.stringify({ wanted: true, host: probe, ...probePort });
+  const port = portField(host);
+  const identity = probe === selectedC64Host() ? selectedC64Identity() : undefined;
+  const route: RoutingRequest = { wanted: true, host: probe, ...(identity === undefined ? {} : { identity }), ...port };
+  probeRoute = route;
+  told = JSON.stringify(route);
   try {
     const { routeProbe } = await import("@/lib/connection/probeRouting");
-    if ((await routeProbe(probe, signal, probePort.httpPort)) === "cancelled") return null;
+    if ((await routeProbe(probe, signal, port.httpPort, identity)) === "cancelled") return null;
     return await task();
   } finally {
-    probeHost = null;
-    if (installedInstall === null) send({ wanted: false });
-    else void tell();
+    if (probeRoute === route) {
+      probeRoute = null;
+      if (installedInstall === null) send({ wanted: false });
+      else void tell();
+    }
   }
 };
 

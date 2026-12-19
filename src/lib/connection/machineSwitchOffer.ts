@@ -132,6 +132,12 @@ const candidateIsSavedDevice = (
   return sameEndpoint && compareMachines(saved, found) !== "different";
 };
 
+/** Whether the search found the selected C64, at its saved address or as the same machine. */
+export const isSelectedDeviceAmong = (candidates: readonly DeviceDiscoveryCandidate[]) => {
+  const snapshot = getSavedDevicesSnapshot();
+  return candidates.some((candidate) => candidateIsSavedDevice(snapshot, snapshot.selectedDeviceId, candidate));
+};
+
 type AnsweredDevice = { device: { id: string }; identity: MachineIdentity };
 
 let pendingOffer: MachineSwitchOffer | null = null;

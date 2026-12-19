@@ -199,6 +199,7 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
   // A new address clears the stored identity, so what the answering device reported is written after it.
   if (answer) updateSavedDevice(selected.id, identityOf(answer));
   const trigger = options.trigger ?? "settings";
+  if (options.dismissInterstitial) options.onOfferDismissedBySave?.();
   const search = () =>
     options.dismissInterstitial ? declineDemoMode({ retry: trigger }) : discoverConnection(trigger);
   searchUntilAborted(options.signal, search).catch((error: unknown) =>

@@ -544,6 +544,10 @@ vi.mock("@/lib/native/safUtils", () => ({
   redactTreeUri: (value: string) => value,
 }));
 
+vi.mock("@/lib/connection/routedProbe", () => ({
+  onRoutedNetwork: (_host: string, task: () => Promise<unknown>) => task(),
+}));
+
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: vi.fn(),
   dismissDemoInterstitial: vi.fn(),
@@ -1769,6 +1773,43 @@ describe("SettingsPage", () => {
         expect.objectContaining({ password: "secret" }),
       );
     });
+  });
+
+  it("asks for a password in Settings when the connection with the saved one fails", async () => {
+    savedDevicesRef.current = {
+      ...savedDevicesRef.current,
+      devices: [{ ...savedDevicesRef.current.devices[0], id: "known", hasPassword: true }],
+    };
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [
+        {
+          id: "address:192.0.2.14",
+          address: "192.0.2.14",
+          host: null,
+          httpPort: 80,
+          source: ["lan-scan"],
+          product: "C64 Ultimate",
+          firmwareVersion: null,
+          fpgaVersion: null,
+          coreVersion: null,
+          hostname: null,
+          uniqueId: null,
+          requiresPassword: true,
+          alreadySavedDeviceId: "known",
+          confidence: "verified",
+          lastSeenAt: "2026-06-21T00:00:00.000Z",
+        },
+      ],
+    };
+    mockResolveDiscoveredCandidateIdentity.mockRejectedValueOnce(new Error("HTTP 403"));
+    renderSettingsPage();
+
+    fireEvent.click(screen.getByTestId("settings-use-discovered-device-address:192.0.2.14"));
+
+    expect(await screen.findByTestId("settings-device-password-input")).toHaveValue("");
+    expect(mockPersistDiscoveredDevice).not.toHaveBeenCalled();
   });
 
   it.each(["departure", "missing card"] as const)("releases a Settings password draft on %s", (reason) => {

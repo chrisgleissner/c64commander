@@ -893,6 +893,21 @@ describe("DeviceDiscoveryInterstitial", () => {
     expect(setPasswordForDevice).not.toHaveBeenCalled();
   });
 
+  it("asks for a password when the C64 refuses the saved one", async () => {
+    probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "HTTP 403" } as never);
+    discoveryState = {
+      ...discoveryState,
+      candidates: [{ ...candidate(true), alreadySavedDeviceId: "known" }],
+    };
+    savedDevices = { selectedDeviceId: "device-1", devices: [{ id: "known", hasPassword: true }] };
+    renderDialog();
+
+    fireEvent.click(screen.getByTestId("startup-use-discovered-device-address:192.0.2.14"));
+
+    expect(await screen.findByTestId("startup-device-password-panel")).toBeInTheDocument();
+    expect(persistDiscoveredDevice).not.toHaveBeenCalled();
+  });
+
   it("marks a saved device as having a password only after the password was stored", async () => {
     setPasswordForDevice.mockRejectedValueOnce(new Error("keystore unavailable"));
     discoveryState = { ...discoveryState, candidates: [candidate(true)] };

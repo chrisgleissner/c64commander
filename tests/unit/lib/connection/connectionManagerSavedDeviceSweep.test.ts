@@ -513,6 +513,23 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
     });
 
+    it("connects to the selected device, and offers no other, when the search finds it at its saved address", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ address: desk.host, host: desk.host, uniqueId: "DESK01", hostname: "ultimate-desk" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
     it("publishes no offer and leaves the new connection alone when the run was replaced while it looked for the selected machine", async () => {
       getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
       getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));

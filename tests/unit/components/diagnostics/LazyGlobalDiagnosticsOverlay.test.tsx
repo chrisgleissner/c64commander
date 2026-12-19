@@ -52,4 +52,31 @@ describe("lazy diagnostics overlay", () => {
       expect.objectContaining({ error: "offline" }),
     );
   });
+
+  it("keeps the app on screen when the code of the overlay does not load", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/diagnostics/GlobalDiagnosticsOverlay", () => {
+      throw new Error("chunk failed to load");
+    });
+    const reportUserError = vi.fn();
+    vi.doMock("@/lib/uiErrors", () => ({ reportUserError }));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { LazyGlobalDiagnosticsOverlay: Overlay } =
+      await import("@/components/diagnostics/LazyGlobalDiagnosticsOverlay");
+
+    render(
+      <>
+        <p>the app</p>
+        <Overlay />
+      </>,
+    );
+
+    await vi.waitFor(() =>
+      expect(reportUserError).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Diagnostics could not be opened" }),
+      ),
+    );
+    expect(screen.getByText("the app")).toBeInTheDocument();
+    consoleError.mockRestore();
+  });
 });

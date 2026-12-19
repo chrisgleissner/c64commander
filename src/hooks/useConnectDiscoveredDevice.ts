@@ -27,6 +27,7 @@ import {
   isSupersededSavedDeviceSwitch,
 } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { updateSavedDevice } from "@/lib/savedDevices/store";
+import { onRoutedNetwork } from "@/lib/connection/routedProbe";
 import { setPasswordForDevice } from "@/lib/secureStorage";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { reportUserError } from "@/lib/uiErrors";
@@ -83,12 +84,10 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
         if (!isCurrent()) return "canceled";
         const sentPassword = password ?? (await readSavedPasswordFor(identity));
         if (!isCurrent()) return "canceled";
-        const answer = await probeDeviceReachability({
-          deviceHost: buildDeviceHostWithHttpPort(identity.address, identity.httpPort),
-          password: sentPassword,
-          recordOutcome: false,
-          privateAnswer: true,
-        });
+        const deviceHost = buildDeviceHostWithHttpPort(identity.address, identity.httpPort);
+        const answer = await onRoutedNetwork(deviceHost, () =>
+          probeDeviceReachability({ deviceHost, password: sentPassword, recordOutcome: false, privateAnswer: true }),
+        );
         if (!isCurrent()) return "canceled";
         if (!answer.ok) {
           throw new Error(
@@ -113,6 +112,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
           );
         }
         if (password) await rememberPassword(persisted.deviceId, password);
+        if (!isCurrent()) return "canceled";
         if (announceSelection) toast({ title: "Discovered device selected" });
         onConnected();
         return "connected";

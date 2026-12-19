@@ -272,7 +272,10 @@ export function DeviceDiscoveryInterstitial() {
       openPasswordPrompt(candidate, "use");
       return false;
     }
-    return (await connectCandidate(candidate, password, connectionAttempt.begin())) === "connected";
+    const outcome = await connectCandidate(candidate, password, connectionAttempt.begin());
+    const savedPasswordFailed = outcome === "failed" && candidate.requiresPassword && !password;
+    if (savedPasswordFailed) openPasswordPrompt(candidate, "use");
+    return outcome === "connected";
   };
 
   const handleConfirmPassword = async () => {

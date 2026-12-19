@@ -1713,6 +1713,7 @@ export class C64API {
                   // capacitorHttpDeviceFetch). Web/proxy transports keep the standard fetch path.
                   const useNativeDeviceTransport =
                     isNativePlatform() && !baseUrl.includes(WEB_PROXY_PATH) && !isLocalProxy(baseUrl);
+                  if (useNativeDeviceTransport && timedSignal.signal?.aborted) throw createAbortError();
                   const nativeCall = useNativeDeviceTransport
                     ? capacitorHttpDeviceFetch(url, { method, headers, body: requestOptions.body }, requestTimeoutMs)
                     : null;

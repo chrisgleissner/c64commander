@@ -412,6 +412,22 @@ describe("checking a typed address before saving it", () => {
     });
   });
 
+  it("tells the caller that the save closes the offer before it closes it, also when it saves in place", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    mocks.probe.mockResolvedValue(answered(SAME_MACHINE));
+    const closedBefore: number[] = [];
+    mocks.declineDemoMode.mockClear();
+
+    await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", {
+      dismissInterstitial: true,
+      onOfferDismissedBySave: () => closedBefore.push(mocks.declineDemoMode.mock.calls.length),
+    });
+
+    expect(closedBefore).toEqual([0]);
+    expect(mocks.declineDemoMode).toHaveBeenCalledTimes(1);
+  });
+
   it("tells the Demo Mode offer to retry with the saved address", async () => {
     const { save, store } = await load();
     seedConnectedDevice(store);

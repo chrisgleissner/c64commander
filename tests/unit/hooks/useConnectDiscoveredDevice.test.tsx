@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   persist: vi.fn((_candidate: unknown) => ({ deviceId: "found", host: "192.0.2.10", created: true })),
   answeredAs: vi.fn((candidate: unknown, _info: unknown) => candidate),
   savedPassword: vi.fn(async (_found: unknown): Promise<string | undefined> => undefined),
+  order: [] as string[],
 }));
 
 vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => mocks.toast(...args) }));
@@ -34,6 +35,12 @@ vi.mock("@/lib/connection/passwordDestination", () => ({
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({
   probeDeviceReachability: (options: unknown) => mocks.probe(options),
+}));
+vi.mock("@/lib/connection/routedProbe", () => ({
+  onRoutedNetwork: async (host: string, task: () => Promise<unknown>) => {
+    mocks.order.push(`routed ${host}`);
+    return task();
+  },
 }));
 vi.mock("@/lib/savedDevices/store", () => ({
   updateSavedDevice: (...args: unknown[]) => mocks.updateSavedDevice(...args),
@@ -107,6 +114,35 @@ describe("useConnectDiscoveredDevice", () => {
 
     expect(mocks.answeredAs).toHaveBeenCalledWith(found, info);
     expect(mocks.persist).toHaveBeenCalledWith(answered, { select: false });
+  });
+
+  it("asks a found C64 over the local network that holds its address", async () => {
+    mocks.order.length = 0;
+    mocks.probe.mockImplementationOnce(async () => {
+      mocks.order.push("asked");
+      return { ok: true, deviceInfo: null, error: null };
+    });
+    await connect();
+
+    expect(mocks.order).toEqual(["routed 192.0.2.10", "asked"]);
+  });
+
+  it("reports no success when a newer action was taken while the password was being stored", async () => {
+    const { claimConnection } = await import("@/lib/connection/connectionClaim");
+    mocks.setPassword.mockImplementationOnce(async () => {
+      claimConnection();
+    });
+    const onConnected = vi.fn();
+    const { result } = renderHook(() => useConnectDiscoveredDevice(onConnected));
+    let outcome = "";
+
+    await act(async () => {
+      outcome = await result.current.connectCandidate(found, "secret");
+    });
+
+    expect(outcome).toBe("canceled");
+    expect(onConnected).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 
   it("announces the selected device by default", async () => {

@@ -310,6 +310,38 @@ describe("C64 routing", () => {
       expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
     });
 
+    it("sends the identity of the saved C64 when the probe asks that C64, and none for another address", async () => {
+      saved.snapshot = { devices: [{ id: "a", lastKnownUniqueId: "ABC123" }], selectedDeviceId: "a" };
+
+      await withProbeRouting("192.168.1.146:80", async () => undefined);
+      expect(routing.setC64Wanted).toHaveBeenCalledWith(expect.objectContaining({ identity: "ABC123" }));
+      routing.setC64Wanted.mockClear();
+
+      await withProbeRouting("192.168.7.9", async () => undefined);
+      expect(routing.setC64Wanted).not.toHaveBeenCalledWith(expect.objectContaining({ identity: "ABC123" }));
+    });
+
+    it("keeps the route of a newer probe when an older one ends", async () => {
+      installC64Routing();
+      let endOlder = () => {};
+      let endNewer = () => {};
+      const older = withProbeRouting("192.168.7.9", () => new Promise<void>((resolve) => (endOlder = resolve)));
+      await vi.waitFor(() =>
+        expect(routing.setC64Wanted).toHaveBeenLastCalledWith(expect.objectContaining({ host: "192.168.7.9" })),
+      );
+      await flush();
+      const newer = withProbeRouting("192.168.7.10", () => new Promise<void>((resolve) => (endNewer = resolve)));
+      await flush();
+
+      endOlder();
+      await older;
+      expect(routing.setC64Wanted).toHaveBeenLastCalledWith(expect.objectContaining({ host: "192.168.7.10" }));
+
+      endNewer();
+      await newer;
+      expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
+    });
+
     it("waits until the platform has accepted the typed address before it runs the probe", async () => {
       let accepted = false;
       routing.setC64Wanted.mockImplementationOnce(async () => {

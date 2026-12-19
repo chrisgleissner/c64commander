@@ -105,4 +105,36 @@ describe("manual recovery probe of the connection manager on Android", () => {
     await discovery;
     expect(fetch).toHaveBeenCalled();
   });
+
+  it("checks a newly selected C64 only once the app is routed to the network that holds it", async () => {
+    const { verifyCurrentConnectionTarget } = await import("../../../src/lib/connection/connectionManager");
+    const verification = verifyCurrentConnectionTarget({ deviceHost: "c64u-two.fritz.box" });
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(routing.hosts).toEqual(["c64u-two.fritz.box"]);
+    expect(fetch).not.toHaveBeenCalled();
+    routing.release?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await verification;
+    expect(fetch).toHaveBeenCalled();
+  });
+
+  it("starts a new search for a Retry when a device switch replaced the search that is still running", async () => {
+    const { discoverConnection, getConnectionSnapshot, verifyCurrentConnectionTarget } =
+      await import("../../../src/lib/connection/connectionManager");
+    void discoverConnection("manual");
+    await vi.advanceTimersByTimeAsync(100);
+    const releaseFirst = routing.release;
+    void verifyCurrentConnectionTarget({ deviceHost: "c64u-two.fritz.box" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(getConnectionSnapshot().lastDiscoveryTrigger).toBe("switch");
+
+    void discoverConnection("manual");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(getConnectionSnapshot().lastDiscoveryTrigger).toBe("manual");
+    releaseFirst?.();
+    routing.release?.();
+    await vi.advanceTimersByTimeAsync(70_000);
+  });
 });
