@@ -75,6 +75,8 @@ If you updated the app and have never connected a C64, the guide opens once on *
 
 You can open the guide again at any time with **Connect your C64**: first in Settings → **Connection**, on Home while nothing is connected (also in Demo Mode), in Diagnostics, under **Fix connection problems** in Docs, and in the app search. While a C64 is connected the button reads **Connect another C64**. Closing the guide this way changes nothing.
 
+If you have never connected a C64 and a search outside the guide finds exactly one, the app connects to it and shows which one it is. Choose **Use it** to keep it, or **Not this one** to go back.
+
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
 The automatic search asks only the addresses you saved, the usual host names of an Ultimate such as `c64u` and, when your C64 has it switched on, its ident service, which answers a short broadcast on your own network. It never asks every address. The guide and the search prompt always offer **Search this network** and a way to enter an address, also while a result is shown or after a search failed. That search asks every address of your phone's own home network once, and the text next to the button says so. If it could not ask every address in time, the prompt says **Search not finished** instead of **No C64 found**; search again or enter the address. Use it only on a network you own or may search.
@@ -96,6 +98,8 @@ Choose **Next** on the last welcome screen to start the tour. It walks through t
 The badge in the top right corner tells you how your C64 is doing: healthy, degraded, unhealthy, or offline. Tap it to open Diagnostics. If the app is offline, the same tap also tries to reconnect.
 
 If you have saved more than one device, the badge does a little more. It shows the name of the device you are using; on a narrow screen the name has the top line of the badge to itself. When the app connects to a device, or you switch to another one, it tells you for a few seconds which device it has reached. To change devices, long-press the badge or press `#`. This opens **Switch device**.
+
+If the saved C64 you selected does not answer but another one does, the app does not change over by itself when it can tell that they are different machines. It asks **Switch to another C64?** Choose **Switch** to use the other one, or **Stay** to keep your selection.
 
 ### Moving Between Pages
 
@@ -1229,6 +1233,7 @@ Find your symptom below. If none fits, open Diagnostics. It records what the app
 - If the address changed, use **Discover devices** or enter the new address manually. **Discover devices** and **Search this network** ask every address of your phone's own network, so use them only on a network you own or may search.
 - A new C64 Ultimate ships with its ident service and Web Remote Control Service switched off, so the automatic search cannot see it. Choose **Search this network**, or type its address.
 - Some routers drop broadcasts, and guest networks keep devices apart. On such a network only **Search this network** or a typed address can find your C64. The app searches no network on iOS or in the web version.
+- Your C64 needs no internet access. On Android, the app also reaches it over a Wi-Fi or wired network without internet while mobile data is on.
 
 ### Password required
 
