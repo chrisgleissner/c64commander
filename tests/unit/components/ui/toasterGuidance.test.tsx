@@ -84,7 +84,7 @@ describe("toasts follow the snackbar guidance", () => {
   it.each([
     ["10 s by default, 4 s more than a notice without one", undefined, 10_000],
     ["8 s when Settings says 4 s", 4_000, 8_000],
-    ["14 s when Settings says 10 s", 10_000, 14_000],
+    ["10 s, the limit, when Settings says 10 s", 10_000, 10_000],
   ])("closes a toast with an action by itself after %s", (_name, setting, durationMs) => {
     if (setting !== undefined) saveNotificationDurationMs(setting);
     render(<Toaster />);
@@ -98,13 +98,13 @@ describe("toasts follow the snackbar guidance", () => {
     expect(onUndo).not.toHaveBeenCalled();
   });
 
-  it("gives a longer message 0.3 s more per word beyond eight, and never more than 15 s", () => {
+  it("gives a longer message 0.3 s more per word beyond eight, and never more than 10 s", () => {
     const words = (count: number) => Array.from({ length: count }, () => "word").join(" ");
 
     expect(selfClosingDurationMs({ title: words(8) }, 6_000)).toBe(6_000);
     expect(selfClosingDurationMs({ title: words(2), description: words(10) }, 6_000)).toBe(7_200);
-    expect(selfClosingDurationMs({ title: words(2), description: words(10), action: {} }, 6_000)).toBe(11_200);
-    expect(selfClosingDurationMs({ title: words(60), action: {} }, 10_000)).toBe(15_000);
+    expect(selfClosingDurationMs({ title: words(2), description: words(10), action: {} }, 4_000)).toBe(9_200);
+    expect(selfClosingDurationMs({ title: words(60), action: {} }, 10_000)).toBe(10_000);
   });
 
   it("runs the action of a toast that is still open", () => {

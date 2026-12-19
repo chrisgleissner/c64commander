@@ -1972,7 +1972,7 @@ the newest. An error, or a notification with an action, that a newer one covers 
 (errors first; up to two behind a notification that closes itself, one behind an error) and is drawn again when the newer one has gone; a covered notice without an action
 is dropped. Errors stay until closed or used. Every other notification, with or without
 an action, closes itself after the Notifications duration (4 to 10 s, default 6 s), plus 0.3 s per word beyond eight and
-4 s for an action, at most 15 s; one with an action waits while the
+4 s for an action, at most 10 s; one with an action waits while the
 Quick menu is open or while one of its buttons has focus. Each notification
 is one `app-toast` (the container, not a control). Tapping its body does nothing; swiping it
 sideways closes it. A notification carries at most one action. Code-verified against source and

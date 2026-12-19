@@ -2239,7 +2239,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on an error that has no button of its own.",
     "",
-    "Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key. Every other message, also one with a button such as **Undo**, closes by itself. A short one stays for the time you set in Settings, and a longer one or one with a button a little longer, up to 15 seconds. A message with a button waits while the **Quick menu** is open. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.",
+    "Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key. Every other message, also one with a button such as **Undo**, closes by itself. A short one stays for the time you set in Settings, and a longer one or one with a button a little longer, up to 10 seconds. A message with a button waits while the **Quick menu** is open. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.",
     "",
     "The panel has three parts, from top to bottom:",
     "",

@@ -23,7 +23,7 @@ export const showDiskEjected = (
   }
   const notice = toast({
     title: "Disk ejected",
-    description: `${driveLabel} cleared. Changes are kept only for this session — save a local copy to keep them.`,
+    description: "Save a copy to keep your changes.",
     alwaysVisible: true,
     action: (
       <ToastAction altText="Save a local copy" onClick={() => saveCopy(offer)}>

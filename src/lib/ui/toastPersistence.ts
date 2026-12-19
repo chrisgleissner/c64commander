@@ -17,7 +17,7 @@ export const waitsWhenCovered = (toast: ToastKind): boolean => staysUntilHandled
 const SHORT_MESSAGE_WORDS = 8;
 const EXTRA_MS_PER_WORD = 300;
 const EXTRA_MS_TO_REACH_A_BUTTON = 4_000;
-const LONGEST_MS = 15_000;
+const LONGEST_MS = 10_000;
 
 const countWords = (...texts: unknown[]): number =>
   texts.reduce<number>(
@@ -27,7 +27,7 @@ const countWords = (...texts: unknown[]): number =>
 
 /**
  * How long a toast that closes by itself stays: the setting for a short message, more for a longer
- * text and for a button, so that a slow reader can finish and reach the button.
+ * text and for a button, so that a slow reader can finish and reach the button, but never over 10 s.
  */
 export const selfClosingDurationMs = (
   toast: { title?: unknown; description?: unknown; action?: unknown },
