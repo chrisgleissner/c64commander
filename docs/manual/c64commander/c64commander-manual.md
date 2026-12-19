@@ -238,7 +238,7 @@ If another app, or somebody at the machine, starts something else on your C64 wh
 
 Each row's **menu** button (three dots) opens the item's details and its **playback config**: settings the app applies to the machine just before that item runs. On the smallest screens these open in a sheet from the bottom of the screen, with a **Play** button at the top. To take items out, tick them and choose **Remove selected items**, or choose **Remove from playlist** in a row's menu.
 
-Every removal, including **Clear playlist**, leaves a notification with **Undo**. Undo puts the items back where they were. It never starts playback again, and it puts nothing back into a playlist that has since been replaced, for example by starting SID Radio or returning to your playlist afterwards: if the removal stopped the tune that was playing, press **Play** yourself. The same menu has **Move to top** and **Move to bottom**, next to **Move up** and **Move down**; like those, they are unavailable while Shuffle is on or a filter hides rows.
+Every removal, including **Clear playlist**, leaves a notification with **Undo**. The notification stays until you press **Undo** or close it, and goes away when the playlist is replaced. Undo puts the items back where they were. It never starts playback again, and it puts nothing back into a playlist that has since been replaced, for example by starting SID Radio or returning to your playlist afterwards: if the removal stopped the tune that was playing, press **Play** yourself. The same menu has **Move to top** and **Move to bottom**, next to **Move up** and **Move down**; like those, they are unavailable while Shuffle is on or a filter hides rows.
 
 Playback carries on when you leave the app or lock your phone or tablet, and your playlist and your place in it are waiting the next time you open it. On Android, a notification names the tune and carries **Pause**, **Next** and **Stop**, so you can run things from the lock screen. When you pause, it stays for ten minutes with **Play** in the first slot; then the session ends, and the next **Play** starts a new one. On Android 13 and later, the app asks once for permission to show this notification, shortly after it first connects and before you play anything. If you decline, playback works the same without it.
 
@@ -320,7 +320,7 @@ If the tab bar along the bottom runs out of room, it scrolls sideways. Reach a p
 
 Settings transfer saves your app settings, feature switches and device-safety tuning to a file you can import on another phone or tablet. Saved devices and passwords are left out, so the file is safe to pass around.
 
-**Notifications** decides whether you see every message or only errors, and how long each stays on screen. **About** shows the version and links to the open source licenses.
+**Notifications** decides whether you see every message or only errors, and how long a message without a button stays on screen, from 4 to 10 seconds. **About** shows the version and links to the open source licenses.
 
 Feature switches appear only for features that are safe for anyone to change.
 
@@ -1156,9 +1156,9 @@ You add and edit saved devices in **Settings → Connection**, under **Saved dev
 
 ### Reading Diagnostics
 
-Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on a notification.
+Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on an error that has no button of its own.
 
-Notifications appear just above the tabs at the bottom of the screen, never on top of a control. An error stays until you close it with its **×** button or the Back key; other messages close by themselves.
+Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key, and so does a message with a button, such as **Undo**. Other messages close by themselves after the time you set in Settings. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.
 
 The panel has three parts, from top to bottom:
 

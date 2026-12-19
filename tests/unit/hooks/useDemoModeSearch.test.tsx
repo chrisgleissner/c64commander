@@ -167,6 +167,32 @@ describe("useDemoModeSearch", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
+  it("keeps the notice until the action is used, because the C64 stays there to be connected", async () => {
+    mocks.startDeviceDiscovery.mockResolvedValue(searchResult([found()]));
+    render(<Harness state="DEMO_ACTIVE" />);
+    await runFirstSearch();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+
+    expect(screen.getByTestId("demo-found-connect")).toBeInTheDocument();
+  });
+
+  it("takes the notice away when Demo Mode ends, because Connect would no longer have anything to do", async () => {
+    mocks.startDeviceDiscovery.mockResolvedValue(searchResult([found()]));
+    const { rerender } = render(<Harness state="DEMO_ACTIVE" />);
+    await runFirstSearch();
+    expect(screen.getByTestId("demo-found-connect")).toBeInTheDocument();
+
+    rerender(<Harness state="REAL_CONNECTED" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+
+    expect(screen.queryByTestId("app-toast")).toBeNull();
+  });
+
   it("shows no notice for a C64 that a picker or the Settings list is showing at that moment", async () => {
     const c64 = found();
     mocks.startDeviceDiscovery.mockResolvedValue(searchResult([c64]));

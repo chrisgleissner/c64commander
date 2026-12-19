@@ -23,9 +23,9 @@ const discoveredToastStops = (): string[] =>
     .filter((element) => element.closest('[data-testid="app-toast"]'))
     .map((element) => element.getAttribute("data-testid") ?? element.tagName.toLowerCase());
 
-describe("SPM-NAV-03 an informational toast and the keypad ring", () => {
+describe("SPM-NAV-03 a notice that closes itself and the keypad ring", () => {
   it("is not a ring stop, so the ring selection is unchanged while it shows", () => {
-    toasts.value = [{ id: "hint", title: "Pages are on keys 1 to 3", informational: true, open: true }];
+    toasts.value = [{ id: "hint", title: "Pages are on keys 1 to 3", open: true }];
     render(
       <>
         <button type="button" data-testid="home-search-field">
@@ -40,8 +40,8 @@ describe("SPM-NAV-03 an informational toast and the keypad ring", () => {
     expect(discoveredToastStops()).toEqual([]);
   });
 
-  it("an ordinary toast is still discovered, which is what the informational flag removes", () => {
-    toasts.value = [{ id: "err", title: "Mount failed", open: true }];
+  it("an error is still discovered, which is what makes a notice that closes itself different", () => {
+    toasts.value = [{ id: "err", title: "Mount failed", variant: "destructive", open: true }];
     render(<Toaster />);
 
     expect(discoveredToastStops().length).toBeGreaterThan(0);

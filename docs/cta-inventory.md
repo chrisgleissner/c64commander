@@ -476,7 +476,7 @@ sender the session is filtering out]` — the mirror pins one sender, so a secon
   - Move to bottom — action — code-verified — moves the row to the last place.
     `[disabled: Shuffle on, playlist loading, a text or type filter is active, or the row is last]`
   - Remove from playlist — action (destructive) — code-verified — removes the row and raises a notification
-    "Removed 1 item" with an **Undo** button that puts the row back at its position. Undo restores rows only and
+    "Removed 1 item" with an **Undo** button that puts the row back at its position. The notification stays until Undo or Close is used, or until the playlist is replaced. Undo restores rows only and
     never resumes playback that the removal stopped. Removing the playing row stops it. The same notification
     and Undo follow **Remove selected items** and **Clear playlist**. Keypad: notifications are outside the focus
     ring, so Undo is reached through the Quick menu entry "Notification: Undo" (`keypad-quick-menu-toast-action`).
@@ -891,7 +891,7 @@ single chip]` ; C64 ROMs (`settings-local-engine-roms`, shown whenever on-device
   `settings-friendly-sid-names` ; Skip songs that need the C64 ROMs — switch —
   `settings-skip-rom-dependent-songs`
 - **Notifications**: visibility — select — R✅ I✅ ; duration — slider —
-  `settings-notification-duration-slider` — R✅ I✅ (2–8 s in 0.5 s steps, default 4 s;
+  `settings-notification-duration-slider` — R✅ I✅ (4–10 s in 0.5 s steps, default 4 s; a stored lower value reads as 4 s;
   it commits on release rather than on every step)
 - **Build/info**: the version block — `settings-about-build-info` — is itself the
   control, with an accessible name of "Build information": repeated taps on it are the
@@ -1967,27 +1967,35 @@ are out of reach.
 
 Notifications sit in a strip directly above the tab bar. The page area ends above that strip
 (the Toaster reserves its height as `--app-toast-reserved-height`), so a notification never
-covers a page control; dialogs and sheets draw over it. Error notifications stay until closed.
-Notices close themselves after the Notifications duration. Each notification is one
-`app-toast` (the container, not a control). Tapping its body does nothing; swiping it sideways
-closes it. Code-verified against source and `playwright/toastPlacement.spec.ts`, **not yet
-enumerated on hardware**.
+covers a page control; dialogs and sheets draw over it. Only one notification is drawn at a time,
+the newest. An error, or a notification with an action, that a newer one covers waits behind it
+(errors first; up to two behind a notice, one behind a toast that stays) and is drawn again when the newer one has gone; a covered notice without an action
+is dropped. Errors and notifications with an action stay until closed or used; a notice without an
+action closes itself after the Notifications duration (4 to 10 s, default 4 s). Each notification
+is one `app-toast` (the container, not a control). Tapping its body does nothing; swiping it
+sideways closes it. A notification carries at most one action. Code-verified against source and
+`playwright/toastPlacement.spec.ts`, **not yet enumerated on hardware**.
 
-- Details — button — `app-toast-details` — closes the notification and opens Diagnostics on
-  the error log (§5.2)
+- Details — button — `app-toast-details` — `[only on an error without its own action]` closes the
+  notification and opens Diagnostics on the error log (§5.2)
 - Close notification — icon button (44x44) — `app-toast-close` — closes the notification
+  `[only on an error or a notification with an action; a notice that closes itself has no Close
+  button and is not a ring stop]`
 - Retry (or another action, such as Save a local copy) — button — no testid, inside
-  `app-toast-action` `[only on a notification raised with an action]`
+  `app-toast-action` `[only on a notification raised with an action; it replaces Details]`. Each such
+  notification closes itself when its action stops being valid: Undo when the queue is replaced,
+  Save a local copy when the cached disk expires (10 minutes after it was cached), Connect when Demo Mode ends,
+  Read them now when the ROM setting is switched on or the KERNAL and BASIC ROMs have been read, Show me how when the C64 answers again.
 - Connect — button — `demo-found-connect`, inside `app-toast-action` — on the notice "Found your C64. Connect?",
   raised while Demo Mode is active when a search finds a C64. It is shown with notifications set to errors only
-  and stays for 30 s. One C64 that needs no new password is connected to directly; several, or one whose password
+  and stays until Connect or Close is used, or Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password
   is not saved, start the search that leaves Demo Mode and opens the picker or the password prompt. Each C64 is
   announced once per session, and nothing connects until Connect is pressed.
 
 Keypad: notifications render outside the focus ring, so the ring does not move onto them. The
 device Back key (and the keymap's Back binding) presses `app-toast-close` on the newest open
 notification before doing anything else, unless a dialog or sheet is open, which takes Back
-first. Details is reached by keypad through `*`, which opens Diagnostics directly. A
+first. A notice that closes itself has no Close button, so Back leaves it alone. Details is reached by keypad through `*`, which opens Diagnostics directly. A
 notification's action is reached through the Quick Menu (Menu key), which lists it as
 "Notification: <action>" (`keypad-quick-menu-toast-action`) while that notification is the newest open one. For the Demo Mode notice that entry reads "Notification: Connect".
 

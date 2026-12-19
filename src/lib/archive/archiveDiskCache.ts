@@ -41,6 +41,14 @@ export const getCachedArchiveDiskBlob = (reference: ArchivePlaylistReference): B
   return cached.blob;
 };
 
+/** Milliseconds until the cached disk expires, counted from when it was cached; 0 when it is not cached. */
+export const archiveDiskTtlLeftMs = (reference: ArchivePlaylistReference): number => {
+  const cached = diskCache.get(buildArchivePlaybackCacheKey(reference));
+  if (!cached) return 0;
+  const age = Date.now() - (cached.cachedAt ?? Date.now());
+  return Math.max(0, DISK_CACHE_TTL_MS - age);
+};
+
 export const setCachedArchiveDiskBlob = (reference: ArchivePlaylistReference, blob: Blob): Blob => {
   const key = buildArchivePlaybackCacheKey(reference);
   const entry: CachedArchiveDiskBlob = { blob, cachedAt: Date.now() };

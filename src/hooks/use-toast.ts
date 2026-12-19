@@ -10,12 +10,11 @@ import * as React from "react";
 
 import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
 import { loadNotificationVisibility } from "@/lib/config/appSettings";
+import { staysUntilHandled } from "@/lib/ui/toastPersistence";
 
-const TOAST_LIMIT = 2;
+const WAITING_BEHIND_A_NOTICE = 2;
+const WAITING_BEHIND_A_TOAST_THAT_STAYS = 1;
 const TOAST_REMOVE_DELAY = 1000;
-// Non-destructive notices auto-dismiss (ERROR_POLICY §4); error toasts stay
-// until dismissed or stale-cleared via uiErrors.
-const NOTICE_AUTO_DISMISS_DELAY = 8000;
 
 type ToasterToast = ToastProps & {
   id: string;
@@ -25,8 +24,6 @@ type ToasterToast = ToastProps & {
   onToastDismiss?: () => void;
   /** Shown even when notifications are set to errors only: the one answer to an action that could not run. */
   alwaysVisible?: boolean;
-  /** A hint with nothing to open or close: no Details and no Close button, so the keypad ring has nothing to move to. */
-  informational?: boolean;
 };
 
 let count = 0;
@@ -67,19 +64,21 @@ interface State {
 
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
+/**
+ * Only the newest toast is drawn. Older ones that stay until handled wait behind it, errors before
+ * actions: two behind a notice, which leaves again by itself, and one behind a toast that stays.
+ * A notice that a newer toast covers is dropped.
+ */
 const limitToasts = (toasts: ToasterToast[]) => {
-  const pinnedDestructive = toasts.find((toast) => toast.variant === "destructive" && toast.open !== false);
-  const next: ToasterToast[] = [];
-  if (pinnedDestructive) {
-    next.push(pinnedDestructive);
-  }
-  for (const toast of toasts) {
-    if (toast.id === pinnedDestructive?.id) continue;
-    if (toast.open === false) continue;
-    next.push(toast);
-    if (next.length >= TOAST_LIMIT) break;
-  }
-  return next;
+  const [newest, ...older] = toasts.filter((toast) => toast.open !== false);
+  if (!newest) return [];
+  const waiting = older.filter(staysUntilHandled);
+  const errorsFirst = [
+    ...waiting.filter((toast) => toast.variant === "destructive"),
+    ...waiting.filter((toast) => toast.variant !== "destructive"),
+  ];
+  const room = staysUntilHandled(newest) ? WAITING_BEHIND_A_TOAST_THAT_STAYS : WAITING_BEHIND_A_NOTICE;
+  return [newest, ...errorsFirst.slice(0, room)];
 };
 
 const addToRemoveQueue = (toastId: string) => {
@@ -102,15 +101,12 @@ export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
     case "ADD_TOAST": {
       const next = limitToasts([action.toast, ...state.toasts]);
-      // A toast dropped straight from state by limitToasts (never open:false,
-      // never DISMISS_TOAST) must still run its dismiss side effect - e.g.
-      // uiErrors' onToastDismiss deletes the dedup-map entry that suppresses
-      // repeat toasts for the same error. Without this, an evicted toast's
-      // dedup entry lingers forever and the error can never re-toast. See
-      // HARD9-055.
+      // A toast dropped straight from state by limitToasts must still run its dismiss side effect:
+      // uiErrors' onToastDismiss deletes the dedup entry that suppresses repeat toasts for the same
+      // error. Without it the error could never toast again. See HARD9-055.
       const keptIds = new Set(next.map((toast) => toast.id));
       state.toasts.forEach((toast) => {
-        if (!keptIds.has(toast.id)) {
+        if (toast.open !== false && !keptIds.has(toast.id)) {
           toast.onToastDismiss?.();
         }
       });
@@ -236,10 +232,6 @@ function toast({ ...props }: Toast) {
       },
     },
   });
-
-  if (props.variant !== "destructive") {
-    setTimeout(dismiss, Math.max(NOTICE_AUTO_DISMISS_DELAY, props.duration ?? 0));
-  }
 
   return {
     id: id,

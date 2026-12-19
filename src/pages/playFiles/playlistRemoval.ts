@@ -11,12 +11,22 @@ import type { PlaylistItem } from "@/pages/playFiles/types";
 export type RemovedRow = { item: PlaylistItem; index: number };
 
 let playlistGeneration = 0;
+const replacedListeners = new Set<() => void>();
 
 export const currentPlaylistGeneration = () => playlistGeneration;
 
 /** Called wherever the queue is swapped for another one, so an Undo that predates the swap can tell. */
 export const markPlaylistReplaced = () => {
   playlistGeneration += 1;
+  [...replacedListeners].forEach((listener) => listener());
+};
+
+/** Calls `listener` each time the queue is swapped for another one; returns the function that stops it. */
+export const onPlaylistReplaced = (listener: () => void) => {
+  replacedListeners.add(listener);
+  return () => {
+    replacedListeners.delete(listener);
+  };
 };
 
 /** The rows `ids` names, with the positions they held, so that they can be put back where they were. */

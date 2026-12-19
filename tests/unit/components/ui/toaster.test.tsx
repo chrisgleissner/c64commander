@@ -7,7 +7,7 @@
  */
 
 import { forwardRef } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── Hoisted mocks ────────────────────────────────────────────────────────────
@@ -122,6 +122,25 @@ describe("Toaster", () => {
     expect(screen.getByTestId("app-toast-action")).toContainElement(screen.getByTestId("retry-button"));
   });
 
+  it("puts the action on the title's line unless a description needs the width", () => {
+    const action = <button type="button">Retry</button>;
+    const show = (description?: string) => {
+      mockToasts.value = [
+        { id: "a", title: "Mount failed", description, action } as unknown as (typeof mockToasts.value)[number],
+      ];
+      return render(<Toaster />);
+    };
+    const sharesTitleLine = () =>
+      screen.getByTestId("app-toast-close").parentElement!.contains(screen.getByTestId("app-toast-action"));
+
+    const withoutDescription = show();
+    expect(sharesTitleLine()).toBe(true);
+    withoutDescription.unmount();
+    show("The drive is busy.");
+    expect(sharesTitleLine()).toBe(false);
+    expect(screen.getAllByTestId("app-toast-action")).toHaveLength(1);
+  });
+
   // `alwaysVisible` only steers the errors-only filter; spread onto the Radix root it would reach the DOM.
   it("does not hand the always-visible marker to the toast element", async () => {
     mockToasts.value = [{ id: "offline", title: "Offline", alwaysVisible: true } as (typeof mockToasts.value)[number]];
@@ -131,15 +150,72 @@ describe("Toaster", () => {
     expect(vi.mocked(Toast).mock.calls[0][0]).not.toHaveProperty("alwaysVisible");
   });
 
-  it("SPM-NAV-03 an informational hint has no Details and no Close button to take the keypad ring", () => {
+  it("SPM-NAV-03 a notice that closes itself has no Details and no Close button to take the keypad ring", () => {
+    mockToasts.value = [{ id: "hint", title: "Pages are on keys 1 to 3" } as (typeof mockToasts.value)[number]];
+    render(<Toaster />);
+
+    expect(screen.queryByTestId("app-toast-details")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("app-toast-close")).not.toBeInTheDocument();
+  });
+
+  it("draws only the newest open toast when several are in state", () => {
     mockToasts.value = [
-      { id: "hint", title: "Pages are on keys 1 to 3", informational: true } as (typeof mockToasts.value)[number],
-      { id: "err", title: "Mount failed" } as (typeof mockToasts.value)[number],
+      { id: "newest", title: "Saved" },
+      { id: "waiting", title: "Mount failed", variant: "destructive" } as never,
     ];
     render(<Toaster />);
 
+    expect(screen.getAllByTestId("mock-toast")).toHaveLength(1);
+    expect(screen.getByTestId("toast-title")).toHaveTextContent("Saved");
+  });
+
+  it("skips a closed toast and draws the next open one", () => {
+    mockToasts.value = [
+      { id: "closing", title: "Saved", open: false } as never,
+      { id: "waiting", title: "Mount failed", variant: "destructive" } as never,
+    ];
+    render(<Toaster />);
+
+    expect(screen.getAllByTestId("mock-toast")).toHaveLength(1);
+    expect(screen.getByTestId("toast-title")).toHaveTextContent("Mount failed");
+  });
+
+  it("keeps drawing a closed toast while it leaves and nothing else is open", () => {
+    mockToasts.value = [{ id: "closing", title: "Saved", open: false } as never];
+    render(<Toaster />);
+
+    expect(screen.getByTestId("toast-title")).toHaveTextContent("Saved");
+  });
+
+  it("shows exactly one action on an error: its own action replaces Details", () => {
+    mockToasts.value = [
+      {
+        id: "retry",
+        title: "Mount failed",
+        variant: "destructive",
+        action: <button type="button">Retry</button>,
+      } as never,
+    ];
+    render(<Toaster />);
+
+    expect(screen.queryByTestId("app-toast-details")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("app-toast-action")).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("shows Details, and no other action, on an error without its own action", () => {
+    mockToasts.value = [{ id: "err", title: "Mount failed", variant: "destructive" } as never];
+    render(<Toaster />);
+
     expect(screen.getAllByTestId("app-toast-details")).toHaveLength(1);
-    expect(screen.getAllByTestId("app-toast-close")).toHaveLength(1);
+    expect(screen.queryByTestId("app-toast-action")).not.toBeInTheDocument();
+  });
+
+  it("shows no Details on a notice with an action, but keeps Close because it stays", () => {
+    mockToasts.value = [{ id: "undo", title: "Removed 1 item", action: <button type="button">Undo</button> } as never];
+    render(<Toaster />);
+
+    expect(screen.queryByTestId("app-toast-details")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-toast-close")).toBeInTheDocument();
   });
 
   it("renders provider and viewport when there are no toasts", () => {
@@ -241,30 +317,26 @@ describe("Toaster destructive-toast persistence (HARD19-037)", () => {
     expect(captured?.duration).toBe(Infinity);
   });
 
-  it("leaves a default notice toast's duration undefined so it inherits the provider duration", () => {
+  it("switches Radix's timer off for a default notice, which the Toaster closes with its own timer", () => {
     mockToasts.value = [{ id: "note-1", title: "Saved", variant: "default" } as any];
     render(<Toaster />);
     const captured = capturedToastProps.value.find((p) => p.variant === "default");
     expect(captured).toBeDefined();
-    expect(captured?.duration).toBeUndefined();
+    expect(captured?.duration).toBe(Infinity);
   });
 
-  it("treats a variant-less toast as a notice (inherits provider duration)", () => {
+  it("treats a variant-less toast as a notice and switches Radix's timer off for it too", () => {
     mockToasts.value = [{ id: "note-2", title: "Info" } as any];
     render(<Toaster />);
-    expect(capturedToastProps.value[0]?.duration).toBeUndefined();
+    expect(capturedToastProps.value[0]?.duration).toBe(Infinity);
   });
 
-  it("gives each toast its own duration when a destructive and a notice coexist", () => {
+  it("passes duration=Infinity to a notice with an action so it stays until used", () => {
     mockToasts.value = [
-      { id: "err-2", title: "Update failed", variant: "destructive" } as any,
-      { id: "note-3", title: "Queued", variant: "default" } as any,
+      { id: "undo", title: "Removed 1 item", action: <button type="button">Undo</button>, duration: 12_000 } as never,
     ];
     render(<Toaster />);
-    const destructive = capturedToastProps.value.find((p) => p.variant === "destructive");
-    const notice = capturedToastProps.value.find((p) => p.variant === "default");
-    expect(destructive?.duration).toBe(Infinity);
-    expect(notice?.duration).toBeUndefined();
+    expect(capturedToastProps.value[0]?.duration).toBe(Infinity);
   });
 });
 
@@ -273,7 +345,9 @@ describe("ToastItem controls", () => {
     vi.clearAllMocks();
     capturedToastHandlers.onClick = undefined;
     capturedToastHandlers.onSwipeEnd = undefined;
-    mockToasts.value = [{ id: "toast-1", title: "Stop failed", description: "Device unreachable" }];
+    mockToasts.value = [
+      { id: "toast-1", title: "Stop failed", description: "Device unreachable", variant: "destructive" } as never,
+    ];
   });
 
   it("tapping the toast body neither dismisses it nor opens Diagnostics", () => {
@@ -299,19 +373,6 @@ describe("ToastItem controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(mockDismiss).toHaveBeenCalledExactlyOnceWith("toast-1");
     expect(mockRequestDiagnosticsOpen).toHaveBeenCalledExactlyOnceWith("error-logs");
-  });
-
-  it("gives each toast its own close and Details buttons", () => {
-    mockToasts.value = [
-      { id: "err-1", title: "Stop failed", variant: "destructive" } as any,
-      { id: "note-1", title: "Saved" },
-    ];
-    render(<Toaster />);
-    const closeButtons = screen.getAllByTestId("app-toast-close");
-    expect(closeButtons).toHaveLength(2);
-    expect(screen.getAllByTestId("app-toast-details")).toHaveLength(2);
-    fireEvent.click(closeButtons[1]);
-    expect(mockDismiss).toHaveBeenCalledExactlyOnceWith("note-1");
   });
 
   it("left swipe (delta.x < -50) calls dismiss", () => {

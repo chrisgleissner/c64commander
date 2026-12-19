@@ -45,7 +45,7 @@ describe("tab jump shortcut in SID Player", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Pages are on keys 1 to 3", informational: true }),
+      expect.objectContaining({ title: "Pages are on keys 1 to 3", alwaysVisible: true }),
     );
   });
 

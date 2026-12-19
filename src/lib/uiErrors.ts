@@ -28,7 +28,7 @@ export type UiErrorReport = {
   error?: unknown;
   context?: Record<string, unknown>;
   retry?: () => void;
-  /** S3 (default) = destructive persistent toast; S2 = auto-dismiss notice ≤8 s (ERROR_POLICY §4) */
+  /** S3 (default) = destructive persistent toast; S2 = notice that closes by itself after the notification duration */
   severity?: "S2" | "S3";
   /** Host the error is attributed to — used for dedup key and stale-clear (ERROR_POLICY §5/§6) */
   deviceHost?: string;
@@ -41,7 +41,6 @@ export type UiErrorReport = {
 // ─── Dedup state (ERROR_POLICY §5) ─────────────────────────────────────────
 
 const DEDUP_WINDOW_MS = 30_000;
-const S2_AUTO_DISMISS_MS = 8_000;
 
 type DedupEntry = {
   dismiss: () => void;
@@ -56,7 +55,7 @@ export const DEVICE_NOT_CONNECTED_MESSAGE = "Device not connected. Check connect
 const OFFLINE_NOTICE_TITLE = thisAppConnectionSurfaceCopy().notices.notReachable;
 const OFFLINE_NOTICE_DESCRIPTION = "It reconnects by itself when it is back on the network.";
 const SHOW_ME_HOW_LABEL = "Show me how";
-let offlineNoticeShown = false;
+let offlineNotice: { dismiss: () => void } | null = null;
 
 const isDeviceKnownAbsent = () =>
   isNetworkKnownOffline() || getDeviceStateSnapshot().connectionState === "OFFLINE_NO_DEMO";
@@ -96,7 +95,7 @@ const buildDedupKey = (operation: string, deviceHost: string | undefined, errorC
 /** Reset dedup state between tests. Never call in production code. */
 export const __clearDedupStateForTests = (): void => {
   dedupMap.clear();
-  offlineNoticeShown = false;
+  offlineNotice = null;
 };
 
 /** Dismiss the live error toast for an operation that just succeeded (ERROR_POLICY §6). */
@@ -127,7 +126,8 @@ export const clearToastsOnDeviceSwitch = (previousDeviceHost: string): void => {
 export const clearConnectivityErrorToastsForHost = (recoveredHost: string): void => {
   const host = normalizeDeviceHost(recoveredHost);
   if (!host) return;
-  offlineNoticeShown = false;
+  offlineNotice?.dismiss();
+  offlineNotice = null;
   dedupMap.forEach((entry, key) => {
     if (entry.deviceHost === host && key.endsWith("|connectivity")) {
       entry.dismiss();
@@ -222,9 +222,8 @@ export const reportUserError = ({
     isDeviceKnownAbsent()
   ) {
     addLog("info", `${operation}: ${title}`, { ...logPayload, suppressedReason: "device-offline" });
-    if (!background && !offlineNoticeShown) {
-      offlineNoticeShown = true;
-      toast({
+    if (!background && !offlineNotice) {
+      const notice = toast({
         title: statedOffline ? title : OFFLINE_NOTICE_TITLE,
         description: statedOffline ? description : OFFLINE_NOTICE_DESCRIPTION,
         alwaysVisible: true,
@@ -234,6 +233,7 @@ export const reportUserError = ({
           SHOW_ME_HOW_LABEL,
         ) as unknown as ToastActionElement,
       });
+      offlineNotice = { dismiss: () => notice?.dismiss() };
     }
     return;
   }
@@ -286,8 +286,5 @@ export const reportUserError = ({
   if (toastResult?.id) {
     const dismiss = toastResult.dismiss ?? (() => {});
     dedupMap.set(dedupKey, { dismiss, timestamp: now, count: 1, deviceHost: attributedHost });
-    if (severity === "S2") {
-      setTimeout(dismiss, S2_AUTO_DISMISS_MS);
-    }
   }
 };

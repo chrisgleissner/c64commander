@@ -76,6 +76,7 @@ import {
   type ArchiveDiskCopyOffer,
 } from "@/lib/disks/diskMount";
 import { ToastAction } from "@/components/ui/toast";
+import { archiveDiskTtlLeftMs } from "@/lib/archive/archiveDiskCache";
 import { useFeatureFlagValue } from "@/hooks/useFeatureFlags";
 import {
   DiskExplorerMountNotCompletedError,
@@ -907,11 +908,9 @@ export const HomeDiskManager = () => {
           variant: "destructive",
         });
       } else {
-        // HARD19-014 (D2): after a successful archive/CommoServe write-back (which
-        // only lands in the session cache), offer to save a durable local copy.
         const archiveCopyOffer =
           writeBackResult.attempted && writeBackResult.success ? writeBackResult.archiveCopyOffer : undefined;
-        toast({
+        const notice = toast({
           title: "Disk ejected",
           description: archiveCopyOffer
             ? `${buildDriveLabel(drive)} cleared. Changes are kept only for this session — save a local copy to keep them.`
@@ -926,6 +925,7 @@ export const HomeDiskManager = () => {
               }
             : {}),
         });
+        if (archiveCopyOffer) setTimeout(() => notice.dismiss(), archiveDiskTtlLeftMs(archiveCopyOffer.archiveRef));
       }
     } catch (error) {
       setDriveErrors((prev) => ({

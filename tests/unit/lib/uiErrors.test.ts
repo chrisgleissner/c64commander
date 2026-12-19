@@ -394,6 +394,20 @@ describe("uiErrors", () => {
     });
   });
 
+  describe("S2 notices", () => {
+    it("leaves the time of an S2 notice to the Toaster, so no timer here can cut a longer duration short", () => {
+      vi.useFakeTimers();
+      const dismiss = vi.fn();
+      vi.mocked(toast).mockReturnValue({ id: "1", dismiss, update: vi.fn() });
+
+      reportUserError({ operation: "NOTICE_OP", title: "Notice", description: "Degraded", severity: "S2" });
+      vi.advanceTimersByTime(60_000);
+
+      expect(dismiss).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+  });
+
   describe("ERROR_POLICY §6 — stale-clear: error toast dismissed on success (H-03)", () => {
     it("clearToastForSuccessfulOperation dismisses the matching live error toast", () => {
       const mockDismiss = vi.fn();
@@ -638,6 +652,19 @@ describe("uiErrors", () => {
       reportUserError({ operation: "PLAYBACK_NEXT", title: "Playback next failed", description: "Host unreachable" });
 
       expect(toast).toHaveBeenCalledTimes(2);
+    });
+
+    it("takes the offline notice away when the device has come back, because Show me how no longer applies", () => {
+      const dismiss = vi.fn();
+      vi.mocked(toast).mockReturnValue({ id: "1", dismiss, update: vi.fn() });
+      goOffline();
+
+      reportUserError({ operation: "PLAYBACK_NEXT", title: "Playback next failed", description: "Host unreachable" });
+      expect(dismiss).not.toHaveBeenCalled();
+
+      clearConnectivityErrorToastsForHost("192.0.2.146");
+
+      expect(dismiss).toHaveBeenCalledTimes(1);
     });
 
     it("gives the offline notice a Show me how action that opens connection help", () => {
