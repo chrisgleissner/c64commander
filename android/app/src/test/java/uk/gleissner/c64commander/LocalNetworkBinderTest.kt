@@ -12,6 +12,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalNetworkBinderTest {
@@ -1044,7 +1045,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerThatCannotBeConfirmedAgainIsDroppedAndTheBindingReleased() {
+  fun aRefreshThatFailsKeepsTheBindingAndIsRepeatedOnTheRetrySchedule() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1052,8 +1053,42 @@ class LocalNetworkBinderTest {
     h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
     h.lookups[1].answer(null, "no answer within 3000 ms")
 
-    assertEquals(null, h.system.bound)
+    assertEquals(2, h.system.bound)
     assertEquals(listOf(5_000L), h.clock.delays())
+    h.clock.advance(5_000)
+    assertEquals(3, h.lookups.size)
+    h.lookups[2].answer(null, "no answer within 3000 ms")
+    assertEquals(2, h.system.bound)
+    assertEquals(listOf(15_000L), h.clock.delays())
+    h.clock.advance(15_000)
+    h.lookups[3].answer(c64Host)
+    assertEquals(2, h.system.bound)
+    assertEquals(emptyList<Long>(), h.clock.delays().filter { it < LocalNetworkBinder.ANSWER_TTL_MS })
+  }
+
+  @Test
+  fun aRefreshThatFailsAfterALinkChangeOfTheAnsweringNetworkDropsTheAnswer() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].deliver(C64Addresses.Resolution(ipv4(c64Host), emptyList(), 2))
+    h.binder.onLinkPropertiesChanged(2)
+
+    h.lookups[1].answer(null, "no answer within 3000 ms")
+
+    assertEquals(null, h.system.bound)
+  }
+
+  @Test
+  fun aFailedRefreshDoesNotStartALookupOnEveryCallbackWhileTheAnswerIsKept() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+    h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
+    h.lookups[1].answer(null, "no answer within 3000 ms")
+
+    repeat(3) { h.binder.reconcile() }
+
+    assertEquals(2, h.lookups.size)
   }
 
   @Test
@@ -1237,5 +1272,78 @@ class LocalNetworkBinderTest {
     h.binder.onLinkPropertiesChanged(2)
 
     assertEquals(0, h.lookups.size)
+  }
+
+  @Test
+  fun inTheBackgroundNoRetryRunsAndAResumeStartsTheLookupAgain() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+    assertEquals(listOf(5_000L), h.clock.delays())
+
+    h.binder.onPause()
+    h.clock.advance(120_000)
+    h.binder.reconcile()
+
+    assertEquals(emptyList<Long>(), h.clock.delays())
+    assertEquals(1, h.lookups.size)
+    h.binder.onResume()
+    assertEquals(2, h.lookups.size)
+  }
+
+  @Test
+  fun inTheBackgroundARefusedBindIsNotRetriedAndAResumeTriesAgain() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.system.refuseBinding = true
+    h.binder.setC64Host(c64Host)
+    assertEquals(listOf(5_000L), h.clock.delays())
+
+    h.binder.onPause()
+    h.clock.advance(120_000)
+
+    assertEquals(listOf<Int?>(2), h.system.calls)
+    h.system.refuseBinding = false
+    h.binder.onResume()
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun aFailedRefreshThatWasPausedIsRefreshedWhenTheAppResumes() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.lookups[0].answer(c64Host)
+    h.clock.advance(LocalNetworkBinder.ANSWER_TTL_MS)
+    h.lookups[1].answer(null, "no answer within 3000 ms")
+    h.binder.onPause()
+
+    h.binder.onResume()
+
+    assertEquals(3, h.lookups.size)
+    assertEquals(2, h.system.bound)
+  }
+
+  @Test
+  fun disposeStopsTheRetryOfARefusedRelease() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host(c64Host)
+    assertEquals(2, h.system.bound)
+    h.system.refuseBinding = true
+
+    h.binder.dispose()
+
+    assertEquals(emptyList<Long>(), h.clock.delays())
+  }
+
+  @Test
+  fun aFailedAnswerThatArrivesAfterDisposeSchedulesNothingAndLogsNothing() {
+    val h = harness { set(mobile, mobile, wifiWithoutInternet) }
+    h.binder.setC64Host("c64u")
+    h.binder.dispose()
+    val warnings = h.warnings.size
+
+    h.lookups[0].answer(null, "no answer within 3000 ms")
+
+    assertEquals(emptyList<Long>(), h.clock.delays())
+    assertEquals(warnings, h.warnings.size)
   }
 }

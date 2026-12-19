@@ -151,7 +151,7 @@ class NetworkRoutingPlugin : Plugin() {
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = scheduleReconcile()
 
       override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-        mainHandler.post { if (!destroyed) binder?.onLinkPropertiesChanged(network) }
+        mainHandler.post { binder?.onLinkPropertiesChanged(network) }
         scheduleReconcile()
       }
     }
@@ -179,7 +179,12 @@ class NetworkRoutingPlugin : Plugin() {
 
   override fun handleOnResume() {
     super.handleOnResume()
-    mainHandler.post { if (!destroyed) binder?.onResume() }
+    mainHandler.post { binder?.onResume() }
+  }
+
+  override fun handleOnPause() {
+    super.handleOnPause()
+    mainHandler.post { binder?.onPause() }
   }
 
   override fun handleOnDestroy() {
@@ -192,7 +197,6 @@ class NetworkRoutingPlugin : Plugin() {
     }
     callbacks = emptyList()
     destroyed = true
-    mainHandler.removeCallbacksAndMessages(null)
     answerSettlingCalls()
     binder?.dispose()
     binder = null
@@ -218,7 +222,7 @@ class NetworkRoutingPlugin : Plugin() {
     val identity = call.getString("identity")?.trim()?.takeIf { it.isNotEmpty() }
     mainHandler.post {
       answerSettlingCalls()
-      if (!destroyed) binder?.setC64Host(if (wanted) host else null, identity)
+      binder?.setC64Host(if (wanted) host else null, identity)
       if (settleWithinMs > 0 && wanted) settleOrWait(call, settleWithinMs) else call.resolve()
     }
   }
@@ -266,7 +270,7 @@ class NetworkRoutingPlugin : Plugin() {
   private fun resolveOnLocalNetworks(host: String, networks: List<Network>, deliver: (C64Addresses.Resolution) -> Unit) {
     val delivered = AtomicBoolean(false)
     val deliverOnce = { resolution: C64Addresses.Resolution ->
-      if (delivered.compareAndSet(false, true)) mainHandler.post { if (!destroyed) deliver(resolution) }
+      if (delivered.compareAndSet(false, true)) mainHandler.post { deliver(resolution) }
     }
     val perNetwork = networks.map(::lookupOn)
     try {
@@ -312,7 +316,7 @@ class NetworkRoutingPlugin : Plugin() {
   private fun identifyOnNetwork(network: Network, address: Inet4Address, deliver: (C64Identity) -> Unit) {
     val delivered = AtomicBoolean(false)
     val deliverOnce = { identity: C64Identity ->
-      if (delivered.compareAndSet(false, true)) mainHandler.post { if (!destroyed) deliver(identity) }
+      if (delivered.compareAndSet(false, true)) mainHandler.post { deliver(identity) }
     }
     try {
       lookups.execute {

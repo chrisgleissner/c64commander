@@ -572,6 +572,45 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
+  fun aFailedLookupIsNotRetriedWhileTheAppIsPausedAndIsStartedAgainOnResume() {
+    val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, named)
+    plugin.load()
+    plugin.resolver = RejectingExecutor()
+    wantC64("c64u")
+    plugin.resolver = resolver
+
+    lifecycle("handleOnPause")
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(120))
+    assertNull(connectivity.bound)
+
+    lifecycle("handleOnResume")
+    idle()
+    assertSame(named, connectivity.bound)
+  }
+
+  @Test
+  fun destroyingStopsTheRetryOfARefusedRelease() {
+    mobileDefaultWithCaptiveWifi()
+    plugin.load()
+    wantC64(c64)
+    idle()
+    assertSame(wifi, connectivity.bound)
+    org.mockito.Mockito.doReturn(false).`when`(connectivity.manager).bindProcessToNetwork(null)
+    wantC64(c64, wanted = false)
+    idle()
+
+    lifecycle("handleOnDestroy")
+    val attempts = { org.mockito.Mockito.mockingDetails(connectivity.manager).invocations.count { it.method.name == "bindProcessToNetwork" } }
+    val before = attempts()
+    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(120))
+
+    assertEquals(before, attempts())
+  }
+
+  @Test
   fun aCallThatWasPostedBeforeDestroyBindsNothingAfterDestroyButIsStillAnswered() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()

@@ -57,6 +57,7 @@ internal class LocalNetworkBinder<N>(
   private var disposed = false
   private var cached: Pair<Set<N>, Inet4Address>? = null
   private var cacheDue = false
+  private var answerMayBeStale = false
   private var cancelExpiry: (() -> Unit)? = null
   private var resolvingOn: Set<N>? = null
   private var request = 0
@@ -111,16 +112,19 @@ internal class LocalNetworkBinder<N>(
       }
     }
 
-    fun forget() {
+    fun stop() {
       cancel?.invoke()
       cancel = null
+    }
+
+    fun forget() {
+      stop()
       failures = 0
     }
   }
 
   /** The host or dotted address of the C64 the app is to reach, or null while none is wanted. */
   fun setC64Host(value: String?, identity: String? = null) {
-    if (disposed) return
     val next = value?.trim()?.takeIf { it.isNotEmpty() }
     if (identity != expectedIdentity) {
       expectedIdentity = identity
@@ -141,16 +145,23 @@ internal class LocalNetworkBinder<N>(
 
   /** Back in the foreground: a binding that is no longer right is repaired, and a failure is tried again. */
   fun onResume() {
-    if (disposed) return
+    if (cached != null && failedOn != null) cacheDue = true
     forgetBindFailure()
     forgetLookupFailure()
     verification = null
     reconcile()
   }
 
+  /** In the background no retry runs; the failures stay remembered, and a resume starts over. */
+  fun onPause() {
+    lookupRetry.stop()
+    bindRetry.stop()
+  }
+
   /** The link properties of [network] changed, which can change its DNS or its addresses: its answer is asked again. */
   fun onLinkPropertiesChanged(network: N) {
-    if (disposed || network != answeredOn || cached == null) return
+    if (network != answeredOn || cached == null) return
+    answerMayBeStale = true
     cacheDue = true
     reconcile()
   }
@@ -161,10 +172,6 @@ internal class LocalNetworkBinder<N>(
   fun dispose() {
     release()
     disposed = true
-    cancelExpiry?.invoke()
-    cancelExpiry = null
-    lookupRetry.forget()
-    bindRetry.forget()
     releaseRetry.forget()
   }
 
@@ -190,7 +197,6 @@ internal class LocalNetworkBinder<N>(
       return
     }
     releaseRetry.forget()
-    if (bindFailedFor != null && bindFailedFor != desired) forgetBindFailure()
     if (snapshot.bound == desired) {
       forgetBindFailure()
       return
@@ -226,7 +232,7 @@ internal class LocalNetworkBinder<N>(
     LocalNetworks.candidatesContaining(snapshot.all, address).isNotEmpty()
 
   private fun onResolved(token: Int, name: String, networks: Set<N>, resolution: C64Addresses.Resolution) {
-    if (disposed || token != request || name != host) return
+    if (token != request || name != host) return
     resolvingOn = null
     cacheDue = false
     val answer = resolution.address
@@ -245,10 +251,11 @@ internal class LocalNetworkBinder<N>(
       onLookupEnded?.invoke()
       return
     }
-    forgetAnswer()
+    if (outside || answerMayBeStale) forgetAnswer()
     failedOn = networks
     lookupRetry.later {
       failedOn = null
+      if (cached != null) cacheDue = true
       reconcile()
     }
     reconcile()
@@ -257,6 +264,7 @@ internal class LocalNetworkBinder<N>(
 
   private fun keepAnswer(networks: Set<N>, address: Inet4Address) {
     cached = networks to address
+    answerMayBeStale = false
     cancelExpiry?.invoke()
     cancelExpiry =
       schedule(ANSWER_TTL_MS) {
@@ -270,6 +278,7 @@ internal class LocalNetworkBinder<N>(
     cached = null
     answeredOn = null
     cacheDue = false
+    answerMayBeStale = false
     cancelExpiry?.invoke()
     cancelExpiry = null
   }
@@ -335,7 +344,7 @@ internal class LocalNetworkBinder<N>(
   }
 
   private fun onIdentified(started: Verification<N>, holder: N, identity: C64Identity) {
-    if (disposed || verification !== started || started.finished) return
+    if (verification !== started || started.finished) return
     started.answers[holder] = identity
     if (started.answers.size < started.holders.size) return
     started.finished = true
