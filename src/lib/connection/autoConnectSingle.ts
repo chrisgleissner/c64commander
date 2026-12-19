@@ -122,9 +122,17 @@ export type AutoConnectSnapshot = Readonly<{
   previousDeviceId: string | null;
   /** The saved entry the connection switched to. */
   connectedDeviceId: string | null;
+  /** Whether the connection added that entry, so taking it back may remove it again. */
+  connectedDeviceCreated: boolean;
 }>;
 
-const IDLE: AutoConnectSnapshot = { phase: "idle", candidate: null, previousDeviceId: null, connectedDeviceId: null };
+const IDLE: AutoConnectSnapshot = {
+  phase: "idle",
+  candidate: null,
+  previousDeviceId: null,
+  connectedDeviceId: null,
+  connectedDeviceCreated: false,
+};
 let snapshot: AutoConnectSnapshot = IDLE;
 const listeners = new Set<() => void>();
 
@@ -151,13 +159,16 @@ export const beginAutoConnect = (candidate: DeviceDiscoveryCandidate): boolean =
     candidate,
     previousDeviceId: getSavedDevicesSnapshot().selectedDeviceId,
     connectedDeviceId: null,
+    connectedDeviceCreated: false,
   });
   return true;
 };
 
 /** The saved entry the connection is about to switch to, so "not this one" leaves a device chosen since alone. */
-export const recordAutoConnectedDevice = (deviceId: string) => {
-  if (snapshot.phase === "connecting") publish({ ...snapshot, connectedDeviceId: deviceId });
+export const recordAutoConnectedDevice = ({ deviceId, created }: { deviceId: string; created: boolean }) => {
+  if (snapshot.phase === "connecting") {
+    publish({ ...snapshot, connectedDeviceId: deviceId, connectedDeviceCreated: created });
+  }
 };
 
 /** The connection worked: the user is shown which C64 it is and can keep it or take it back. */
@@ -172,21 +183,31 @@ export const keepAutoConnected = () => {
   publish(IDLE);
 };
 
+export type AutoConnectTakeBack = {
+  /** The saved device to switch back to like any other switch, or null when nothing is to be switched. */
+  switchBackTo: string | null;
+  /** The entry the connection added, to be removed once it is no longer the selected one, or null. */
+  removeDeviceId: string | null;
+};
+
 /**
  * The connection did not work, or the user said it is not their C64. The C64 is not connected to by itself again in
- * this session. Returns the saved device to switch back to like any other switch: the one selected before, and only
- * while the entry of this C64 is still the selected one. Null otherwise.
+ * this session. `switchBackTo` is the device selected before, and only while the entry of this C64 is still the
+ * selected one. `removeDeviceId` is that entry when the connection added it.
  */
-export const takeBackAutoConnected = (): string | null => {
-  const { candidate, previousDeviceId, connectedDeviceId } = snapshot;
-  if (!candidate) return null;
+export const takeBackAutoConnected = (): AutoConnectTakeBack => {
+  const { candidate, previousDeviceId, connectedDeviceId, connectedDeviceCreated } = snapshot;
+  if (!candidate) return { switchBackTo: null, removeDeviceId: null };
   const declined = readDeclined();
   declined.add(candidateKey(candidate));
   writeDeclined(declined);
   addLog("info", "The C64 that was found was taken back", { address: candidate.address });
   publish(IDLE);
   const stillSelected = connectedDeviceId !== null && getSavedDevicesSnapshot().selectedDeviceId === connectedDeviceId;
-  return stillSelected && previousDeviceId !== connectedDeviceId ? previousDeviceId : null;
+  return {
+    switchBackTo: stillSelected && previousDeviceId !== connectedDeviceId ? previousDeviceId : null,
+    removeDeviceId: connectedDeviceCreated ? connectedDeviceId : null,
+  };
 };
 
 /** The screen that started the connection was left before it finished; the C64 stays available to connect to later. */

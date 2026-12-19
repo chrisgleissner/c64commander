@@ -62,6 +62,8 @@ export type DeviceDiscoveryResult = {
 
 export type PersistedDiscoveredDevice = {
   deviceId: string;
+  /** True when this call added the saved entry, false when it updated one that already existed. */
+  created: boolean;
   deviceHost: string;
   host: string;
   httpPort: number;

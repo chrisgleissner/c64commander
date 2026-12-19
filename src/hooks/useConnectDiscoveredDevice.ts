@@ -35,8 +35,8 @@ export type ConnectAttempt = {
   isCurrent: () => boolean;
   /** The caller shows its own recovery when the connection fails, so no error toast is raised. */
   failureIsNotShown?: boolean;
-  /** Called with the id of the saved entry the attempt is about to switch to. */
-  onPersisted?: (deviceId: string) => void;
+  /** Called with the saved entry the attempt is about to switch to, and whether the attempt added it. */
+  onPersisted?: (device: { deviceId: string; created: boolean }) => void;
 };
 
 /** How a connection to a found C64 ended. "canceled" and "superseded" mean the caller has nothing to report. */
@@ -90,7 +90,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
           );
         }
         const persisted = persistDiscoveredDevice(identity, { select: false });
-        attempt?.onPersisted?.(persisted.deviceId);
+        attempt?.onPersisted?.({ deviceId: persisted.deviceId, created: persisted.created });
         const verification = await switchSavedDevice(persisted.deviceId, { isCurrent, password });
         if (isCanceledSavedDeviceSwitch(verification)) return "canceled";
         if (isSupersededSavedDeviceSwitch(verification)) return "superseded";

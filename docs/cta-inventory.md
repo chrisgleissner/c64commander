@@ -1852,8 +1852,9 @@ Code-verified against source; the R/I marks are omitted, as in §5.1.
 - Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
   Escape and closing the dialog in any other way do the same
 - Not this one — button — `auto-connect-not-this-one` — switches back to the saved device that was selected
-  before, like any other device switch, and does not connect to that C64 by itself again in this session. The saved
-  entry of the C64 that was found stays in the list. A device the user selected since is left selected
+  before, like any other device switch, and does not connect to that C64 by itself again in this session. Once the
+  switch back is done, the entry of the C64 that was found is removed when this connection added it and it is not the
+  selected one; an entry that existed before stays. A device the user selected since is left selected
 - Close — button — `auto-connect-close` — only while the connection is still being made and 15 s have passed
   without a result; does what Not this one does
 

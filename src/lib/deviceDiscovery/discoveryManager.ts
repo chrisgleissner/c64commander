@@ -727,6 +727,7 @@ export const persistDiscoveredDevice = (
 
   return {
     deviceId,
+    created: existingDevice === null,
     host,
     httpPort,
     deviceHost: buildDeviceHostWithHttpPort(host, httpPort),

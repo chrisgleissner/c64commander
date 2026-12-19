@@ -163,10 +163,10 @@ describe("connecting to the only C64 that was found", () => {
       const earlierId = store.getSavedDevicesSnapshot().selectedDeviceId;
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
       auto.beginAutoConnect(candidate());
-      auto.recordAutoConnectedDevice("found");
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
       store.selectSavedDevice("found");
 
-      expect(auto.takeBackAutoConnected()).toBe(earlierId);
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: earlierId, removeDeviceId: null });
       expect(auto.getAutoConnect().phase).toBe("idle");
     });
 
@@ -175,10 +175,10 @@ describe("connecting to the only C64 that was found", () => {
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
       store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.77" });
       auto.beginAutoConnect(candidate());
-      auto.recordAutoConnectedDevice("found");
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
       store.selectSavedDevice("mine");
 
-      expect(auto.takeBackAutoConnected()).toBeNull();
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: null, removeDeviceId: null });
     });
 
     it("names no device when the connection never reached an entry, and still declines the C64", async () => {
@@ -186,15 +186,29 @@ describe("connecting to the only C64 that was found", () => {
       const found = candidate();
       auto.beginAutoConnect(found);
 
-      expect(auto.takeBackAutoConnected()).toBeNull();
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: null, removeDeviceId: null });
       expect(auto.soleCandidateToAutoConnect([found], "complete")).toBeNull();
+    });
+
+    it("names the entry the connection added for removal, and no entry that existed before", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: true });
+      store.selectSavedDevice("found");
+
+      expect(auto.takeBackAutoConnected()).toMatchObject({ removeDeviceId: "found" });
+
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
+      expect(auto.takeBackAutoConnected()).toMatchObject({ removeDeviceId: null });
     });
 
     it("changes no saved entry", async () => {
       const { auto, store } = await load();
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
       auto.beginAutoConnect(candidate());
-      auto.recordAutoConnectedDevice("found");
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
       store.selectSavedDevice("found");
       const before = JSON.stringify(store.getSavedDevicesSnapshot().devices);
 

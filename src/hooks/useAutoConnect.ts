@@ -19,14 +19,33 @@ import {
 import { acknowledgeDeviceDiscoveryResults } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { getSavedDeviceById } from "@/lib/savedDevices/store";
+import { getSavedDeviceById, getSavedDevicesSnapshot, removeSavedDevice } from "@/lib/savedDevices/store";
+import { clearPasswordForDevice } from "@/lib/secureStorage";
 
-/** Declines the C64 that was found and switches back to the saved device that was selected before it. */
+const removeEntryTheConnectionAdded = async (deviceId: string): Promise<void> => {
+  if (!getSavedDeviceById(deviceId) || getSavedDevicesSnapshot().selectedDeviceId === deviceId) return;
+  removeSavedDevice(deviceId);
+  try {
+    await clearPasswordForDevice(deviceId);
+  } catch (error) {
+    addLog("warn", "The password of a removed C64 entry could not be cleared", {
+      ...buildErrorLogDetails(error as Error),
+      deviceId,
+    });
+  }
+};
+
+/**
+ * Declines the C64 that was found, switches back to the saved device that was selected before it, and then removes
+ * the entry the connection added. An entry that existed before the connection stays, and so does one that is still
+ * selected.
+ */
 export function useGoBackFromAutoConnected() {
   const switchSavedDevice = useSavedDeviceSwitching();
   return useCallback(async (): Promise<void> => {
-    const previousDeviceId = takeBackAutoConnected();
-    if (previousDeviceId && getSavedDeviceById(previousDeviceId)) await switchSavedDevice(previousDeviceId);
+    const { switchBackTo, removeDeviceId } = takeBackAutoConnected();
+    if (switchBackTo && getSavedDeviceById(switchBackTo)) await switchSavedDevice(switchBackTo);
+    if (removeDeviceId) await removeEntryTheConnectionAdded(removeDeviceId);
   }, [switchSavedDevice]);
 }
 
