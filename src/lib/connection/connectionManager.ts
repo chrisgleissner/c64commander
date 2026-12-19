@@ -714,6 +714,7 @@ const tryReachableSavedDeviceFallback = async (
       }
       const probe = await probeInfoWithConnectionConfig(loadSwitchConnectionConfig({ deviceHost, password }), {
         timeoutMs: SAVED_DEVICE_SWEEP_TIMEOUT_MS,
+        privateAnswer: true,
       });
       return probe.ok ? { device, deviceHost, password, identity: deviceInfoMachineIdentity(probe.deviceInfo) } : null;
     }),

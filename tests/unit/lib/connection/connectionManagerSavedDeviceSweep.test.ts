@@ -300,6 +300,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(selectSavedDeviceMock).toHaveBeenCalledWith("other");
     expect(completeSavedDeviceVerificationMock).toHaveBeenCalledWith("other", HEALTHY);
     expect(startDeviceDiscoveryMock).not.toHaveBeenCalled();
+    expect(getInfoMock.mock.calls[0][0]).toMatchObject({ __c64uPrivateAnswer: true });
+    expect(getInfoMock.mock.calls[1][0].__c64uPrivateAnswer).toBeFalsy();
     // HARD19-012: the fallback runs the shared cross-device hygiene BEFORE
     // re-selecting, so it cannot silently miss remote-input release / health
     // clear / machine-execution reset / background stop / query invalidation.
