@@ -230,7 +230,7 @@ internal class IdentBroadcast(
     }
   }
 
-  /** Null for every answer that is not a well-formed answer to this request from a host of this network. */
+  /** Null for every answer that is not a well-formed answer to this request from a host of this network, naming its product as the firmware does. */
   internal fun answerToHint(network: IdentNetwork, token: String, datagram: IdentDatagram): IdentHint? {
     val from = datagram.from as? Inet4Address ?: return null
     if (datagram.truncated || !from.isSiteLocalAddress || !network.contains(from) || from == network.address) return null
@@ -245,7 +245,7 @@ internal class IdentBroadcast(
     return IdentHint(
       address = from.hostAddress ?: return null,
       hostname = json.optString("hostname").trim().ifEmpty { null },
-      product = json.optString("product").trim().ifEmpty { null },
+      product = json.optString("product").trim().ifEmpty { null } ?: return null,
       network = network.network,
     )
   }

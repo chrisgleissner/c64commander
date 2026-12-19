@@ -87,10 +87,6 @@ class DeviceDiscoveryPlugin : Plugin() {
 
   @Volatile private var destroyed = false
 
-  // Probes in flight, over every search: a search that ended leaves workers behind until their socket gives up,
-  // and the next search must not add a whole pool on top of them.
-  private val probePermits = Semaphore(MAX_PROBE_CONCURRENCY)
-
   // One watchdog for every probe, so a host that answers slowly cannot keep a worker beyond its own budget.
   private val probeWatchdog: ScheduledExecutorService by lazy {
     Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -205,63 +201,40 @@ class DeviceDiscoveryPlugin : Plugin() {
     val collector = CandidateCollector(onCandidate)
     val targets = buildTargets(knownHosts, includeLanScan, builtInHosts)
     val budgetMs = if (includeLanScan) maxOf(timeoutMs, sweepBudgetMs(targets.size, connectTimeoutMs)) else timeoutMs
-    val plannedKeys = targets.map { targetKey(it) }.toSet()
-    val identPorts = listOf(DEFAULT_HTTP_PORT) + savedCustomPorts(knownHosts)
-    val hintProbes = java.util.Collections.synchronizedList(mutableListOf<java.util.concurrent.Future<*>>())
-    val hintsAnswered = AtomicInteger()
-    val hintPool =
-      Executors.newFixedThreadPool(MAX_HINT_PROBES) { runnable ->
-        Thread(runnable, "device-discovery-hint").apply { isDaemon = true }
-      }
-    val ident =
-      IdentBroadcast(
-        networks = identNetworks,
-        openSocket = identSocketFactory,
-        newToken = identToken,
+    val sweptKeys = targets.filter { it.source == LAN_SCAN_SOURCE }.map { targetKey(it) }.toSet()
+    val startedAt = System.nanoTime()
+    val identSearch =
+      IdentSearch(
+        ident =
+          IdentBroadcast(
+            networks = identNetworks,
+            openSocket = identSocketFactory,
+            newToken = identToken,
+            warn = { message, error -> AppLogger.warn(context, logTag, message, "DeviceDiscoveryPlugin", error) },
+          ),
+        windowMs = minOf(IdentBroadcast.IDENT_WINDOW_MS, budgetMs),
+        ports = listOf(DEFAULT_HTTP_PORT) + savedCustomPorts(knownHosts),
+        scan = scan,
+        isCovered = { address, port -> "$address:$port" in sweptKeys || collector.hasAnsweredToAnOrdinaryProbe(address, port) },
+        confirm = { target, owner -> guardedProbe(target, connectTimeoutMs, owner) },
+        report = collector::add,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "DeviceDiscoveryPlugin", error) },
       )
-    val identThread =
-      Thread(
-        {
-          try {
-            ident.find(minOf(IdentBroadcast.IDENT_WINDOW_MS, budgetMs), { scan?.isCancelled == true }) { hint ->
-              val ports = identPorts.filter { port -> hint.network != null || "${hint.address}:$port" !in plannedKeys }
-              if (ports.isEmpty() || hintPool.isShutdown) return@find
-              hintProbes.add(
-                hintPool.submit {
-                  confirmIdentHint(hint, ports, connectTimeoutMs, scan)?.let { collector.add(it) }
-                  hintsAnswered.incrementAndGet()
-                },
-              )
-            }
-          } catch (error: Exception) {
-            if (scan?.isCancelled != true) {
-              AppLogger.warn(context, logTag, "The ident search failed", "DeviceDiscoveryPlugin", error)
-            }
-          }
-        },
-        "device-discovery-ident-run",
-      ).apply {
-        isDaemon = true
-        start()
-      }
-    scan?.whenCancelled {
-      ident.cancel()
-      synchronized(hintProbes) { hintProbes.toList() }.forEach { it.cancel(true) }
-    }
-    val startedAt = System.nanoTime()
+    identSearch.start()
     val run =
       try {
         runProbesInto(targets, budgetMs, connectTimeoutMs, maxConcurrency, scan, collector)
       } finally {
-        awaitIdent(identThread, hintProbes, startedAt, budgetMs, scan)
-        collector.close()
-        hintPool.shutdownNow()
-        scan?.closeOpen()
+        try {
+          identSearch.await(startedAt + TimeUnit.MILLISECONDS.toNanos(budgetMs.toLong()))
+        } finally {
+          collector.close()
+          identSearch.end()
+          scan?.closeOpen()
+        }
       }
-    val hintCount = hintProbes.size
-    val completed = run.completedTargets + hintsAnswered.get()
-    val planned = run.plannedTargets + hintCount
+    val completed = run.completedTargets + identSearch.finished
+    val planned = run.plannedTargets + identSearch.asked
     val cancelled = scan?.isCancelled == true
     return ProbeRun(collector.merged(), completed, planned, cancelled, incomplete = includeLanScan && !cancelled && completed < planned)
   }
@@ -269,43 +242,6 @@ class DeviceDiscoveryPlugin : Plugin() {
   /** The ports of the saved C64s that are not the default, which an address that answers an ident request is also asked on. */
   internal fun savedCustomPorts(knownHosts: List<String>): List<Int> =
     knownHosts.map { splitHostAndPort(it).second }.filter { it != DEFAULT_HTTP_PORT }.distinct()
-
-  /** An address that answered an ident request is a C64 only when it answers `GET /v1/info` as one, on one of [ports]. */
-  private fun confirmIdentHint(
-    hint: IdentHint,
-    ports: List<Int>,
-    connectTimeoutMs: Int,
-    scan: ScanHandle?,
-  ): DiscoveryCandidate? {
-    for (port in ports) {
-      val target = DiscoveryTarget(host = hint.address, port = port, source = IDENT_SOURCE, network = hint.network)
-      guardedProbe(target, connectTimeoutMs, scan).candidate?.let { return it }
-      if (scan?.isCancelled == true) return null
-    }
-    return null
-  }
-
-  private fun awaitIdent(
-    identThread: Thread,
-    hintProbes: List<java.util.concurrent.Future<*>>,
-    startedAt: Long,
-    timeoutMs: Int,
-    scan: ScanHandle?,
-  ) {
-    fun remainingMs() = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-    identThread.join(remainingMs().coerceAtLeast(1))
-    synchronized(hintProbes) { hintProbes.toList() }.forEach { probe ->
-      if (scan?.isCancelled == true) return
-      try {
-        probe.get(remainingMs().coerceAtLeast(1), TimeUnit.MILLISECONDS)
-      } catch (error: Exception) {
-        probe.cancel(true)
-        if (scan?.isCancelled != true) {
-          AppLogger.warn(context, logTag, "A probe of an ident answer did not finish", "DeviceDiscoveryPlugin", error)
-        }
-      }
-    }
-  }
 
   // Ends a search the app no longer wants, queued or running, so the next one does not wait behind it.
   @PluginMethod
@@ -655,7 +591,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     }
 
     @Synchronized
-    fun answeredAddresses(): Set<String> = byKey.values.flatten().flatMap { it.addresses }.toSet()
+    fun hasAnsweredToAnOrdinaryProbe(address: String, port: Int): Boolean =
+      byKey.values.flatten().any { IdentSearch.SOURCE !in it.sources && it.httpPort == port && address in it.addresses }
 
     @Synchronized
     fun merged(): List<DiscoveryCandidate> = byKey.values.map { group -> mergeCandidateGroup(group) }
@@ -943,6 +880,11 @@ class DeviceDiscoveryPlugin : Plugin() {
   internal companion object {
     internal const val DEFAULT_HTTP_PORT = 80
     internal const val MAX_PROBE_CONCURRENCY = 64
+
+    // Probes in flight, over every search and every instance of the plugin: a search that ended leaves workers
+    // behind until their socket gives up, and neither the next search nor a plugin created after a destroyed
+    // activity may add a whole pool on top of them.
+    internal val probePermits = Semaphore(MAX_PROBE_CONCURRENCY)
     // Leave headroom in the deadline for probes that are slower than the connect timeout
     // and for the completion loop itself.
     internal const val PROBE_BUDGET_PERCENT = 80
@@ -951,9 +893,7 @@ class DeviceDiscoveryPlugin : Plugin() {
     internal const val MAX_RESPONSE_CHARS = 64 * 1024
     private const val ULTIMATE_FORBIDDEN_MESSAGE = "Forbidden."
     private const val LAN_SCAN_SOURCE = "lan-scan"
-    private const val IDENT_SOURCE = "ident"
     internal const val DEFAULT_MAX_CONCURRENCY = 8
-    private const val MAX_HINT_PROBES = 4
     internal const val NETWORK_STATUS_EVENT = "networkStatusChange"
     internal const val CANDIDATE_FOUND_EVENT = "candidateFound"
     internal const val NETWORK_STATUS_SETTLE_MS = 250L
