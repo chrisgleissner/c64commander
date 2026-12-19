@@ -15,4 +15,6 @@ export const KNOWN_FAILURES: Record<string, string[]> = {
   "startup: nothing answers and the search finds nothing": [],
   "switch: the user connects to a saved C64": [],
   "manual: another caller's search is running when the run starts": [],
+  "background: connected, a background probe runs while the C64 answers": [],
+  "background: offline, the C64 comes back and a background probe runs": [],
 };

@@ -280,6 +280,28 @@ const SCENARIOS: Scenario[] = [
       await discoverConnection("manual");
     },
   },
+  {
+    name: "background: connected, a background probe runs while the C64 answers",
+    setup: () => {
+      world.machines.get(HOSTS.a)!.reachable = true;
+    },
+    start: async () => {
+      await discoverConnection("manual");
+      await discoverConnection("background");
+    },
+  },
+  {
+    name: "background: offline, the C64 comes back and a background probe runs",
+    setup: () => {
+      world.machines.get(HOSTS.b)!.reachable = false;
+      world.machines.get(HOSTS.c)!.reachable = false;
+    },
+    start: async () => {
+      await discoverConnection("manual");
+      world.machines.get(HOSTS.a)!.reachable = true;
+      await discoverConnection("background");
+    },
+  },
 ];
 
 type Interference = {
@@ -381,6 +403,23 @@ const INTERFERENCES: Interference[] = [
         report.problems.push("a picker the user dismissed was opened again with the same result");
       }
     },
+  },
+  {
+    name: "a background probe runs",
+    act: async () => {
+      await discoverConnection("background");
+    },
+    expect: () => undefined,
+  },
+  {
+    name: "the network switches from Wi-Fi to mobile data and back",
+    act: async () => {
+      world.networkOnline = false;
+      await noteDeviceUnreachable("network-lost");
+      world.networkOnline = true;
+      await discoverConnection("resume");
+    },
+    expect: () => undefined,
   },
   {
     name: "the network goes away",
@@ -502,6 +541,35 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "password",
     "demo-server-stop",
   ],
+  "background: connected, a background probe runs while the C64 answers": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "demo-server-stop",
+    "network-status",
+  ],
+  "background: offline, the C64 comes back and a background probe runs": [
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "network-status",
+    "fetch:c64u",
+    "fetch:10.0.0.2",
+    "fetch:10.0.0.3",
+    "network-status",
+    "network-status",
+    "network-status",
+    "scan",
+    "network-status",
+    "demo-server-start",
+    "fetch:127.0.0.1",
+    "network-status",
+    "network-status",
+    "password",
+    "fetch:10.0.0.1",
+    "password",
+    "demo-server-stop",
+  ],
 };
 
 const apiConsistentWithState = (report: Report, demoServerStarted: boolean) => {
@@ -597,7 +665,8 @@ const settledChecks = (report: Report, interference: Interference | null, scenar
   if (getDeviceDiscoveryState().phase === "scanning") report.problems.push("a search is still scanning");
   const userStartedDemoMode =
     interference?.name === "the user chooses Demo Mode" ||
-    interference?.name === "the user chooses a found C64 that does not answer";
+    interference?.name === "the user chooses a found C64 that does not answer" ||
+    interference?.name === "the network switches from Wi-Fi to mobile data and back";
   const demoServerStarted = userStartedDemoMode || !(pause?.name === "demo-server-start" && pause.outcome !== "ok");
   apiConsistentWithState(report, demoServerStarted);
   const sharedScanFailed = pause?.name === "scan" && pause.outcome !== "ok";

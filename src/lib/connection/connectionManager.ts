@@ -912,10 +912,9 @@ const transitionToDemoActive = async (
   const hasMockServerOverride =
     typeof window !== "undefined" &&
     Boolean((window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl);
-  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
-
   const transitionsAtEntry = connectionTransitionCount;
   await waitForDemoServerStop();
+  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {
