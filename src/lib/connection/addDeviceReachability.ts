@@ -72,7 +72,11 @@ export const evaluateNewDeviceReachability = async (
   input: { host: string; deviceHost: string; password?: string | null },
   deps: EvaluateNewDeviceReachabilityDeps = defaultDeps,
 ): Promise<NewDeviceReachability> => {
-  const probe = await deps.probe({ deviceHost: input.deviceHost, password: input.password ?? null });
+  const probe = await deps.probe({
+    deviceHost: input.deviceHost,
+    password: input.password ?? null,
+    privateAnswer: true,
+  });
   if (probe.ok) return { status: "reachable" };
   if (isAuthRequiredError(probe.error)) return { status: "needs-password" };
 
