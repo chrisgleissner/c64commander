@@ -275,7 +275,7 @@ const SCENARIOS: Scenario[] = [
       world.scanFinds = [HOSTS.d];
     },
     start: async () => {
-      world.scanDelaysMs = [20_000];
+      world.scanDelaysMs = [12_000];
       void startDeviceDiscovery({ trigger: "settings", includeLanScan: true });
       await discoverConnection("manual");
     },
@@ -499,10 +499,8 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "network-status",
     "network-status",
     "network-status",
-    "network-status",
-    "demo-server-start",
-    "fetch:127.0.0.1",
-    "network-status",
+    "password",
+    "demo-server-stop",
   ],
 };
 
@@ -602,7 +600,7 @@ const settledChecks = (report: Report, interference: Interference | null, scenar
     interference?.name === "the user chooses a found C64 that does not answer";
   const demoServerStarted = userStartedDemoMode || !(pause?.name === "demo-server-start" && pause.outcome !== "ok");
   apiConsistentWithState(report, demoServerStarted);
-  const sharedScanFailed = pause?.name === "scan" && pause.outcome === "fail";
+  const sharedScanFailed = pause?.name === "scan" && pause.outcome !== "ok";
   if (sharedScanFailed) {
     const phase = getDeviceDiscoveryState().phase;
     if (interference?.name === "the user starts a search" && phase !== "error") {

@@ -107,6 +107,7 @@ vi.mock("../../../src/lib/mock/mockServer", () => ({
 }));
 
 vi.mock("../../../src/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery,
   persistDiscoveredDevice,
 }));

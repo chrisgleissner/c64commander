@@ -149,6 +149,7 @@ const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
 const reopenDeviceDiscoveryResultsMock = vi.fn();
 const discardDeviceDiscoveryMock = vi.fn();
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
   discardDeviceDiscovery: () => discardDeviceDiscoveryMock(),
   holdBackDeviceDiscoveryResults: () => acknowledgeDeviceDiscoveryResultsMock(),

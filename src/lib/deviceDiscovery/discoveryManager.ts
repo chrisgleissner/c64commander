@@ -92,6 +92,9 @@ const setState = (patch: Partial<DeviceDiscoveryState>) => {
   emit();
 };
 
+/** A search is running, started by someone: a caller starting another one joins it. */
+export const isDeviceDiscoveryRunning = () => activeDiscovery !== null || activeSilentScan !== null;
+
 export const subscribeDeviceDiscovery = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);

@@ -87,6 +87,7 @@ import {
 } from "@/lib/savedDevices/store";
 import {
   holdBackDeviceDiscoveryResults,
+  isDeviceDiscoveryRunning,
   reopenDeviceDiscoveryResults,
   startDeviceDiscovery,
 } from "@/lib/deviceDiscovery/discoveryManager";
@@ -383,7 +384,7 @@ const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
 };
 
 const beginDiscoveryRun = (trigger: DiscoveryTrigger) =>
-  trigger === "background" ? joinCurrentDiscoveryRun() : beginNewDiscoveryRun();
+  trigger === "background" ? joinCurrentDiscoveryRun() : beginNewDiscoveryRun({ keepSearch: trigger === "switch" });
 
 export function getConnectionSnapshot(): ConnectionSnapshot {
   return snapshot;
@@ -769,13 +770,14 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   setSnapshot({ lastProbeAtMs: Date.now(), lastProbeError: thisAppConnectionSurfaceCopy().notices.searching });
   addLog("info", "Automatic device discovery fallback started", { trigger });
 
+  const joined = isDeviceDiscoveryRunning();
   const search = startDeviceDiscovery({
     trigger: toDeviceDiscoveryTrigger(trigger),
     includeLanScan: true,
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
   });
   if (machineSwitch.hasPendingMachineSwitchOffer()) holdBackDeviceDiscoveryResults();
-  const result = await awaitSearchOwnedByRun(search);
+  const result = await awaitSearchOwnedByRun(search, { joined });
 
   if (!isCurrentRun()) return false;
 
@@ -826,7 +828,7 @@ const commitOffline = (trigger: DiscoveryTrigger, config: StoredC64APIConfig) =>
 
 export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
   const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
-  const owner = beginNewDiscoveryRun();
+  const owner = beginNewDiscoveryRun({ keepSearch: trigger === "switch" });
   cancelActiveDiscovery();
   const read = await readStoredConfigForTransition(trigger);
   if (!owner.isCurrent()) return;

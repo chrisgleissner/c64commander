@@ -16,6 +16,7 @@ const startDeviceDiscovery = vi.fn(async () => ({
 }));
 
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery,
   persistDiscoveredDevice: vi.fn(),
   discardDeviceDiscovery: vi.fn(),

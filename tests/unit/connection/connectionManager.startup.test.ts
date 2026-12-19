@@ -24,6 +24,7 @@ const persistDiscoveredDevice = vi.fn((candidate: { address: string; httpPort: n
 }));
 
 vi.mock("../../../src/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery,
   persistDiscoveredDevice,
   discardDeviceDiscovery: vi.fn(),

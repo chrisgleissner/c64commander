@@ -18,8 +18,11 @@ let runToken = 0;
 let ownedScan: number | null = null;
 let scanSequence = 0;
 
-export const supersedeDiscoveryRuns = (): number => {
-  if (ownedScan !== null) {
+type SupersedeOptions = { keepSearch?: boolean };
+
+/** `keepSearch` leaves the superseded run's search in place until a later claim, as when a pick from it has not connected. */
+export const supersedeDiscoveryRuns = ({ keepSearch = false }: SupersedeOptions = {}): number => {
+  if (ownedScan !== null && !keepSearch) {
     ownedScan = null;
     discardDeviceDiscovery();
   }
@@ -32,13 +35,20 @@ export const joinCurrentDiscoveryRun = () => {
   return { isCurrent: () => token === runToken };
 };
 
-export const beginNewDiscoveryRun = () => {
-  const token = supersedeDiscoveryRuns();
+export const beginNewDiscoveryRun = (options: SupersedeOptions = {}) => {
+  const token = supersedeDiscoveryRuns(options);
   return { isCurrent: () => token === runToken };
 };
 
-/** Awaits a search the current run started. Superseding the run discards the search, so it publishes nothing more. */
-export const awaitSearchOwnedByRun = async <Result>(search: Promise<Result>): Promise<Result> => {
+/**
+ * Awaits a search for the current run. A search the run started is discarded when the run is superseded, so it
+ * publishes nothing more. A search the run only joined belongs to whoever started it and is never discarded here.
+ */
+export const awaitSearchOwnedByRun = async <Result>(
+  search: Promise<Result>,
+  { joined }: { joined: boolean },
+): Promise<Result> => {
+  if (joined) return await search;
   const mine = ++scanSequence;
   ownedScan = mine;
   try {
