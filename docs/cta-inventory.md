@@ -778,7 +778,8 @@ past it to anything below.
   `settings-device-use-suggested-address` — R✅ I✅
   `[visible with the reachability hint; registered in the host field focus group]` ;
   Save & Connect / Refresh connection / Discover devices
-  (`settings-discover-devices`) — button — R✅ I✅ ; discovered device Use —
+  (`settings-discover-devices`) — button — R✅ I✅ (asks every address of the phone's own network, once per
+  tap; labeled "Waiting to search" until the running search ends, then "Searching"; available during a light search) ; discovered device Use —
   button — `settings-use-discovered-device-*` — R✅ I✅ `[visible after scan]` ;
   discovered-device password — password/button — `settings-device-password-*` —
   R✅ I✅ `[visible when a discovered device requires a network password]` ;
@@ -1071,9 +1072,19 @@ Use — button — `startup-use-discovered-device-*` — R✅ I✅ ; Save — bu
 `startup-save-discovered-device-*` — R✅ I✅ ; password entry — password/buttons
 — `startup-device-password-*` — R✅ I✅ `[only for password-protected devices]` ;
 the manual entry form — `startup-manual-device-panel` `[when discovery finds no
-devices]`, which submits on Enter and holds: manual host/IP — text input —
+devices, when Enter an address was chosen, and while an address is typed or a password is asked;
+a result or an error of the search never removes it]`, which submits on Enter and holds: manual host/IP — text input —
 `startup-manual-device-host-input` — R✅ I✅ ; manual Connect — button —
 `startup-manual-device-connect` — R✅ I✅ ;
+Enter an address — button — `startup-enter-address` — R✅ I✅ `[next to a list of C64s, until the form is open]` ;
+Search this network — button — `startup-search-network` — R✅ I✅ `[in every state of the dialog: with no
+C64, after a search that stopped or did not finish, and below a list of C64s]`, 44 px high, with the sentence "Asks every address on this network. Use it only on a
+network you own or may search." in `startup-search-network-explanation`, which the button names as its
+description. One tap asks every address once; while it runs the button stays where it is and keeps the focus,
+reads "Waiting to search this network" until the running search has ended and then "Searching this network", is `aria-busy` and ignores taps, a screen-reader status `startup-search-network-running`
+says so, and Not now / Close end it. Where the app cannot ask the network (iOS, web) the button is not shown and
+Enter an address remains. With no C64 the title is "No C64 found", "Search
+stopped" after an error, or "Search not finished" when the search of the whole network ran out of time ;
 Settings — button — `startup-device-discovery-open-settings` — R✅ I✅ ;
 Not now / Close — buttons — `startup-device-discovery-dismiss`,
 `startup-device-discovery-close` — R✅ I✅.
@@ -1749,6 +1760,16 @@ key do nothing, except that while the address form is open they close it. Connec
 shows **Done** in place of Next; Done ends the welcome on Home without the tour. Skip
 leaves the tour record unchanged.
 
+Connect your C64 always offers **Enter address** (`welcome-enter-address`, while no C64 is listed and the form is
+closed; with a C64 listed the footer button holds the address entry) and **Search this network**
+(`welcome-search-network`, in `welcome-search-network-action` with its explanation
+`welcome-search-network-explanation`; 44 px high, reachable and operable with the focus ring and OK). One
+tap asks every address of the phone's own network once; while it runs the button stays in place with the focus,
+reads "Waiting to search this network" until the running search has ended and then "Searching this network" and ignores taps (`welcome-search-network-running` is its screen-reader status), and
+nothing asks the network when the step only opens. Where the app cannot ask the network (iOS, web) the button is not
+shown. Both stay on the
+step while the automatic search runs, after it stopped with an error and beside a found C64.
+
 While nothing was found, Connect your C64 starts with the question "Is your C64 connected to your
 home network?" (`welcome-network-question`): three buttons in one group, `welcome-network-cable`
 ("With a cable"), `welcome-network-wifi` ("With Wi-Fi") and `welcome-network-unsure` ("I'm not sure"),
@@ -1768,7 +1789,8 @@ There is no Back button on that first screen. While a C64 is connected it shows
 `data-welcome-step="current"` instead of Connected: the connected C64's name as the title,
 and the primary button **Connect another C64** (`welcome-next`). That opens
 `data-welcome-step="another"`: a search for other C64s with found-device cards (the connected
-one is not listed), **Search again** (`welcome-search-again`, shown when no search runs),
+one is not listed), **Search this network** (`welcome-search-network`, also when nothing else was found and while a search runs, then busy in place; not shown on iOS or web; it asks
+every address of the phone's own network, once per tap, and `welcome-search-network-explanation` under it says so),
 the primary button **Enter address** that opens the same address form, and Back
 (`welcome-back`), which returns to the current C64. When a C64 connects there, the overlay
 returns to `current` with the new one. An address typed there is checked first and saved as a new

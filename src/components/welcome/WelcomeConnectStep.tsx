@@ -8,6 +8,8 @@
 
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { LazyConnectedHelpCard } from "@/components/connection/lazyConnectionHelp";
+import { Button } from "@/components/ui/button";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { HomeNetworkQuestion } from "@/components/welcome/HomeNetworkQuestion";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
@@ -29,6 +31,8 @@ export type WelcomeConnectStepProps = {
   onCloseAddress: () => void;
   onConnectAddress: (input: string) => void;
   onUseFound: (device: WelcomeFoundDevice, password?: string) => void;
+  /** The search that asks every address of the network; offered in every state of the automatic search. */
+  networkSearch: { supported: boolean; running: boolean; onSearch: () => void };
 };
 
 /**
@@ -49,6 +53,7 @@ export function WelcomeConnectStep({
   onCloseAddress,
   onConnectAddress,
   onUseFound,
+  networkSearch,
 }: WelcomeConnectStepProps) {
   const { diagnosis } = useConnectionHelp();
   return (
@@ -87,12 +92,19 @@ export function WelcomeConnectStep({
             className="space-y-2 p-3"
             testIdPrefix="welcome"
             fallback="c64-not-answering"
-            omit={["retry"]}
+            omit={["retry", "enter-address"]}
             waiting=""
             enterAddress={onOpenAddress}
           />
         </>
       ) : null}
+      <ConnectStepActions
+        found={found.length > 0}
+        addressOpen={addressOpen}
+        enterAddressLabel={copy.enterAddress}
+        onOpenAddress={onOpenAddress}
+        networkSearch={networkSearch}
+      />
       {addressOpen ? (
         <WelcomeAddressForm
           label={copy.addressLabel}
@@ -104,5 +116,44 @@ export function WelcomeConnectStep({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Entering the address and asking every address of the network stay on the step whatever the automatic search
+ * is doing or found, so the step is never left without a way forward. With a C64 found, the footer holds the
+ * address entry.
+ */
+function ConnectStepActions({
+  found,
+  addressOpen,
+  enterAddressLabel,
+  onOpenAddress,
+  networkSearch,
+}: {
+  found: boolean;
+  addressOpen: boolean;
+  enterAddressLabel: string;
+  onOpenAddress: () => void;
+  networkSearch: WelcomeConnectStepProps["networkSearch"];
+}) {
+  return (
+    <div className="space-y-2" data-testid="welcome-connect-actions">
+      {!found && !addressOpen ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          onClick={onOpenAddress}
+          data-guided-type="button"
+          data-testid="welcome-enter-address"
+        >
+          {enterAddressLabel}
+        </Button>
+      ) : null}
+      {networkSearch.supported ? (
+        <SearchNetworkAction onSearch={networkSearch.onSearch} running={networkSearch.running} testIdPrefix="welcome" />
+      ) : null}
+    </div>
   );
 }

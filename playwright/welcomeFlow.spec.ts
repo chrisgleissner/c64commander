@@ -307,7 +307,7 @@ test.describe("first-run welcome", () => {
       await page.getByTestId("welcome-choice-c64").click();
       await expect(page.getByTestId("welcome-connection-help-card")).toBeVisible({ timeout: 15_000 });
 
-      await page.getByTestId("welcome-connection-help-primary").click();
+      await page.getByTestId("welcome-enter-address").click();
       const field = page.getByTestId("welcome-address-input");
       await expect(field).toBeVisible();
       await field.fill(new URL(other.baseUrl).host);
@@ -670,6 +670,45 @@ test.describe("first-run welcome", () => {
         expect(sideways, "device names and steps wrap instead of scrolling sideways").toBeLessThanOrEqual(0);
       }
     });
+  });
+
+  test("the connect step keeps Enter address and Search this network reachable with the keypad on the compact screen", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (window as Window & { __c64uPlatformOverride?: string }).__c64uPlatformOverride = "android";
+    });
+    await enableKeypad(page);
+    await startFirstLaunch(page, server);
+    await page.setViewportSize({ width: COMPACT.width, height: COMPACT.height });
+    await openChoices(page);
+    await page.getByTestId("welcome-choice-c64").click();
+    await expect(page.getByTestId("welcome-enter-address")).toBeVisible({ timeout: 15_000 });
+
+    const selectedTestId = () =>
+      page.evaluate(
+        (attribute) => document.querySelector<HTMLElement>(`[${attribute}="true"]`)?.dataset.testid ?? "",
+        KEY_SELECTED_ATTRIBUTE,
+      );
+    const scrollBox = (await page.getByTestId("welcome-scroll").boundingBox())!;
+    const reached = new Set<string>();
+    for (let press = 0; press < 30 && reached.size < 2; press += 1) {
+      await page.keyboard.press("ArrowDown");
+      const current = await selectedTestId();
+      if (current !== "welcome-enter-address" && current !== "welcome-search-network") continue;
+      reached.add(current);
+      const box = (await page.locator(`[${KEY_SELECTED_ATTRIBUTE}="true"]`).boundingBox())!;
+      expect(box.height, `${current} is at least 44 px high`).toBeGreaterThanOrEqual(44);
+      expect(box.y, `${current} starts inside the panel`).toBeGreaterThanOrEqual(scrollBox.y - 1);
+      expect(box.y + box.height, `${current} ends inside the panel`).toBeLessThanOrEqual(
+        scrollBox.y + scrollBox.height + 1,
+      );
+    }
+    expect([...reached].sort()).toEqual(["welcome-enter-address", "welcome-search-network"]);
+
+    await page.getByTestId("welcome-enter-address").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("welcome-address-input")).toBeVisible();
   });
 
   test("the connect step asks first whether the C64 is on the home network and keeps the answer while it checks", async ({

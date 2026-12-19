@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { isCandidateInteractionActive, pinnedCandidateIds } from "@/lib/deviceDiscovery/candidateInteraction";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -125,6 +126,7 @@ const {
   mockSwitchSavedDevice,
   mockEvaluateNewDeviceReachability,
   mockStartDeviceDiscovery,
+  mockDiscardUserStartedDeviceDiscovery,
   mockPersistDiscoveredDevice,
   mockResolveDiscoveredCandidateIdentity,
   mockGetConnectionSnapshot,
@@ -166,6 +168,7 @@ const {
     elapsedMs: 0,
     unsupported: false,
   })),
+  mockDiscardUserStartedDeviceDiscovery: vi.fn(),
   mockResolveDiscoveredCandidateIdentity: vi.fn(async (candidate: unknown, _password?: string) => candidate),
   mockPersistDiscoveredDevice: vi.fn((candidate: { address: string; httpPort: number }) => ({
     deviceId: "discovered-device",
@@ -294,6 +297,9 @@ vi.mock("@/hooks/useDeviceDiscovery", () => ({
 
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: mockStartDeviceDiscovery,
+  discardUserStartedDeviceDiscovery: mockDiscardUserStartedDeviceDiscovery,
+  searchNetworkAddresses: (trigger: string) =>
+    mockStartDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: 10_000 }),
   persistDiscoveredDevice: mockPersistDiscoveredDevice,
   candidateAsAnswered: (candidate: unknown) => candidate,
   resolveDiscoveredCandidateIdentity: mockResolveDiscoveredCandidateIdentity,
@@ -849,6 +855,7 @@ beforeEach(() => {
   featureFlagsRef.current.keypad_input_enabled = true;
   mockSetFeatureFlag.mockReset();
   mockStartDeviceDiscovery.mockReset();
+  mockDiscardUserStartedDeviceDiscovery.mockClear();
   mockStartDeviceDiscovery.mockResolvedValue({
     candidates: [],
     scannedHosts: 0,
@@ -1447,6 +1454,28 @@ describe("SettingsPage", () => {
     expect(hostInput).not.toBeDisabled();
   });
 
+  it.each(["running", "complete"] as const)("ends its %s search when cached Settings is left", async (phase) => {
+    if (phase === "running") mockStartDeviceDiscovery.mockImplementationOnce(() => new Promise(() => undefined));
+    let setActive!: (active: boolean) => void;
+    const SettingsTab = () => {
+      const [active, setActiveState] = useState(true);
+      setActive = setActiveState;
+      return (
+        <ScreenActivityProvider active={active}>
+          <SettingsPage />
+        </ScreenActivityProvider>
+      );
+    };
+    withSectionsOpen(render(<RouterProvider router={buildRouter(<SettingsTab />)} />));
+    fireEvent.click(screen.getByTestId("settings-discover-devices"));
+    await act(async () => undefined);
+
+    act(() => setActive(false));
+
+    expect(mockDiscardUserStartedDeviceDiscovery).toHaveBeenCalledWith(mockStartDeviceDiscovery.mock.results[0].value);
+    expect(screen.getByTestId("settings-device-discovery")).toBeInTheDocument();
+  });
+
   it("marks the C64s listed by a Settings discovery run as on screen until the page is left", () => {
     const listed = {
       id: "id:38c1ba",
@@ -1480,10 +1509,11 @@ describe("SettingsPage", () => {
     expect(isDiscoveryResultOnScreen(listed as never)).toBe(false);
   });
 
-  it("communicates that a Settings discovery scan survives navigation", () => {
+  it("says that a search which does not ask every address keeps running when the page is left", () => {
     deviceDiscoveryStateRef.current = {
       ...deviceDiscoveryStateRef.current,
       phase: "scanning",
+      scope: "light",
       trigger: "settings",
     };
 
@@ -1492,8 +1522,23 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("settings-device-discovery-progress")).toHaveTextContent(
       "You can leave this page; the scan keeps running.",
     );
-    expect(screen.getByRole("button", { name: /discover devices/i })).toBeDisabled();
     expect(screen.getByTestId("settings-device-host")).not.toBeDisabled();
+  });
+
+  it("says that leaving the page stops a search of every address, and keeps the button off while it runs", () => {
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "scanning",
+      scope: "sweep",
+      trigger: "settings",
+    };
+
+    renderSettingsPage();
+
+    expect(screen.getByTestId("settings-device-discovery-progress")).toHaveTextContent(
+      "Leaving this page stops the search.",
+    );
+    expect(screen.getByRole("button", { name: /searching/i })).toBeDisabled();
   });
 
   it("selects a discovered device through the saved-device switching path", async () => {
@@ -1592,6 +1637,47 @@ describe("SettingsPage", () => {
     );
   });
 
+  it("does not report an empty result as no devices when the search ended before it asked every address", () => {
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [],
+      incomplete: true,
+    };
+
+    renderSettingsPage();
+
+    expect(screen.getByTestId("settings-device-discovery-empty")).toHaveTextContent(/ended before it had asked every/i);
+    expect(screen.getByTestId("settings-device-discovery-empty")).not.toHaveTextContent(/No devices found/);
+  });
+
+  it("lets the person ask every address while a search that does not ask them runs, and not while one does", () => {
+    deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, phase: "scanning", scope: "light" };
+    const focusContext = { current: null as FocusNavigationContextValue | null };
+    const light = renderSettingsPageInFocusRing(focusContext);
+    expect(screen.getByTestId("settings-discover-devices")).not.toBeDisabled();
+    expect(focusContext.current?.engine.sourceForId("settings-discover-devices")).toBe("dom+explicit");
+    expect(
+      focusContext.current?.controller.focus.list().find((item) => item.id === "settings-discover-devices")?.disabled,
+    ).toBeFalsy();
+    light.unmount();
+
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "scanning",
+      scope: "light",
+      sweepRequested: true,
+    };
+    const waiting = renderSettingsPage();
+    expect(screen.getByTestId("settings-discover-devices")).toHaveTextContent("Waiting to search");
+    expect(screen.getByTestId("settings-discover-devices")).toBeDisabled();
+    waiting.unmount();
+
+    deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, phase: "scanning", scope: "sweep" };
+    renderSettingsPage();
+    expect(screen.getByTestId("settings-discover-devices")).toBeDisabled();
+  });
+
   it("locks the Use control while a discovered-device switch is in flight (no double-submit)", async () => {
     const candidate = {
       id: "id:busy",
@@ -1683,6 +1769,70 @@ describe("SettingsPage", () => {
         expect.objectContaining({ password: "secret" }),
       );
     });
+  });
+
+  it.each(["departure", "missing card"] as const)("releases a Settings password draft on %s", (reason) => {
+    const candidate = {
+      id: "address:192.0.2.14",
+      address: "192.0.2.14",
+      host: null,
+      httpPort: 80,
+      source: ["lan-scan"],
+      product: "C64 Ultimate",
+      firmwareVersion: null,
+      fpgaVersion: null,
+      coreVersion: null,
+      hostname: null,
+      uniqueId: null,
+      requiresPassword: true,
+      alreadySavedDeviceId: null,
+      confidence: "verified",
+      lastSeenAt: "2026-06-21T00:00:00.000Z",
+    };
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [candidate],
+      scannedHosts: 254,
+      elapsedMs: 500,
+    };
+    let setActive!: (active: boolean) => void;
+    let refresh!: () => void;
+    const SettingsTab = () => {
+      const [active, setActiveState] = useState(true);
+      const [, setVersion] = useState(0);
+      setActive = setActiveState;
+      refresh = () => setVersion((version) => version + 1);
+      return (
+        <ScreenActivityProvider active={active}>
+          <SettingsPage />
+        </ScreenActivityProvider>
+      );
+    };
+    withSectionsOpen(render(<RouterProvider router={buildRouter(<SettingsTab />)} />));
+    expect(isCandidateInteractionActive()).toBe(false);
+
+    fireEvent.click(screen.getByTestId("settings-use-discovered-device-address:192.0.2.14"));
+
+    expect(isCandidateInteractionActive()).toBe(true);
+    expect([...pinnedCandidateIds()]).toEqual([candidate.id]);
+
+    fireEvent.change(screen.getByTestId("settings-device-password-input"), { target: { value: "secret" } });
+    if (reason === "departure") act(() => setActive(false));
+    else {
+      deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, candidates: [] };
+      act(refresh);
+    }
+
+    expect(isCandidateInteractionActive()).toBe(false);
+    expect(screen.queryByTestId("settings-device-password-input")).toBeNull();
+    if (reason === "departure") act(() => setActive(true));
+    else {
+      deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, candidates: [candidate] };
+      act(refresh);
+    }
+    fireEvent.click(screen.getByTestId("settings-use-discovered-device-address:192.0.2.14"));
+    expect(screen.getByTestId("settings-device-password-input")).toHaveValue("");
   });
 
   it("does not borrow the current product label for a non-selected saved device row", () => {

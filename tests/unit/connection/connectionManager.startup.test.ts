@@ -216,7 +216,6 @@ describe("connectionManager startup coverage", () => {
 
     expect(startDeviceDiscovery).toHaveBeenCalledWith({
       trigger: "startup",
-      includeLanScan: true,
       timeoutMs: 8000,
       sequence: expect.any(Number),
     });
@@ -263,7 +262,6 @@ describe("connectionManager startup coverage", () => {
 
     expect(startDeviceDiscovery).toHaveBeenCalledWith({
       trigger: "startup",
-      includeLanScan: true,
       timeoutMs: 8000,
       sequence: expect.any(Number),
     });
@@ -309,7 +307,6 @@ describe("connectionManager startup coverage", () => {
 
     expect(startDeviceDiscovery).toHaveBeenCalledWith({
       trigger: "startup",
-      includeLanScan: true,
       timeoutMs: 8000,
       sequence: expect.any(Number),
     });

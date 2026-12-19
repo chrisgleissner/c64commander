@@ -48,6 +48,8 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
 
   async openWifiSettings(): Promise<void> {}
 
+  async cancelDiscovery(): Promise<void> {}
+
   /*
    * `offline` is trustworthy where `online` is not: a browser that reports no network has none,
    * while one that reports a network may still have no route to the device. So the offline edge
@@ -127,13 +129,29 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
     };
   }
 
-  private replayEarlyCandidates(early: InjectedEarlyCandidate[], scanId: string | undefined, endsAfterMs = 0) {
-    early.forEach(({ afterMs, candidate }) =>
+  /**
+   * Resolves once the scan has ended: at the injected `elapsedMs`, or right after the last early answer when none
+   * was given. Every answer arrives before that, as it does from the native scan, and timers still outstanding when
+   * the replay ends are cancelled.
+   */
+  private async replayEarlyCandidates(early: InjectedEarlyCandidate[], scanId: string | undefined, elapsedMs?: number) {
+    const lastAnswerAtMs = Math.max(...early.map(({ afterMs }) => afterMs));
+    const endsAfterMs = elapsedMs ?? lastAnswerAtMs;
+    if (early.some(({ afterMs }) => !(afterMs >= 0)) || endsAfterMs < lastAnswerAtMs) {
+      throw new Error(
+        `Injected device discovery ends after ${endsAfterMs} ms, before its last early candidate at ${lastAnswerAtMs} ms`,
+      );
+    }
+    const timers = early.map(({ afterMs, candidate }) =>
       setTimeout(
         () => this.foundListeners.forEach((listener) => listener({ scanId: scanId ?? "", candidate })),
         afterMs,
       ),
     );
-    return new Promise<void>((resolve) => setTimeout(resolve, endsAfterMs));
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, endsAfterMs));
+    } finally {
+      timers.forEach((timer) => clearTimeout(timer));
+    }
   }
 }

@@ -24,30 +24,17 @@ internal data class LanInterface(
   val kind: LanLinkKind,
 )
 
-/**
- * The addresses of a LAN search. [own] is the phone's own /24 block of every searched network, probed first and
- * sized as it always was. [extended] holds the rest of a network larger than /24, nearest block first.
- */
-internal data class LanHosts(val own: List<String>, val extended: List<String> = emptyList())
-
 /** Which networks a LAN search covers, and in which order. */
 internal object LanScanPlan {
   private const val BLOCK_SIZE = 256L
   private const val ADDRESS_MASK = 0xFFFFFFFFL
 
   /**
-   * How many addresses beyond the own blocks one search may queue: three further /24 blocks, which covers a /22
-   * completely. The blocks queued first are the likeliest to hold the C64, so their order matters more than the
-   * limit.
-   */
-  const val EXTENDED_HOSTS_LIMIT = 3 * 256
-
-  /**
-   * How many addresses the own blocks of all networks may hold: two /24 blocks, one for Ethernet and one for
-   * Wi-Fi. Networks are added best kind first, so an interface of unknown kind only takes what is left and can
+   * How many addresses the own blocks of all networks may hold: two blocks of 255 usable addresses, one for
+   * Ethernet and one for Wi-Fi. Networks are added best kind first, so an interface of unknown kind only takes what is left and can
    * neither crowd out the Wi-Fi block nor make the worker pool grow beyond what two real networks need.
    */
-  const val OWN_HOSTS_LIMIT = 2 * 253
+  const val OWN_HOSTS_LIMIT = 2 * 255
 
   private val EXCLUDED_NAME_PREFIXES = listOf("rmnet", "ccmni", "pdp", "tun", "ppp", "wg", "ipsec", "dummy")
 
@@ -79,9 +66,15 @@ internal object LanScanPlan {
     }
   }
 
-  /** Wired before wireless, then interfaces of unknown kind, so the likeliest network is searched first. */
+  /**
+   * Wired before wireless, then interfaces of unknown kind, so the likeliest network is searched first. Only
+   * networks in the private address ranges are searched: a public address belongs to a network the phone does
+   * not own.
+   */
   fun chooseInterfaces(interfaces: List<LanInterface>): List<LanInterface> =
-    interfaces.filter { it.kind != LanLinkKind.EXCLUDED }.sortedBy { it.kind.ordinal }
+    interfaces
+      .filter { it.kind != LanLinkKind.EXCLUDED && it.address.isSiteLocalAddress }
+      .sortedBy { it.kind.ordinal }
 
   /** The usable addresses of the network, the network and broadcast addresses excluded. */
   private fun usableRange(address: Long, prefixLength: Int): LongRange {
@@ -96,64 +89,32 @@ internal object LanScanPlan {
     }
   }
 
-  private fun blockHosts(blockStart: Long, usable: LongRange, self: Long, skipEdges: Boolean): List<Long> {
-    val first = maxOf(blockStart + if (skipEdges) 1 else 0, usable.first)
-    val last = minOf(blockStart + BLOCK_SIZE - 1 - if (skipEdges) 1 else 0, usable.last)
+  private fun blockHosts(blockStart: Long, usable: LongRange, self: Long): List<Long> {
+    val first = maxOf(blockStart, usable.first)
+    val last = minOf(blockStart + BLOCK_SIZE - 1, usable.last)
     if (first > last) return emptyList()
     return (first..last).filter { it != self }
   }
 
-  private data class InterfaceHosts(val own: List<Long>, val extended: List<Long>)
-
-  private fun planInterface(lanInterface: LanInterface, extendedLimit: Int): InterfaceHosts {
+  /** The phone's own /24 block of a network, or the whole network when that is smaller, without the phone itself. */
+  private fun ownBlockHosts(lanInterface: LanInterface): List<Long> {
     val self = ipv4ToLong(lanInterface.address)
     val usable = usableRange(self, lanInterface.prefixLength)
-    val ownBlock = self and (BLOCK_SIZE - 1).inv()
-    val largerThanBlock = lanInterface.prefixLength < 24
-    val own = blockHosts(ownBlock, usable, self, skipEdges = largerThanBlock)
-    val extended = mutableListOf<Long>()
-    if (largerThanBlock) {
-      extended.addAll(listOf(ownBlock, ownBlock + BLOCK_SIZE - 1).filter { it in usable && it != self })
-    }
-    var distance = 1L
-    while (largerThanBlock && extended.size < extendedLimit) {
-      val after = ownBlock + distance * BLOCK_SIZE
-      val before = ownBlock - distance * BLOCK_SIZE
-      val afterHosts = if (after <= usable.last) blockHosts(after, usable, self, skipEdges = false) else emptyList()
-      val beforeHosts =
-        if (before + BLOCK_SIZE - 1 >= usable.first) blockHosts(before, usable, self, skipEdges = false) else emptyList()
-      if (afterHosts.isEmpty() && beforeHosts.isEmpty()) break
-      extended.addAll(afterHosts)
-      extended.addAll(beforeHosts)
-      distance += 1
-    }
-    return InterfaceHosts(own, extended)
+    return blockHosts(self and (BLOCK_SIZE - 1).inv(), usable, self)
   }
 
   /**
-   * The own block of each network first, up to [OWN_HOSTS_LIMIT] addresses in all. For a network larger than /24
-   * the rest of its real range follows, nearest block first, up to [EXTENDED_HOSTS_LIMIT] addresses in all. No
-   * address outside a network is ever planned.
+   * The own block of each network, up to [OWN_HOSTS_LIMIT] addresses in all, and only a whole block: a network that
+   * would be searched in part is left out. A network larger than /24 is searched only in the block the phone sits
+   * in, and no address outside a network is ever planned.
    */
-  fun lanHosts(
-    interfaces: List<LanInterface>,
-    extendedLimit: Int = EXTENDED_HOSTS_LIMIT,
-    ownLimit: Int = OWN_HOSTS_LIMIT,
-  ): LanHosts {
-    val plans = chooseInterfaces(interfaces).map { planInterface(it, extendedLimit) }
-    val own = linkedSetOf<String>()
-    plans.forEach { plan -> plan.own.forEach { if (own.size < ownLimit) own.add(longToIpv4(it)) } }
-    val extended = linkedSetOf<String>()
-    val longest = plans.maxOfOrNull { it.extended.size } ?: 0
-    var index = 0
-    while (index < longest && extended.size < extendedLimit) {
-      plans.forEach { plan ->
-        val host = plan.extended.getOrNull(index)?.let { longToIpv4(it) }
-        if (host != null && host !in own && extended.size < extendedLimit) extended.add(host)
-      }
-      index += 1
+  fun lanHosts(interfaces: List<LanInterface>, ownLimit: Int = OWN_HOSTS_LIMIT): List<String> {
+    val hosts = linkedSetOf<String>()
+    chooseInterfaces(interfaces).forEach { lanInterface ->
+      val block = ownBlockHosts(lanInterface).map { longToIpv4(it) }
+      if (hosts.size + block.count { it !in hosts } <= ownLimit) hosts.addAll(block)
     }
-    return LanHosts(own.toList(), extended.toList())
+    return hosts.toList()
   }
 
   fun ipv4ToLong(address: Inet4Address): Long =

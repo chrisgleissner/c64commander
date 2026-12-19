@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { isAutoConnectPendingFor } from "@/lib/connection/autoConnectEligibility";
 import {
@@ -35,6 +36,7 @@ export function useAutoConnectPending(
 ): boolean {
   const connection = useConnectionState();
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
+  useCandidateInteractionVersion();
   const [, reevaluate] = useState(0);
   const staleInMs = "candidates" in source ? msUntilAutomaticResultGoesStale(source) : null;
   useEffect(() => {

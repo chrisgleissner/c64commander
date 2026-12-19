@@ -56,6 +56,11 @@ vi.mock("@/lib/native/platform", () => ({ getPlatform: () => "android" }));
 const lifecycle = vi.hoisted(() => ({ state: "foreground" as "foreground" | "background" }));
 vi.mock("@/lib/appLifecycle", () => ({ getLifecycleState: () => lifecycle.state }));
 const addLogMock = vi.hoisted(() => vi.fn());
+
+const expectNoSweep = (search: { mock: { calls: unknown[][] } }) =>
+  expect(
+    search.mock.calls.filter(([options]) => (options as { includeLanScan?: boolean })?.includeLanScan === true),
+  ).toEqual([]);
 vi.mock("@/lib/logging", () => ({ addLog: addLogMock }));
 
 import {
@@ -66,6 +71,7 @@ import {
   useSetupWatch,
   useWelcomeConnectWatch,
 } from "@/hooks/useSetupWatch";
+import { resetCandidateInteractionForTests, setCandidateInteraction } from "@/lib/deviceDiscovery/candidateInteraction";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import {
@@ -137,6 +143,36 @@ describe("useSetupWatch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    ["setup", () => useSetupWatch("c64-not-answering", "c64u"), "ok"],
+    ["first setup", () => useFirstSetupWatch("c64-not-answering", "c64u"), "ok"],
+    ["welcome", () => useWelcomeConnectWatch(true, "c64u"), "auth"],
+  ] as const)(
+    "checks again after an in-flight %s result arrives during interaction",
+    async (_mode, useWatch, outcome) => {
+      const found = { ok: outcome === "ok", deviceInfo: null, error: null, restOutcome: outcome };
+      let answer!: (value: typeof found) => void;
+      probeMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      probeMock.mockResolvedValue(found);
+      renderHook(useWatch);
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      setCandidateInteraction("wizard-address", true);
+      await act(async () => answer(found));
+      expect(discoverConnectionMock).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      expect(probeMock).toHaveBeenCalledTimes(1);
+      resetCandidateInteractionForTests();
+      await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+      expect(probeMock).toHaveBeenCalledTimes(2);
+      expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("connects through the normal path when the C64 answers", async () => {
     probeMock.mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate" }, error: null, restOutcome: "ok" });
     const { result } = renderHook(() => useSetupWatch("c64-forgot-settings", "c64u"));
@@ -154,7 +190,8 @@ describe("useSetupWatch", () => {
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
     expect(relocateMock).toHaveBeenCalledTimes(1);
-    expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: true }));
+    expectNoSweep(discoveryMock);
+    expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
   });
 
@@ -165,7 +202,8 @@ describe("useSetupWatch", () => {
     await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
     expect(probeMock).not.toHaveBeenCalled();
-    expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: true }));
+    expectNoSweep(discoveryMock);
+    expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
     expect(discoverConnectionMock).toHaveBeenCalledWith("manual");
   });
 
@@ -295,7 +333,8 @@ describe("useSetupWatch", () => {
 
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
-      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: false }));
+      expectNoSweep(discoveryMock);
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: false }));
     });
 
     it("searches even with no saved C64, which the setup card does not", async () => {
@@ -414,7 +453,8 @@ describe("useSetupWatch", () => {
       await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_DISCOVERY_INTERVAL_MS));
 
       expect(relocateMock).not.toHaveBeenCalled();
-      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true, silent: true }));
+      expectNoSweep(discoveryMock);
+      expect(discoveryMock).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
       expect(discoverConnectionMock).toHaveBeenCalledTimes(1);
       expect(discoverConnectionMock).toHaveBeenCalledWith("resume");
       expect(result.current).toBe(false);

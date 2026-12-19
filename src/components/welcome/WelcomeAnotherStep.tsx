@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Button } from "@/components/ui/button";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { FoundDeviceCard } from "@/components/welcome/FoundDeviceCard";
 import { WelcomeAddressForm } from "@/components/welcome/WelcomeAddressForm";
 import type { WelcomeCopy } from "@/lib/welcome/welcomeCopy";
@@ -18,6 +18,11 @@ export type WelcomeAnotherStepProps = {
   foundCopy: WelcomeCopy["choose"]["found"];
   found: WelcomeFoundDevice[];
   searching: boolean;
+  sweeping: boolean;
+  /** False where the app cannot ask the network, so the action that would do nothing is not shown. */
+  searchSupported: boolean;
+  /** The search that found nothing ended before it had asked every address. */
+  incomplete: boolean;
   busyDeviceId: string | null;
   addressOpen: boolean;
   addressInitialValue: string;
@@ -34,6 +39,9 @@ export function WelcomeAnotherStep({
   foundCopy,
   found,
   searching,
+  sweeping,
+  searchSupported,
+  incomplete,
   busyDeviceId,
   addressOpen,
   addressInitialValue,
@@ -58,28 +66,17 @@ export function WelcomeAnotherStep({
         />
       ))}
       {searching ? (
-        <p className="text-sm text-muted-foreground" data-guided-type="caption" data-testid="welcome-searching">
+        <p className="text-base text-muted-foreground" data-guided-type="caption" data-testid="welcome-searching">
           {copy.searching}
         </p>
-      ) : (
-        <div className="space-y-2" data-testid="welcome-another-idle">
-          {found.length === 0 ? (
-            <p className="text-base" data-guided-type="body" data-testid="welcome-another-none">
-              {copy.none}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={onSearchAgain}
-            data-guided-type="button"
-            data-testid="welcome-search-again"
-          >
-            {copy.searchAgain}
-          </Button>
-        </div>
-      )}
+      ) : found.length === 0 ? (
+        <p className="text-base" data-guided-type="body" data-testid="welcome-another-none">
+          {incomplete ? copy.incomplete : copy.none}
+        </p>
+      ) : null}
+      {searchSupported ? (
+        <SearchNetworkAction onSearch={onSearchAgain} running={sweeping} testIdPrefix="welcome" />
+      ) : null}
       {addressOpen ? (
         <WelcomeAddressForm
           label={connectCopy.addressLabel}

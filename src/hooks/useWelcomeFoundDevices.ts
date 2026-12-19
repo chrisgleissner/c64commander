@@ -19,6 +19,10 @@ export function useWelcomeFoundDevices(): {
   devices: WelcomeFoundDevice[];
   searching: boolean;
   phase: DeviceDiscoveryPhase;
+  /** The search ended before it had asked every address it planned, so finding nothing is no verdict. */
+  incomplete: boolean;
+  /** The search that runs asks every address of the network, which only a request for it starts. */
+  sweeping: boolean;
 } {
   const discovery = useDeviceDiscovery();
   const connection = useConnectionProbeState();
@@ -26,6 +30,15 @@ export function useWelcomeFoundDevices(): {
   const candidates = discovery.acknowledged ? NO_CANDIDATES : discovery.candidates;
   const devices = useMemo(() => foundDevicesFor(candidates, connectedInfo), [candidates, connectedInfo]);
   const searching =
-    discovery.phase === "scanning" || connection.state === "UNKNOWN" || connection.state === "DISCOVERING";
-  return { devices, searching, phase: discovery.phase };
+    Boolean(discovery.sweepRequested) ||
+    discovery.phase === "scanning" ||
+    connection.state === "UNKNOWN" ||
+    connection.state === "DISCOVERING";
+  return {
+    devices,
+    searching,
+    phase: discovery.phase,
+    incomplete: discovery.incomplete,
+    sweeping: Boolean(discovery.sweepRequested || discovery.scope === "sweep"),
+  };
 }

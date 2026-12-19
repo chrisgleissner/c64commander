@@ -104,6 +104,7 @@ export const KNOWN_IOS_METHOD_GAPS = new Map<string, Map<string, string>>([
         "openWifiSettings",
         "iOS lets an app open only its own settings page, not the Wi-Fi screen; the wrapper returns false",
       ],
+      ["cancelDiscovery", "iOS has no native search to cancel; the app calls it on Android only"],
     ]),
   ],
   [

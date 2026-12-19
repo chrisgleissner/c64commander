@@ -82,6 +82,20 @@ class LocalNetworksTest {
   }
 
   @Test
+  fun anAddressIsRoutedThroughItsLocalNetworkOnlyWhileMobileDataOrNothingIsTheDefault() {
+    val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
+    val tunnel = facts(3, vpn = true, wifi = true, subnets = listOf(subnet("192.168.1.9", 24)))
+    val all = listOf(mobile, wifi, tunnel)
+    val c64 = ipv4("192.168.1.146")
+
+    assertEquals(2, LocalNetworks.routeTo(c64, mobile, all))
+    assertEquals(2, LocalNetworks.routeTo(c64, null, all))
+    assertEquals(null, LocalNetworks.routeTo(ipv4("10.0.0.5"), mobile, all))
+    assertEquals(null, LocalNetworks.routeTo(c64, wifi, all))
+    assertEquals(null, LocalNetworks.routeTo(c64, tunnel, all))
+  }
+
+  @Test
   fun theLinkNamedIsTheOneThatHoldsTheC64NotTheFirstOneWithoutInternet() {
     val wired = facts(4, ethernet = true, validated = false, subnets = listOf(subnet("172.16.0.2", 16)))
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))

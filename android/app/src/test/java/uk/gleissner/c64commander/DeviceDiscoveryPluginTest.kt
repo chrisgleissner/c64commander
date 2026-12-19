@@ -55,8 +55,7 @@ class DeviceDiscoveryPluginTest {
 
   @Before
   fun setUp() {
-    plugin = DeviceDiscoveryPlugin()
-    setPluginBridge(plugin, ApplicationProvider.getApplicationContext())
+    plugin = offlineDiscoveryPlugin()
   }
 
   @After
@@ -212,30 +211,9 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun probeTreats401AsReachableNeedingPassword() {
-    val port = startInfoServer(401, "")
-    val candidate = probeOne(target("127.0.0.1", port), 1_000)
-
-    assertNotNull(candidate)
-    assertTrue(candidate!!.requiresPassword)
-    assertEquals("C64 Ultimate", candidate.product)
-    assertEquals("127.0.0.1", candidate.address)
-  }
-
-  @Test
-  fun probe401KeepsNamedHost() {
-    // `localhost` resolves to the loopback server and is not an IPv4 literal, so the
-    // probe echoes it back as the named host/hostname for a password-gated device.
-    val port = startInfoServer(401, "")
-    val candidate = probeOne(target("localhost", port), 1_000)
-    assertEquals("localhost", candidate!!.host)
-    assertEquals("localhost", candidate.hostname)
-  }
-
-  @Test
   fun probeTreats403WithUltimateErrorBodyAsNeedingPassword() {
     // Password-protected Ultimate firmware answers an unauthenticated /v1/info with
-    // 403 Forbidden and a JSON error envelope (see 1541ultimate/software/api/routes.h).
+    // 403 Forbidden and a JSON error envelope (see 1541ultimate/software/api/routes.cc).
     val port = startInfoServer(403, """{"errors":["Forbidden."]}""")
     val candidate = probeOne(target("127.0.0.1", port), 1_000)
 
@@ -285,6 +263,8 @@ class DeviceDiscoveryPluginTest {
     assertFalse(plugin.looksLikeUltimateErrorBody("<html>Forbidden</html>"))
     assertFalse(plugin.looksLikeUltimateErrorBody(""))
     assertFalse(plugin.looksLikeUltimateErrorBody("   "))
+    assertFalse(plugin.looksLikeUltimateErrorBody("""{"errors":["Something else"]}"""))
+    assertFalse(plugin.looksLikeUltimateErrorBody("""{"errors":"Forbidden."}"""))
   }
 
   @Test
@@ -414,9 +394,9 @@ class DeviceDiscoveryPluginTest {
   @Test
   fun candidateGroupKeyNeedsBothUniqueIdAndHostname() {
     val known = scannedCandidate("192.0.2.10")
-    assertEquals("id:dual@u64", plugin.candidateGroupKey(known.copy(uniqueId = " DUAL ", hostname = "U64")))
-    assertEquals("address:192.0.2.10", plugin.candidateGroupKey(known.copy(hostname = null)))
-    assertEquals("address:192.0.2.10", plugin.candidateGroupKey(known.copy(uniqueId = " ")))
+    assertEquals("id:dual@u64", candidateGroupKey(known.copy(uniqueId = " DUAL ", hostname = "U64")))
+    assertEquals("address:192.0.2.10", candidateGroupKey(known.copy(hostname = null)))
+    assertEquals("address:192.0.2.10", candidateGroupKey(known.copy(uniqueId = " ")))
   }
 
   @Test
@@ -424,15 +404,15 @@ class DeviceDiscoveryPluginTest {
     val first = scannedCandidate("198.51.100.20")
     val second = scannedCandidate("192.0.2.10")
 
-    val forward = plugin.mergeCandidateGroup(listOf(first, second))
-    val reverse = plugin.mergeCandidateGroup(listOf(second, first))
+    val forward = mergeCandidateGroup(listOf(first, second))
+    val reverse = mergeCandidateGroup(listOf(second, first))
 
     assertEquals("192.0.2.10", forward.address)
     assertEquals(forward, reverse)
   }
 
   private fun scannedCandidate(address: String) =
-    DeviceDiscoveryPlugin.DiscoveryCandidate(
+    DiscoveryCandidate(
       address = address,
       host = null,
       httpPort = 80,
@@ -564,19 +544,37 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun retriesStayInsideTheCallersDeadlineWhenEveryAddressIsSilent() {
-    val attempts = mutableListOf<String>()
-    scriptProbes(attempts) { _, _ ->
-      Thread.sleep(150)
-      throw SocketTimeoutException("silent")
+  fun retriesStartInsideTheCallersDeadlineAndTheDeadlineCutsOffTheRest() {
+    val startedAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    val retriesStarted = java.util.concurrent.atomic.AtomicInteger()
+    val begin = System.nanoTime()
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(
+        url,
+        onConnect = {
+          val sinceBeginMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
+          val isRetry = startedAtMs.putIfAbsent(url.host, sinceBeginMs) != null
+          if (isRetry) {
+            retriesStarted.incrementAndGet()
+            startedAtMs["${url.host}#retry"] = sinceBeginMs
+          }
+          Thread.sleep(150)
+          throw SocketTimeoutException("silent")
+        },
+        answer = infoAnswer,
+      )
     }
-    val targets = (1..12).map { target("192.0.2.$it", 80) }
-    val startedAt = System.nanoTime()
+    val targets = (1..24).map { target("192.0.2.$it", 80) }
 
-    plugin.runProbes(targets, timeoutMs = 1_000, connectTimeoutMs = 150, maxConcurrency = 4)
+    val run = plugin.runProbesReport(targets, timeoutMs = 1_000, connectTimeoutMs = 150, maxConcurrency = 4)
 
-    val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+    val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
+    assertTrue("a retry started", retriesStarted.get() > 0)
+    assertTrue("the deadline left some retries unstarted, but ${retriesStarted.get()} of 24 started", retriesStarted.get() < 24)
+    val latestAttemptStartMs = startedAtMs.values.max()
+    assertTrue("an attempt started at $latestAttemptStartMs ms, after the 1000 ms deadline", latestAttemptStartMs < 1_000)
     assertTrue("finished after $elapsedMs ms", elapsedMs < 1_000 + 400)
+    assertTrue(run.candidates.isEmpty())
   }
 
   // ---- early reporting ---------------------------------------------------------
@@ -739,7 +737,7 @@ class DeviceDiscoveryPluginTest {
 
   @Test
   fun buildTargetsSweepsTheLanOnPort80BeforeAnySavedCustomPort() {
-    plugin.lanHostEnumerator = { LanHosts(listOf("192.0.2.2", "192.0.2.3")) }
+    plugin.lanHostEnumerator = { listOf("192.0.2.2", "192.0.2.3") }
     val targets = plugin.buildTargets(listOf("c64u:8080"), includeLanScan = true)
     val lanTargets = targets.filter { it.source == "lan-scan" }
     // runProbes drains the pool in submission order under one deadline, so the default
@@ -752,229 +750,16 @@ class DeviceDiscoveryPluginTest {
 
   @Test
   fun buildTargetsSweepsTheLanOnlyOnPort80WithoutASavedCustomPort() {
-    plugin.lanHostEnumerator = { LanHosts(listOf("192.0.2.2", "192.0.2.3")) }
+    plugin.lanHostEnumerator = { listOf("192.0.2.2", "192.0.2.3") }
     val targets = plugin.buildTargets(listOf("c64u"), includeLanScan = true)
     val lanTargets = targets.filter { it.source == "lan-scan" }
     assertEquals(listOf("192.0.2.2:80", "192.0.2.3:80"), lanTargets.map { "${it.host}:${it.port}" })
   }
 
-  @Test
-  fun buildTargetsQueuesTheRestOfALargerNetworkAfterTheOwnBlockAndItsSavedPortSweeps() {
-    plugin.lanHostEnumerator = { LanHosts(own = listOf("10.0.5.2"), extended = listOf("10.0.6.1", "10.0.4.9")) }
-
-    val targets = plugin.buildTargets(listOf("c64u:8080"), includeLanScan = true)
-
-    val lan = targets.filter { it.source == "lan-scan" }
-    assertEquals(
-      listOf("10.0.5.2:80#0", "10.0.5.2:8080#0", "10.0.6.1:80#1", "10.0.4.9:80#1"),
-      lan.map { "${it.host}:${it.port}#${it.tier}" },
-    )
-    assertTrue(targets.filter { it.source == "hostname" }.all { it.tier == 0 })
-  }
-
-  @Test
-  fun everyFirstAttemptRunsBeforeAnyRetry() {
-    val attempts = mutableListOf<String>()
-    // The second address answers slowly so the retry of the first is queued before the worker is free again.
-    scriptProbes(attempts) { host, attempt ->
-      if (host == "192.0.2.1" && attempt == 1) throw SocketTimeoutException("t")
-      if (host == "192.0.2.2") Thread.sleep(250)
-    }
-
-    plugin.runProbes(
-      listOf(
-        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.1", 80, "lan-scan"),
-        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.2", 80, "lan-scan"),
-        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.1", 80, "lan-scan", tier = 1),
-        DeviceDiscoveryPlugin.DiscoveryTarget("192.0.3.2", 80, "lan-scan", tier = 1),
-      ),
-      timeoutMs = 3_000,
-      connectTimeoutMs = 300,
-      maxConcurrency = 1,
-    )
-
-    assertEquals(listOf("192.0.2.1#1", "192.0.2.2#1", "192.0.3.1#1", "192.0.3.2#1", "192.0.2.1#2"), attempts)
-  }
-
-  @Test
-  fun aSilentOwnBlockGetsThreeTimesTheCallersBudgetUpToThirtySeconds() {
-    assertEquals(3_000, plugin.extendedDeadlineMs(1_000))
-    assertEquals(24_000, plugin.extendedDeadlineMs(8_000))
-    assertEquals(30_000, plugin.extendedDeadlineMs(30_000))
-  }
-
-  private fun silentBlocks(c64: Set<String>, connectMs: Long) {
-    plugin.httpConnectionFactory = { url ->
-      ScriptedConnection(
-        url,
-        onConnect = {
-          if (url.host !in c64) {
-            Thread.sleep(connectMs)
-            throw SocketTimeoutException("connect timed out")
-          }
-        },
-        answer = infoAnswer,
-      )
-    }
-  }
-
-  private fun ownBlock() = (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.2.$it", 80, "lan-scan", ownBlock = true) }
-
-  private fun furtherBlocks() =
-    (0 until 768).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.${3 + it / 256}.${it % 256}", 80, "lan-scan", tier = 1) }
-
-  // The own blocks of two networks (506 addresses) and the three further blocks of a /22.
-  private fun largestPlan() =
-    ownBlock() +
-      (1..253).map { DeviceDiscoveryPlugin.DiscoveryTarget("192.0.9.$it", 80, "lan-scan", ownBlock = true) } +
-      furtherBlocks()
-
   private fun elapsedMsOf(block: () -> Unit): Long {
     val startedAt = System.nanoTime()
     block()
     return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-  }
-
-  // The tests below use a tenth or a fifth of the real durations (8 s budget, 650 ms connect timeout).
-
-  @Test
-  fun aSearchThatFoundAC64InTheOwnBlockEndsAtTheCallersDeadlineAlthoughFurtherBlocksArePlanned() {
-    silentBlocks(setOf("192.0.2.10"), 65)
-    val targets = ownBlock() + furtherBlocks()
-
-    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
-    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
-
-    assertEquals(1, candidates.size)
-    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
-  }
-
-  @Test
-  fun aSearchWhereEveryAddressIsSilentUsesTheExtendedDeadlineForTheFurtherBlocks() {
-    silentBlocks(emptySet(), 65)
-
-    val elapsedMs = elapsedMsOf { plugin.runProbes(ownBlock() + furtherBlocks(), 800, 65, 24) }
-
-    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
-  }
-
-  @Test
-  fun aC64AtTheEndOfTheFurtherBlocksIsFoundOnlyWithBothTheOrderAndTheExtendedDeadline() {
-    // 1,021 first attempts at 32 workers take 4.15 s here, the extended deadline is 4.8 s, and the 253
-    // retries of the own block would add 1 s if they ran ahead of the further blocks. The C64 is the 761st
-    // address of the further blocks.
-    val c64 = "192.0.5.248"
-    silentBlocks(setOf(c64), 130)
-
-    val candidates = plugin.runProbes(ownBlock() + furtherBlocks(), 1_600, 130, 24)
-
-    assertEquals(listOf(c64), candidates.map { it.address })
-  }
-
-  @Test
-  fun everyFirstAttemptOfTheLargestPlanRunsInsideTheExtendedDeadline() {
-    // 1,274 silent addresses; the pool of 40 needs 3.2 s for the first attempts and the extended deadline is 3.6 s.
-    val targets = largestPlan()
-    val probed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    plugin.httpConnectionFactory = { url ->
-      ScriptedConnection(
-        url,
-        onConnect = {
-          probed.add(url.host)
-          Thread.sleep(100)
-          throw SocketTimeoutException("connect timed out")
-        },
-        answer = infoAnswer,
-      )
-    }
-
-    plugin.runProbes(targets, 1_200, 100, 24)
-
-    assertEquals(targets.size, probed.size)
-  }
-
-  @Test
-  fun aSavedHostThatAnswersDoesNotCountAsAC64OfTheOwnBlock() {
-    silentBlocks(setOf("c64u"), 65)
-    val savedHost = DeviceDiscoveryPlugin.DiscoveryTarget("c64u", 80, "hostname")
-    val targets = listOf(savedHost) + ownBlock() + furtherBlocks()
-
-    val elapsedMs = elapsedMsOf { plugin.runProbes(targets, 800, 65, 24) }
-
-    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
-  }
-
-  @Test
-  fun aSavedHostWithAnAddressInTheOwnBlockIsTargetedByNameAndCountsAsTheOwnBlock() {
-    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
-
-    val targets = plugin.buildTargets(listOf("192.0.2.50", "c64u"), true)
-
-    val savedByAddress = targets.single { it.host == "192.0.2.50" }
-    assertEquals("hostname", savedByAddress.source)
-    assertTrue(savedByAddress.ownBlock)
-    assertFalse(targets.single { it.host == "c64u" }.ownBlock)
-    assertTrue(targets.filter { it.tier == 1 }.none { it.ownBlock })
-  }
-
-  @Test
-  fun aSearchWhoseSavedHostInTheOwnBlockAnswersEndsAtTheCallersDeadline() {
-    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
-    silentBlocks(setOf("192.0.2.50"), 65)
-    val targets = plugin.buildTargets(listOf("192.0.2.50"), true)
-
-    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
-    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
-
-    assertEquals(1, candidates.size)
-    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
-  }
-
-  @Test
-  fun everyAddressOfTheCustomPortPassInTheOwnBlockIsFlaggedAsTheOwnBlock() {
-    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
-
-    val targets = plugin.buildTargets(listOf("192.0.2.50:8080"), true)
-
-    val customPort = targets.filter { it.port == 8080 }
-    assertEquals(253, customPort.size)
-    assertTrue(customPort.all { it.ownBlock })
-    assertEquals("hostname", customPort.single { it.host == "192.0.2.50" }.source)
-    assertTrue(targets.filter { it.tier == 1 }.none { it.ownBlock })
-  }
-
-  @Test
-  fun aC64AnsweringOnTheSavedCustomPortInTheOwnBlockEndsTheSearchAtTheCallersDeadline() {
-    plugin.lanHostEnumerator = { LanHosts(own = ownBlock().map { it.host }, extended = furtherBlocks().map { it.host }) }
-    plugin.httpConnectionFactory = { url ->
-      ScriptedConnection(
-        url,
-        onConnect = {
-          if (!(url.host == "192.0.2.60" && url.port == 8080)) {
-            Thread.sleep(65)
-            throw SocketTimeoutException("connect timed out")
-          }
-        },
-        answer = infoAnswer,
-      )
-    }
-    val targets = plugin.buildTargets(listOf("192.0.2.50:8080"), true)
-
-    var candidates = emptyList<DeviceDiscoveryPlugin.DiscoveryCandidate>()
-    val elapsedMs = elapsedMsOf { candidates = plugin.runProbes(targets, 800, 65, 24) }
-
-    assertEquals(1, candidates.size)
-    assertTrue("took $elapsedMs ms", elapsedMs < 1_400)
-  }
-
-  @Test
-  fun aC64OfAFurtherBlockDoesNotEndTheExtensionEarly() {
-    // The C64 is the first address of the further blocks, so it answers while the own block is still being probed.
-    silentBlocks(setOf("192.0.3.0"), 65)
-
-    val elapsedMs = elapsedMsOf { plugin.runProbes(ownBlock() + furtherBlocks(), 800, 65, 24) }
-
-    assertTrue("took $elapsedMs ms", elapsedMs in 2_000..3_500)
   }
 
   @Test
@@ -993,43 +778,6 @@ class DeviceDiscoveryPluginTest {
 
     assertTrue(candidates.isEmpty())
     assertEquals(listOf("192.0.2.7"), attempts)
-  }
-
-  @Test
-  fun aPlainBlockIsSizedForTheCallersDeadlineAlone() {
-    assertEquals(26, plugin.probeWorkers(ownBlock(), 8_000, 650, 24))
-  }
-
-  @Test
-  fun aWidenedSweepOfOneBlockStillGrowsBeyondTheFurtherBlocksCap() {
-    val twoPorts = ownBlock() + ownBlock().map { it.copy(port = 8080) }
-
-    assertEquals(plugin.effectiveConcurrency(506, 8_000, 650, 24), plugin.probeWorkers(twoPorts, 8_000, 650, 24))
-    assertTrue(plugin.probeWorkers(twoPorts, 8_000, 650, 24) > DeviceDiscoveryPlugin.MAX_FURTHER_BLOCKS_CONCURRENCY)
-  }
-
-  @Test
-  fun aLargerNetworkIsSizedForItsWholePlanAndNeverAboveFortyWorkers() {
-    // 1,021 addresses at 650 ms inside 80% of 24 s need 35 workers; 1,275 would need 44.
-    assertEquals(35, plugin.probeWorkers(ownBlock() + furtherBlocks(), 8_000, 650, 24))
-    assertEquals(40, plugin.probeWorkers(largestPlan(), 8_000, 650, 24))
-  }
-
-  @Test
-  fun aLargerNetworkNeverHasMoreProbesInFlightThanItsPool() {
-    val inFlight = java.util.concurrent.atomic.AtomicInteger()
-    val peak = java.util.concurrent.atomic.AtomicInteger()
-    scriptProbes(mutableListOf()) { _, _ ->
-      peak.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
-      Thread.sleep(5)
-      inFlight.decrementAndGet()
-    }
-    val targets = ownBlock() + furtherBlocks()
-
-    plugin.runProbes(targets, timeoutMs = 3_000, connectTimeoutMs = 100, maxConcurrency = 4)
-
-    val pool = plugin.probeWorkers(targets, 3_000, 100, 4)
-    assertTrue("peak ${peak.get()} of $pool", peak.get() <= pool && pool <= DeviceDiscoveryPlugin.MAX_FURTHER_BLOCKS_CONCURRENCY)
   }
 
   @Test
@@ -1057,7 +805,7 @@ class DeviceDiscoveryPluginTest {
   }
 
   @Test
-  fun parseKnownHostsTrimsAndDropsBlanks() {
+  fun parseHostListTrimsAndDropsBlanks() {
     val call = mock(PluginCall::class.java)
     val array = JSArray().apply {
       put(" u64 ")
@@ -1066,14 +814,14 @@ class DeviceDiscoveryPluginTest {
       put("192.0.2.9")
     }
     `when`(call.getArray("knownHosts")).thenReturn(array)
-    assertEquals(listOf("u64", "192.0.2.9"), plugin.parseKnownHosts(call))
+    assertEquals(listOf("u64", "192.0.2.9"), plugin.parseHostList(call, "knownHosts"))
   }
 
   @Test
-  fun parseKnownHostsReturnsEmptyWhenArrayMissing() {
+  fun parseHostListReturnsEmptyWhenArrayMissing() {
     val call = mock(PluginCall::class.java)
     `when`(call.getArray("knownHosts")).thenReturn(null)
-    assertTrue(plugin.parseKnownHosts(call).isEmpty())
+    assertTrue(plugin.parseHostList(call, "knownHosts").isEmpty())
   }
 
   // ---- candidatesToJson ----------------------------------------------------
@@ -1081,7 +829,7 @@ class DeviceDiscoveryPluginTest {
   @Test
   fun candidatesToJsonSerialisesFields() {
     val candidate =
-      DeviceDiscoveryPlugin.DiscoveryCandidate(
+      DiscoveryCandidate(
         address = "192.0.2.20",
         host = "u64",
         httpPort = 80,
@@ -1094,7 +842,7 @@ class DeviceDiscoveryPluginTest {
         uniqueId = "abc",
         requiresPassword = false,
       )
-    val json = plugin.candidatesToJson(listOf(candidate))
+    val json = candidatesToJson(listOf(candidate))
     assertEquals(1, json.length())
     val item = json.getJSONObject(0)
     assertEquals("192.0.2.20", item.getString("address"))
@@ -1110,7 +858,7 @@ class DeviceDiscoveryPluginTest {
   @Test
   fun mergeCandidatePrefersLeftAndUnionsSources() {
     val left =
-      DeviceDiscoveryPlugin.DiscoveryCandidate(
+      DiscoveryCandidate(
         address = "192.0.2.20",
         host = null,
         httpPort = 80,
@@ -1132,7 +880,7 @@ class DeviceDiscoveryPluginTest {
         hostname = "u64",
         requiresPassword = true,
       )
-    val merged = plugin.mergeCandidate(left, right)
+    val merged = mergeCandidate(left, right)
     assertEquals("u64", merged.host)
     assertEquals("3.12", merged.firmwareVersion)
     assertEquals("1.4B", merged.coreVersion)
@@ -1162,13 +910,6 @@ class DeviceDiscoveryPluginTest {
     assertFalse(plugin.isIpv4Literal("1.2.3.4.5"))
   }
 
-  @Test
-  fun ipv4ConversionRoundTrips() {
-    val bytes = (InetAddress.getByName("10.20.30.40") as Inet4Address).address
-    val asInt = plugin.ipv4ToInt(bytes)
-    assertEquals("10.20.30.40", plugin.intToIpv4(asInt))
-  }
-
   private fun lanInterface(name: String, address: String, prefix: Int, kind: LanLinkKind) =
     LanInterface(name, InetAddress.getByName(address) as Inet4Address, prefix, kind)
 
@@ -1182,7 +923,7 @@ class DeviceDiscoveryPluginTest {
       )
     }
 
-    val hosts = plugin.lanHostEnumerator().own
+    val hosts = plugin.lanHostEnumerator()
 
     assertEquals(253, hosts.size)
     assertTrue(hosts.all { it.startsWith("192.168.1.") })
@@ -1192,14 +933,14 @@ class DeviceDiscoveryPluginTest {
   fun lanSearchOfAPhoneOnMobileDataOnlySearchesNothing() {
     plugin.lanInterfaceReader = { listOf(lanInterface("rmnet_data0", "10.64.12.7", 24, LanLinkKind.EXCLUDED)) }
 
-    assertTrue(plugin.lanHostEnumerator().own.isEmpty())
+    assertTrue(plugin.lanHostEnumerator().isEmpty())
   }
 
   @Test
   fun lanSearchStillSearchesAPhoneWhoseOnlyNetworkAndroidListsNoTransportFor() {
     plugin.lanInterfaceReader = { listOf(lanInterface("rndis0", "192.168.42.129", 24, LanLinkKind.UNKNOWN)) }
 
-    val hosts = plugin.lanHostEnumerator().own
+    val hosts = plugin.lanHostEnumerator()
 
     assertEquals(253, hosts.size)
     assertTrue(hosts.all { it.startsWith("192.168.42.") })
@@ -1215,7 +956,7 @@ class DeviceDiscoveryPluginTest {
       )
     }
 
-    val hosts = plugin.lanHostEnumerator().own
+    val hosts = plugin.lanHostEnumerator()
 
     assertEquals(506, hosts.size)
     assertEquals("192.168.2.1", hosts.first())
@@ -1231,7 +972,7 @@ class DeviceDiscoveryPluginTest {
       )
     }
 
-    val hosts = plugin.lanHostEnumerator().own
+    val hosts = plugin.lanHostEnumerator()
 
     assertEquals("192.168.2.1", hosts.first())
     assertEquals("192.168.1.254", hosts.last())

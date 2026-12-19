@@ -31,6 +31,7 @@ import {
   getDeviceDiscoveryState,
   startDeviceDiscovery,
 } from "@/lib/deviceDiscovery/discoveryManager";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -43,8 +44,7 @@ const WATCHED_SITUATIONS: ReadonlySet<SituationId> = new Set([
 
 /** A search that publishes shows what it finds to whoever listens to the discovery state; a silent one does not. */
 const findCandidates = async (publish: boolean) =>
-  (await startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8_000, silent: !publish }))
-    .candidates;
+  (await startDeviceDiscovery({ trigger: "manual", timeoutMs: 8_000, silent: !publish })).candidates;
 
 export const isSetupWatchSituation = (id: SituationId) => WATCHED_SITUATIONS.has(id);
 
@@ -121,7 +121,7 @@ const createSetupWatchDeps = ({ publishDiscovery, searchWithoutIdentity }: Watch
     const [relocated] = await Promise.all([relocateSelectedDevice(() => search, isCurrent), search]);
     return relocated;
   },
-  isBusy: () => getConnectionSnapshot().state === "DISCOVERING",
+  isBusy: () => getConnectionSnapshot().state === "DISCOVERING" || isCandidateInteractionActive(),
   isForeground: () => getLifecycleState() !== "background",
   canDiscover: getPlatform() === "android",
 });

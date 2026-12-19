@@ -17,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
 import { useAutoConnect, useGoBackFromAutoConnected } from "@/hooks/useAutoConnect";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
@@ -49,6 +50,7 @@ export function AutoConnectSingle() {
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const autoConnect = useAutoConnect();
   const goBack = useGoBackFromAutoConnected();
+  useCandidateInteractionVersion();
 
   const candidate = isAutomaticResultOpenToConnect(discovery)
     ? soleCandidateToAutoConnect(discovery.candidates, discovery.phase)

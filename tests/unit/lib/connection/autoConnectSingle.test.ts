@@ -85,6 +85,20 @@ describe("connecting to the only C64 that was found", () => {
       expect(auto.soleCandidateToAutoConnect(found, "complete")).toBeNull();
     });
 
+    it("takes nothing, and holds nothing back from other screens, while a person works in the picker or the step", async () => {
+      const { auto } = await load();
+      const { setCandidateInteraction } = await import("@/lib/deviceDiscovery/candidateInteraction");
+      const only = candidate();
+      expect(auto.soleCandidateToAutoConnect([only], "complete")).toBe(only);
+
+      setCandidateInteraction("picker", true);
+
+      expect(auto.soleCandidateToAutoConnect([only], "complete")).toBeNull();
+      expect(auto.isAutoConnectPending([only], "OFFLINE_NO_DEMO", "complete")).toBe(false);
+      setCandidateInteraction("picker", false);
+      expect(auto.soleCandidateToAutoConnect([only], "complete")).toBe(only);
+    });
+
     it("takes nothing once the user has connected to a C64 before", async () => {
       const { auto, store } = await load();
       store.addSavedDevice({ ...draft, id: "known", host: "192.0.2.50" });

@@ -808,16 +808,20 @@ const play = async (
 
 type Pause = { name: string; outcome: Outcome } | null;
 
-/** Rows with a different expected result: the simulated device did not start, or the search another caller started failed. */
+/** Rows with a different expected result: the simulated device did not start, or the automatic search failed. */
 const settledChecks = (report: Report, interference: Interference | null, scenario: Scenario, pause: Pause) => {
   if (getConnectionSnapshot().state === "DISCOVERING") report.problems.push("the connection is still DISCOVERING");
   if (getDeviceDiscoveryState().phase === "scanning") report.problems.push("a search is still scanning");
   apiConsistentWithState(report);
   const sharedScanFailed = pause?.name === "scan" && pause.outcome !== "ok";
   if (sharedScanFailed) {
-    const phase = getDeviceDiscoveryState().phase;
-    if (interference?.name === "the user starts a search" && phase !== "error") {
-      report.problems.push(`the search that joined a failing search ended as ${phase}, not as an error`);
+    // The user's search shares the failure of a network search that already runs. It waits for a failing automatic
+    // search, which asks less, and then runs on its own.
+    if (interference?.name === "the user starts a search") {
+      const { phase } = getDeviceDiscoveryState();
+      const expected = scenario.otherCallerFinds ? "error" : "complete";
+      if (phase !== expected) report.problems.push(`the user's search after a failing one ended as ${phase}`);
+      if (expected === "complete") interference.expect(report);
     }
   } else {
     interference?.expect(report);

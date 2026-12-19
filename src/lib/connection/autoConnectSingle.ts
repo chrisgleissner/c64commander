@@ -8,6 +8,7 @@
 
 import { getAppMode, loadStartupMode } from "@/lib/appMode/appModeStore";
 import type { ConnectionState } from "@/lib/connection/connectionManager";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
 import {
@@ -54,7 +55,7 @@ export const isAutomaticConnectionBlocked = (candidate: DeviceDiscoveryCandidate
 const onlyCandidateWithoutPassword = (
   candidates: readonly DeviceDiscoveryCandidate[],
 ): DeviceDiscoveryCandidate | null => {
-  if (candidates.length !== 1) return null;
+  if (candidates.length !== 1 || isCandidateInteractionActive()) return null;
   const [only] = candidates;
   if (only.requiresPassword || isDeclined(only)) return null;
   if (!hasNeverConnectedDevice()) return null;
@@ -66,7 +67,7 @@ const onlyCandidateWithoutPassword = (
  * The one C64 the app connects to without asking: a search that has ended and found exactly one C64 that needs no
  * password, for somebody who has never connected and did not choose Demo Mode or SID Player. A C64 the user
  * declined in this session is not taken again. While the search runs a second C64 may still answer, so nothing is
- * taken yet.
+ * taken yet. Nothing is taken while a person is working in the picker or the connection step.
  */
 export const soleCandidateToAutoConnect = (
   candidates: readonly DeviceDiscoveryCandidate[],

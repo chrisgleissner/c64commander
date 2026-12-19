@@ -147,6 +147,7 @@ describe("the welcome connect step with the real discovery store", () => {
     mocks.connectCandidate.mockClear();
     mocks.nativeDiscover.mockReset();
     mocks.autoConnect.mockReset();
+    mocks.connectCandidate.mockClear();
     mocks.connection = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
     mocks.nativeAddListener.mockImplementation(async (_name: string, listener: (event: FoundEvent) => void) => {
       emit = listener;
@@ -197,6 +198,27 @@ describe("the welcome connect step with the real discovery store", () => {
 
     expect(mocks.autoConnect).not.toHaveBeenCalled();
     expect(screen.getAllByTestId(/^welcome-found-device-/)).toHaveLength(1);
+  });
+
+  it("does not connect to the C64 that carries the saved name while the search is still running", async () => {
+    await startSearch();
+
+    await act(async () => emit({ scanId, candidate: answer("192.0.2.20", "AAA", "c64u") }));
+    await act(async () => emit({ scanId, candidate: answer("192.0.2.40", "BBB", "attic") }));
+
+    expect(screen.getAllByTestId(/^welcome-found-device-/)).toHaveLength(2);
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
+    await completeSearch([answer("192.0.2.20", "AAA", "c64u"), answer("192.0.2.40", "BBB", "attic")]);
+  });
+
+  it("connects to the C64 that carries the saved name once the search has ended", async () => {
+    await startSearch();
+    await act(async () => emit({ scanId, candidate: answer("192.0.2.20", "AAA", "c64u") }));
+    await act(async () => emit({ scanId, candidate: answer("192.0.2.40", "BBB", "attic") }));
+    await completeSearch([answer("192.0.2.20", "AAA", "c64u"), answer("192.0.2.40", "BBB", "attic")]);
+
+    expect(mocks.connectCandidate).toHaveBeenCalledTimes(1);
+    expect(mocks.connectCandidate.mock.calls[0][0]).toMatchObject({ address: "192.0.2.20" });
   });
 
   it("connects to the only C64 once the search has ended", async () => {

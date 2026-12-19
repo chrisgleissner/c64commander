@@ -51,6 +51,10 @@ internal object LocalNetworks {
   fun <N> isMobile(facts: NetworkFacts<N>?) =
     facts != null && !facts.flags.vpn && facts.flags.cellular && !facts.flags.wifi && !facts.flags.ethernet
 
+  /** The local network [address] has to be asked through, or null where the default network carries the request. */
+  fun <N> routeTo(address: Inet4Address, default: NetworkFacts<N>?, all: List<NetworkFacts<N>>): N? =
+    if (needsLocalBinding(default)) candidatesContaining(all, address).firstOrNull()?.network else null
+
   /**
    * Android keeps a network that failed its internet check but does not use it as the default while mobile data
    * has internet, so requests that follow the default network go to mobile data.
@@ -82,13 +86,7 @@ internal object LocalNetworks {
     val addresses = manager.getLinkProperties(network)?.linkAddresses.orEmpty()
     return NetworkFacts(
       network = network,
-      flags =
-        DeviceDiscoveryPlugin.NetworkTransportFlags(
-          vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-          wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-          ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-          cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-        ),
+      flags = transportFlagsOf(capabilities),
       validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
       siteLocalIpv4 = addresses.any { (it.address as? Inet4Address)?.isSiteLocalAddress == true },
       subnets = addresses.mapNotNull { link -> (link.address as? Inet4Address)?.let { Ipv4Subnet(it, link.prefixLength) } },

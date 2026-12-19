@@ -105,9 +105,8 @@ describe("useDemoModeSearch", () => {
     render(<Harness state="DEMO_ACTIVE" />);
     await runFirstSearch();
 
-    expect(mocks.startDeviceDiscovery).toHaveBeenCalledWith(
-      expect.objectContaining({ includeLanScan: true, silent: true }),
-    );
+    expect(mocks.startDeviceDiscovery).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
+    expect(mocks.startDeviceDiscovery.mock.calls.filter(([options]) => options?.includeLanScan === true)).toEqual([]);
     expect(screen.queryByTestId("app-toast")).toBeNull();
   });
 

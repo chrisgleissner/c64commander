@@ -148,8 +148,8 @@ describe("device discovery manager", () => {
     discover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
-    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    const silent = startDeviceDiscovery({ trigger: "resume", silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual" });
     expect(getDeviceDiscoveryState().phase).toBe("scanning");
     finish({
       candidates: [
@@ -175,7 +175,7 @@ describe("device discovery manager", () => {
       const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
 
       const search = startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8000 });
-      await vi.advanceTimersByTimeAsync(12_999);
+      await vi.advanceTimersByTimeAsync(34_999);
       expect(getDeviceDiscoveryState().phase).toBe("scanning");
       await vi.advanceTimersByTimeAsync(1);
       await search;
@@ -192,8 +192,8 @@ describe("device discovery manager", () => {
     discover.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
     const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
 
-    const silent = startDeviceDiscovery({ trigger: "resume", includeLanScan: true, silent: true });
-    const visible = startDeviceDiscovery({ trigger: "manual", includeLanScan: true });
+    const silent = startDeviceDiscovery({ trigger: "resume", silent: true });
+    const visible = startDeviceDiscovery({ trigger: "manual" });
     fail(new Error("scan broke"));
     await Promise.all([silent, visible]);
 
@@ -537,7 +537,7 @@ describe("device discovery manager", () => {
     expect(discover).toHaveBeenCalledTimes(1);
 
     resolveDiscover?.({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false });
-    const expected = { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false };
+    const expected = { candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: false, incomplete: false };
     await expect(first).resolves.toEqual(expected);
     await expect(second).resolves.toEqual(expected);
     // Still only one native scan despite two callers.
@@ -575,7 +575,7 @@ describe("device discovery manager", () => {
     // returning a stale rejected promise.
     discover.mockResolvedValueOnce({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false });
     const result = await startDeviceDiscovery({ trigger: "settings" });
-    expect(result).toEqual({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false });
+    expect(result).toEqual({ candidates: [], scannedHosts: 1, elapsedMs: 1, unsupported: false, incomplete: false });
     expect(discover).toHaveBeenCalledTimes(2);
   });
 
@@ -937,8 +937,10 @@ describe("device discovery manager", () => {
     const knownHosts = discover.mock.calls[0][0].knownHosts as string[];
     expect(knownHosts).toContain("192.0.2.50:8080");
     expect(knownHosts).toContain("c64u-fwd:8080");
-    // The stock product hostnames stay on the default port and carry no suffix.
-    expect(knownHosts).toContain("c64u");
+    // The stock product hostnames are not saved names: they travel apart, so the native side asks them only
+    // where they resolve inside a private network.
+    expect(knownHosts).not.toContain("u64");
+    expect(discover.mock.calls[0][0].builtInHosts).toEqual(expect.arrayContaining(["c64u", "u64", "Ultimate"]));
     expect(knownHosts).not.toContain("192.0.2.50");
   });
 

@@ -32,6 +32,7 @@ export const chooseSidPlayer = async (): Promise<void> => {
 export const chooseDemo = async (): Promise<void> => {
   recordWelcomeChoice("demo");
   saveStartupModeByUser("demo");
+  discardDeviceDiscovery();
   await pinDemoModeByUserChoice();
 };
 
@@ -51,12 +52,13 @@ export const tourStepAfterGreeting = (appMode: AppMode): string | undefined => t
  * opened by hand only closes, and leaves the page the user came from as it is.
  */
 export const finishWelcome = (mode: WelcomeMode = "first-run"): void => {
-  acknowledgeDeviceDiscoveryResults();
   if (mode === "manual") {
     discardUserStartedDeviceDiscovery();
+    acknowledgeDeviceDiscoveryResults();
     closeWelcome();
     return;
   }
+  acknowledgeDeviceDiscoveryResults();
   completeWelcome();
   if (mode !== "first-run") return;
   const appMode: AppMode = loadStartupMode() === "sid-player" ? "sid-player" : "full";

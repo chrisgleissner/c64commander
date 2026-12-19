@@ -70,6 +70,16 @@ describe("evaluateNewDeviceReachability", () => {
     expect((result as { suggestedAddress: string }).suggestedAddress).toBe("192.0.2.50");
   });
 
+  it("runs the rescue search without asking every address of the network", async () => {
+    const deps = makeDeps({ ok: false, error: "timed out" }, [{ address: "192.0.2.50", hostname: "ultimate" }]);
+
+    await evaluateNewDeviceReachability({ host: "myc64", deviceHost: "myc64:80" }, deps);
+
+    expect(deps.discover).toHaveBeenCalledTimes(1);
+    expect(deps.discover).toHaveBeenCalledWith(expect.not.objectContaining({ includeLanScan: true }));
+    expect(deps.discover).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
+  });
+
   it("does not guess among multiple devices without a hostname match", async () => {
     const deps = makeDeps({ ok: false, error: "timed out" }, [
       { address: "192.0.2.13", hostname: "u64" },

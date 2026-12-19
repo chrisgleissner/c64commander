@@ -9,6 +9,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const discover = vi.fn();
+vi.mock("@/lib/appMode", () => ({ enterSidPlayer: vi.fn(), switchToFullApp: vi.fn() }));
+vi.mock("@/lib/connection/connectionManager", () => ({ pinDemoModeByUserChoice: vi.fn(async () => undefined) }));
 
 vi.mock("@/lib/native/deviceDiscovery", () => ({ DeviceDiscovery: { discover } }));
 
@@ -55,6 +57,28 @@ describe("device discovery after SID Player was chosen", () => {
 
     expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
     expect(manager.getDeviceDiscoveryState().candidates).toEqual([]);
+  });
+
+  it("discards the automatic search and the waiting sweep when Demo Mode is chosen", async () => {
+    let finishScan!: (value: typeof found) => void;
+    discover.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishScan = resolve;
+        }),
+    );
+    discover.mockResolvedValue(found);
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const { chooseDemo } = await import("@/lib/welcome/welcomeActions");
+    const automatic = manager.startDeviceDiscovery({ trigger: "startup" });
+    const sweep = manager.searchNetworkAddresses("settings");
+    await chooseDemo();
+    finishScan(found);
+
+    expect((await automatic).candidates).toEqual([]);
+    expect((await sweep).candidates).toEqual([]);
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
   });
 
   it("SPM-FRST-01 a scan started after the switch is a new scan, not the abandoned one", async () => {
