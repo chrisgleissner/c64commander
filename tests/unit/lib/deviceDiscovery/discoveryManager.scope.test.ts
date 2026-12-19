@@ -373,4 +373,62 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     finishers[1](result());
     interaction.resetCandidateInteractionForTests();
   });
+
+  it("starts a new search with the card a person is working in, so its password field and text stay", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const interaction = await import("@/lib/deviceDiscovery/candidateInteraction");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    emit(scanIdOf(0), ultimate("192.0.2.10", { requiresPassword: true }));
+    finishers[0](result([ultimate("192.0.2.10", { requiresPassword: true })]));
+    await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
+    const cardId = manager.getDeviceDiscoveryState().candidates[0].id;
+    interaction.setCandidateInteraction("picker", true, [cardId]);
+
+    void manager.searchNetworkAddresses("settings");
+
+    expect(manager.getDeviceDiscoveryState().phase).toBe("scanning");
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id)).toEqual([cardId]);
+    interaction.resetCandidateInteractionForTests();
+  });
+
+  it("starts a new search with an empty list when nobody works in a card", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    finishers[0](result([ultimate("192.0.2.10")]));
+    await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
+
+    void manager.searchNetworkAddresses("settings");
+
+    expect(manager.getDeviceDiscoveryState().candidates).toEqual([]);
+  });
+
+  it("ends the sweep that Settings started when the page is left, also after a resume joined it", async () => {
+    pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.searchNetworkAddresses("settings");
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    void manager.startDeviceDiscovery({ trigger: "resume" });
+    expect(manager.getDeviceDiscoveryState().trigger).toBe("resume");
+
+    manager.discardUserStartedDeviceDiscovery();
+
+    expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(0) });
+    expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
+  });
+
+  it("keeps a search that the app started by itself when the page of another search is left", async () => {
+    pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+
+    manager.discardUserStartedDeviceDiscovery();
+
+    expect(cancelDiscovery).not.toHaveBeenCalled();
+    expect(manager.getDeviceDiscoveryState().phase).toBe("scanning");
+  });
 });

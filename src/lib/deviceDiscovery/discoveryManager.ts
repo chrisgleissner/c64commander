@@ -96,7 +96,7 @@ type ScanScope = "light" | "sweep";
  * What one visible search owns: its scope and the sweep that a request added to it. Only the search that holds the
  * record reads or clears it, so a search that was abandoned cannot take a request that belongs to a later one.
  */
-type VisibleRun = { scope: ScanScope; sweepTimeoutMs: number | null };
+type VisibleRun = { scope: ScanScope; sweepTimeoutMs: number | null; startedByUser: boolean };
 
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
 let activeRun: VisibleRun | null = null;
@@ -174,7 +174,7 @@ const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): vo
  * the startup or resume result may hold a choice nobody has made yet.
  */
 export const discardUserStartedDeviceDiscovery = (): void => {
-  if (isAutomaticDiscoveryTrigger(state.trigger)) return;
+  if (activeRun ? !activeRun.startedByUser : isAutomaticDiscoveryTrigger(state.trigger)) return;
   discardScans({ includeSilentScan: false });
 };
 
@@ -445,6 +445,7 @@ const joinRunningDiscovery = (options: DiscoveryScanOptions) => {
 const askForSweepAfterRunningLightSearch = (run: VisibleRun, options: DiscoveryScanOptions) => {
   run.scope = "sweep";
   run.sweepTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  run.startedByUser ||= !isAutomaticDiscoveryTrigger(options.trigger);
   setState({ scope: "sweep" });
   cancelNativeScan(visibleScanId);
   if (isAutomaticDiscoveryTrigger(state.trigger) && !isAutomaticDiscoveryTrigger(options.trigger)) {
@@ -498,7 +499,7 @@ export async function startDeviceDiscovery(
     trigger: options.trigger,
     startedAt,
     completedAt: null,
-    candidates: [],
+    candidates: state.candidates.filter((candidate) => pinnedCandidateIds().has(candidate.id)),
     scannedHosts: 0,
     elapsedMs: null,
     error: null,
@@ -511,7 +512,11 @@ export async function startDeviceDiscovery(
   });
 
   const epoch = scanEpoch;
-  const record: VisibleRun = { scope: scopeOf(options), sweepTimeoutMs: null };
+  const record: VisibleRun = {
+    scope: scopeOf(options),
+    sweepTimeoutMs: null,
+    startedByUser: !isAutomaticDiscoveryTrigger(options.trigger),
+  };
   activeRun = record;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
