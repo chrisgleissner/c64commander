@@ -420,6 +420,18 @@ describe("a request for a sweep belongs to the search that was asked, and to no 
     expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
   });
 
+  it("ends the search of every address that Settings asked for while the app's own light search ran", async () => {
+    pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    void manager.searchNetworkAddresses("settings");
+
+    manager.discardUserStartedDeviceDiscovery();
+
+    expect(manager.getDeviceDiscoveryState().phase).toBe("idle");
+  });
+
   it("keeps a search that the app started by itself when the page of another search is left", async () => {
     pendingSearches();
     const manager = await import("@/lib/deviceDiscovery/discoveryManager");
