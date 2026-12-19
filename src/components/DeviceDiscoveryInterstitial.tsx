@@ -9,7 +9,7 @@
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
 import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
@@ -98,13 +98,6 @@ const buildManualDeviceId = (host: string, httpPort: number) =>
       .replace(/^-|-$/g, "") || "device"
   }-${httpPort}`;
 
-const FOCUS_MOVING_KEYS = new Set(["Tab", "ArrowUp", "ArrowDown", "Escape", "Shift", "Control", "Alt", "Meta"]);
-
-/** A key that only moves on from the address field, or only moves the caret of an empty one, is not work in it. */
-const onlyMovesFocus = (event: KeyboardEvent<HTMLInputElement>) =>
-  FOCUS_MOVING_KEYS.has(event.key) ||
-  ((event.key === "ArrowLeft" || event.key === "ArrowRight") && event.currentTarget.value === "");
-
 export function DeviceDiscoveryInterstitial() {
   const navigate = useNavigate();
   const deviceDiscovery = useDeviceDiscovery();
@@ -118,6 +111,7 @@ export function DeviceDiscoveryInterstitial() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [manualHostInput, setManualHostInput] = useState("");
   const [manualEngaged, setManualEngaged] = useState(false);
+  const [addressFieldInUse, setAddressFieldInUse] = useState(false);
   const [manualPasswordTarget, setManualPasswordTarget] = useState<ManualPasswordTarget | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -143,6 +137,7 @@ export function DeviceDiscoveryInterstitial() {
     setPasswordError(null);
     setManualHostInput("");
     setManualEngaged(false);
+    setAddressFieldInUse(false);
     setManualPasswordTarget(null);
     setManualBusy(false);
     setManualError(null);
@@ -162,7 +157,7 @@ export function DeviceDiscoveryInterstitial() {
 
   const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(dismissCurrentDiscovery);
   const interacting =
-    manualEngaged ||
+    addressFieldInUse ||
     manualHostInput !== "" ||
     manualPasswordTarget !== null ||
     passwordIntent !== null ||
@@ -462,7 +457,8 @@ export function DeviceDiscoveryInterstitial() {
         ? surfaceCopy.picker.incompleteDescription
         : surfaceCopy.picker.noneDescription;
   // The form a person is typing into is never taken away by an answer or an error of the search.
-  const manualFormShown = !hasCandidates || manualEngaged || manualHostInput !== "" || manualPasswordTarget !== null;
+  const manualFormShown =
+    !hasCandidates || manualEngaged || addressFieldInUse || manualHostInput !== "" || manualPasswordTarget !== null;
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
     ? manualPasswordTarget.host
@@ -526,9 +522,10 @@ export function DeviceDiscoveryInterstitial() {
                     }
                   }}
                   autoFocus={!passwordPanelOpen}
-                  onPointerDown={() => setManualEngaged(true)}
-                  onKeyDown={(event) => {
-                    if (!onlyMovesFocus(event)) setManualEngaged(true);
+                  onPointerDown={() => setAddressFieldInUse(true)}
+                  onCompositionStart={() => setAddressFieldInUse(true)}
+                  onBlur={(event) => {
+                    if (event.currentTarget.value === "") setAddressFieldInUse(false);
                   }}
                   placeholder="c64u or 192.168.1.64"
                   readOnly={manualBusy}
@@ -560,7 +557,10 @@ export function DeviceDiscoveryInterstitial() {
                 testIdPrefix="startup"
                 fallback="c64-not-answering"
                 retry={manualHostInput.trim() ? handleManualConnect : undefined}
-                enterAddress={focusManualHostField}
+                enterAddress={() => {
+                  setAddressFieldInUse(true);
+                  focusManualHostField();
+                }}
               />
             </form>
           ) : null}
@@ -632,7 +632,10 @@ export function DeviceDiscoveryInterstitial() {
                   type="button"
                   variant="outline"
                   className="min-h-11"
-                  onClick={() => setManualEngaged(true)}
+                  onClick={() => {
+                    setManualEngaged(true);
+                    setAddressFieldInUse(true);
+                  }}
                   data-testid="startup-enter-address"
                 >
                   {surfaceCopy.picker.enterAddress}

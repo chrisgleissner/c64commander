@@ -264,27 +264,56 @@ describe("what a person is typing in the picker, whatever the search reports", (
     expect(isCandidateInteractionActive()).toBe(false);
   });
 
-  it.each(["Tab", "ArrowUp", "ArrowDown", "Escape", "ArrowLeft", "ArrowRight"])(
-    "does not count %s in an empty address field, which only moves on from it",
-    async (key) => {
-      await openEmptyPicker();
-
-      fireEvent.keyDown(hostField(), { key });
-
-      expect(isCandidateInteractionActive()).toBe(false);
-    },
-  );
-
-  it.each([
-    ["a tap in the empty address field", () => fireEvent.pointerDown(hostField())],
-    ["a character key in the empty address field", () => fireEvent.keyDown(hostField(), { key: "c" })],
-    ["a caret key in an address that has text", () => fireEvent.keyDown(hostField(), { key: "ArrowLeft" })],
-  ])("stops the automatic connection after %s", async (name, act1) => {
+  it("does not count a key that only moves the focus, such as a D-pad key reported as Unidentified", async () => {
     await openEmptyPicker();
-    if (name.includes("has text")) fireEvent.change(hostField(), { target: { value: "c64" } });
-    else expect(isCandidateInteractionActive()).toBe(false);
 
-    act1();
+    fireEvent.keyDown(hostField(), { key: "Unidentified", code: "DpadDown" });
+    fireEvent.keyDown(hostField(), { key: "Tab", code: "Tab" });
+
+    expect(isCandidateInteractionActive()).toBe(false);
+  });
+
+  it("stops the automatic connection after a tap in the empty address field", async () => {
+    await openEmptyPicker();
+    expect(isCandidateInteractionActive()).toBe(false);
+
+    fireEvent.pointerDown(hostField());
+
+    expect(isCandidateInteractionActive()).toBe(true);
+  });
+
+  it("stops the automatic connection when an input method starts composing in the empty address field", async () => {
+    await openEmptyPicker();
+
+    fireEvent.compositionStart(hostField());
+
+    expect(isCandidateInteractionActive()).toBe(true);
+  });
+
+  it("stops the automatic connection after the Enter address action of the connection help, before any character", async () => {
+    await openEmptyPicker();
+    expect(isCandidateInteractionActive()).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Enter address" }));
+
+    expect(isCandidateInteractionActive()).toBe(true);
+  });
+
+  it("lets the automatic connection go on once an empty address field has lost the focus", async () => {
+    await openEmptyPicker();
+    fireEvent.pointerDown(hostField());
+    expect(isCandidateInteractionActive()).toBe(true);
+
+    fireEvent.blur(hostField());
+
+    expect(isCandidateInteractionActive()).toBe(false);
+  });
+
+  it("keeps the address that was typed when its field loses the focus", async () => {
+    await openEmptyPicker();
+    fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+
+    fireEvent.blur(hostField());
 
     expect(isCandidateInteractionActive()).toBe(true);
   });
