@@ -820,6 +820,32 @@ Narrow exceptions — keep these, but keep them tight:
 When you touch a file, leave it with fewer comments than you found. Do not add a
 comment to satisfy a reviewer — add the clarity the comment was standing in for.
 
+### Kotlin test names
+
+Count the words of the name: `startResolvesOnSuccess` has four. An acronym, a number or a code identifier is one word.
+
+1. **Up to five words: camelCase.** `startResolvesOnSuccess`
+2. **Six words or more: a sentence in backticks.** `` `a failed cut still restarts the track` ``
+
+A file may contain both forms, because the length of each name decides. These rules apply to the sentence:
+
+- State the behavior that the test locks in, in the present tense: "rejects an empty host", not "should reject" or
+  "test that".
+- Start in lower case and use no final period. Keep the capitals of proper names and acronyms: "Wi-Fi", "LAN", "HVSC".
+- Write a code identifier exactly as the code spells it: `` `setDueAtMs resolves with a null value` ``. Do not split it
+  into words, and do not put parentheses after it.
+- Write ordinary English otherwise, with its articles and apostrophes: "the phone's address", "does not", "64 KB".
+- Use only letters, digits, spaces, commas, hyphens and apostrophes. The JVM rejects `.`, `;`, `/`, `[`, `]`, `<`, `>`
+  and `:`. Gradle's `--tests` filter treats `*` as a wildcard. Some file systems reject `?`, `"`, `|` and `\`.
+- Use at most 100 characters. If the name does not fit, name the behavior and leave the circumstances to the test body.
+
+Backticks are for test functions only. Classes, helper functions and production code keep ordinary names. Instrumented
+tests in `androidTest` use camelCase at any length, because Android accepts names with spaces only from API level 30 and
+`minSdkVersion` is lower.
+
+`npm run lint:kotlin-test-names` enforces the word count, the characters and the length. To run one test, quote its name:
+`./gradlew :app:testDebugUnitTest --tests '*FooTest.a failed cut still restarts the track'`.
+
 ### React effect/setState safety
 
 A `setState` driven from an effect (or a callback the effect invokes) that feeds a
