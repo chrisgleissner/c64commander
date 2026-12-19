@@ -274,4 +274,35 @@ describe("device discovery results while the search is running", () => {
     await scanning;
     expect(manager.getDeviceDiscoveryState().acknowledged).toBe(true);
   });
+
+  it("publishes the result without waiting for the listener to be removed", async () => {
+    remove.mockImplementationOnce(() => new Promise<undefined>(() => undefined));
+    discover.mockResolvedValueOnce({
+      candidates: [ultimate("192.0.2.20", "AAA", "desk")],
+      scannedHosts: 254,
+      elapsedMs: 900,
+      unsupported: false,
+    });
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    const result = await manager.startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+
+    expect(result.candidates).toHaveLength(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a listener that cannot be removed and still publishes the result", async () => {
+    remove.mockRejectedValueOnce(new Error("bridge closed"));
+    discover.mockResolvedValueOnce({ candidates: [], scannedHosts: 254, elapsedMs: 900, unsupported: false });
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    await manager.startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+    await flush();
+
+    expect(addLog).toHaveBeenCalledWith(
+      "warn",
+      "Could not stop listening for devices found during the search",
+      expect.objectContaining({ error: "bridge closed" }),
+    );
+  });
 });

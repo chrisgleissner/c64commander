@@ -614,4 +614,21 @@ describe("connectionManager startup coverage", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(getConnectionSnapshot().state).toBe("DEMO_ACTIVE");
   });
+
+  it("settles offline when the search that follows the startup window never ends", async () => {
+    const { discoverConnection, getConnectionSnapshot, initializeConnectionManager } =
+      await import("../../../src/lib/connection/connectionManager");
+    localStorage.setItem("c64u_device_host", "127.0.0.1:9999");
+    vi.mocked(loadAutomaticDemoModeEnabled).mockReturnValue(false);
+    vi.mocked(loadStartupDiscoveryWindowMs).mockReturnValue(600);
+    startDeviceDiscovery.mockImplementation(() => new Promise(() => undefined));
+
+    await initializeConnectionManager();
+    void discoverConnection("startup");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(getConnectionSnapshot().state).toBe("DISCOVERING");
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+  });
 });

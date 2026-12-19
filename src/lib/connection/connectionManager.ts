@@ -1218,11 +1218,7 @@ async function runDiscoverConnectionSteps(trigger: DiscoveryTrigger, claim: RunC
   let probeInFlight = false;
   const windowMs = loadStartupDiscoveryWindowMs();
   let windowExpired = false;
-  const handleWindowExpiry = async () => {
-    if (cancelled) return;
-    cancelled = true;
-    globalThis.clearInterval(probeTimer);
-    cancelActiveDiscovery();
+  const fallBackAfterWindow = async () => {
     if (!isAuthRequiredProbeFailure()) {
       const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun.isCurrent);
       if (discovered) return;
@@ -1230,6 +1226,21 @@ async function runDiscoverConnectionSteps(trigger: DiscoveryTrigger, claim: RunC
     if (!discoveryRun.isCurrent()) return;
     setSnapshot({ lastProbeFailedAtMs: Date.now() });
     await applyDemoFallbackWhileCurrent(trigger, discoveryRun.isCurrent);
+  };
+  // The run that armed the window has returned, so its time limit no longer covers this fallback.
+  const handleWindowExpiry = async () => {
+    if (cancelled) return;
+    cancelled = true;
+    globalThis.clearInterval(probeTimer);
+    cancelActiveDiscovery();
+    await runWithTerminalOutcome(
+      `${trigger} window expiry`,
+      async (claim) => {
+        claim.isCurrent = discoveryRun.isCurrent;
+        await fallBackAfterWindow();
+      },
+      (isCurrent) => settleFailedRun(trigger, isCurrent),
+    );
   };
   // Runs outside any try/catch, so a failed fallback transition is logged rather than left unhandled.
   const expireWindow = () =>

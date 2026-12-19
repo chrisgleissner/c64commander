@@ -375,6 +375,17 @@ const listenForFoundCandidates = async (
   }
 };
 
+/** Not awaited by the search: a listener that cannot be removed must not hold the result back. */
+const stopListening = async (listening: ReturnType<typeof listenForFoundCandidates>): Promise<void> => {
+  try {
+    await (await listening)?.remove();
+  } catch (error) {
+    addLog("warn", "Could not stop listening for devices found during the search", {
+      ...buildErrorLogDetails(error as Error),
+    });
+  }
+};
+
 const scanAndResolveCandidates = async (
   options: DiscoveryScanOptions & ScanReporting,
 ): Promise<{ resolved: DeviceDiscoveryResult; lastSeenAt: string }> => {
@@ -405,11 +416,7 @@ const scanAndResolveCandidates = async (
       timeoutMs + NATIVE_SCAN_GRACE_MS,
     );
   } finally {
-    await (await listening)?.remove().catch((error: unknown) => {
-      addLog("warn", "Could not stop listening for devices found during the search", {
-        ...buildErrorLogDetails(error as Error),
-      });
-    });
+    void stopListening(listening);
   }
   const lastSeenAt = new Date().toISOString();
   const deduped = new Map<string, DeviceDiscoveryCandidate>();
