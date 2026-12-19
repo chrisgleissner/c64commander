@@ -289,6 +289,7 @@ export default function SettingsPage() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const deviceDiscovery = useDeviceDiscovery();
+  const sweepRunning = deviceDiscovery.phase === "scanning" && deviceDiscovery.scope === "sweep";
   useDiscoveryResultsOnScreen(deviceDiscovery.candidates);
   const { theme, setTheme, resolvedTheme } = useThemeContext();
   const {
@@ -1729,11 +1730,11 @@ export default function SettingsPage() {
                     type="button"
                     variant="outline"
                     onClick={() => void handleDiscoverDevices()}
-                    disabled={deviceDiscovery.phase === "scanning"}
+                    disabled={sweepRunning}
                     className="shrink-0"
                     data-testid="settings-discover-devices"
                   >
-                    {deviceDiscovery.phase === "scanning" ? (
+                    {sweepRunning ? (
                       <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
                     ) : (
                       <Search className="mr-2 h-4 w-4" />
@@ -1743,7 +1744,9 @@ export default function SettingsPage() {
                 </div>
                 {deviceDiscovery.phase === "scanning" ? (
                   <p className="text-xs text-muted-foreground" data-testid="settings-device-discovery-progress">
-                    Scanning. You can leave this page; the scan keeps running.
+                    {deviceDiscovery.scope === "sweep"
+                      ? "Asking every address of this network. Leaving this page stops the search."
+                      : "Scanning. You can leave this page; the scan keeps running."}
                   </p>
                 ) : null}
                 {deviceDiscovery.phase === "error" ? (
@@ -1755,7 +1758,9 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground" data-testid="settings-device-discovery-empty">
                     {deviceDiscovery.unsupported
                       ? "Automatic discovery isn’t available on this platform. Enter an address above."
-                      : "No devices found. You can still type an address above."}
+                      : deviceDiscovery.incomplete
+                        ? "The search ended before it had asked every address. Search again, or type an address above."
+                        : "No devices found. You can still type an address above."}
                   </p>
                 ) : null}
                 {deviceDiscovery.candidates.length > 0 ? (

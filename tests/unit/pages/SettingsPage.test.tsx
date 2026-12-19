@@ -1511,10 +1511,11 @@ describe("SettingsPage", () => {
     expect(isDiscoveryResultOnScreen(listed as never)).toBe(false);
   });
 
-  it("communicates that a Settings discovery scan survives navigation", () => {
+  it("says that a search which does not ask every address keeps running when the page is left", () => {
     deviceDiscoveryStateRef.current = {
       ...deviceDiscoveryStateRef.current,
       phase: "scanning",
+      scope: "light",
       trigger: "settings",
     };
 
@@ -1523,8 +1524,23 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("settings-device-discovery-progress")).toHaveTextContent(
       "You can leave this page; the scan keeps running.",
     );
-    expect(screen.getByRole("button", { name: /discover devices/i })).toBeDisabled();
     expect(screen.getByTestId("settings-device-host")).not.toBeDisabled();
+  });
+
+  it("says that leaving the page stops a search of every address, and keeps the button off while it runs", () => {
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "scanning",
+      scope: "sweep",
+      trigger: "settings",
+    };
+
+    renderSettingsPage();
+
+    expect(screen.getByTestId("settings-device-discovery-progress")).toHaveTextContent(
+      "Leaving this page stops the search.",
+    );
+    expect(screen.getByRole("button", { name: /discover devices/i })).toBeDisabled();
   });
 
   it("selects a discovered device through the saved-device switching path", async () => {
@@ -1621,6 +1637,31 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("settings-device-discovery-empty")).toHaveTextContent(
       /isn.t available on this platform/i,
     );
+  });
+
+  it("does not report an empty result as no devices when the search ended before it asked every address", () => {
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [],
+      incomplete: true,
+    };
+
+    renderSettingsPage();
+
+    expect(screen.getByTestId("settings-device-discovery-empty")).toHaveTextContent(/ended before it had asked every/i);
+    expect(screen.getByTestId("settings-device-discovery-empty")).not.toHaveTextContent(/No devices found/);
+  });
+
+  it("lets the person ask every address while a search that does not ask them runs, and not while one does", () => {
+    deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, phase: "scanning", scope: "light" };
+    const light = renderSettingsPage();
+    expect(screen.getByTestId("settings-discover-devices")).not.toBeDisabled();
+    light.unmount();
+
+    deviceDiscoveryStateRef.current = { ...deviceDiscoveryStateRef.current, phase: "scanning", scope: "sweep" };
+    renderSettingsPage();
+    expect(screen.getByTestId("settings-discover-devices")).toBeDisabled();
   });
 
   it("locks the Use control while a discovered-device switch is in flight (no double-submit)", async () => {
