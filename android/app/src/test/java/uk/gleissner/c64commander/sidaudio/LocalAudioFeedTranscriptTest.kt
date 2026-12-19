@@ -206,7 +206,7 @@ class LocalAudioFeedTranscriptTest {
   @Test fun `the outgoing tune covers a slow open and still fades under the next`() = assertSeamlessCrossfade("crossfade-1500-slow-open")
 
   @Test
-  fun `a listener's skip keeps the outgoing tune sounding through a slow open, then cuts to the next tune alone`() {
+  fun `a listener's skip keeps the outgoing tune sounding through a slow open, then cuts to the next tune`() {
     val replay = replay("cut")
     val speaker = replay.host.outputs.single()
     assertEquals("the speaker never ran dry", 0.0, speaker.underrunMs, 0.0)
@@ -219,7 +219,7 @@ class LocalAudioFeedTranscriptTest {
   }
 
   @Test
-  fun `crossfade Off at a tune's end plays the outgoing tune on to its songlength, then the next tune without a gap`() {
+  fun `crossfade Off at a tune's end plays the outgoing tune to its songlength, then the next without a gap`() {
     val scenario = JSONObject(File(fixtures, "cut-play-out.json").readText()).getJSONArray("transcript")
     val transition = (0 until scenario.length()).map { scenario.getJSONObject(it) }.single { it.getString("method") == "beginTransition" }
     val replay = replay("cut-play-out")

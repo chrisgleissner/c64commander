@@ -75,7 +75,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectUsesDefaultsAndUpdatesConnectionState() {
+  fun `connect uses defaults and updates the connection state`() {
     val socket = FakeSocket()
     plugin.socketFactory = { socket }
 
@@ -115,7 +115,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectRejectsOnSocketFailureAndLogsError() {
+  fun `connect rejects on a socket failure and logs the error`() {
     plugin.socketFactory = { FakeSocket(connectFailure = RuntimeException("boom")) }
 
     val call = mock(PluginCall::class.java)
@@ -134,7 +134,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectFallsBackToTheNextResolvedAddressWhenTheFirstRefusesWithinOneBudget() {
+  fun `connect falls back to the next resolved address when the first refuses within one budget`() {
     plugin.hostResolver = HostAddressResolver { listOf(wifiAddress, ethernetAddress) }
     val refusing = FakeSocket(connectFailure = ConnectException("Connection refused"))
     val accepting = FakeSocket()
@@ -157,7 +157,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectTriesResolvedIpv4AddressesBeforeIpv6() {
+  fun `connect tries resolved IPv4 addresses before IPv6`() {
     val ipv6 = InetAddress.getByAddress(ByteArray(16).also { it[0] = 0x20; it[1] = 0x01; it[2] = 0x0d; it[3] = 0xb8.toByte(); it[15] = 1 })
     plugin.hostResolver = HostAddressResolver { listOf(ipv6, ethernetAddress) }
     val socket = FakeSocket()
@@ -170,7 +170,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectRejectsWithTheLastFailureWhenEveryResolvedAddressFails() {
+  fun `connect rejects with the last failure when every resolved address fails`() {
     plugin.hostResolver = HostAddressResolver { listOf(wifiAddress, ethernetAddress) }
     val sockets =
             ArrayDeque(
@@ -188,7 +188,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun connectUsesALiteralIpAddressAsGivenWithoutResolvingIt() {
+  fun `connect uses a literal IP address as given without resolving it`() {
     plugin.hostResolver = HostAddressResolver { host -> throw AssertionError("resolved literal $host") }
     val socket = FakeSocket()
     plugin.socketFactory = { socket }
@@ -208,7 +208,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun disconnectClosesResourcesAndClearsConnectionState() {
+  fun `disconnect closes resources and clears the connection state`() {
     val socket = FakeSocket()
     plugin.socketFactory = { socket }
 
@@ -245,7 +245,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun disconnectLogsCloseFailuresAndStillResolves() {
+  fun `disconnect logs close failures and still resolves`() {
     val input = TrackingInputStream(closeFailure = RuntimeException("input close failed"))
     val output = TrackingOutputStream(closeFailure = RuntimeException("output close failed"))
     val socket =
@@ -285,7 +285,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun disconnectEmitsEmptyObjectOnCaughtException() {
+  fun `disconnect emits an empty object on a caught exception`() {
     val disconnectCall = mock(PluginCall::class.java)
     var disconnectResolved: JSObject? = null
     doThrow(RuntimeException("resolve failed"))
@@ -353,7 +353,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun sendHitByAnErrorStillRejectsTheCall() {
+  fun `send hit by an error still rejects the call`() {
     val output =
             object : OutputStream() {
               override fun write(byteValue: Int) = throw OutOfMemoryError("heap exhausted")
@@ -371,7 +371,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun sendAgainstAPeerThatStopsAcknowledgingClosesTheSocketWithinTheWriteBound() {
+  fun `send against a peer that stops acknowledging closes the socket within the write bound`() {
     val release = CountDownLatch(1)
     val output =
             object : OutputStream() {
@@ -399,7 +399,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun sendWhoseWriteReturnsAfterTheWatchdogClosedTheSocketRejectsInsteadOfResolving() {
+  fun `send whose write returns after the watchdog closed the socket rejects instead of resolving`() {
     val closed = CountDownLatch(1)
     val output =
             object : OutputStream() {
@@ -424,7 +424,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun sendRejectsOnWriteFailureAndLogsError() {
+  fun `send rejects on a write failure and logs the error`() {
     val socket =
             FakeSocket(
                     output = TrackingOutputStream(writeFailure = RuntimeException("write failed"))
@@ -460,7 +460,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readReturnsPayloadAndAppliesRequestedTimeout() {
+  fun `read returns the payload and applies the requested timeout`() {
     // The SequencedInputStream's null tail throws SocketTimeoutException,
     // simulating an idle-but-live peer (data read, then timeout). A plain
     // TrackingInputStream would return -1 after the payload, which is EOF
@@ -493,7 +493,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readRejectsWithConnectionClosedOnImmediateEofAndMarksSocketDead() {
+  fun `read rejects with connection closed on an immediate EOF and marks the socket dead`() {
     // HARD20-006: read() == -1 is EOF (peer closed), not a benign empty
     // timeout read. The plugin must reject with a distinct connection-closed
     // message and close the socket so isConnected() reports false afterward.
@@ -532,7 +532,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readRejectsWithConnectionClosedOnMidStreamEofAndMarksSocketDead() {
+  fun `read rejects with connection closed on a mid-stream EOF and marks the socket dead`() {
     // HARD20-006: EOF after a partial read must still surface as a closed
     // connection rather than returning a truncated payload silently. Uses a
     // ByteArrayInputStream so the -1 EOF at buffer exhaustion is the JDK's
@@ -575,7 +575,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readCoalescesSplitPayloadWithinRequestedTimeout() {
+  fun `read coalesces a split payload within the requested timeout`() {
     val socket =
             FakeSocket(
                     input =
@@ -611,7 +611,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readReturnsEmptyPayloadOnSocketTimeout() {
+  fun `read returns an empty payload on a socket timeout`() {
     val socket =
             FakeSocket(
                     input = TrackingInputStream(readFailure = SocketTimeoutException("timed out"))
@@ -639,7 +639,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun readRejectsOnReadFailureAndLogsError() {
+  fun `read rejects on a read failure and logs the error`() {
     val socket =
             FakeSocket(input = TrackingInputStream(readFailure = RuntimeException("read failed")))
     plugin.socketFactory = { socket }
@@ -662,7 +662,7 @@ class TelnetSocketPluginTest {
   }
 
   @Test
-  fun handleOnDestroyWaitsForInFlightTaskBeforeClosingSocket() {
+  fun `handleOnDestroy waits for an in-flight task before closing the socket`() {
     // Uses the plugin's REAL single-thread executor (does not override runTask)
     // so connect() genuinely runs on a separate thread, reproducing the actual
     // race handleOnDestroy() must avoid (HARD9-072): closing the socket from the

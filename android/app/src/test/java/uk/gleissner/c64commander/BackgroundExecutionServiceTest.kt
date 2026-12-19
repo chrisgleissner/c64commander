@@ -157,7 +157,7 @@ class BackgroundExecutionServiceTest {
         return if (wakeLock?.isHeld == true) wakeLock else null
     }
 
-    // Same reflection route as mediaSessionIsGivenACallback: Robolectric's MediaController is not
+    // Same reflection route as `the media session is given a callback`: Robolectric's MediaController is not
     // wired to the session, so the state the service published is only visible on the field.
     private fun playbackStateOf(session: MediaSession?): Int {
         val field = MediaSession::class.java.getDeclaredField("mPlaybackState")
@@ -261,7 +261,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun companionStartSendsFreshIntentEvenWhenAlreadyRunning() {
+    fun `companion start sends fresh intent even when already running`() {
         // HARD20-007: the old `if (isRunning) return` fast path swallowed a
         // start racing asynchronous stop destruction. start() now always
         // sends a fresh-generation intent; onStartCommand's staleness check
@@ -284,7 +284,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun companionStopIgnoresWhenNotRunning() {
+    fun `companion stop ignores when not running`() {
         setIsRunning(false)
         // Should not throw or crash
         BackgroundExecutionService.stop(service)
@@ -302,7 +302,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun serviceDoesNotAutoStopWithoutDueAt() {
+    fun `the service does not auto-stop without dueAt`() {
         controller.create()
         startService()
 
@@ -312,7 +312,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun stickyRestartWithoutCommandDoesNotLeaveOrphanServiceRunning() {
+    fun `a sticky restart without a command does not leave an orphan service running`() {
         controller.create()
 
         val result = service.onStartCommand(null, 0, 1)
@@ -326,7 +326,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun nullIntentStickyRestartStopsWithoutCallingStartForeground() {
+    fun `a null intent sticky restart stops without calling startForeground`() {
         controller.create()
 
         val result = service.onStartCommand(null, 0, 1)
@@ -343,7 +343,7 @@ class BackgroundExecutionServiceTest {
 
     @Test
     @Config(shadows = [ForegroundStartRefusedShadow::class])
-    fun nullIntentStickyRestartSurvivesAPlatformThatRefusesForegroundStarts() {
+    fun `null intent sticky restart survives a platform that refuses foreground starts`() {
         controller.create()
 
         val result = service.onStartCommand(null, 0, 1)
@@ -354,7 +354,7 @@ class BackgroundExecutionServiceTest {
 
     @Test
     @Config(shadows = [ForegroundStartRefusedShadow::class])
-    fun staleGenerationIntentLogsARefusedForegroundStartAndStillStops() {
+    fun `a stale generation intent logs a refused foreground start and still stops`() {
         controller.create()
         setCompanionField("commandGeneration", 5L)
         ShadowLog.clear()
@@ -371,7 +371,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun staleGenerationIntentSatisfiesForegroundContractBeforeStopping() {
+    fun `a stale generation intent satisfies the foreground contract before stopping`() {
         controller.create()
         setCompanionField("commandGeneration", 5L)
 
@@ -390,7 +390,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun staleGenerationIntentWhileAlreadyRunningDoesNotTearDownActiveNotification() {
+    fun `a stale generation intent while already running does not tear down the active notification`() {
         controller.create()
         startService()
         assertTrue(BackgroundExecutionService.isRunning)
@@ -432,7 +432,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun serviceDoesNotOwnAudioFocus() {
+    fun `the service does not own audio focus`() {
         // HARD27-006: this service asked for audio focus although it starts for a tune on the Play
         // page and not for the A/V mirror, and abandoned it on its own lifecycle rather than the
         // speaker's. StreamUdpPlugin holds focus around the sink both sources play through. Two
@@ -450,7 +450,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun notificationTitleUsesAppNameResourceInsteadOfHardcodedBranding() {
+    fun `the notification title uses the app name resource instead of hardcoded branding`() {
         controller.create()
         startService()
 
@@ -473,7 +473,7 @@ class BackgroundExecutionServiceTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.N])
-    fun companionStartUsesStartServiceOnPreO() {
+    fun `the companion start uses startService on pre-O`() {
         setIsRunning(false)
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
@@ -487,11 +487,11 @@ class BackgroundExecutionServiceTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.N])
-    fun updateDueAtUsesStartServiceOnPreOWhenStartIsPending() {
+    fun `updateDueAt uses startService on pre-O when a start is pending`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         // A non-null dueAt update only forwards while a start() is genuinely
-        // pending (HARD9-041) — mirrors updateDueAtNullDuringPendingStartQueuesClearIntent.
+        // pending (HARD9-041) — mirrors `updateDueAt null during a pending start queues a clear intent`.
         BackgroundExecutionService.start(appContext)
         val shadowApp = Shadows.shadowOf(appContext as android.app.Application)
         assertNotNull("Expected initial start intent", shadowApp.nextStartedService)
@@ -507,7 +507,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtNullDoesNotStartStoppedService() {
+    fun `updateDueAt null does not start a stopped service`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         BackgroundExecutionService.updateDueAt(appContext, null)
@@ -518,7 +518,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtNonNullDoesNotStartStoppedService() {
+    fun `updateDueAt non-null does not start a stopped service`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         BackgroundExecutionService.updateDueAt(appContext, System.currentTimeMillis() + 10_000L)
@@ -529,7 +529,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtNullDuringPendingStartQueuesClearIntent() {
+    fun `updateDueAt null during a pending start queues a clear intent`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         BackgroundExecutionService.start(appContext)
@@ -544,7 +544,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun staleQueuedStartAfterStopDoesNotStartService() {
+    fun `a stale queued start after a stop does not start the service`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         BackgroundExecutionService.start(appContext)
@@ -559,7 +559,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun startRacingStopDestructionRestoresRunningServiceWithWakeLock() {
+    fun `a start racing a stop destruction restores the running service with its wake lock`() {
         // HARD20-007: stop() resolves before onDestroy flips isRunning=false,
         // so a start() issued in that window used to see isRunning=true and
         // return early (the old `if (isRunning) return` fast path). The
@@ -624,7 +624,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtNonNullAfterStopDoesNotResurrectService() {
+    fun `updateDueAt non-null after a stop does not resurrect the service`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         // Start and let the service actually come up.
@@ -653,7 +653,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtUpdatesRunningServiceWithoutRestartingForegroundService() {
+    fun `updateDueAt updates a running service without restarting the foreground service`() {
         controller.create()
         startService()
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -668,7 +668,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun repeatedDueAtClearsLogTheClearOnlyOnce() {
+    fun `repeated due-at clears log the clear only once`() {
         controller.create()
         startService()
         val set = Intent(BackgroundExecutionService.ACTION_UPDATE_DUE_AT)
@@ -685,7 +685,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun updateDueAtInternalFiresBroadcastWhenDueIsInPast() {
+    fun `updateDueAtInternal fires the broadcast when due is in the past`() {
         controller.create()
         startService()
 
@@ -703,7 +703,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun autoSkipBroadcastIsAddressedToThisPackage() {
+    fun `the auto-skip broadcast is addressed to this package`() {
         controller.create()
         startService()
 
@@ -726,7 +726,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun mediaSessionAnswersTheCompatControllersExtraBinderRequestSoSystemBridgesSeeItsState() {
+    fun `the media session answers the compat controller's binder request so system bridges see its state`() {
         controller.create()
         startService()
 
@@ -755,7 +755,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun mediaSessionIsGivenACallback() {
+    fun `the media session is given a callback`() {
         controller.create()
         startService()
 
@@ -770,7 +770,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun mediaSessionCallbackBroadcastsEachTransportCommand() {
+    fun `the media session callback broadcasts each transport command`() {
         controller.create()
         startService()
         val shadowApp = Shadows.shadowOf(service.application as android.app.Application)
@@ -797,7 +797,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun stopWhileTheWebLayerIsSilentStillTellsItToStop() {
+    fun `stop while the web layer is silent still tells it to stop`() {
         controller.create()
         startService()
         setPlaybackState(paused = false, startId = 2)
@@ -816,7 +816,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pauseKeepsTheMediaSessionAliveSoHeadsetPlayStillReachesTheWebLayer() {
+    fun `pause keeps the media session alive so headset play still reaches the web layer`() {
         // HARD27-007: pausing used to stop the service, which released the MediaSession. The
         // headset or lock-screen Play that followed reached nothing and the user had to unlock the
         // phone and press Play in the app.
@@ -848,7 +848,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pauseReleasesTheWakeLockAndResumeReacquiresIt() {
+    fun `pause releases the wake lock and resume reacquires it`() {
         // The wake lock is the resource a pause must give back; the notification and session are
         // what it must keep.
         controller.create()
@@ -869,7 +869,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pausedNotificationSaysPausedAndSaysPlayingAgainOnResume() {
+    fun `the paused notification says paused and says playing again on resume`() {
         controller.create()
         startService()
 
@@ -881,7 +881,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pausedSessionStopsItselfOnceTheGracePeriodElapses() {
+    fun `a paused session stops itself once the grace period elapses`() {
         // The grace period bounds the notification: a session paused and forgotten must not keep a
         // foreground service alive indefinitely.
         controller.create()
@@ -903,7 +903,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun resumingInsideTheGracePeriodCancelsTheExpiry() {
+    fun `resuming inside the grace period cancels the expiry`() {
         controller.create()
         startService()
         setPlaybackState(paused = true)
@@ -924,7 +924,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun recoveringFromAStaleSessionClearsTheResumeActivityFromTheMediaSession() {
+    fun `recovering from a stale session clears the resume activity from the media session`() {
         controller.create()
         startService()
         setPlaybackState(paused = false, startId = 2)
@@ -943,7 +943,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aStaleSessionOffersNeitherPreviousNorNextOnTheSessionAndRelaysNoPrevious() {
+    fun `a stale session offers neither previous nor next on the session and relays no previous`() {
         controller.create()
         startService()
         setPlaybackState(paused = false, startId = 2)
@@ -964,7 +964,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun companionPauseUpdatesTheRunningServiceWithoutRestartingIt() {
+    fun `the companion pause updates the running service without restarting it`() {
         controller.create()
         startService()
         setRunningInstance(service)
@@ -981,7 +981,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun companionPauseDoesNotStartAStoppedService() {
+    fun `the companion pause does not start a stopped service`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         BackgroundExecutionService.setPlaybackState(appContext, true)
@@ -994,7 +994,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun companionResumeAfterTheGracePeriodStartsAFreshService() {
+    fun `the companion resume after the grace period starts a fresh service`() {
         // The service stopped itself when the grace period elapsed, but the web layer still owns
         // the session, so a resume has to bring the service back rather than play with no wake lock.
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -1007,7 +1007,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pauseDuringAPendingStartIsForwardedWithThatStartsGeneration() {
+    fun `a pause during a pending start is forwarded with that start's generation`() {
         // Mirrors updateDueAt: a pause issued while start() is still in flight must reach the
         // service that is coming up, not be dropped, or it would come up holding a wake lock.
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -1078,7 +1078,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun nowPlayingMetadataReachesTheMediaSession() {
+    fun `now-playing metadata reaches the media session`() {
         // HARD27-040: the session carried no metadata at all, so the lock-screen media control the
         // platform builds from it had no title, artist or duration to show.
         controller.create()
@@ -1094,7 +1094,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun nowPlayingTitleAndArtistReachTheNotification() {
+    fun `now-playing title and artist reach the notification`() {
         controller.create()
         startService()
 
@@ -1114,7 +1114,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aBurstOfTrackChangesPostsOnlyTheLatestNotificationAfterTheCoalesceWindow() {
+    fun `a burst of track changes posts only the latest notification after the coalesce window`() {
         // Skipping quickly posted one notification per track; Android sheds updates above about
         // five per second, so the notification could end up naming an earlier tune.
         controller.create()
@@ -1145,7 +1145,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aTuneWithoutMetadataStillNamesTheAppOnTheLockScreen() {
+    fun `a tune without metadata still names the app on the lock screen`() {
         // A blank title must not produce an empty media control: the session falls back to the app
         // name, which is also what the notification has always shown.
         controller.create()
@@ -1160,7 +1160,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun notificationOffersPreviousPauseNextAndStop() {
+    fun `the notification offers previous, pause, next and stop`() {
         // HARD27-040: the notification had no actions, so the only way to stop a playing session
         // was to unlock the phone and open the app.
         controller.create()
@@ -1178,7 +1178,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun theCompactNotificationShowsPreviousPlayPauseAndNextButNotStop() {
+    fun `the compact notification shows previous, play, pause and next but not stop`() {
         controller.create()
         startService()
 
@@ -1189,7 +1189,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun everyNotificationActionHasItsOwnRequestCode() {
+    fun `every notification action has its own request code`() {
         controller.create()
         startService()
 
@@ -1200,7 +1200,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aPausedNotificationOffersPlayInsteadOfPause() {
+    fun `a paused notification offers play instead of pause`() {
         controller.create()
         startService()
 
@@ -1218,7 +1218,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun theSessionAdvertisesSkipToNextAndRelaysIt() {
+    fun `the session advertises skip to next and relays it`() {
         controller.create()
         startService()
 
@@ -1244,7 +1244,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun nowPlayingDuringAPendingStartIsForwardedWithThatStartsGeneration() {
+    fun `now-playing during a pending start is forwarded with that start's generation`() {
         // The page names the tune in the commit that starts playback, so the update regularly
         // reaches the companion before the service is up.
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -1269,7 +1269,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun nowPlayingWithoutASessionIsDroppedRatherThanStartingOne() {
+    fun `now-playing without a session is dropped rather than starting one`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         val shadowApp = Shadows.shadowOf(appContext as android.app.Application)
         shadowApp.clearStartedServices()
@@ -1283,7 +1283,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aPositionReportReachesTheSessionAndEnablesSeeking() {
+    fun `a position report reaches the session and enables seeking`() {
         controller.create()
         startService()
         val session = frameworkSession()
@@ -1300,7 +1300,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun pausingFreezesThePositionTheWebLayerLastReported() {
+    fun `pausing freezes the position the web layer last reported`() {
         controller.create()
         startService()
         val session = frameworkSession()
@@ -1315,7 +1315,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aSeekFromTheLockScreenIsBroadcastWithItsPosition() {
+    fun `a seek from the lock screen is broadcast with its position`() {
         controller.create()
         startService()
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -1331,7 +1331,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun aSeekWhileTheSessionIsStaleIsNotBroadcast() {
+    fun `a seek while the session is stale is not broadcast`() {
         controller.create()
         startService()
         setPlaybackState(paused = false, startId = 2)
@@ -1346,7 +1346,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun anAlbumReachesTheSessionMetadata() {
+    fun `an album reaches the session metadata`() {
         controller.create()
         startService()
         val intent = Intent(BackgroundExecutionService.ACTION_SET_NOW_PLAYING)
@@ -1362,7 +1362,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun positionDuringAPendingStartIsForwardedWithThatStartsGeneration() {
+    fun `a position during a pending start is forwarded with that start's generation`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         BackgroundExecutionService.start(appContext)
         val shadowApp = Shadows.shadowOf(appContext as android.app.Application)
@@ -1384,7 +1384,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun anAlbumDuringAPendingStartIsForwarded() {
+    fun `an album during a pending start is forwarded`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         BackgroundExecutionService.start(appContext)
         val shadowApp = Shadows.shadowOf(appContext as android.app.Application)
@@ -1399,7 +1399,7 @@ class BackgroundExecutionServiceTest {
     }
 
     @Test
-    fun positionWithoutASessionIsDroppedRatherThanStartingOne() {
+    fun `a position without a session is dropped rather than starting one`() {
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         val shadowApp = Shadows.shadowOf(appContext as android.app.Application)
         shadowApp.clearStartedServices()

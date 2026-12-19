@@ -17,13 +17,13 @@ class StreamPacketCountersTest {
   private val counters = StreamPacketCounters { nowNanos }
 
   @Test
-  fun aStreamThatReceivedNothingHasNoLastPacketAge() {
+  fun `a stream that received nothing has no last packet age`() {
     assertEquals(0L, counters.receivedPackets("video"))
     assertNull(counters.millisSinceLastPacket("video"))
   }
 
   @Test
-  fun countsEveryPacketPerStreamAndReportsTheTimeSinceTheLastOne() {
+  fun `counts every packet per stream and reports the time since the last one`() {
     nowNanos = 1_000_000_000L
     counters.note("video", nowNanos)
     counters.note("video", nowNanos)
@@ -36,7 +36,7 @@ class StreamPacketCountersTest {
   }
 
   @Test
-  fun resettingAStreamForgetsItsPacketsButNotTheOtherStream() {
+  fun `resetting a stream forgets its packets but not the other stream`() {
     counters.note("video", 0L)
     counters.note("audio", 0L)
     counters.reset("video")

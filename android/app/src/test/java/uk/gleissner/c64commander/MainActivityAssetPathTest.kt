@@ -54,7 +54,7 @@ class MainActivityAssetPathTest {
   }
 
   @Test
-  fun repairsDirectoryWithUnremovableNestedContentInsteadOfCrashingTheLaunch() {
+  fun `repairs a directory with unremovable nested content instead of crashing the launch`() {
     // HARD9-077: a repairable disk hiccup (a stray directory sitting where the
     // plugins file belongs) must not throw and crash the launch. This used to
     // assert the opposite - that an unremovable directory threw

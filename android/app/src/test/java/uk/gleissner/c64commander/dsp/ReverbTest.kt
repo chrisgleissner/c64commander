@@ -26,7 +26,7 @@ class ReverbTest {
   }
 
   @Test
-  fun offIsIdleAndLeavesTheSamplesAlone() {
+  fun `off is idle and leaves the samples alone`() {
     val reverb = Reverb(rate)
     assertTrue(reverb.isIdle)
     val l = FloatArray(240) { it / 300.0f }
@@ -36,7 +36,7 @@ class ReverbTest {
   }
 
   @Test
-  fun anImpulseRingsOnThenDecaysBelowAudibilityAndStaysFinite() {
+  fun `an impulse rings on then decays below audibility and stays finite`() {
     val reverb = Reverb(rate)
     reverb.setTarget(1.0)
     val frames = rate * 6
@@ -53,7 +53,7 @@ class ReverbTest {
   }
 
   @Test
-  fun theTailIsStereoNotJustMono() {
+  fun `the tail is stereo, not just mono`() {
     val reverb = Reverb(rate)
     reverb.setTarget(1.0)
     val frames = rate
@@ -81,7 +81,7 @@ class ReverbTest {
   }
 
   @Test
-  fun aNonFiniteInputIsContainedAndTheNetworkRecovers() {
+  fun `a non-finite input is contained and the network recovers`() {
     val reverb = Reverb(rate)
     reverb.setTarget(1.0)
     val l = FloatArray(240)
@@ -96,7 +96,7 @@ class ReverbTest {
   }
 
   @Test
-  fun turningOffRampsOutThenGoesIdleWithAClearedNetwork() {
+  fun `turning off ramps out then goes idle with a cleared network`() {
     val reverb = Reverb(rate)
     reverb.setTarget(1.0)
     val l = FloatArray(240) { 0.3f }
@@ -112,7 +112,7 @@ class ReverbTest {
   }
 
   @Test
-  fun changingTheAmountRampsWithoutAStep() {
+  fun `changing the amount ramps without a step`() {
     val reverb = Reverb(rate)
     reverb.setTarget(1.0)
     val l = FloatArray(240) { 0.4f }

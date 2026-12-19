@@ -123,7 +123,7 @@ class LibraryInstallServiceTest {
     }
 
     @Test
-    fun `the guard uses its own notification id so stopping it leaves playback alone`() {
+    fun `the guard uses its own notification ID so stopping it leaves playback alone`() {
         startService()
 
         assertEquals(2, Shadows.shadowOf(service).lastForegroundNotificationId)

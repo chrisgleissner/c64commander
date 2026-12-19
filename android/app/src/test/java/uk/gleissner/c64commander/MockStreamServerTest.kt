@@ -48,7 +48,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun videoSendsWireFormatPacketsToTheGivenLoopbackPort() {
+  fun `video sends wire-format packets to the given loopback port`() {
     val packets = receive("video", 4)
     for (packet in packets) {
       assertEquals(
@@ -63,7 +63,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun videoSequenceNumbersAdvanceByOnePerPacket() {
+  fun `video sequence numbers advance by one per packet`() {
     // The pre-built packets are reused for the whole run, so the sequence number is patched into
     // them per send. If that patch were dropped, every packet would carry seq 0 and the receiver
     // would report the stream as one endless duplicate.
@@ -75,7 +75,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun videoFrameNumbersAdvanceOncePerFrame() {
+  fun `video frame numbers advance once per frame`() {
     val perFrame = DemoStreamContent.VIC_PACKETS_PER_FRAME
     val packets = receive("video", perFrame * 2 + 1)
     val frameNumbers = packets.map { DemoStreamContent.readU16LE(it, 2) }
@@ -93,7 +93,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun audioSendsSeqPrefixedStereoPcmToTheGivenLoopbackPort() {
+  fun `audio sends SEQ-prefixed stereo PCM to the given loopback port`() {
     val packets = receive("audio", 4)
     val expectedSize =
             DemoStreamContent.AUDIO_SEQ_BYTES +
@@ -107,7 +107,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun theStreamGoesSilentWhileThePhoneIsPlayingTheTune() {
+  fun `the stream goes silent while the phone is playing the tune`() {
     // The tune's sound comes from the phone's own SID engine, so a stream carrying its own music on
     // top would be two pieces of music at once. The loop keeps running — the sequence numbers stay
     // continuous and the receiver sees no gap — but the samples are zero.
@@ -139,7 +139,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun theStreamPlaysItsOwnTuneWhenNothingElseIs() {
+  fun `the stream plays its own tune when nothing else is`() {
     val server = server()
     DatagramSocket(0).use { receiver ->
       receiver.soTimeout = 4000
@@ -167,7 +167,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun switchingTheMachineToNtscChangesTheFramesOnTheWire() {
+  fun `switching the machine to NTSC changes the frames on the wire`() {
     // A real Ultimate set to NTSC sends 240-line frames at ~60 Hz, and both the app's decoder and
     // its native receiver read the standard back from nothing but the frame height. Measured off
     // the socket rather than off the loop object, because the send loop reads the cadence and the
@@ -207,7 +207,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun theDefaultStandardIsPalAndItsFramesAreSixtyEightPackets() {
+  fun `the default standard is PAL and its frames are sixty-eight packets`() {
     val server = server()
     assertEquals(VideoStandard.PAL, server.currentStandard())
     DatagramSocket(0).use { receiver ->
@@ -238,7 +238,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun contentIsBuiltOnceAndReusedForEveryPacket() {
+  fun `content is built once and reused for every packet`() {
     // The whole point of pre-building is that the send loop does no work per packet. If the loop
     // ever went back to the provider, this device would be rendering nine seconds of audio and 18
     // frames again mid-stream.
@@ -263,7 +263,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun contentIsNotBuiltUntilAStreamStarts() {
+  fun `content is not built until a stream starts`() {
     var builds = 0
     MockStreamServer {
       builds += 1
@@ -297,7 +297,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun aMissingPortFallsBackToTheDefaultForTheStream() {
+  fun `a missing port falls back to the default for the stream`() {
     val server = server()
     // The claim under test is about a well-known port, so the receiver has to bind that exact port
     // and nothing else. On a shared development machine something else can already hold it, which
@@ -326,7 +326,7 @@ class MockStreamServerTest {
   }
 
   @Test
-  fun unknownStreamNameIsIgnoredRatherThanThrowing() {
+  fun `an unknown stream name is ignored rather than throwing`() {
     val server = server()
     server.start("bogus", "127.0.0.1:11000")
     server.stop("bogus")

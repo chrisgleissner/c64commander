@@ -47,7 +47,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun withEverythingOffTheChainDoesNotTouchTheSamples() {
+  fun `with everything off the chain does not touch the samples`() {
     val hub = AudioFxHub()
     val fx = AudioFx(rate, rate, hub)
     assertFalse(fx.prepare(0))
@@ -56,7 +56,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun clampingKeepsEveryParameterInRange() {
+  fun `clamping keeps every parameter in range`() {
     val hub = AudioFxHub()
     hub.setParams(true, -40.0, 99.0, Double.NaN, 400.0, -3.0)
     val p = hub.params
@@ -71,7 +71,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun tenGainsAreClampedAndMissingOnesReadAsFlat() {
+  fun `ten gains are clamped and missing ones read as flat`() {
     val hub = AudioFxHub()
     hub.setParams(false, doubleArrayOf(30.0, -30.0, Double.NaN, 5.0), 0.0, 0.0)
     val bands = hub.params.bandsDb
@@ -81,7 +81,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun anEffectTurnedOffAgainRampsOutAndThenReturnsToExactBypass() {
+  fun `an effect turned off again ramps out and then returns to exact bypass`() {
     val hub = AudioFxHub()
     val fx = AudioFx(rate, rate, hub)
     val audio = TestSignals.sine(rate, rate, 300.0, 0.3)
@@ -104,7 +104,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun levellingBringsAQuietSineToTheTargetAndNeverClips() {
+  fun `leveling brings a quiet sine to the target and never clips`() {
     val hub = AudioFxHub()
     hub.setParams(true, 0.0, 0.0, 0.0, 0.0, 0.0)
     val quiet = TestSignals.sine(8 * rate, rate, 1000.0, TestSignals.dbToLinear(-26.0))
@@ -114,7 +114,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun levellingNeverPushesSparsePeaksPastTheCeiling() {
+  fun `leveling never pushes sparse peaks past the ceiling`() {
     val hub = AudioFxHub()
     hub.setParams(true, 0.0, 0.0, 0.0, 0.0, 0.0)
     val audio = TestSignals.sine(10 * rate, rate, 700.0, TestSignals.dbToLinear(-30.0))
@@ -125,7 +125,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun anAllOnChainStaysFiniteAndInRangeOnLoudNoise() {
+  fun `an all-on chain stays finite and in range on loud noise`() {
     val hub = AudioFxHub()
     hub.setParams(true, 12.0, 12.0, 12.0, 100.0, 100.0)
     val out = run(hub, pseudoRandom(3 * rate))
@@ -134,7 +134,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun aDiscontinuousFlushClearsEffectHistoryBeforeTheReplacementAudio() {
+  fun `a discontinuous flush clears effect history before the replacement audio`() {
     val hub = AudioFxHub()
     hub.setParams(false, 0.0, 0.0, 0.0, 100.0, 100.0)
     val fx = AudioFx(rate, rate, hub)
@@ -153,7 +153,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun switchingLevellingOnRampsTheGainWithoutAStep() {
+  fun `switching leveling on ramps the gain without a step`() {
     val hub = AudioFxHub()
     val fx = AudioFx(rate, rate, hub)
     val audio = TestSignals.sine(rate, rate, 200.0, TestSignals.dbToLinear(-26.0))
@@ -180,7 +180,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun disablingLevellingFadesLimiterContributionToUnityBeforeExactBypass() {
+  fun `disabling leveling fades limiter contribution to unity before exact bypass`() {
     val hub = AudioFxHub()
     val fx = AudioFx(rate, rate, hub)
     val loud = TestSignals.sine(rate, rate, 1000.0, 0.99)
@@ -216,7 +216,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun aBoostedCurveDoesNotClipFullScaleAudioWithLevellingOff() {
+  fun `a boosted curve does not clip full-scale audio with leveling off`() {
     val hub = AudioFxHub()
     val bands = DoubleArray(Equalizer.BANDS).also { it[4] = 5.0; it[5] = 12.0; it[6] = 5.0 }
     hub.setParams(false, bands, 0.0, 0.0)
@@ -228,7 +228,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun aBoostedCurveKeepsItsShapeRelativeToTheFlatLevelAfterThePreamp() {
+  fun `a boosted curve keeps its shape relative to the flat level after the preamp`() {
     val hub = AudioFxHub()
     val bands = DoubleArray(Equalizer.BANDS).also { it[5] = 6.0 }
     hub.setParams(false, bands, 0.0, 0.0)
@@ -240,7 +240,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun aFlatCurveAndACutOnlyCurveAreNotLoweredAtAll() {
+  fun `a flat curve and a cut-only curve are not lowered at all`() {
     val flatHub = AudioFxHub()
     val audio = TestSignals.sine(rate, rate, 1000.0, 1.0)
     assertArrayEquals(audio, run(flatHub, audio))
@@ -252,7 +252,7 @@ class AudioFxTest {
   }
 
   @Test
-  fun thePreampRampsInAndOutWithoutAStep() {
+  fun `the preamp ramps in and out without a step`() {
     val hub = AudioFxHub()
     val fx = AudioFx(rate, rate, hub)
     hub.setParams(false, DoubleArray(Equalizer.BANDS).also { it[0] = 12.0; it[1] = 12.0 }, 0.0, 0.0)

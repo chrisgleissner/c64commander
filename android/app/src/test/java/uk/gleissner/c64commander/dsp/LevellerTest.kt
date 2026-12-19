@@ -37,35 +37,35 @@ class LevellerTest {
       TestSignals.sine(seconds * rate, rate, hz, TestSignals.dbToLinear(rmsDb + 3.0103), start)
 
   @Test
-  fun aQuietTuneIsBroughtUpToTheTarget() {
+  fun `a quiet tune is brought up to the target`() {
     val g = gains(sineRmsDb(12, -30.0))
     assertEquals(10.0, at(g, 8.0), 0.7)
   }
 
   @Test
-  fun aLoudTuneIsBroughtDownToTheTarget() {
+  fun `a loud tune is brought down to the target`() {
     val g = gains(sineRmsDb(12, -9.0))
     assertEquals(-11.0, at(g, 8.0), 0.7)
   }
 
   @Test
-  fun boostIsLimitedToTwelveDecibels() {
+  fun `boost is limited to twelve decibels`() {
     assertEquals(12.0, at(gains(sineRmsDb(10, -50.0)), 8.0), 0.2)
   }
 
   @Test
-  fun aLoudSineIsCutToTheTarget() {
+  fun `a loud sine is cut to the target`() {
     assertEquals(-13.9, at(gains(TestSignals.sine(10 * rate, rate, 1000.0, 0.7)), 8.0), 0.7)
   }
 
   @Test
-  fun aNewTuneIsLevelledFromItsFirstSecond() {
+  fun `a new tune is leveled from its first second`() {
     val g = gains(sineRmsDb(6, -30.0))
     assertEquals(10.0, at(g, 0.1), 1.0)
   }
 
   @Test
-  fun aResetMidwayDropsTheOldTunesGain() {
+  fun `a reset midway drops the old tune's gain`() {
     val loud = sineRmsDb(4, -9.0)
     val quiet = sineRmsDb(6, -34.0)
     val audio = TestSignals.concat(loud, quiet)
@@ -84,7 +84,7 @@ class LevellerTest {
   }
 
   @Test
-  fun gainIsAlreadyDownBeforeALoudPassageArrives() {
+  fun `gain is already down before a loud passage arrives`() {
     val loudAt = 10
     val audio = TestSignals.concat(sineRmsDb(loudAt, -40.0), sineRmsDb(6, -10.0, start = loudAt * rate.toLong()))
     val g = gains(audio)
@@ -95,7 +95,7 @@ class LevellerTest {
   }
 
   @Test
-  fun gainReleasesSlowlyAfterALoudPassage() {
+  fun `gain releases slowly after a loud passage`() {
     val audio = TestSignals.concat(sineRmsDb(6, -10.0), sineRmsDb(14, -40.0, start = 6L * rate))
     val g = gains(audio)
     val cut = at(g, 5.0)
@@ -106,7 +106,7 @@ class LevellerTest {
   }
 
   @Test
-  fun silenceDoesNotPumpTheGainUp() {
+  fun `silence does not pump the gain up`() {
     val audio = TestSignals.concat(sineRmsDb(5, -10.0), ByteArray(15 * rate * 4))
     val g = gains(audio)
     val loud = at(g, 4.0)
@@ -115,12 +115,12 @@ class LevellerTest {
   }
 
   @Test
-  fun anAudioFloorBelowTheGateIsNotBoosted() {
+  fun `an audio floor below the gate is not boosted`() {
     assertEquals(0.0, at(gains(sineRmsDb(10, -70.0)), 8.0), 0.0)
   }
 
   @Test
-  fun aPeakyQuietPassageIsNotBoostedIntoClipping() {
+  fun `a peaky quiet passage is not boosted into clipping`() {
     val quiet = sineRmsDb(10, -34.0)
     for (second in 1 until 10) TestSignals.put(quiet, second * rate, 0.9 * 32768.0, 0.9 * 32768.0)
     val g = gains(quiet)
@@ -129,7 +129,7 @@ class LevellerTest {
   }
 
   @Test
-  fun aRingThatHasWrappedStillAnalysesCorrectly() {
+  fun `a ring that has wrapped still analyzes correctly`() {
     val tune = sineRmsDb(3, -30.0)
     val ringFrames = rate
     val ring = ByteArray(ringFrames * 4)

@@ -54,12 +54,12 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theFontIsTheSizeTheScreenRendererRequires() {
+  fun `the font is the size the screen renderer requires`() {
     assertEquals(DemoScreen.GLYPH_COUNT * DemoScreen.GLYPH_BYTES, font().size)
   }
 
   @Test
-  fun theLadderIsEighteenSlotsCoveringAllSixteenColours() {
+  fun `the ladder is eighteen slots covering all sixteen colors`() {
     val slots = content().slots
     assertEquals(18, slots.size)
     assertEquals(
@@ -71,7 +71,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun aSilentSlotHoldsThePreviousSlotsColour() {
+  fun `a silent slot holds the previous slot's color`() {
     val slots = content().slots
     val declared = JSONObject(ladderJson()).getJSONArray("slots")
 
@@ -87,7 +87,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun everyNibbleOfARenderedScreenIsAValidPaletteIndex() {
+  fun `every nibble of a rendered screen is a valid palette index`() {
     // 4bpp leaves no room for an invalid index, so this can only fail if the renderer writes
     // outside the frame or the font is the wrong size — which is exactly what it is here to catch.
     val frame = reassemble(readyLoop().slotPackets[0])
@@ -98,7 +98,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theIdleScreenIsACommodoreBootScreen() {
+  fun `the idle screen is a Commodore boot screen`() {
     // The picture is the machine's screen, not a test card: a Live View that showed the same thing
     // whatever the machine was doing would make every action the app offers look inert.
     val text = DemoScreen.linesFor(MachineScreen.Ready).joinToString(" ")
@@ -107,7 +107,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun aRunningProgramIsNamedOnScreenAndSaysWhatItStandsIn() {
+  fun `a running program is named on screen and says what it stands in`() {
     val text = DemoScreen.linesFor(MachineScreen.Running("SAMPLE QUEST", "PRG")).joinToString(" ")
     assertTrue(text, text.contains("NOW RUNNING"))
     assertTrue(text, text.contains("SAMPLE QUEST"))
@@ -117,7 +117,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun aPlayingTuneSaysWhereTheSoundIsComingFrom() {
+  fun `a playing tune says where the sound is coming from`() {
     val text = DemoScreen.linesFor(MachineScreen.Playing("COMMANDER MARCH", "Usb0")).joinToString(" ")
     assertTrue(text, text.contains("NOW PLAYING"))
     assertTrue(text, text.contains("COMMANDER MARCH"))
@@ -127,7 +127,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun aLoadNamesTheFileAndTheDeviceTheWayTheKernalDoes() {
+  fun `a load names the file and the device the way the KERNAL does`() {
     val text = DemoScreen.linesFor(MachineScreen.Loading("HELLO", "Usb0")).joinToString(" ")
     assertTrue(text, text.contains("LOAD\"HELLO\",8,1"))
     assertTrue(text, text.contains("SEARCHING FOR HELLO"))
@@ -135,7 +135,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun onlyTheBorderChangesBetweenSlotsOfOneScreen() {
+  fun `only the border changes between slots of one screen`() {
     // The text is drawn once and re-tinted per slot. If a slot re-rendered the text instead, a
     // screen change would cost eighteen full renders while the stream is running.
     val loop = readyLoop()
@@ -158,7 +158,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun twoScreensDifferInsideTheTextArea() {
+  fun `two screens differ inside the text area`() {
     val ready = reassemble(readyLoop().slotPackets[0])
     val running = reassemble(content().videoLoopFor(MachineScreen.Running("HELLO", "PRG")).slotPackets[0])
     var differingInText = 0
@@ -176,7 +176,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun everySlotProducesAWholeFrameOfWireFormatPackets() {
+  fun `every slot produces a whole frame of wire-format packets`() {
     val content = content()
     val loop = content.videoLoopFor(MachineScreen.Ready)
     assertEquals(content.slots.size, loop.slotPackets.size)
@@ -205,7 +205,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun thePacketsOfOneFrameCoverEveryLineExactlyOnce() {
+  fun `the packets of one frame cover every line exactly once`() {
     val loop = readyLoop()
     val reassembled = reassemble(loop.slotPackets[1])
     // Every byte must have been written by exactly one packet: a gap would leave zeros, which is a
@@ -216,7 +216,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theAudioLoopIsAWholeNumberOfPacketsAndDividesEvenlyIntoSlots() {
+  fun `the audio loop is a whole number of packets and divides evenly into slots`() {
     val content = content()
     assertEquals(2244, content.audioPackets.size)
     assertEquals(430848, content.loopSamples)
@@ -228,7 +228,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theAudioAndVideoLoopsAreExactlyTheSameLength() {
+  fun `the audio and video loops are exactly the same length`() {
     // Two independent senders started together drift apart if their loop periods differ, and the
     // drift shows up as an audio-to-video offset that grows without bound. Both intervals are
     // derived from one loop length so the offset stays where it starts.
@@ -249,7 +249,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun anNtscLoopIsShorterFramesAtSixtyHertzOverTheSameNineSeconds() {
+  fun `an NTSC loop is shorter frames at sixty hertz over the same nine seconds`() {
     // Both standards must cover the same 18 half-second ladder slots in the same total time, since
     // the audio loop is shared: NTSC just divides that time into more, shorter frames of 240 lines.
     val content = content()
@@ -275,7 +275,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun anNtscFrameCarriesTwoHundredAndFortyLinesAndFlagsItsLast() {
+  fun `an NTSC frame carries two hundred and forty lines and flags its last`() {
     // The app decides the standard from the frame height alone, so a 240-line frame that still
     // flagged its last line at 268 would be reported as PAL however the machine was configured.
     val loop = content().videoLoopFor(MachineScreen.Ready, VideoStandard.NTSC)
@@ -294,7 +294,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theSystemModeSettingNamesTheStandard() {
+  fun `the system mode setting names the standard`() {
     // The firmware's list is PAL, NTSC, PAL-60, NTSC-50 and the /L variants. What travels on the
     // wire is the LINE COUNT, which is what the prefix names, so the refresh suffix does not move
     // a mode to the other standard.
@@ -307,14 +307,14 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theVideoFrameRateIsPalRefresh() {
+  fun `the video frame rate is PAL refresh`() {
     val content = content()
     val fps = 1e9 / content.videoFrameIntervalNanos
     assertEquals("PAL refresh, not a round 50", DemoStreamContent.PAL_REFRESH_HZ, fps, 0.05)
   }
 
   @Test
-  fun everyAudioPacketIsWholeStereoFramesWithMatchingChannels() {
+  fun `every audio packet is whole stereo frames with matching channels`() {
     val content = content()
     val expectedSize =
             DemoStreamContent.AUDIO_SEQ_BYTES +
@@ -335,7 +335,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun aSilentSlotIsDigitallySilent() {
+  fun `a silent slot is digitally silent`() {
     // The ladder's silences are a measurement, not a pause: a grader reads the noise floor in
     // them. Anything but exact zero here would put a floor under that measurement.
     val content = content()
@@ -351,7 +351,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun eachNoteIsWithinAQuarterToneOfItsLadderFrequency() {
+  fun `each note is within a quarter tone of its ladder frequency`() {
     // Measured the way the ladder grader measures a real device: count zero crossings across the
     // steady middle of the note. A wrong note, a wrong sample rate or a wrong slot length all move
     // this; a quarter tone (50 cents) is the tolerance `toneLadder.ts` itself uses.
@@ -379,7 +379,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun everyNoteStartsAndEndsSilentSoTheLoopDoesNotClick() {
+  fun `every note starts and ends silent so the loop does not click`() {
     val content = content()
     val samplesPerSlot = content.loopSamples / content.slots.size
     for (slot in content.slots.filter { it.hz > 0.0 }) {
@@ -390,7 +390,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun theLoudestSampleStaysWellInsideFullScale() {
+  fun `the loudest sample stays well inside full scale`() {
     val content = content()
     var peak = 0
     for (sample in 0 until content.loopSamples step 7) {
@@ -401,7 +401,7 @@ class DemoStreamContentTest {
   }
 
   @Test
-  fun envelopeIsZeroAtTheEdgesAndUnityInTheMiddle() {
+  fun `the envelope is zero at the edges and unity in the middle`() {
     assertEquals(0.0, DemoStreamContent.envelope(0L, 1000L, 100L), 1e-9)
     assertEquals(1.0, DemoStreamContent.envelope(500L, 1000L, 100L), 1e-9)
     assertEquals(0.0, DemoStreamContent.envelope(1000L, 1000L, 100L), 1e-9)

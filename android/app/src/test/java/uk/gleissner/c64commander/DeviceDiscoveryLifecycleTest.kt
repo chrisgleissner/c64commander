@@ -112,7 +112,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun destroyingThePluginEndsARunningSearchAndAQueuedOneAndRefusesNewOnes() {
+  fun `destroying the plugin ends a running search and a queued one and refuses new ones`() {
     val connecting = CountDownLatch(1)
     val probed = Collections.synchronizedList(mutableListOf<String>())
     plugin.httpConnectionFactory = { url ->
@@ -138,7 +138,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun aSearchInterruptedWhileItEndsAfterACancelIsReportedAsCancelledAndNotAsAFailure() {
+  fun `a search interrupted while it ends after a cancel is reported as canceled and not as a failure`() {
     val connecting = CountDownLatch(1)
     val releaseIdent = CountDownLatch(1)
     plugin.identNetworks = {
@@ -170,7 +170,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun cancellingWhileAnIdentAnswerIsBeingProbedEndsTheSearchAtOnceEvenIfThatProbeIgnoresTheCancel() {
+  fun `canceling while an ident answer is being probed ends the search at once`() {
     val probing = CountDownLatch(1)
     plugin.identNetworks = { listOf(IdentNetwork("wlan0", ip("192.168.1.20"), 24)) }
     plugin.identToken = { "t".repeat(32) }
@@ -215,7 +215,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun aProbeCancelledBeforeItGetsItsPermitNeverOpensAConnection() {
+  fun `a probe canceled before it gets its permit never opens a connection`() {
     val scan = ScanHandle()
     scan.cancel()
     val connects = AtomicInteger()
@@ -228,7 +228,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun aProbeCancelledAfterItsConnectionWasCreatedNeverConnectsIt() {
+  fun `a probe canceled after its connection was created never connects it`() {
     val scan = ScanHandle()
     val connects = AtomicInteger()
     plugin.httpConnectionFactory = { url ->
@@ -243,7 +243,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun aSearchWhoseTimeRanOutWhileItWaitedBehindAnotherIsAnsweredIncompleteWithoutRunning() {
+  fun `a search whose time ran out while it waited behind another is answered incomplete without running`() {
     val connecting = CountDownLatch(1)
     val probed = Collections.synchronizedList(mutableListOf<String>())
     plugin.httpConnectionFactory = { url ->
@@ -269,7 +269,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun aSearchCancelledWhileItWaitsBehindAnotherIsAnsweredAtOnceNotWhenTheOtherEnds() {
+  fun `a search canceled while it waits behind another is answered at once not when the other ends`() {
     val connecting = CountDownLatch(1)
     plugin.httpConnectionFactory = { url -> HoldingConnection(url, holdMs = 10_000, onConnect = { connecting.countDown() }) }
     val results = ConcurrentHashMap<String, JSObject>()
@@ -286,7 +286,7 @@ class DeviceDiscoveryLifecycleTest {
   }
 
   @Test
-  fun scannedHostsCountsIdentProbesThatFinishedNotTheOnesStillWaiting() {
+  fun `scanned hosts counts ident probes that finished not the ones still waiting`() {
     val hints = (1..8).map { "192.168.1.${70 + it}" }
     plugin.identNetworks = { listOf(IdentNetwork("wlan0", ip("192.168.1.20"), 24)) }
     plugin.identToken = { "t".repeat(32) }

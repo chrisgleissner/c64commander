@@ -15,7 +15,7 @@ import org.junit.Test
 
 class FtpReadCancellationRegistryTest {
   @Test
-  fun lateCancelsAfterTheFinishedSetOverflowedStayWithinTheBound() {
+  fun `late cancels after the finished set overflowed stay within the bound`() {
     val registry = FtpReadCancellationRegistry(maxTrackedReads = 2)
     val ids = (1..10).map { "read-$it" }
     ids.forEach { registry.finish(it) }
@@ -26,7 +26,7 @@ class FtpReadCancellationRegistryTest {
   }
 
   @Test
-  fun recentlyFinishedReadsStillIgnoreALateCancelAfterOlderOnesAreForgotten() {
+  fun `recently finished reads still ignore a late cancel after older ones are forgotten`() {
     val registry = FtpReadCancellationRegistry(maxTrackedReads = 2)
     (1..10).forEach { registry.finish("read-$it") }
 
@@ -35,7 +35,7 @@ class FtpReadCancellationRegistryTest {
   }
 
   @Test
-  fun aCancelBeforeTheReadStartsIsHonouredAndClearedWhenTheReadFinishes() {
+  fun `a cancel before the read starts is honored and cleared when the read finishes`() {
     val registry = FtpReadCancellationRegistry(maxTrackedReads = 2)
 
     assertTrue(registry.markCancelled("early"))

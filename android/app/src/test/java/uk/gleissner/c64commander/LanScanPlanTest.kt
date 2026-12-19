@@ -21,26 +21,26 @@ class LanScanPlanTest {
     DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular)
 
   @Test
-  fun wifiAndEthernetNetworksAreSearchedAndMobileDataIsNot() {
+  fun `Wi-Fi and Ethernet networks are searched and mobile data is not`() {
     assertEquals(LanLinkKind.WIFI, LanScanPlan.kindOfTransport(flags(wifi = true)))
     assertEquals(LanLinkKind.ETHERNET, LanScanPlan.kindOfTransport(flags(ethernet = true)))
     assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(cellular = true)))
   }
 
   @Test
-  fun aTransportThatIsNeitherKnownRightNorKnownWrongIsSearchedAfterTheOthers() {
+  fun `a transport that is neither known right nor known wrong is searched after the others`() {
     assertEquals(LanLinkKind.UNKNOWN, LanScanPlan.kindOfTransport(flags()))
   }
 
   @Test
-  fun aVpnTunnelIsNotSearchedEvenWhenAndroidListsTheNetworkUnderneathItWithIt() {
+  fun `a VPN tunnel is not searched even when Android lists the network underneath it with it`() {
     assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true)))
     assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true, wifi = true)))
     assertEquals(LanLinkKind.EXCLUDED, LanScanPlan.kindOfTransport(flags(vpn = true, cellular = true)))
   }
 
   @Test
-  fun interfaceNamesAreJudgedOnlyWhenAndroidListsNoNetworkForThem() {
+  fun `interface names are judged only when Android lists no network for them`() {
     listOf("wlan0", "wlan1", "swlan0", "ap0").forEach { assertEquals(it, LanLinkKind.WIFI, LanScanPlan.kindOfInterfaceName(it)) }
     listOf("eth0", "eth1", "enp3s0", "enx00e04c680001").forEach {
       assertEquals(it, LanLinkKind.ETHERNET, LanScanPlan.kindOfInterfaceName(it))
@@ -48,21 +48,21 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun theNamesOfMobileDataAndTunnelsAreKnownToHoldNoC64() {
+  fun `the names of mobile data and tunnels are known to hold no C64`() {
     listOf("rmnet_data0", "rmnet0", "ccmni1", "pdp0", "tun0", "ppp0", "wg0", "ipsec0", "dummy0").forEach {
       assertEquals(it, LanLinkKind.EXCLUDED, LanScanPlan.kindOfInterfaceName(it))
     }
   }
 
   @Test
-  fun anyOtherNameMayBeANetworkAC64SitsOnAndIsNotDropped() {
+  fun `any other name may be a network a C64 sits on and is not dropped`() {
     listOf("softap0", "wigig0", "usb0", "rndis0", "ncm0", "bt-pan", "br0", "p2p0", "docker0", "lxcbr0").forEach {
       assertEquals(it, LanLinkKind.UNKNOWN, LanScanPlan.kindOfInterfaceName(it))
     }
   }
 
   @Test
-  fun chooseInterfacesDropsMobileDataAndTheVpnTunnelAndKeepsTheNetworkBehindIt() {
+  fun `chooseInterfaces drops mobile data and the VPN tunnel and keeps the network behind it`() {
     val chosen =
       LanScanPlan.chooseInterfaces(
         listOf(
@@ -89,7 +89,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun chooseInterfacesSearchesInterfacesOfUnknownKindAfterEthernetAndWifi() {
+  fun `chooseInterfaces searches interfaces of unknown kind after Ethernet and Wi-Fi`() {
     val chosen =
       LanScanPlan.chooseInterfaces(
         listOf(
@@ -104,7 +104,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun anInterfaceOfUnknownKindIsTheWholeSearchWhenItIsTheOnlyNetwork() {
+  fun `an interface of unknown kind is the whole search when it is the only network`() {
     val plan = LanScanPlan.lanHosts(listOf(lan("softap0", "192.168.43.1", 24, LanLinkKind.UNKNOWN)))
 
     assertEquals(253, plan.size)
@@ -112,7 +112,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun anExtraInterfaceFillsOnlyWhatTheWifiBlockLeavesOfTheOwnLimit() {
+  fun `an extra interface fills only what the Wi-Fi block leaves of the own limit`() {
     val plan =
       LanScanPlan.lanHosts(
         listOf(
@@ -127,7 +127,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun ownBlocksNeverExceedTheLimitAndTheEthernetAndWifiBlocksComeBeforeAnyExtraInterface() {
+  fun `own blocks never exceed the limit and the Ethernet and Wi-Fi blocks come before any extra interface`() {
     val plan =
       LanScanPlan.lanHosts(
         listOf(
@@ -145,7 +145,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aNetworkThatDoesNotFitTheLimitWholeIsLeftOutInsteadOfBeingSearchedInPart() {
+  fun `a network that does not fit the limit whole is left out instead of being searched in part`() {
     val plan =
       LanScanPlan.lanHosts(
         listOf(
@@ -162,7 +162,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun chooseInterfacesFindsNothingToSearchWhenOnlyMobileDataIsUp() {
+  fun `chooseInterfaces finds nothing to search when only mobile data is up`() {
     assertEquals(
       emptyList<LanInterface>(),
       LanScanPlan.chooseInterfaces(listOf(lan("rmnet_data0", "10.64.12.7", 30, LanLinkKind.EXCLUDED))),
@@ -175,7 +175,7 @@ class LanScanPlanTest {
     LanScanPlan.lanHosts(listOf(lan("wlan0", address, prefix, LanLinkKind.WIFI)))
 
   @Test
-  fun aSlash24SearchesItsOwnBlockWithoutTheNetworkBroadcastAndPhoneAddresses() {
+  fun `a slash 24 searches its own block without the network broadcast and phone addresses`() {
     val plan = hostsOf("192.168.1.20", 24)
 
     assertEquals(253, plan.size)
@@ -187,7 +187,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash25SearchesOnlyItsLowerHalfWhenThePhoneIsInTheLowerHalf() {
+  fun `a slash 25 searches only its lower half when the phone is in the lower half`() {
     val plan = hostsOf("192.168.1.20", 25)
 
     assertEquals("192.168.1.1", plan.first())
@@ -196,7 +196,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash25SearchesOnlyItsUpperHalfWhenThePhoneIsInTheUpperHalf() {
+  fun `a slash 25 searches only its upper half when the phone is in the upper half`() {
     val plan = hostsOf("192.168.1.130", 25)
 
     assertEquals("192.168.1.129", plan.first())
@@ -207,13 +207,13 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash30SearchesTheOneOtherUsableAddress() {
+  fun `a slash 30 searches the one other usable address`() {
     assertEquals(listOf("192.168.1.2"), hostsOf("192.168.1.1", 30))
     assertEquals(listOf("192.168.1.1"), hostsOf("192.168.1.2", 30))
   }
 
   @Test
-  fun aSlash22IsSearchedInTheBlockOfThePhoneOnlyAndKeepsTheAddressesAtTheEdgesOfThatBlock() {
+  fun `a slash 22 is searched in the block of the phone only and keeps that block's edge addresses`() {
     val plan = hostsOf("10.0.5.9", 22)
 
     assertEquals(255, plan.size)
@@ -224,7 +224,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash22LeavesOutItsOwnNetworkAndBroadcastAddressesOnly() {
+  fun `a slash 22 leaves out its own network and broadcast addresses only`() {
     val first = hostsOf("10.0.4.9", 22)
     val last = hostsOf("10.0.7.9", 22)
 
@@ -237,14 +237,14 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aSlash16AndAHugeNetworkAreSearchedInTheBlockOfThePhoneOnly() {
+  fun `a slash 16 and a huge network are searched in the block of the phone only`() {
     assertEquals(true, hostsOf("172.16.40.7", 16).all { it.startsWith("172.16.40.") })
     assertEquals(true, hostsOf("10.20.30.40", 8).all { it.startsWith("10.20.30.") })
     assertEquals(255, hostsOf("10.20.30.40", 8).size)
   }
 
   @Test
-  fun aNetworkInAPublicAddressRangeIsNeverSearched() {
+  fun `a network in a public address range is never searched`() {
     val plan =
       LanScanPlan.lanHosts(
         listOf(
@@ -258,7 +258,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun everyPrivateRangeIsSearchedAndTheAddressesJustOutsideItAreNot() {
+  fun `every private range is searched and the addresses just outside it are not`() {
     listOf("10.1.2.3", "172.16.0.5", "172.31.255.9", "192.168.0.7").forEach { address ->
       assertEquals(address, true, hostsOf(address, 24).isNotEmpty())
     }
@@ -268,7 +268,7 @@ class LanScanPlanTest {
   }
 
   @Test
-  fun aNetworkSeenOnTwoInterfacesIsPlannedOnce() {
+  fun `a network seen on two interfaces is planned once`() {
     val plan =
       LanScanPlan.lanHosts(
         listOf(

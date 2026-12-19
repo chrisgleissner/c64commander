@@ -22,29 +22,29 @@ class CushionDriftTest {
   private val margin = 960L
 
   @Test
-  fun aThinCushionRebuildsAtTheRecoveryRate() {
+  fun `a thin cushion rebuilds at the recovery rate`() {
     assertEquals(REBUILD_DRIFT, CushionDrift.authority(floor - 1, floor, recovery, CEILING_UNKNOWN), 0.0)
   }
 
   @Test
-  fun aCushionUpToTheRecoveryDepthIsOnlyEverWhispered() {
+  fun `a cushion up to the recovery depth is only ever whispered`() {
     assertEquals(MAX_DRIFT, CushionDrift.authority(recovery, floor, recovery, recovery), 0.0)
   }
 
   @Test
-  fun depthInTheFirstWindowDrainsAtTheStartUpRateHoweverDeep() {
+  fun `depth in the first window drains at the start-up rate however deep`() {
     assertEquals(STARTUP_DRAIN_DRIFT, CushionDrift.authority(recovery * 4, floor, recovery, CEILING_UNKNOWN), 0.0)
   }
 
   @Test
-  fun theStartUpDepthDrainsGentlyAndABurstAboveItDrainsHard() {
+  fun `the start-up depth drains gently and a burst above it drains hard`() {
     val ceiling = recovery + 3_000L
     assertEquals(STARTUP_DRAIN_DRIFT, CushionDrift.authority(ceiling, floor, recovery, ceiling), 0.0)
     assertEquals(REBUILD_DRIFT, CushionDrift.authority(ceiling + 1, floor, recovery, ceiling), 0.0)
   }
 
   @Test
-  fun theStartUpCeilingFollowsEachWindowsPeakAndNeverRises() {
+  fun `the start-up ceiling follows each window's peak and never rises`() {
     val first = CushionDrift.nextStartupCeiling(CEILING_UNKNOWN, 9_000, margin)
     assertEquals(9_000L + margin, first)
     // Draining or spending the start-up depth lowers the peak and the ceiling with it.
@@ -55,7 +55,7 @@ class CushionDriftTest {
   }
 
   @Test
-  fun aCushionInsideTheDeadbandIsLeftAlone() {
+  fun `a cushion inside the deadband is left alone`() {
     assertEquals(0.0, CushionDrift.cushionError(1_300, 1_000), 0.0)
     assertEquals(1.0, CushionDrift.cushionError(5_000, 1_000), 0.0)
     assertEquals(-0.5, CushionDrift.cushionError(500, 1_000), 1e-9)

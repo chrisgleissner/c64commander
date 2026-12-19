@@ -119,14 +119,14 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun loadingRegistersACallbackForAllNetworksAndOneForTheDefaultNetwork() {
+  fun `loading registers a callback for all networks and one for the default network`() {
     plugin.load()
 
     assertEquals(2, connectivity.callbacks.size)
   }
 
   @Test
-  fun destroyingUnregistersBothCallbacksReleasesTheBindingAndStopsTheRequestPool() {
+  fun `destroying unregisters both callbacks, releases the binding and stops the request pool`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     wantC64()
@@ -143,7 +143,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallbackThatCannotBeUnregisteredDoesNotKeepTheOtherOneRegistered() {
+  fun `a callback that cannot be unregistered does not keep the other one registered`() {
     plugin.load()
     connectivity.unregistrationError = IllegalArgumentException("NetworkCallback was not registered")
 
@@ -153,7 +153,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aRefusedRegistrationLeavesNothingToUnregisterAndTheBindingStillWorksOnResume() {
+  fun `a refused registration leaves nothing to unregister and the binding still works on resume`() {
     connectivity.registrationError = SecurityException("no permission")
     plugin.load()
     mobileDefaultWithCaptiveWifi()
@@ -171,7 +171,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun everyKindOfNetworkCallbackMakesTheBinderReadTheNetworksAgain() {
+  fun `every kind of network callback makes the binder read the networks again`() {
     plugin.load()
     wantC64()
     val actions =
@@ -199,7 +199,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aC64InsideTheWifiPrefixBindsTheWifiAndOneElsewhereReleasesIt() {
+  fun `a C64 inside the Wi-Fi prefix binds the Wi-Fi and one elsewhere releases it`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
 
@@ -212,7 +212,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun noHostOrAC64NoLongerWantedReleasesTheBinding() {
+  fun `no host or a C64 no longer wanted releases the binding`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     wantC64()
@@ -227,7 +227,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNameIsLookedUpOnTheLocalNetworkAndAnUnknownNameBindsNothing() {
+  fun `a name is looked up on the local network and an unknown name binds nothing`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
     connectivity.default = mobile
     connectivity.networks = listOf(mobile, named)
@@ -241,7 +241,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNameIsLookedUpAgainWhenALocalNetworkThatKnowsItAppearsLater() {
+  fun `a name is looked up again when a local network that knows it appears later`() {
     connectivity.default = mobile
     connectivity.networks = listOf(mobile)
     plugin.load()
@@ -257,7 +257,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNameThatAnswersLateIsBoundOnceTheAnswerArrives() {
+  fun `a name that answers late is bound once the answer arrives`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
     connectivity.default = mobile
     connectivity.networks = listOf(mobile, named)
@@ -273,7 +273,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aLookupThatFinishesAfterTheC64WasNoLongerWantedBindsNothing() {
+  fun `a lookup that finishes after the C64 was no longer wanted binds nothing`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20", names = mapOf("c64u" to c64))
     connectivity.default = mobile
     connectivity.networks = listOf(mobile, named)
@@ -289,7 +289,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aLookupThatDoesNotAnswerWithinTheLimitLeavesTheBindingAndIsLoggedOnce() {
+  fun `a lookup that does not answer within the limit leaves the binding and is logged once`() {
     val stuck = CountDownLatch(1)
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     `when`(named.getAllByName("c64u")).thenAnswer {
@@ -311,7 +311,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun everyChangeOfTheAddressOrOfTheBindingTellsTheStatusReader() {
+  fun `every change of the address or of the binding tells the status reader`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
 
@@ -322,7 +322,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun resumingRepairsABindingThatIsNotTheRightOne() {
+  fun `resuming repairs a binding that is not the right one`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     wantC64()
@@ -335,7 +335,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun anInternetRequestWithoutAUrlIsRejected() {
+  fun `an internet request without a URL is rejected`() {
     val call = mock(PluginCall::class.java)
 
     plugin.internetRequest(call)
@@ -345,7 +345,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun anInternetRequestThatCannotConnectIsRejectedWithTheReason() {
+  fun `an internet request that cannot connect is rejected with the reason`() {
     plugin.load()
     val call = mock(PluginCall::class.java)
     `when`(call.getString("url")).thenReturn("http://127.0.0.1:1/")
@@ -358,7 +358,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun cancellingAnInternetRequestEndsItsConnectionAndAnswersTheCall() {
+  fun `canceling an internet request ends its connection and answers the call`() {
     val connection = mock(java.net.HttpURLConnection::class.java)
     plugin.tracker.queued("r1")
     plugin.tracker.started("r1", connection)
@@ -372,7 +372,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun theAddressOfTheC64IsSharedWithTheStatusReaderAndDroppedWhenItIsNoLongerWanted() {
+  fun `the address of the C64 is shared with the status reader and dropped when it is no longer wanted`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
 
@@ -418,7 +418,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun anInternetRequestThatIsCancelledWhileItWaitsForAThreadNeverReachesTheServer() {
+  fun `an internet request that is canceled while it waits for a thread never reaches the server`() {
     val connections = java.util.concurrent.atomic.AtomicInteger()
     val server = countingServer(connections)
     plugin.load()
@@ -438,7 +438,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun anInternetRequestWithoutACancelIsAnswered() {
+  fun `an internet request without a cancel is answered`() {
     val connections = java.util.concurrent.atomic.AtomicInteger()
     val server = countingServer(connections)
     plugin.load()
@@ -452,7 +452,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun destroyingStopsTheRequestsThatWaitAndTheDeadlineScheduler() {
+  fun `destroying stops the requests that wait and the deadline scheduler`() {
     val connections = java.util.concurrent.atomic.AtomicInteger()
     val server = countingServer(connections)
     plugin.load()
@@ -478,7 +478,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNameThatTheWifiLearnsLaterIsBoundAfterTheRetryDelay() {
+  fun `a name that the Wi-Fi learns later is bound after the retry delay`() {
     val named = wifiThatDoesNotKnowTheName()
     plugin.load()
     wantC64("c64u")
@@ -493,7 +493,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun destroyingLeavesNoRetryOfAFailedLookupOnTheMainThread() {
+  fun `destroying leaves no retry of a failed lookup on the main thread`() {
     wifiThatDoesNotKnowTheName()
     plugin.load()
     wantC64("c64u")
@@ -506,10 +506,10 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aRunningInternetRequestIsRejectedPromptlyWhenThePluginIsDestroyed() = destroyWhileARequestHangs("hanging")
+  fun `a running internet request is rejected promptly when the plugin is destroyed`() = destroyWhileARequestHangs("hanging")
 
   @Test
-  fun aRunningInternetRequestWithoutAnIdIsRejectedPromptlyWhenThePluginIsDestroyed() = destroyWhileARequestHangs(null)
+  fun `a running internet request without an ID is rejected promptly when the plugin is destroyed`() = destroyWhileARequestHangs(null)
 
   private fun destroyWhileARequestHangs(requestId: String?) {
     val accepted = CountDownLatch(1)
@@ -557,7 +557,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aLookupThatCouldNotBeStartedCompletesAsAFailureThatIsRetriedInsteadOfLatchingTheBinder() {
+  fun `a lookup that cannot be started completes as a retried failure instead of latching the binder`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
     connectivity.default = mobile
@@ -574,7 +574,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aFailedLookupIsNotRetriedWhileTheAppIsPausedAndIsStartedAgainOnResume() {
+  fun `a failed lookup is not retried while the app is paused and is started again on resume`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
     connectivity.default = mobile
@@ -594,7 +594,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun destroyingStopsTheRetryOfARefusedRelease() {
+  fun `destroying stops the retry of a refused release`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     wantC64(c64)
@@ -613,7 +613,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallThatWasPostedBeforeDestroyBindsNothingAfterDestroyButIsStillAnswered() {
+  fun `a call that was posted before destroy binds nothing after destroy but is still answered`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     val call = mock(PluginCall::class.java)
@@ -629,7 +629,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aResumeThatWasPostedBeforeDestroyBindsNothingAfterDestroy() {
+  fun `a resume that was posted before destroy binds nothing after destroy`() {
     mobileDefaultWithCaptiveWifi()
     plugin.load()
     wantC64()
@@ -643,7 +643,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aLookupAnswerThatArrivesAfterDestroyBindsNothing() {
+  fun `a lookup answer that arrives after destroy binds nothing`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     org.mockito.Mockito.doReturn(arrayOf(InetAddress.getByName(c64))).`when`(named).getAllByName("c64u")
     connectivity.default = mobile
@@ -660,7 +660,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNetworkThatIsStillLookingUpTheNameIsNotAskedAgainByAnotherLookup() {
+  fun `a network that is still looking up the name is not asked again by another lookup`() {
     val named = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     val release = CountDownLatch(1)
     val calls = java.util.concurrent.atomic.AtomicInteger()
@@ -692,7 +692,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aFullQueueRejectsTheNextInternetRequestAndACancelledWaitingRequestLeavesTheQueue() {
+  fun `a full queue rejects the next internet request and a canceled waiting request leaves the queue`() {
     val accepted = CountDownLatch(1)
     val server = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
     val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
@@ -732,7 +732,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aFailedInternetRequestLogsNeitherThePathNorTheQueryOfItsUrlAndKeepsTheStackTrace() {
+  fun `a failed internet request logs neither the path nor the query of its URL and keeps the stack trace`() {
     val secretUrl = "https://hvsc.example.invalid/hvsc/secret-token-1234/file?key=hunter2"
     val connection = mock(java.net.HttpURLConnection::class.java)
     `when`(connection.connect()).thenThrow(java.io.IOException("unexpected end of stream on $secretUrl"))
@@ -769,7 +769,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aRequestThatNeverAnswersIsRejectedAtItsDeadlineAndItsThreadServesTheNextRequest() {
+  fun `a request that never answers is rejected at its deadline and its thread serves the next request`() {
     val silent = java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
     val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
     val requestBytes = CountDownLatch(1)
@@ -807,7 +807,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aRequestThatExpiresWhileItWaitsForAThreadIsRejectedAtOnceAndLeavesItsQueuePlace() {
+  fun `a request that expires while it waits for a thread is rejected at once and leaves its queue place`() {
     plugin.load()
     plugin.tracker = InternetRequestTracker(plugin.deadlines, deadlineMs = 300, onExpiredWhileWaiting = plugin::expireWaiting)
     val pool = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, java.util.concurrent.LinkedBlockingQueue(4))
@@ -832,7 +832,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun theQueuesOfTheRealExecutorsAreBounded() {
+  fun `the queues of the real executors are bounded`() {
     val fresh = NetworkRoutingPlugin()
 
     val requests = fresh.requests as java.util.concurrent.ThreadPoolExecutor
@@ -845,7 +845,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aNewHostLookupReplacesTheOneWaitingBehindARunningLookupInsteadOfJoiningIt() {
+  fun `a new host lookup replaces the one waiting behind a running lookup instead of joining it`() {
     val fresh = NetworkRoutingPlugin()
     val running = CountDownLatch(1)
     val release = CountDownLatch(1)
@@ -890,7 +890,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallThatSettlesWaitsForTheLookupAndThenNamesTheAddressAndBindsFirst() {
+  fun `a call that settles waits for the lookup and then names the address and binds first`() {
     val named = namedWifi()
     plugin.load()
     resolver.deferred = true
@@ -907,7 +907,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallThatSettlesIsAnsweredAtOnceForADottedAddress() {
+  fun `a call that settles is answered at once for a dotted address`() {
     namedWifi()
     plugin.load()
 
@@ -918,7 +918,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallThatSettlesIsAnsweredAsFailedWhenNoLocalNetworkKnowsTheName() {
+  fun `a call that settles is answered as failed when no local network knows the name`() {
     wifiThatDoesNotKnowTheName()
     plugin.load()
 
@@ -928,7 +928,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aLookupThatNeverAnswersEndsTheWaitAsPendingAtTheTimeGiven() {
+  fun `a lookup that never answers ends the wait as pending at the time given`() {
     namedWifi()
     plugin.load()
     resolver.deferred = true
@@ -942,7 +942,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallThatWaitsIsAnsweredWhenAnotherCallSupersedesItAndWhenThePluginIsDestroyed() {
+  fun `a call that waits is answered when another call supersedes it and when the plugin is destroyed`() {
     namedWifi()
     plugin.load()
     resolver.deferred = true
@@ -957,7 +957,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aCallWithoutASettleTimeIsAnsweredWithoutWaitingForTheLookup() {
+  fun `a call without a settle time is answered without waiting for the lookup`() {
     namedWifi()
     plugin.load()
     resolver.deferred = true
@@ -968,7 +968,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun twoNetworksThatHoldTheAddressAreAskedWhoTheC64IsAndTheSavedIdentityDecides() {
+  fun `two networks that hold the address are asked who the C64 is and the saved identity decides`() {
     val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
     val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     connectivity.default = mobile
@@ -998,7 +998,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun theIdentityChecksRunOnTheirOwnThreadsAndAreNotHeldUpByNameLookupsThatFillTheLookupThreads() {
+  fun `the identity checks run on their own threads and are not held up by name lookups`() {
     val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
     val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     connectivity.default = mobile
@@ -1048,14 +1048,14 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun theIdentityCheckAsksThePortOfTheSavedC64() {
+  fun `the identity check asks the port of the saved C64`() {
     val (_, urls) = twoNetworksHoldingTheC64(httpPort = 8064)
 
     assertEquals(listOf("http://$c64:8064/v1/info", "http://$c64:8064/v1/info"), urls)
   }
 
   @Test
-  fun anExceptionOfAnyKindInAnIdentityCheckEndsTheCheckAndIsLogged() {
+  fun `an exception of any kind in an identity check ends the check and is logged`() {
     val (_, urls) = twoNetworksHoldingTheC64()
 
     assertEquals(2, urls.size)
@@ -1063,7 +1063,7 @@ class NetworkRoutingPluginTest {
   }
 
   @Test
-  fun aBodyThatIsNotJsonEndsTheIdentityCheckAsNoC64InsteadOfLeavingItPending() {
+  fun `a body that is not JSON ends the identity check as no C64 instead of leaving it pending`() {
     val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
     val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
     connectivity.default = mobile

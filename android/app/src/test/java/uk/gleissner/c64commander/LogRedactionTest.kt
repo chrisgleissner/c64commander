@@ -14,7 +14,7 @@ import org.junit.Test
 
 class LogRedactionTest {
   @Test
-  fun aUrlKeepsOnlySchemeHostAndPort() {
+  fun `a URL keeps only scheme, host and port`() {
     assertEquals(
       "https://hvsc.example:8443/...",
       LogRedaction.url("https://user:password@hvsc.example:8443/hvsc/secret-token/file.7z?key=value#frag"),
@@ -23,20 +23,20 @@ class LogRedactionTest {
   }
 
   @Test
-  fun textThatIsNotAUrlIsReportedAsUnreadable() {
+  fun `text that is not a URL is reported as unreadable`() {
     assertEquals("(unreadable URL)", LogRedaction.url("not a url"))
     assertEquals("(unreadable URL)", LogRedaction.url("/relative/only"))
   }
 
   @Test
-  fun everyUrlInsideAMessageIsReducedAndOtherTextStays() {
+  fun `every URL inside a message is reduced and other text stays`() {
     val text = LogRedaction.text("Unable to fetch http://x.example/p/secret?token=1 and https://u:p@y.example/z: refused")
 
     assertEquals("Unable to fetch http://x.example/... and https://y.example/...: refused", text)
   }
 
   @Test
-  fun textWithoutASchemeLosesItsQueryStringUserInfoAndHostPaths() {
+  fun `text without a scheme loses its query string, user info and host paths`() {
     assertEquals("GET /v1?... HTTP/1.1", LogRedaction.text("GET /v1?key=SECRET HTTP/1.1"))
     assertEquals("no protocol: a.b/...", LogRedaction.text("no protocol: a.b/c?token=SECRET"))
     assertEquals("failed for ...@host.example", LogRedaction.text("failed for user:SECRET@host.example"))
@@ -49,7 +49,7 @@ class LogRedactionTest {
   }
 
   @Test
-  fun anErrorKeepsItsTypeAndStackTraceAndLosesTheUrlDetailsOfItsMessage() {
+  fun `an error keeps its type and stack trace and loses the URL details of its message`() {
     val original = java.io.FileNotFoundException("http://x.example/p/secret?token=1")
 
     val clean = LogRedaction.error(original)
@@ -59,7 +59,7 @@ class LogRedactionTest {
   }
 
   @Test
-  fun theCausesOfAnErrorAreKeptWithTheirStackTracesAndWithoutUrlDetails() {
+  fun `the causes of an error are kept with their stack traces and without URL details`() {
     val root = java.io.IOException("reset by peer for https://host.example/secret/path?key=1")
     val outer = IllegalStateException("could not fetch https://host.example/other/secret", root)
 
@@ -74,7 +74,7 @@ class LogRedactionTest {
   }
 
   @Test
-  fun aCauseThatPointsBackAtItsErrorDoesNotLoopTheCopy() {
+  fun `a cause that points back at its error does not loop the copy`() {
     val error = Exception("loop")
     val other = Exception("other", error)
     error.initCause(other)

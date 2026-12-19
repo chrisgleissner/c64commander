@@ -45,17 +45,17 @@ class LocalNetworksTest {
   private val mobile = facts(1, cellular = true, siteLocalIpv4 = false)
 
   @Test
-  fun anUnvalidatedWifiWhileMobileDataIsTheDefaultIsWifiWithoutInternet() {
+  fun `an unvalidated Wi-Fi while mobile data is the default is Wi-Fi without internet`() {
     assertEquals(true, LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true, validated = false))))
   }
 
   @Test
-  fun anUnvalidatedEthernetCountsLikeAnUnvalidatedWifi() {
+  fun `an unvalidated Ethernet counts like an unvalidated Wi-Fi`() {
     assertEquals(true, LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, facts(2, ethernet = true, validated = false))))
   }
 
   @Test
-  fun theLinkWithoutInternetIsNamedAsEthernetOrWifi() {
+  fun `the link without internet is named as Ethernet or Wi-Fi`() {
     val wifi = facts(2, wifi = true, validated = false)
     val ethernet = facts(4, ethernet = true, validated = false)
 
@@ -65,7 +65,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun aWiredNetworkWithInternetDoesNotHideAWifiWithoutInternet() {
+  fun `a wired network with internet does not hide a Wi-Fi without internet`() {
     val wired = facts(4, ethernet = true)
     val wifi = facts(2, wifi = true, validated = false)
 
@@ -73,7 +73,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun noLinkIsNamedWhenEveryNetworkHasInternetOrTheDefaultIsNotMobileData() {
+  fun `no link is named when every network has internet or the default is not mobile data`() {
     val wifi = facts(2, wifi = true, validated = false)
 
     assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true))))
@@ -82,7 +82,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun anAddressIsRoutedThroughItsLocalNetworkOnlyWhileMobileDataOrNothingIsTheDefault() {
+  fun `an address is routed through its local network only while mobile data or nothing is the default`() {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
     val tunnel = facts(3, vpn = true, wifi = true, subnets = listOf(subnet("192.168.1.9", 24)))
     val all = listOf(mobile, wifi, tunnel)
@@ -96,7 +96,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun theLinkNamedIsTheOneThatHoldsTheC64NotTheFirstOneWithoutInternet() {
+  fun `the link named is the one that holds the C64 not the first one without internet`() {
     val wired = facts(4, ethernet = true, validated = false, subnets = listOf(subnet("172.16.0.2", 16)))
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
     val all = listOf(mobile, wired, wifi)
@@ -108,7 +108,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun noLinkIsNamedWhenNoNetworkWithoutInternetHoldsTheC64() {
+  fun `no link is named when no network without internet holds the C64`() {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(subnet("192.168.1.20", 24)))
 
     assertEquals(null, LocalNetworks.linkWithoutInternet(mobile, listOf(mobile, wifi), ipv4("10.9.8.7")))
@@ -116,7 +116,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun noLinkIsNamedWhenTheNetworkThatHoldsTheC64HasInternetEvenIfAnotherHasNot() {
+  fun `no link is named when the network that holds the C64 has internet even if another has not`() {
     val wired = facts(4, ethernet = true, validated = false, subnets = listOf(subnet("172.16.0.2", 16)))
     val wifi = facts(2, wifi = true, subnets = listOf(subnet("192.168.1.20", 24)))
 
@@ -124,24 +124,24 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun aWifiWithInternetIsNotWifiWithoutInternet() {
+  fun `a Wi-Fi with internet is not Wi-Fi without internet`() {
     assertEquals(false, LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true))))
   }
 
   @Test
-  fun whenTheWifiIsTheDefaultNetworkItIsNotWifiWithoutInternet() {
+  fun `when the Wi-Fi is the default network it is not Wi-Fi without internet`() {
     val wifi = facts(2, wifi = true, validated = false)
     assertEquals(false, LocalNetworks.wifiWithoutInternet(wifi, listOf(mobile, wifi)))
   }
 
   @Test
-  fun aVpnAsTheDefaultNetworkMakesNoClaim() {
+  fun `a VPN as the default network makes no claim`() {
     val vpn = facts(3, vpn = true, wifi = true)
     assertEquals(false, LocalNetworks.wifiWithoutInternet(vpn, listOf(mobile, vpn, facts(2, wifi = true, validated = false))))
   }
 
   @Test
-  fun anUnvalidatedWifiWithoutAPrivateIpv4AddressIsNotAnetworkAC64CanSitOn() {
+  fun `an unvalidated Wi-Fi without a private IPv4 address is not a network a C64 can sit on`() {
     assertEquals(
       false,
       LocalNetworks.wifiWithoutInternet(mobile, listOf(mobile, facts(2, wifi = true, validated = false, siteLocalIpv4 = false))),
@@ -149,7 +149,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun aVpnOverMobileDataIsNotMobileData() {
+  fun `a VPN over mobile data is not mobile data`() {
     val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
 
     assertEquals(false, LocalNetworks.isMobile(vpnOverMobile))
@@ -157,7 +157,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun aVpnOverMobileDataAsTheDefaultMakesNoClaimAboutAnUnvalidatedWifi() {
+  fun `a VPN over mobile data as the default makes no claim about an unvalidated Wi-Fi`() {
     val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
 
     assertEquals(
@@ -167,12 +167,12 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun withoutADefaultNetworkThereIsNothingToSay() {
+  fun `without a default network there is nothing to say`() {
     assertEquals(false, LocalNetworks.wifiWithoutInternet(null, listOf(facts(2, wifi = true, validated = false))))
   }
 
   @Test
-  fun candidatesAreWiredBeforeWirelessAndLeaveOutVpnsAndMobileData() {
+  fun `candidates are wired before wireless and leave out VPNs and mobile data`() {
     val candidates =
       LocalNetworks.candidates(
         listOf(mobile, facts(2, wifi = true), facts(3, vpn = true, wifi = true), facts(4, ethernet = true), facts(5, wifi = true, siteLocalIpv4 = false)),
@@ -194,7 +194,7 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun theNetworkTheAppUsesIsTheBoundOneWhileTheAppIsBound() {
+  fun `the network the app uses is the bound one while the app is bound`() {
     val bound = mock(Network::class.java)
     val active = mock(Network::class.java)
 
@@ -202,14 +202,14 @@ class LocalNetworksTest {
   }
 
   @Test
-  fun theNetworkTheAppUsesIsTheDefaultOneWhenNothingIsBound() {
+  fun `the network the app uses is the default one when nothing is bound`() {
     val active = mock(Network::class.java)
 
     assertSame(active, LocalNetworks.networkTheAppUses(managerWith(null, active)))
   }
 
   @Test
-  fun aBoundNetworkThatIsGoneIsNotReportedAsTheOneTheAppUses() {
+  fun `a bound network that is gone is not reported as the one the app uses`() {
     val bound = mock(Network::class.java)
     val active = mock(Network::class.java)
 

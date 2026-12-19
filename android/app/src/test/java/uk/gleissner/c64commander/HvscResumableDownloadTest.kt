@@ -335,7 +335,7 @@ class HvscResumableDownloadTest {
   }
 
   @Test
-  fun `a cancelled transfer keeps the bytes it already wrote`() {
+  fun `a canceled transfer keeps the bytes it already wrote`() {
     // Cancels as soon as any byte has reached the sidecar, so the assertion below is about the
     // bytes that survive rather than about how many read loops happened to run.
     val error =

@@ -56,7 +56,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun getFlagRejectsWhenKeyIsMissing() {
+  fun `getFlag rejects when the key is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("key")).thenReturn(null)
 
@@ -66,7 +66,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun getFlagRejectsWhenKeyIsBlank() {
+  fun `getFlag rejects when the key is blank`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("key")).thenReturn("")
 
@@ -76,7 +76,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun setFlagRejectsWhenKeyIsMissing() {
+  fun `setFlag rejects when the key is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("key")).thenReturn(null)
     `when`(call.getBoolean("value")).thenReturn(true)
@@ -87,7 +87,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun setFlagRejectsWhenValueIsMissing() {
+  fun `setFlag rejects when the value is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("key")).thenReturn("test_flag")
     `when`(call.getBoolean("value")).thenReturn(null)
@@ -98,7 +98,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun clearFlagRejectsWhenKeyIsMissing() {
+  fun `clearFlag rejects when the key is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("key")).thenReturn(null)
 
@@ -151,7 +151,7 @@ class FeatureFlagsPluginTest {
   }
 
   @Test
-  fun setFlagPersistsAndGetAllFlagsReturnsValue() {
+  fun `setFlag persists and getAllFlags returns the value`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
 

@@ -17,32 +17,32 @@ class ForegroundPresenceTest {
   @After fun reset() = ForegroundPresence.reset()
 
   @Test
-  fun anAppThatWasNeverResumedWasNotInFront() {
+  fun `an app that was never resumed was not in front`() {
     assertFalse(ForegroundPresence.wasInFront(nowMs = 10_000))
   }
 
   @Test
-  fun aResumedAppIsInFront() {
+  fun `a resumed app is in front`() {
     ForegroundPresence.onResumed()
     assertTrue(ForegroundPresence.wasInFront(nowMs = 10_000))
   }
 
   @Test
-  fun anAppPausedWithinTheRecentWindowStillCountsAsInFront() {
+  fun `an app paused within the recent window still counts as in front`() {
     ForegroundPresence.onResumed()
     ForegroundPresence.onPaused(nowMs = 10_000)
     assertTrue(ForegroundPresence.wasInFront(nowMs = 10_000 + ForegroundPresence.RECENT_MS))
   }
 
   @Test
-  fun anAppPausedLongerAgoWasNotInFront() {
+  fun `an app paused longer ago was not in front`() {
     ForegroundPresence.onResumed()
     ForegroundPresence.onPaused(nowMs = 10_000)
     assertFalse(ForegroundPresence.wasInFront(nowMs = 10_001 + ForegroundPresence.RECENT_MS))
   }
 
   @Test
-  fun aCompanionCommandAnsweredInFrontKeepsTheNextPressOfABurstInFront() {
+  fun `a companion command answered in front keeps the next press of a burst in front`() {
     ForegroundPresence.onResumed()
     ForegroundPresence.onPaused(nowMs = 10_000)
     val window = ForegroundPresence.RECENT_MS
@@ -53,7 +53,7 @@ class ForegroundPresenceTest {
   }
 
   @Test
-  fun aCompanionCommandFromElsewhereDoesNotOpenTheWindow() {
+  fun `a companion command from elsewhere does not open the window`() {
     assertFalse(ForegroundPresence.answerCompanionCommand(nowMs = 10_000))
     assertFalse(ForegroundPresence.wasInFront(nowMs = 10_001))
   }

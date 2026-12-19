@@ -66,7 +66,7 @@ class DeviceDiscoverySweepTest {
   // ---- one tap asks each address once ----------------------------------------------------------------------
 
   @Test
-  fun aSweepAsksEachAddressOnceOnPortEightyAndDoesNotAskTheOnesThatStayedSilentAgain() {
+  fun `a sweep asks each address once on port eighty and does not ask the ones that stayed silent again`() {
     val attempts = ConcurrentHashMap<String, AtomicInteger>()
     plugin.lanHostEnumerator = { hosts("192.168.1", 40) }
     plugin.httpConnectionFactory = { url ->
@@ -89,7 +89,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun anAddressOfALocalNetworkBesideMobileDataIsAskedThroughThatNetworkAndEveryOtherOneThroughTheDefault() {
+  fun `an address of a local network beside mobile data is asked through that network`() {
     val wifi = mock(Network::class.java)
     val overWifi = Collections.synchronizedSet(mutableSetOf<String>())
     val overDefault = Collections.synchronizedSet(mutableSetOf<String>())
@@ -111,7 +111,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun aSavedHostnameThatTimedOutIsStillRetriedOnceBecauseItIsNotAnAddressOfTheSweep() {
+  fun `a saved hostname that timed out is still retried once because it is not an address of the sweep`() {
     val attempts = AtomicInteger()
     plugin.httpConnectionFactory = { url ->
       ScriptedConnection(url, onConnect = { attempts.incrementAndGet(); throw SocketTimeoutException("slow") }, answer = c64Answer)
@@ -123,7 +123,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun aSavedCustomPortIsAskedOnceOnEveryAddressOnlyAfterPortEightyIsDone() {
+  fun `a saved custom port is asked once on every address only after port eighty is done`() {
     val order = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
     plugin.lanHostEnumerator = { hosts("192.168.1", 20) }
     plugin.httpConnectionFactory = { url ->
@@ -141,14 +141,14 @@ class DeviceDiscoverySweepTest {
   // ---- the deadline fits the plan ---------------------------------------------------------------------------
 
   @Test
-  fun theDeadlineOfASweepIsSizedForTheWholePlanAtTheWidestConcurrency() {
+  fun `the deadline of a sweep is sized for the whole plan at the widest concurrency`() {
     assertEquals(13_000, plugin.sweepBudgetMs(1_012, 650))
     assertEquals(6_500, plugin.sweepBudgetMs(506, 650))
     assertEquals(DeviceDiscoveryPlugin.MAX_SWEEP_MS, plugin.sweepBudgetMs(100_000, 650))
   }
 
   @Test
-  fun aSweepOfTwoNetworksAndASavedCustomPortCompletesInsideTheDeadlineTheCallerAskedFor() {
+  fun `a sweep of two networks and a saved custom port completes inside the deadline the caller asked for`() {
     plugin.lanHostEnumerator = { hosts("10.0.0", 253) + hosts("192.168.1", 253) }
     plugin.httpConnectionFactory = { url ->
       ScriptedConnection(url, onConnect = { Thread.sleep(100); throw SocketTimeoutException("silent") }, answer = c64Answer)
@@ -162,7 +162,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun aSweepThatCouldNotAskEveryAddressInItsTimeIsReportedIncompleteNotAsNothingFound() {
+  fun `a sweep that could not ask every address in its time is reported incomplete not as nothing found`() {
     plugin.lanHostEnumerator = { hosts("192.168.1", 100) }
     plugin.httpConnectionFactory = { url ->
       object : HttpURLConnection(url) {
@@ -211,7 +211,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun anAddressThatAnswersTheBroadcastIsAlsoAskedOnTheCustomPortOfASavedC64() {
+  fun `an address that answers the broadcast is also asked on the custom port of a saved C64`() {
     plugin.identNetworks = { listOf(IdentNetwork("wlan0", ip("10.0.4.9"), 22)) }
     plugin.identToken = { token }
     plugin.identSocketFactory = { OneAnswerSocket("10.0.5.77", token) }
@@ -235,7 +235,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun anIdentAnswerIsConfirmedOverTheNetworkItCameFromAndNotOverTheDefaultOne() {
+  fun `an ident answer is confirmed over the network it came from and not over the default one`() {
     val androidNetwork = mock(Network::class.java)
     plugin.identNetworks = { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, androidNetwork)) }
     plugin.identToken = { token }
@@ -254,7 +254,7 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun twoNetworksThatBothUseTheSameAddressRangeAreEachAskedThroughTheirOwnNetwork() {
+  fun `two networks that both use the same address range are each asked through their own network`() {
     val ethernet = mock(Network::class.java)
     val wifi = mock(Network::class.java)
     plugin.identNetworks =
@@ -293,20 +293,20 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
-  fun aPasswordProtectedUltimateIsOnlyWhatAnswers403WithItsForbiddenEnvelope() {
+  fun `a password-protected Ultimate is only what answers 403 with its forbidden envelope`() {
     assertNotNull(probeAnswering(403, """{"errors":["Forbidden."]}"""))
     assertTrue(probeAnswering(403, """{"errors":["Forbidden."]}""")!!.requiresPassword)
   }
 
   @Test
-  fun aGeneric401IsNotAPasswordProtectedUltimateWhateverItsBodySays() {
+  fun `a generic 401 is not a password-protected Ultimate whatever its body says`() {
     assertNull(probeAnswering(401, ""))
     assertNull(probeAnswering(401, "<html>Unauthorized</html>"))
     assertNull(probeAnswering(401, """{"errors":["Forbidden."]}"""))
   }
 
   @Test
-  fun aForbiddenJsonThatIsNotTheUltimatesErrorIsNotAnUltimate() {
+  fun `a forbidden JSON that is not the Ultimate's error is not an Ultimate`() {
     assertNull(probeAnswering(403, """{"errors":["Something else"]}"""))
     assertNull(probeAnswering(403, """{"errors":"Forbidden."}"""))
     assertNull(probeAnswering(403, """{"error":"Forbidden."}"""))

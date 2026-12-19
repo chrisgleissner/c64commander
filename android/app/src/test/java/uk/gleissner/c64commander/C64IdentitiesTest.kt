@@ -60,14 +60,14 @@ class C64IdentitiesTest {
     "HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
 
   @Test
-  fun aSuccessfulInfoAnswerGivesTheUniqueIdOfTheC64() {
+  fun `a successful info answer gives the unique ID of the C64`() {
     val identity = C64Identities.read(networkAnswering(http("200 OK", """{"product":"C64 Ultimate","unique_id":"A1B2C3"}""")), address)
 
     assertEquals(C64Identity(true, "A1B2C3"), identity)
   }
 
   @Test
-  fun aPasswordProtectedC64AnswersWithoutAnIdentityButDoesAnswer() {
+  fun `a password-protected C64 answers without an identity but does answer`() {
     val identity = C64Identities.read(networkAnswering(http("403 Forbidden", "")), address)
 
     assertTrue(identity.answered)
@@ -75,14 +75,14 @@ class C64IdentitiesTest {
   }
 
   @Test
-  fun aReplyWithoutAUniqueIdAnswersWithoutAnIdentity() {
+  fun `a reply without a unique ID answers without an identity`() {
     val identity = C64Identities.read(networkAnswering(http("200 OK", """{"product":"C64 Ultimate"}""")), address)
 
     assertEquals(C64Identity(true, null), identity)
   }
 
   @Test
-  fun aReplyThatIsNotJsonFailsWithTheAddressAndTheCause() {
+  fun `a reply that is not JSON fails with the address and the cause`() {
     try {
       C64Identities.read(networkAnswering(http("200 OK", "<html>")), address)
       throw AssertionError("a reply that is not JSON must fail")
@@ -93,7 +93,7 @@ class C64IdentitiesTest {
   }
 
   @Test
-  fun aMachineThatClosesTheConnectionWithoutAnswerFails() {
+  fun `a machine that closes the connection without answer fails`() {
     try {
       C64Identities.read(networkAnswering(null), address)
       throw AssertionError("an empty reply must fail")
@@ -103,7 +103,7 @@ class C64IdentitiesTest {
   }
 
   @Test
-  fun aBodyThatTricklesInEndsAtTheTotalDeadlineAlthoughNoSingleReadTimesOut() {
+  fun `a body that trickles in ends at the total deadline although no single read times out`() {
     val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).also { servers.add(it) }
     Thread {
         val client = try { server.accept() } catch (_: IOException) { return@Thread }
@@ -137,7 +137,7 @@ class C64IdentitiesTest {
   }
 
   @Test
-  fun theCheckAsksThePortOfTheSavedC64() {
+  fun `the check asks the port of the saved C64`() {
     val network = mock(Network::class.java)
     var asked: String? = null
     `when`(network.openConnection(any<URL>())).thenAnswer {
@@ -153,19 +153,19 @@ class C64IdentitiesTest {
   }
 
   @Test
-  fun aDeviceThatAnswersWithAStatusOtherThan200Or401Or403IsNotAC64() {
+  fun `a device that answers with a status other than 200 or 401 or 403 is not a C64`() {
     listOf("404 Not Found", "302 Found", "500 Internal Server Error", "204 No Content").forEach { status ->
       assertEquals(status, C64Identity.NOT_ANSWERING, C64Identities.read(networkAnswering(http(status, "")), address))
     }
   }
 
   @Test
-  fun a401AnswerMeansAC64ThatHidesItsId() {
+  fun `a 401 answer means a C64 that hides its ID`() {
     assertEquals(C64Identity(true, null), C64Identities.read(networkAnswering(http("401 Unauthorized", "")), address))
   }
 
   @Test
-  fun aJsonAnswerThatNamesNoProductOrReportsErrorsIsNotAC64() {
+  fun `a JSON answer that names no product or reports errors is not a C64`() {
     listOf("""{"unique_id":"A1B2C3"}""", """{"product":"","unique_id":"A1B2C3"}""", """{"product":"C64 Ultimate","errors":["x"]}""", """{"hello":"world"}""")
       .forEach { body -> assertEquals(body, C64Identity.NOT_ANSWERING, C64Identities.read(networkAnswering(http("200 OK", body)), address)) }
   }

@@ -64,7 +64,7 @@ class FtpDualHomedConnectTest {
   }
 
   @Test
-  fun listDirectoryConnectsThroughTheNextResolvedAddressWhenTheFirstRefuses() {
+  fun `listDirectory connects through the next resolved address when the first refuses`() {
     val (plugin, ftpClient) = pluginResolving(wifiAddress, ethernetAddress)
     doThrow(ConnectException("Connection refused")).`when`(ftpClient).connect(wifiAddress, 21)
     `when`(ftpClient.listFiles("/"))
@@ -91,7 +91,7 @@ class FtpDualHomedConnectTest {
   }
 
   @Test
-  fun pingFtpConnectsThroughTheNextResolvedAddressWhenTheFirstRefuses() {
+  fun `pingFtp connects through the next resolved address when the first refuses`() {
     val (plugin, ftpClient) = pluginResolving(wifiAddress, ethernetAddress)
     doThrow(ConnectException("Connection refused")).`when`(ftpClient).connect(wifiAddress, 21)
     val (call, resolved) = callFor("ultimate.example")
@@ -104,7 +104,7 @@ class FtpDualHomedConnectTest {
   }
 
   @Test
-  fun pingFtpRejectsWithTheLastFailureWhenEveryResolvedAddressRefuses() {
+  fun `pingFtp rejects with the last failure when every resolved address refuses`() {
     val (plugin, ftpClient) = pluginResolving(wifiAddress, ethernetAddress)
     doThrow(ConnectException("first refused")).`when`(ftpClient).connect(wifiAddress, 21)
     doThrow(ConnectException("second refused")).`when`(ftpClient).connect(ethernetAddress, 21)
@@ -117,7 +117,7 @@ class FtpDualHomedConnectTest {
   }
 
   @Test
-  fun aLiteralIpAddressIsConnectedAsGivenWithoutResolvingIt() {
+  fun `a literal IP address is connected as given without resolving it`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     plugin.hostResolver = HostAddressResolver { host -> throw AssertionError("resolved literal $host") }

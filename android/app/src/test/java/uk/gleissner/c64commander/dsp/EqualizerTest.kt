@@ -53,7 +53,7 @@ class EqualizerTest {
   }
 
   @Test
-  fun everythingAtZeroIsIdleAndLeavesTheSamplesAlone() {
+  fun `everything at zero is idle and leaves the samples alone`() {
     val eq = Equalizer(rate)
     eq.setTargets(DoubleArray(Equalizer.BANDS))
     assertTrue(eq.isIdle)
@@ -62,7 +62,7 @@ class EqualizerTest {
   }
 
   @Test
-  fun everyBandFollowsThePeakingFormulaAtItsCentreAndOneOctaveAway() {
+  fun `every band follows the peaking formula at its center and one octave away`() {
     for (band in 0 until Equalizer.BANDS) {
       val centre = Equalizer.CENTRE_HZ[band]
       for (hz in listOf(centre, centre / 2, centre * 2)) {
@@ -74,30 +74,30 @@ class EqualizerTest {
   }
 
   @Test
-  fun aBoostPeaksAtItsCentreAndLeavesDistantBandsAlone() {
+  fun `a boost peaks at its center and leaves distant bands alone`() {
     assertEquals(9.0, measuredGainDb(1000.0, gains(5 to 9.0)), 0.3)
     assertEquals(0.0, measuredGainDb(40.0, gains(5 to 9.0)), 0.5)
     assertEquals(0.0, measuredGainDb(12000.0, gains(5 to 9.0)), 0.5)
   }
 
   @Test
-  fun aCutLowersItsOwnBand() {
+  fun `a cut lowers its own band`() {
     assertEquals(-12.0, measuredGainDb(8000.0, gains(8 to -12.0)), 0.3)
   }
 
   @Test
-  fun twoLiftedNeighboursLeaveNoDipBetweenThem() {
+  fun `two lifted neighbors leave no dip between them`() {
     assertTrue(measuredGainDb(700.0, gains(4 to 6.0, 5 to 6.0)) > 5.0)
   }
 
   @Test
-  fun legacyThreeBandCallMapsToTheDocumentedBands() {
+  fun `the legacy three-band call maps to the documented bands`() {
     val bands = FxParams.legacyBands(3.0, 6.0, -4.0)
     assertEquals(listOf(0.0, 3.0, 3.0, 0.0, 6.0, 6.0, 6.0, -4.0, -4.0, -4.0), bands.toList())
   }
 
   @Test
-  fun movingASliderNeverStepsHarderThanTheSettledSignalItself() {
+  fun `moving a slider never steps harder than the settled signal itself`() {
     val frames = rate
     val signal = TestSignals.sine(frames, rate, 100.0, 0.3)
     val target = DoubleArray(Equalizer.BANDS) { 12.0 }
@@ -128,7 +128,7 @@ class EqualizerTest {
   }
 
   @Test
-  fun aGainChangeMidStreamReachesItsTargetWithinAboutTwentyMilliseconds() {
+  fun `a gain change mid-stream reaches its target within about twenty milliseconds`() {
     val eq = Equalizer(rate)
     eq.setTargets(gains(5 to 12.0))
     val l = FloatArray(240)
@@ -142,7 +142,7 @@ class EqualizerTest {
   }
 
   @Test
-  fun settlingBackToZeroBecomesIdleAgain() {
+  fun `settling back to zero becomes idle again`() {
     val eq = Equalizer(rate)
     eq.setTargets(gains(1 to 12.0))
     val l = FloatArray(240)
@@ -154,7 +154,7 @@ class EqualizerTest {
   }
 
   @Test
-  fun crossingZeroKeepsTheFilterTailContinuousBeforeItBecomesIdle() {
+  fun `crossing zero keeps the filter tail continuous before it becomes idle`() {
     val eq = Equalizer(rate)
     eq.setTargets(gains(9 to 12.0))
     val input = FloatArray(240) { 0.3f }

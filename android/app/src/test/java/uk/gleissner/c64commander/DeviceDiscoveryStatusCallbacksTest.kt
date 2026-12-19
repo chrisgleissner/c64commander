@@ -69,7 +69,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun theStatusIsReadAgainAfterEveryKindOfNetworkCallback() {
+  fun `the status is read again after every kind of network callback`() {
     assertEquals(1, connectivity.callbacks.size)
 
     for ((name, action) in callbackActions()) {
@@ -84,7 +84,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun theStatusNamesTheLinkWithoutInternetOnlyWhileThereIsOne() {
+  fun `the status names the link without internet only while there is one`() {
     val payloads = mutableListOf<JSObject>()
     plugin.networkStatusPublisher = { status -> payloads.add(JSObject().also { status.writeTo(it) }) }
     plugin.linkWithoutInternetReader = { "ethernet" }
@@ -101,7 +101,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun aChangeOfTheLinkWithoutInternetPublishesTheStatusAgain() {
+  fun `a change of the link without internet publishes the status again`() {
     val links = mutableListOf<String?>()
     plugin.networkStatusPublisher = { status -> links.add(status.linkWithoutInternet) }
     wifiWithoutInternet = true
@@ -116,7 +116,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun aChangeOfTheBindingReadsTheStatusAgainBecauseItRaisesNoNetworkCallback() {
+  fun `a change of the binding reads the status again because it raises no network callback`() {
     wifiWithoutInternet = true
 
     NetworkBindingEvents.fire()
@@ -126,7 +126,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun severalCallbacksOfOneChangePublishTheStatusOnce() {
+  fun `several callbacks of one change publish the status once`() {
     wifiWithoutInternet = true
     val callback = connectivity.callbacks.single()
     callbackActions().forEach { (_, action) -> action(callback) }
@@ -137,7 +137,7 @@ class DeviceDiscoveryStatusCallbacksTest {
   }
 
   @Test
-  fun destroyingUnregistersTheCallbackAndStopsListeningForBindingChanges() {
+  fun `destroying unregisters the callback and stops listening for binding changes`() {
     lifecycle("handleOnDestroy")
     wifiWithoutInternet = true
 

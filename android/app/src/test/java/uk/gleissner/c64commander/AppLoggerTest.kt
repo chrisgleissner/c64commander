@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowLog
 class AppLoggerTest {
 
     @Test
-    fun emitsAllLevelsWithThrowableAndTraceFields() {
+    fun `emits all levels with throwable and trace fields`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val trace = AppLogger.TraceFields(
             correlationId = "corr-1",
@@ -63,7 +63,7 @@ class AppLoggerTest {
     }
 
     @Test
-    fun emitsLogcatButNoBroadcastWhenContextIsNull() {
+    fun `emits logcat but no broadcast when context is null`() {
         ShadowLog.clear()
         val appContext = ApplicationProvider.getApplicationContext<Context>() as android.app.Application
         val initialBroadcastCount = Shadows.shadowOf(appContext).broadcastIntents.size

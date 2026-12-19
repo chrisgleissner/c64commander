@@ -148,7 +148,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun listsSoftIecAndPrinterUnderTheirFirmwareNamesAndResetsThemByEndpointKey() {
+  fun `lists soft IEC and printer under their firmware names and resets them by endpoint key`() {
     val config = JSONObject().apply {
       put("categories", JSONObject().apply {
         put("Printer Settings", JSONObject().apply {
@@ -173,7 +173,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun jiffyClockAdvancesOnlyWhileRunningAndRasterAlwaysMoves() {
+  fun `the jiffy clock advances only while running and the raster always moves`() {
     val state = MockC64UState.fromPayload(JSONObject())
     var now = 0L
     state.nanoClock = { now }
@@ -197,7 +197,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun keyboardBufferDrainsWhileRunningSoADiskAutostartCanProceed() {
+  fun `keyboard buffer drains while running so a disk autostart can proceed`() {
     val state = MockC64UState.fromPayload(JSONObject())
     var now = 0L
     state.nanoClock = { now }
@@ -215,7 +215,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun keyboardBufferStaysFullWhileTheMachineIsPaused() {
+  fun `keyboard buffer stays full while the machine is paused`() {
     val state = MockC64UState.fromPayload(JSONObject())
     var now = 0L
     state.nanoClock = { now }
@@ -232,7 +232,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun resumeEntersAnArmedCaptureHandlerHookedOnTheKernalIrqVector() {
+  fun `resume enters an armed capture handler hooked on the KERNAL IRQ vector`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     val handler = 0x033C
@@ -256,7 +256,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun theAppsCpuRestoreCartridgeReportsReadyAndAnyOtherCartridgeDoesNot() {
+  fun `the app's CPU restore cartridge reports ready and any other cartridge does not`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
 
@@ -268,7 +268,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun resumeLeavesTheMachineAloneWhenNoCaptureHandlerIsArmed() {
+  fun `resume leaves the machine alone when no capture handler is armed`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     state.memory[0x0314] = 0x31
@@ -329,7 +329,7 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
-  fun readRequestParsesHeadersBodyAndQuery() {
+  fun `readRequest parses headers, body and query`() {
     val server = MockC64UServer(MockC64UState.fromPayload(JSONObject()))
     val raw = """
       PUT /v1/machine:writemem?address=00C6&data=01 HTTP/1.1

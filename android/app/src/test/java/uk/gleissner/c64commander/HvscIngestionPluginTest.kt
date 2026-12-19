@@ -136,7 +136,7 @@ class HvscIngestionPluginTest {
 
   // Leaving home mid-download is the phone's state, not a download fault, so it must not log an error.
   @Test
-  fun downloadArchiveCutByLosingTheNetworkRejectsAsNetworkLost() {
+  fun `downloadArchive cut by losing the network rejects as network lost`() {
     val call = downloadCallCutBy(SocketException("Software caused connection abort"), networkRoutable = false)
 
     verify(call, timeout(5000)).reject(eq("Software caused connection abort"), eq("NETWORK_LOST"), any(Exception::class.java))
@@ -148,7 +148,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun downloadArchiveFailingWithTheNetworkStillUpRejectsAsAFailure() {
+  fun `downloadArchive failing with the network still up rejects as a failure`() {
     val call = downloadCallCutBy(SocketException("Connection reset"), networkRoutable = true)
 
     verify(call, timeout(5000)).reject(eq("Connection reset"), any(Exception::class.java))
@@ -156,14 +156,14 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun downloadArchiveHitByAnErrorStillRejectsTheCall() {
+  fun `downloadArchive hit by an error still rejects the call`() {
     val call = downloadCallCutBy(OutOfMemoryError("heap exhausted"), networkRoutable = true)
 
     verify(call, timeout(5000)).reject(eq("heap exhausted"), any(Exception::class.java))
   }
 
   @Test
-  fun ingestHvscHitByAnErrorStillRejectsTheCall() {
+  fun `ingestHvsc hit by an error still rejects the call`() {
     plugin.fakeExtractor =
       object : HvscArchiveExtractor {
         override fun probe(archiveFile: File, mode: HvscArchiveMode, cancellationToken: AtomicBoolean): ArchiveProfile =
@@ -216,7 +216,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun getStorageBudgetReportsAvailableBytesAndNoLibraryWhenNoneInstalled() {
+  fun `getStorageBudget reports available bytes and no library when none is installed`() {
     val call = mock(PluginCall::class.java)
     val payloadCaptor = ArgumentCaptor.forClass(JSObject::class.java)
     File(context.filesDir, "hvsc/library").deleteRecursively()
@@ -301,7 +301,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun buildIngestionFailureMessageClassifiesUnsupportedSevenZipMethod() {
+  fun `buildIngestionFailureMessage classifies an unsupported 7-Zip method`() {
     val method: Method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "buildIngestionFailureMessage",
@@ -325,7 +325,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun resolveBundledSevenZipExecutableUsesNativeLibraryPathRegression() {
+  fun `resolveBundledSevenZipExecutable uses native library path regression`() {
     val nativeLibraryDir = File(context.filesDir, "native-libs-test")
     context.applicationInfo.nativeLibraryDir = nativeLibraryDir.absolutePath
     nativeLibraryDir.mkdirs()
@@ -380,7 +380,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun readArchiveChunkAcceptsZeroOffsetBytesRegression() {
+  fun `readArchiveChunk accepts zero offset bytes regression`() {
     // Regression for R11-001: offsetBytes=0 was incorrectly rejected because
     // call.getLong("offsetBytes") returns null for JSON integer value 0 in some
     // Capacitor versions. The fix reads from call.data directly.
@@ -407,7 +407,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun readArchiveChunkMarksEofWhenOffsetStartsAtFinalByteRange() {
+  fun `readArchiveChunk marks EOF when the offset starts at the final byte range`() {
     val archiveDir = File(context.filesDir, "hvsc/cache")
     archiveDir.mkdirs()
     val archiveFile = File(archiveDir, "final-range.7z")
@@ -442,7 +442,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun readArchiveChunkRejectsNegativeOffsetsBeforeTouchingFilesystem() {
+  fun `readArchiveChunk rejects negative offsets before touching the filesystem`() {
     val call = makeCallWithData("hvsc/cache/missing.7z", -1L, 4)
 
     plugin.readArchiveChunk(call)
@@ -452,7 +452,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun buildIngestionFailureMessageDescribesCorruptArchiveOnOffsetBytesError() {
+  fun `buildIngestionFailureMessage describes a corrupt archive on an offset bytes error`() {
     val method: Method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "buildIngestionFailureMessage",
@@ -471,7 +471,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun buildIngestionFailureMessageDescribesCorruptArchiveOnUnexpectedEofError() {
+  fun `buildIngestionFailureMessage describes a corrupt archive on an unexpected EOF error`() {
     val method: Method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "buildIngestionFailureMessage",
@@ -490,7 +490,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun buildIngestionFailureMessagePassesThroughUnrecognisedErrors() {
+  fun buildIngestionFailureMessagePassesThroughUnrecognizedErrors() {
     val method: Method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "buildIngestionFailureMessage",
@@ -521,7 +521,7 @@ class HvscIngestionPluginTest {
   // ---------------------------------------------------------------------
 
   @Test
-  fun withContextOnCancelledJobSkipsItsBlockWithoutNonCancellable() {
+  fun `withContext on a canceled job skips its block without NonCancellable`() {
     val delivered = CountDownLatch(1)
     val started = CountDownLatch(1)
     val proceed = CountDownLatch(1)
@@ -550,7 +550,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun withContextNonCancellableStillDeliversAfterJobCancellation() {
+  fun `withContext NonCancellable still delivers after job cancellation`() {
     val delivered = CountDownLatch(1)
     val started = CountDownLatch(1)
     val proceed = CountDownLatch(1)
@@ -647,7 +647,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun promoteBaselineLibrarySwapsStagingIntoLibraryAndCommitsDb() {
+  fun `promoteBaselineLibrary swaps staging into the library and commits the DB`() {
     val root = File(context.filesDir, "hvsc-promote-happy")
     root.deleteRecursively()
     val libraryRoot = File(root, "library").apply { mkdirs() }
@@ -691,7 +691,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun promoteBaselineLibraryReportsTheSongIndexWriteAsProgress() {
+  fun `promoteBaselineLibrary reports the song index write as progress`() {
     // The database write of a baseline install ran for about 20 s on a Pixel 4 without a single
     // progress event, so the unpack step looked stuck at all files done while its rate fell.
     val root = File(context.filesDir, "hvsc-promote-progress")
@@ -719,7 +719,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun promoteBaselineLibraryLeavesOriginalLibraryUntouchedWhenFirstRenameFails() {
+  fun `promoteBaselineLibrary leaves the original library untouched when the first rename fails`() {
     val root = File(context.filesDir, "hvsc-promote-first-rename-fails")
     root.deleteRecursively()
     val libraryRoot = File(root, "library").apply { mkdirs() }
@@ -758,7 +758,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun promoteBaselineLibraryRecoversAndLeavesDbUntouchedWhenStagingRenameFails() {
+  fun `promoteBaselineLibrary recovers and leaves the DB untouched when the staging rename fails`() {
     val root = File(context.filesDir, "hvsc-promote-second-rename-fails")
     root.deleteRecursively()
     val libraryRoot = File(root, "library").apply { mkdirs() }
@@ -799,7 +799,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun cleanupHvscOldRootIfLibraryPresentPreservesOldRootWhenLibraryMissingRegression() {
+  fun `cleanupHvscOldRootIfLibraryPresent preserves old root when library missing regression`() {
     // This is the exact HARD9-040 data-loss scenario: a promotion failed and
     // its own recovery also failed, so libraryRoot does not exist and
     // oldRoot is the sole surviving copy of the user's library. Pre-fix,
@@ -832,7 +832,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun cleanupHvscOldRootIfLibraryPresentDeletesOldRootWhenLibraryExists() {
+  fun `cleanupHvscOldRootIfLibraryPresent deletes the old root when the library exists`() {
     val method =
             HvscIngestionPlugin::class.java.getDeclaredMethod(
                     "cleanupHvscOldRootIfLibraryPresent",
@@ -894,7 +894,7 @@ class HvscIngestionPluginTest {
           )
 
   @Test
-  fun ingestHvscUpdatePropagatesDeletedVirtualPathsIntoResolvedPayload() {
+  fun `ingestHvsc update propagates deleted virtual paths into the resolved payload`() {
     val deletionPaths = listOf("MUSICIANS/T/Tester/Old.sid")
     val testablePlugin = TestableHvscIngestionPlugin()
     injectBridge(testablePlugin, context)
@@ -1023,7 +1023,7 @@ class HvscIngestionPluginTest {
           )
 
   @Test
-  fun ingestHvscReportsAnIndexOfEachIngestedSongsRawSidHeader() {
+  fun `ingestHvsc reports an index of each ingested song's raw SID header`() {
     try {
       val payload =
               ingestUpdateResolving(fakeExtractionResult(emptyList()).copy(extractedSongs = ingestedSongs))
@@ -1041,7 +1041,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun ingestHvscReportsTheExtractionOfArchiveEntriesAsExtractionProgress() {
+  fun `ingestHvsc reports the extraction of archive entries as extraction progress`() {
     // The counts are archive entries (directories and documents included), and the app shows them
     // as the unpack step. Reported as song parsing they credited the whole extraction to the song
     // details step and left unpacking with a duration of zero.
@@ -1074,7 +1074,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun ingestHvscReportsOrganizingTheExtractedFilesAsFindSongsProgressWithItsOwnPercent() {
+  fun `ingestHvsc reports organizing the extracted files as find songs progress with its own percent`() {
     // The files are moved into the library layout after the last archive entry is out. That work
     // used to be reported with no total, so the page kept showing the unpack step's 100%.
     try {
@@ -1108,7 +1108,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun ingestHvscUpdateReportsEachDatabaseBatchAsProgress() {
+  fun `ingestHvsc update reports each database batch as progress`() {
     try {
       val events = mutableListOf<JSObject>()
       ingestUpdateResolving(
@@ -1127,7 +1127,7 @@ class HvscIngestionPluginTest {
   }
 
   @Test
-  fun ingestHvscStillResolvesWithoutAHeaderIndexWhenItCannotBeWritten() {
+  fun `ingestHvsc still resolves without a header index when it cannot be written`() {
     try {
       File(context.filesDir, "hvsc").mkdirs()
       File(context.filesDir, "hvsc/index").writeText("a file where the index directory belongs")

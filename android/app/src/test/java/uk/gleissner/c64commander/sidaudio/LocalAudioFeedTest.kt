@@ -427,7 +427,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `crossfade - the outgoing tune plays on at full level until the incoming one has audio, then fades under it`() {
+  fun `crossfade - the outgoing tune plays on at full level until the incoming tune has audio, then fades`() {
     feed.openSession(1, settings)
     feed.enqueue(1, 1, segment(rate * 2, 8000))
     pump()
@@ -472,7 +472,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `crossfade - the recovered audio carries on from the last frame heard, even while the player commits a block`() {
+  fun `crossfade - the recovered audio carries on from the last frame heard while a block is committed`() {
     // On a Pixel 4 the player committed one 192-frame block to the track between the transition reading
     // the ring's depth and flushing it. That block was played and recovered as well: a click at the start
     // of every crossfade, a phase jump of 192 frames in the outgoing tune.
@@ -516,7 +516,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `crossfade Off plays the outgoing tail at full level during a slow open then fades it over 10 ms on the same track`() {
+  fun `crossfade Off plays the outgoing tail at full level through a slow open, then fades it over 10 ms`() {
     feed.openSession(1, settings)
     feed.enqueue(1, 1, segment(rate * 2, 8000))
     pump()
@@ -545,7 +545,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `a listener's skip plays the outgoing tune on during the open, then cuts the track before the next tune's first audio`() {
+  fun `a listener's skip plays the outgoing tune through the open, then cuts before the next tune's audio`() {
     feed.openSession(1, settings)
     feed.enqueue(1, 1, segment(rate * 2, 8000))
     pump()
@@ -607,7 +607,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `crossfade Off at a tune's end plays it to its songlength, then the next tune, with no gap and no audio past it`() {
+  fun `crossfade Off at a tune's end plays to its songlength, then the next tune with no gap or extra audio`() {
     val (output, before) = playOutFromOneSecondIn()
     feed.openSession(2, settings)
     advance(300)
@@ -628,7 +628,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `crossfade Off at a tune's end - the next tune's clock starts with its own audio, not with the play-out`() {
+  fun `crossfade Off at a tune's end - the next tune's clock starts with its own audio, not the play-out`() {
     playOutFromOneSecondIn()
     feed.openSession(2, settings)
     feed.takeTail(1, 4, 9, 4.01)
@@ -858,7 +858,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `leaves a draining track alone`() {
+  fun leavesADrainingTrackAlone() {
     feed.openSession(1, settings)
     feed.enqueue(1, 1, segment(rate * 8, 100))
     pump()
@@ -907,7 +907,7 @@ class LocalAudioFeedTest {
   }
 
   @Test
-  fun `reset forgets every session`() {
+  fun resetForgetsEverySession() {
     feed.openSession(1, settings)
     feed.enqueue(1, 1, segment(100, 1))
     pump()

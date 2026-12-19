@@ -36,8 +36,10 @@ PY
 ```bash
 npx vitest run tests/unit/foo.test.ts -t "the assertion name"
 # or, for native:
-cd android && ./gradlew :app:testDebugUnitTest --tests '*FooTest.theAssertionName*'
+cd android && ./gradlew :app:testDebugUnitTest --tests '*FooTest.the assertion name*'
 ```
+
+A Kotlin test name of six or more words contains spaces, so keep the single quotes around the filter.
 
 **3. Restore, asserting the marker exists.**
 

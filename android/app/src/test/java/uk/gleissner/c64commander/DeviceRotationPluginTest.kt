@@ -57,7 +57,7 @@ class DeviceRotationPluginTest {
   }
 
   @Test
-  fun quantisesEachSettledAngleToItsSector() {
+  fun `quantizes each settled angle to its sector`() {
     assertEquals(0, DeviceRotationPlugin.quantiseRotation(0, 0))
     assertEquals(90, DeviceRotationPlugin.quantiseRotation(92, 180))
     assertEquals(180, DeviceRotationPlugin.quantiseRotation(178, 0))
@@ -66,21 +66,21 @@ class DeviceRotationPluginTest {
   }
 
   @Test
-  fun holdsThePreviousValueTenDegreesPastABoundary() {
+  fun `holds the previous value ten degrees past a boundary`() {
     assertEquals(0, DeviceRotationPlugin.quantiseRotation(55, 0))
     assertEquals(90, DeviceRotationPlugin.quantiseRotation(35, 90))
     assertEquals(0, DeviceRotationPlugin.quantiseRotation(305, 0))
   }
 
   @Test
-  fun switchesTwentyFiveDegreesPastABoundary() {
+  fun `switches twenty-five degrees past a boundary`() {
     assertEquals(90, DeviceRotationPlugin.quantiseRotation(70, 0))
     assertEquals(0, DeviceRotationPlugin.quantiseRotation(20, 90))
     assertEquals(270, DeviceRotationPlugin.quantiseRotation(290, 0))
   }
 
   @Test
-  fun holdsThePreviousValueWhileTheHandsetIsFlat() {
+  fun `holds the previous value while the handset is flat`() {
     assertEquals(90, DeviceRotationPlugin.quantiseRotation(OrientationEventListener.ORIENTATION_UNKNOWN, 90))
     assertEquals(270, DeviceRotationPlugin.quantiseRotation(OrientationEventListener.ORIENTATION_UNKNOWN, 270))
   }
@@ -101,7 +101,7 @@ class DeviceRotationPluginTest {
   }
 
   @Test
-  fun neverPublishesWhileTheHandsetIsFlat() {
+  fun `never publishes while the handset is flat`() {
     plugin.onOrientationDegrees(90)
     plugin.published.clear()
     plugin.onOrientationDegrees(OrientationEventListener.ORIENTATION_UNKNOWN)
@@ -110,7 +110,7 @@ class DeviceRotationPluginTest {
   }
 
   @Test
-  fun currentReportsTheLastPublishedRotation() {
+  fun `current reports the last published rotation`() {
     plugin.onOrientationDegrees(270)
     val call = mock(com.getcapacitor.PluginCall::class.java)
     plugin.current(call)
@@ -124,7 +124,7 @@ class DeviceRotationPluginTest {
    * with background playback or an HVSC scan.
    */
   @Test
-  fun theSensorFollowsTheActivityLifecycle() {
+  fun `the sensor follows the activity lifecycle`() {
     assertTrue("the plugin starts in the foreground", plugin.resumed)
 
     plugin.handleOnPause()
@@ -141,7 +141,7 @@ class DeviceRotationPluginTest {
    * routing `addListener` to this plugin — and the rotation events would simply never arrive.
    */
   @Test
-  fun listenerSubscriptionMethodsStayExportedAcrossTheOverride() {
+  fun `listener subscription methods stay exported across the override`() {
     listOf("addListener", "removeListener", "removeAllListeners").forEach { name ->
       val method = DeviceRotationPlugin::class.java.methods.first { it.name == name && it.parameterCount == 1 }
       assertNotNull("$name must stay annotated with @PluginMethod", method.getAnnotation(PluginMethod::class.java))

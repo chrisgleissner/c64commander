@@ -45,7 +45,7 @@ class MulticastMembershipRefresherTest {
   }
 
   @Test
-  fun refreshLeavesThenJoinsAgainSoTheRouterSeesANewReport() {
+  fun `refresh leaves then joins again so the router sees a new report`() {
     val refresher = MulticastMembershipRefresher()
     val socket = RecordingSocket()
     refresher.start("video", socket, "239.0.1.64", 11000, null)
@@ -67,7 +67,7 @@ class MulticastMembershipRefresherTest {
   }
 
   @Test
-  fun aFailedJoinIsNotCountedAsARefresh() {
+  fun `a failed join is not counted as a refresh`() {
     val refresher = MulticastMembershipRefresher()
     val socket = RecordingSocket(failJoin = true)
     refresher.start("video", socket, "239.0.1.64", 11000, null)
@@ -78,7 +78,7 @@ class MulticastMembershipRefresherTest {
   }
 
   @Test
-  fun aClosedSocketIsNotRefreshedAndStopsBeingTracked() {
+  fun `a closed socket is not refreshed and stops being tracked`() {
     val refresher = MulticastMembershipRefresher()
     val socket = RecordingSocket()
     refresher.start("video", socket, "239.0.1.64", 11000, null)
@@ -91,7 +91,7 @@ class MulticastMembershipRefresherTest {
   }
 
   @Test
-  fun aClosedSocketDoesNotStopTheTaskOfTheSocketBoundToTheSameNameSince() {
+  fun `a closed socket does not stop the task of the socket bound to the same name since`() {
     val refresher = MulticastMembershipRefresher()
     val first = RecordingSocket()
     val second = RecordingSocket()
@@ -106,7 +106,7 @@ class MulticastMembershipRefresherTest {
   }
 
   @Test
-  fun aPlainUnicastSocketIsLeftAlone() {
+  fun `a plain unicast socket is left alone`() {
     val refresher = MulticastMembershipRefresher(intervalMs = 10)
     val socket = DatagramSocket(null)
     refresher.start("audio", socket, null, 11001, null)

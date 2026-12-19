@@ -17,7 +17,7 @@ import org.junit.Test
 
 class NetworkBindingEventsAndSystemTest {
   @Test
-  fun everySubscriberHearsAnEventUntilItUnsubscribes() {
+  fun `every subscriber hears an event until it unsubscribes`() {
     val first = mutableListOf<String>()
     val second = mutableListOf<String>()
     val firstListener: () -> Unit = { first.add("event") }
@@ -36,7 +36,7 @@ class NetworkBindingEventsAndSystemTest {
   }
 
   @Test
-  fun aListenerSubscribedTwiceHearsEachEventOnce() {
+  fun `a listener subscribed twice hears each event once`() {
     val heard = mutableListOf<String>()
     val listener: () -> Unit = { heard.add("event") }
     NetworkBindingEvents.subscribe(listener)
@@ -49,7 +49,7 @@ class NetworkBindingEventsAndSystemTest {
   }
 
   @Test
-  fun theSnapshotOfTheSystemListsTheDefaultTheNetworksAndTheBinding() {
+  fun `the snapshot of the system lists the default, the networks and the binding`() {
     val connectivity = FakeConnectivity()
     val mobile = connectivity.network(cellular = true)
     val wifi = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
@@ -69,7 +69,7 @@ class NetworkBindingEventsAndSystemTest {
   }
 
   @Test
-  fun aSnapshotWithoutADefaultNetworkOrBindingHasNeither() {
+  fun `a snapshot without a default network or binding has neither`() {
     val snapshot = AndroidNetworkSystem(FakeConnectivity().manager).snapshot()
 
     assertNull(snapshot.default)
@@ -78,7 +78,7 @@ class NetworkBindingEventsAndSystemTest {
   }
 
   @Test
-  fun bindingAndReleasingGoToTheProcessAndReportTheAnswerOfTheSystem() {
+  fun `binding and releasing go to the process and report the answer of the system`() {
     val connectivity = FakeConnectivity()
     val wifi = connectivity.network(wifi = true)
     val system = AndroidNetworkSystem(connectivity.manager)

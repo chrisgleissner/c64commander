@@ -20,7 +20,7 @@ class HvscExtractionMemoryBudgetTest {
   private val hvscRequirement = 468L * mib
 
   @Test
-  fun allowsExtractionWhenTheSystemHasMemoryAlthoughTheJavaHeapClassIsSmall() {
+  fun `allows extraction when the system has memory although the Java heap class is small`() {
     // Measured on a keypad handset running apps in a compatibility runtime.
     val budget =
             extractionMemoryBudget(
@@ -34,7 +34,7 @@ class HvscExtractionMemoryBudgetTest {
   }
 
   @Test
-  fun keepsHalfOfTheAvailableMemoryFreeWhenTheSystemIsShortOfIt() {
+  fun `keeps half of the available memory free when the system is short of it`() {
     val budget =
             extractionMemoryBudget(
                     availableBytes = 600L * mib,
@@ -46,7 +46,7 @@ class HvscExtractionMemoryBudgetTest {
   }
 
   @Test
-  fun fallsBackToTheHeapFiguresWhenTheSystemReportsNoAvailableMemory() {
+  fun `falls back to the heap figures when the system reports no available memory`() {
     val budget =
             extractionMemoryBudget(availableBytes = 0L, memoryClassBytes = 256L * mib, runtimeBytes = 192L * mib)
 

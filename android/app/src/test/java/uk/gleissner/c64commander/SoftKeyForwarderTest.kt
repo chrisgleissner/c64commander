@@ -16,26 +16,26 @@ import org.junit.Test
 
 class SoftKeyForwarderTest {
   @Test
-  fun forwardsTheSoftKeysAndMenuWithTheCodesTheKeypadKeymapBinds() {
+  fun `forwards the soft keys and menu with the codes the keypad keymap binds`() {
     assertEquals("SoftLeft", SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_SOFT_LEFT))
     assertEquals("SoftRight", SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_SOFT_RIGHT))
     assertEquals("ContextMenu", SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_MENU))
   }
 
   @Test
-  fun keepsTheCallKeyInTheAppInsteadOfLettingAndroidOpenTheDialer() {
+  fun `keeps the call key in the app instead of letting Android open the dialer`() {
     assertEquals("Call", SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_CALL))
   }
 
   @Test
-  fun leavesKeysTheWebViewDeliversItselfAlone() {
+  fun `leaves keys the web view delivers itself alone`() {
     assertNull(SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_DPAD_CENTER))
     assertNull(SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_BACK))
     assertNull(SoftKeyForwarder.domCodeFor(KeyEvent.KEYCODE_5))
   }
 
   @Test
-  fun dispatchesAKeydownAtTheFocusedElementWithTheCodeAndRepeatFlag() {
+  fun `dispatches a keydown at the focused element with the code and repeat flag`() {
     val script = SoftKeyForwarder.keydownScript("SoftLeft", true)
 
     assertTrue(script.contains("document.activeElement||document"))

@@ -22,27 +22,27 @@ class VicFrameDeltaTest {
   }
 
   @Test
-  fun theFirstFrameIsSentWhole() {
+  fun `the first frame is sent whole`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     assertEquals(VicFrameDelta.Span(0, VicFrameDelta.WHOLE_FRAME), delta.next(frame(), lines))
   }
 
   @Test
-  fun anIdenticalFrameSendsNoLines() {
+  fun `an identical frame sends no lines`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(2), lines)
     assertEquals(VicFrameDelta.Span(0, 0), delta.next(frame(2), lines))
   }
 
   @Test
-  fun theSpanRunsFromTheFirstToTheLastChangedLine() {
+  fun `the span runs from the first to the last changed line`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(), lines)
     assertEquals(VicFrameDelta.Span(1, 4), delta.next(frame(1, 4), lines))
   }
 
   @Test
-  fun aSingleChangedByteAtTheEndOfALineCountsAsThatLine() {
+  fun `a single changed byte at the end of a line counts as that line`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(), lines)
     val next = frame()
@@ -51,7 +51,7 @@ class VicFrameDeltaTest {
   }
 
   @Test
-  fun eachSpanIsMeasuredAgainstTheFrameSentBeforeIt() {
+  fun `each span is measured against the frame sent before it`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(), lines)
     delta.next(frame(5), lines)
@@ -60,7 +60,7 @@ class VicFrameDeltaTest {
   }
 
   @Test
-  fun aHeightChangeSendsTheWholeFrameAgain() {
+  fun `a height change sends the whole frame again`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(), lines)
     assertEquals(VicFrameDelta.Span(0, VicFrameDelta.WHOLE_FRAME), delta.next(frame(), lines - 1))
@@ -68,7 +68,7 @@ class VicFrameDeltaTest {
   }
 
   @Test
-  fun aStillScreenIsSentWholeAgainAtTheKeyframeInterval() {
+  fun `a still screen is sent whole again at the keyframe interval`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines, keyframeInterval = 3)
     assertEquals(VicFrameDelta.Span(0, VicFrameDelta.WHOLE_FRAME), delta.next(frame(), lines))
     assertEquals(VicFrameDelta.Span(0, 0), delta.next(frame(), lines))
@@ -78,14 +78,14 @@ class VicFrameDeltaTest {
   }
 
   @Test
-  fun linesBeyondTheFrameHeightAreIgnored() {
+  fun `lines beyond the frame height are ignored`() {
     val delta = VicFrameDelta(bytesPerLine, bytesPerLine * lines)
     delta.next(frame(), lines - 1)
     assertEquals(VicFrameDelta.Span(0, 0), delta.next(frame(lines - 1), lines - 1))
   }
 
   @Test
-  fun aSpanCoversTheBytesOfItsLines() {
+  fun `a span covers the bytes of its lines`() {
     assertEquals(0 until 24, VicFrameDelta.Span(0, VicFrameDelta.WHOLE_FRAME).bytes(bytesPerLine, 24))
     assertEquals(8 until 16, VicFrameDelta.Span(2, 2).bytes(bytesPerLine, 24))
     assertEquals(true, VicFrameDelta.Span(0, 0).bytes(bytesPerLine, 24).isEmpty())

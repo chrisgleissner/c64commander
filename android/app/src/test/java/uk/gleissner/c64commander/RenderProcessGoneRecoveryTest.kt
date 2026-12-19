@@ -63,7 +63,7 @@ class RenderProcessGoneRecoveryTest {
   }
 
   @Test
-  fun claimsTheRendererDeathDiscardsTheDeadWebViewAndRecreatesTheActivity() {
+  fun `claims the renderer death, discards the dead web view and recreates the activity`() {
     val webView = attachedWebView()
 
     val handled = recovery().onRenderProcessGone(webView, crashed)
@@ -76,7 +76,7 @@ class RenderProcessGoneRecoveryTest {
   }
 
   @Test
-  fun logsWhetherTheRendererCrashedAndItsPriorityAtExitAsAnError() {
+  fun `logs whether the renderer crashed and its priority at exit as an error`() {
     recovery().onRenderProcessGone(attachedWebView(), crashed)
 
     val logged = ShadowLog.getLogsForTag("RenderProcessRecovery").single()
@@ -86,7 +86,7 @@ class RenderProcessGoneRecoveryTest {
   }
 
   @Test
-  fun aSecondRendererDeathWithinTheLoopWindowFinishesTheActivityInsteadOfRecreatingIt() {
+  fun `a second renderer death within the loop window finishes the activity instead of recreating it`() {
     recovery().onRenderProcessGone(attachedWebView(), crashed)
     nowMs += RenderProcessGoneRecovery.RECREATE_LOOP_WINDOW_MS - 1
 
@@ -98,7 +98,7 @@ class RenderProcessGoneRecoveryTest {
   }
 
   @Test
-  fun aRendererDeathAfterTheLoopWindowRecreatesTheActivityAgain() {
+  fun `a renderer death after the loop window recreates the activity again`() {
     recovery().onRenderProcessGone(attachedWebView(), crashed)
     nowMs += RenderProcessGoneRecovery.RECREATE_LOOP_WINDOW_MS
 
@@ -109,7 +109,7 @@ class RenderProcessGoneRecoveryTest {
   }
 
   @Test
-  fun aWebViewThatCannotBeDiscardedStillRecreatesTheActivity() {
+  fun `a web view that cannot be discarded still recreates the activity`() {
     val handled =
       recovery(discardWebView = { throw IllegalStateException("already detached") })
         .onRenderProcessGone(attachedWebView(), crashed)

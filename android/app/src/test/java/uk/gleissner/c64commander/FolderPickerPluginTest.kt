@@ -47,7 +47,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun readFileRejectsWhenUriIsMissing() {
+  fun `readFile rejects when the URI is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("uri")).thenReturn(null)
 
@@ -62,7 +62,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun readFileRejectsWhenUriIsBlank() {
+  fun `readFile rejects when the URI is blank`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("uri")).thenReturn("")
 
@@ -77,7 +77,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun listChildrenRejectsWhenTreeUriMissing() {
+  fun `listChildren rejects when the tree URI is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("treeUri")).thenReturn(null)
 
@@ -92,7 +92,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun listChildrenReportsAMissingFolderAsNotFoundWithoutLoggingAnError() {
+  fun `listChildren reports a missing folder as not found without logging an error`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     ShadowLog.clear()
@@ -113,7 +113,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun readFileFromTreeRejectsWhenTreeUriMissing() {
+  fun `readFileFromTree rejects when the tree URI is missing`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("treeUri")).thenReturn(null)
     `when`(call.getString("path")).thenReturn("/demo.sid")
@@ -178,7 +178,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun readFileRejectsFileExceedingMaxReadFileBytes() {
+  fun `readFile rejects a file exceeding maxReadFileBytes`() {
     // HARD9-044: without a cap, readFile fully buffers the file then Base64-
     // encodes it (~1.33x on top), driving the app into OOM for a large file.
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -304,7 +304,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun writeFileToTreeOverwriteAttemptsAnInPlaceWriteEvenWhenItFails() {
+  fun `writeFileToTree overwrite attempts an in-place write even when it fails`() {
     // HARD19-015: writing to an EXISTING file must overwrite IN PLACE, never
     // delete-then-create. The old code deleted the document before the replacement
     // existed, so any post-delete failure destroyed the original. Here the in-place
@@ -336,7 +336,7 @@ class FolderPickerPluginTest {
   }
 
   @Test
-  fun writeFileToTreeOverwritesExistingDocumentInPlace() {
+  fun `writeFileToTree overwrites an existing document in place`() {
     // Happy path: the plugin overwrites the existing document in place and resolves
     // with its URI. The old delete-then-create path would createDocument() on the
     // mock resolver (→ null) and reject "Unable to create file", so this asserts the

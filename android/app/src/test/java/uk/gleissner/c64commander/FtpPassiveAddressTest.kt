@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class FtpPassiveAddressTest {
   @Test
-  fun aPasvReplyNamingAnotherAddressStillOpensTheDataConnectionToTheControlHost() {
+  fun `a PASV reply naming another address still opens the data connection to the control host`() {
     val previous = System.getProperty(FTPClient.FTP_IP_ADDRESS_FROM_PASV_RESPONSE)
     // Model a process where the library default trusts the 227 address, so only the plugin can hold the line.
     System.setProperty(FTPClient.FTP_IP_ADDRESS_FROM_PASV_RESPONSE, "true")

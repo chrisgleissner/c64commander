@@ -32,7 +32,7 @@ class SoftKeyRoutingTest {
     )
 
   @Test
-  fun sendsOkOnAsARealEnterWhileATextFieldIsBeingEdited() {
+  fun `sends OK on as a real enter while a text field is being edited`() {
     route(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER), editingText = true)
     route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER), editingText = true)
 
@@ -42,7 +42,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun keepsOnePressTheSameKeyWhenTheFieldLosesFocusBeforeTheKeyIsReleased() {
+  fun `keeps one press the same key when the field loses focus before the key is released`() {
     route(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER), editingText = true)
     route(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1), editingText = false)
     route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER), editingText = false)
@@ -51,7 +51,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun keepsOnePressTheSameKeyWhenAFieldTakesFocusBeforeTheKeyIsReleased() {
+  fun `keeps one press the same key when a field takes focus before the key is released`() {
     route(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER), editingText = false)
     route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER), editingText = true)
 
@@ -59,7 +59,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun decidesAfreshForARepeatThatArrivesAfterThePressWasForgotten() {
+  fun `decides afresh for a repeat that arrives after the press was forgotten`() {
     route(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER), editingText = true)
     router.reset()
     route(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 3), editingText = false)
@@ -68,14 +68,14 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun decidesForARepeatWhoseFirstDownEventNeverArrived() {
+  fun `decides for a repeat whose first down event never arrived`() {
     route(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 2), editingText = true)
 
     assertEquals(KeyEvent.KEYCODE_ENTER, dispatched.single().keyCode)
   }
 
   @Test
-  fun leavesOkAloneOutsideTextFields() {
+  fun `leaves OK alone outside text fields`() {
     val ok = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)
 
     route(ok, editingText = false)
@@ -84,7 +84,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun forwardsASoftKeyToThePageOnceOnKeyDownAndConsumesBothHalves() {
+  fun `forwards a soft key to the page once on key down and consumes both halves`() {
     assertTrue(route(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SOFT_RIGHT), editingText = true))
     assertTrue(route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SOFT_RIGHT), editingText = true))
 
@@ -107,7 +107,7 @@ class SoftKeyRoutingTest {
   // Measured on the keypad phone on 2026-12-14: its top-left soft key reports Back (scan code 158) and
   // its top-right soft key reports Menu (scan code 139), the same keys the bar shows on those sides.
   @Test
-  fun sendsTheKeypadTopLeftSoftKeyOnAsBack() {
+  fun `sends the keypad top left soft key on as back`() {
     val down = keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 158)
     val up = keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 158)
     routeFrom(keypad = true, down)
@@ -118,7 +118,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun forwardsTheKeypadTopRightSoftKeyToThePageAsTheRightSoftKey() {
+  fun `forwards the keypad top right soft key to the page as the right soft key`() {
     assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 139)))
     assertTrue(routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU, 139)))
 
@@ -127,7 +127,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun leavesBackAndMenuAloneWhenTheyDoNotComeFromAKeypad() {
+  fun `leaves back and menu alone when they do not come from a keypad`() {
     val gestureBack = keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 158)
     routeFrom(keypad = false, gestureBack)
     routeFrom(keypad = false, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 139))
@@ -137,7 +137,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun leavesAKeypadMenuKeyWithAnotherScanCodeAsTheMenuKey() {
+  fun `leaves a keypad menu key with another scan code as the menu key`() {
     routeFrom(keypad = true, keypadKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 127))
 
     assertTrue(dispatched.isEmpty())
@@ -145,7 +145,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun treatsOnlyABuiltInDeviceWithADpadAsTheKeypad() {
+  fun `treats only a built-in device with a D-pad as the keypad`() {
     assertTrue(isBuiltInKeypad(isVirtual = false, isExternal = false, hasDpad = true))
     // A Bluetooth keyboard or air-mouse remote with Menu and Back keys and arrow keys.
     assertEquals(false, isBuiltInKeypad(isVirtual = false, isExternal = true, hasDpad = true))
@@ -156,7 +156,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun reportsABuiltInKeypadOnceOnItsFirstKeyDown() {
+  fun `reports a built-in keypad once on its first key down`() {
     var reports = 0
     val router = SoftKeyRouter(fromHardwareKeypad = { true }, onBuiltInKeypad = { reports++ })
     val route = { event: KeyEvent -> router.route(event, { false }, { true }, {}) }
@@ -169,7 +169,7 @@ class SoftKeyRoutingTest {
   }
 
   @Test
-  fun neverReportsAKeypadForKeysFromOtherDevices() {
+  fun `never reports a keypad for keys from other devices`() {
     var reports = 0
     val router = SoftKeyRouter(fromHardwareKeypad = { false }, onBuiltInKeypad = { reports++ })
 

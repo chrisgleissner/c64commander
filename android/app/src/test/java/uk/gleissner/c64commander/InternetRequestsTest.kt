@@ -82,7 +82,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aTextAnswerCarriesTheStatusTheHeadersAndTheBodyAsText() {
+  fun `a text answer carries the status, the headers and the body as text`() {
     val url = serve("200 OK", listOf("Content-Type: text/html", "X-Mirror: a", "X-Mirror: b"), "<html>é</html>".toByteArray())
 
     val answer = InternetRequests.execute(null, call(), url)
@@ -95,7 +95,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun anArraybufferAnswerCarriesTheBodyAsBase64() {
+  fun `an arraybuffer answer carries the body as Base64`() {
     val bytes = byteArrayOf(0, 1, 2, -1, -2)
     val url = serve("200 OK", emptyList(), bytes)
 
@@ -105,7 +105,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun anErrorStatusIsAnAnswerWithTheBodyOfTheErrorStream() {
+  fun `an error status is an answer with the body of the error stream`() {
     val url = serve("404 Not Found", emptyList(), "no such page".toByteArray())
 
     val answer = InternetRequests.execute(null, call(), url)
@@ -115,7 +115,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theMethodAndTheHeadersOfTheCallAreSent() {
+  fun `the method and the headers of the call are sent`() {
     val url = serve("200 OK", emptyList(), ByteArray(0))
     val headers = JSObject().put("Accept", "text/html").put("X-Test", "1")
 
@@ -127,7 +127,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theConnectionIsOpenedThroughTheDefaultNetworkWhileTheAppIsBoundAndTimeoutsComeFromTheCall() {
+  fun `the connection opens through the default network while bound and takes its timeouts from the call`() {
     val connection = mock(HttpURLConnection::class.java)
     `when`(connection.responseCode).thenReturn(204)
     `when`(connection.inputStream).thenReturn(ByteArray(0).inputStream())
@@ -151,7 +151,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theConnectionIsClosedWhenReadingTheAnswerFails() {
+  fun `the connection is closed when reading the answer fails`() {
     val connection = mock(HttpURLConnection::class.java)
     `when`(connection.responseCode).thenThrow(java.net.SocketTimeoutException("read timed out"))
     val default = mock(Network::class.java)
@@ -188,7 +188,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aTimeoutAboveTheLimitOrBelowOneMillisecondIsBroughtIntoRange() {
+  fun `a timeout above the limit or below one millisecond is brought into range`() {
     val (connection, url) = mockedConnection()
 
     InternetRequests.execute(managerOpening(connection, url), call(connectTimeoutMs = 3_600_000, readTimeoutMs = 0), url)
@@ -198,7 +198,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theConnectionIsHandedToTheCallerBeforeAnythingIsSent() {
+  fun `the connection is handed to the caller before anything is sent`() {
     val (connection, url) = mockedConnection()
     val seen = mutableListOf<HttpURLConnection>()
 
@@ -208,7 +208,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRunningRequestIsDisconnectedWhenItIsCancelled() {
+  fun `a running request is disconnected when it is canceled`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -249,7 +249,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestCancelledWhileItWaitedNeverReachesTheServer() {
+  fun `a request canceled while it waited never reaches the server`() {
     val server = CountingServer().also { servers.add(it.server) }
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -267,7 +267,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestCancelledAfterItStartedButBeforeItSendsNeverReachesTheServer() {
+  fun `a request canceled after it started but before it sends never reaches the server`() {
     val server = CountingServer().also { servers.add(it.server) }
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -293,7 +293,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatWasNotCancelledIsAnsweredThroughTheTracker() {
+  fun `a request that was not canceled is answered through the tracker`() {
     val server = CountingServer().also { servers.add(it.server) }
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -316,7 +316,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun everyRunningRequestIsDisconnectedAndEveryQueuedOneIsStoppedWhenAllAreCancelled() {
+  fun `every running request is disconnected and every queued one is stopped when all are canceled`() {
     val (connection, _) = mockedConnection()
     val (other, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
@@ -339,7 +339,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatWasRunningWhenAllWereCancelledDoesNotSendAfterwards() {
+  fun `a request that was running when all were canceled does not send afterwards`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -357,7 +357,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelledIdThatNeverStartedIsForgottenWhenItsRequestEnds() {
+  fun `a canceled ID that never started is forgotten when its request ends`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -377,7 +377,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aFinishedRequestDoesNotRemoveTheTrackingOfAnotherRequestWithTheSameId() {
+  fun `a finished request does not remove the tracking of another request with the same ID`() {
     val (first, _) = mockedConnection()
     val (second, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
@@ -395,7 +395,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelForARequestThatIsOverOrUnknownIsForgotten() {
+  fun `a cancel for a request that is over or unknown is forgotten`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -412,7 +412,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatRunsPastItsDeadlineIsDisconnected() {
+  fun `a request that runs past its deadline is disconnected`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
@@ -425,7 +425,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatEndsInTimeIsNotDisconnectedByItsDeadline() {
+  fun `a request that ends in time is not disconnected by its deadline`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 100)
@@ -478,7 +478,7 @@ class InternetRequestsTest {
   private fun headersJson(vararg pairs: Pair<String, String>) = JSObject().also { o -> pairs.forEach { o.put(it.first, it.second) } }
 
   @Test
-  fun theHeadersOfTheCallAreNotSentToAnotherOriginThatARedirectLeadsTo() {
+  fun `the headers of the call are not sent to another origin that a redirect leads to`() {
     val target = RawServer { ok() }
     val origin = RawServer { redirect(302, "http://127.0.0.1:${target.server.localPort}/elsewhere") }
 
@@ -490,7 +490,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theTargetOfARedirectIsNotLookedUpOnTheLocalNetworksWhenMobileDataDoesNotKnowIt() {
+  fun `the target of a redirect is not looked up on the local networks when mobile data does not know it`() {
     val origin = RawServer { redirect(302, "http://nas.fritz.box/x") }
     val mobile = mock(android.net.Network::class.java)
     val manager = mock(ConnectivityManager::class.java)
@@ -507,7 +507,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theHeadersOfTheCallAreKeptOnARedirectWithinTheSameOrigin() {
+  fun `the headers of the call are kept on a redirect within the same origin`() {
     lateinit var origin: RawServer
     origin = RawServer { head ->
       if (head.first().contains("/start")) redirect(301, "/next") else ok()
@@ -520,7 +520,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aSeeOtherRedirectOfAPostTurnsTheNextRequestIntoAGet() {
+  fun `a see-other redirect of a POST turns the next request into a GET`() {
     lateinit var origin: RawServer
     origin = RawServer { head -> if (head.first().contains("/start")) redirect(303, "/next") else ok() }
 
@@ -531,7 +531,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aSeeOtherRedirectOfAHeadRequestStaysAHeadRequest() {
+  fun `a see-other redirect of a HEAD request stays a HEAD request`() {
     lateinit var origin: RawServer
     origin = RawServer { head -> if (head.first().contains("/start")) redirect(303, "/next") else ok() }
 
@@ -541,7 +541,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun moreThanFiveRedirectsFailTheRequestWithoutALoop() {
+  fun `more than five redirects fail the request without a loop`() {
     lateinit var origin: RawServer
     origin = RawServer { redirect(302, "/again") }
 
@@ -555,7 +555,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRedirectToAnotherSchemeIsRefused() {
+  fun `a redirect to another scheme is refused`() {
     val ftp = RawServer { redirect(302, "ftp://127.0.0.1/file") }
     try {
       InternetRequests.execute(null, call(), ftp.url)
@@ -566,7 +566,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRedirectWithoutALocationFails() {
+  fun `a redirect without a location fails`() {
     val origin = RawServer { "HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray() }
 
     try {
@@ -579,7 +579,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun everyHopOfARedirectIsHandedToTheCallerSoThatACancelReachesTheCurrentConnection() {
+  fun `every hop of a redirect is handed to the caller so that a cancel reaches the current connection`() {
     val target = RawServer { ok() }
     val origin = RawServer { redirect(302, "http://127.0.0.1:${target.server.localPort}/x") }
     val seen = mutableListOf<HttpURLConnection>()
@@ -590,7 +590,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRedirectFromAPublicServerToTheLocalNetworkIsRefused() {
+  fun `a redirect from a public server to the local network is refused`() {
     listOf("http://192.168.1.5/x", "http://c64u/x", "http://[fd00::1]/x", "http://localhost/x", "http://nas.local/x").forEach { target ->
       try {
         InternetRequests.redirectTarget(URL("http://hvsc.example/a"), target)
@@ -602,14 +602,14 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRedirectFromTheLocalNetworkToAnywhereAndFromAPublicServerToAPublicOneIsFollowed() {
+  fun `a redirect from the local network to anywhere and from a public server to a public one is followed`() {
     assertEquals("http://192.168.1.6/x", InternetRequests.redirectTarget(URL("http://192.168.1.5/a"), "http://192.168.1.6/x").toString())
     assertEquals("http://hvsc.example/x", InternetRequests.redirectTarget(URL("http://192.168.1.5/a"), "http://hvsc.example/x").toString())
     assertEquals("http://mirror.example/x", InternetRequests.redirectTarget(URL("http://hvsc.example/a"), "http://mirror.example/x").toString())
   }
 
   @Test
-  fun aBodyBeyondTheLimitFailsTheRequestWhileItIsRead() {
+  fun `a body beyond the limit fails the request while it is read`() {
     val big = ByteArray(InternetRequests.MAX_RESPONSE_BYTES + 1) { 'a'.code.toByte() }
     val origin = RawServer { "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray() + big }
 
@@ -622,7 +622,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aDeclaredLengthBeyondTheLimitFailsBeforeAnyBodyIsRead() {
+  fun `a declared length beyond the limit fails before any body is read`() {
     val origin =
       RawServer {
         "HTTP/1.1 200 OK\r\nContent-Length: ${InternetRequests.MAX_RESPONSE_BYTES + 1}\r\nConnection: close\r\n\r\n".toByteArray()
@@ -637,7 +637,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aHeadAnswerThatDeclaresAnArchiveLengthBeyondTheLimitIsAnsweredWithItsHeaders() {
+  fun `a head answer that declares an archive length beyond the limit is answered with its headers`() {
     val archiveBytes = 81L * 1024 * 1024
     val origin = RawServer { "HTTP/1.1 200 OK\r\nContent-Length: $archiveBytes\r\nConnection: close\r\n\r\n".toByteArray() }
 
@@ -649,7 +649,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aHeadAnswerAfterARedirectDeclaresItsLengthWithoutTheLimitApplying() {
+  fun `a head answer after a redirect declares its length without the limit applying`() {
     val archiveBytes = 81L * 1024 * 1024
     val origin =
       RawServer { head ->
@@ -663,7 +663,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aBodyExactlyAtTheLimitIsAnswered() {
+  fun `a body exactly at the limit is answered`() {
     val body = "a".repeat(InternetRequests.MAX_RESPONSE_BYTES)
     val origin = RawServer { ok(body) }
 
@@ -673,7 +673,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun anErrorPageIsKeptOnlyUpToItsOwnSmallLimit() {
+  fun `an error page is kept only up to its own small limit`() {
     val page = "e".repeat(InternetRequests.MAX_ERROR_BYTES * 4)
     val origin = RawServer { "HTTP/1.1 500 Oops\r\nContent-Length: ${page.length}\r\nConnection: close\r\n\r\n$page".toByteArray() }
 
@@ -684,7 +684,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theCancellationIsCheckedBeforeTheConnectionIsMadeAfterItAndBeforeTheAnswerIsReturned() {
+  fun `the cancellation is checked before the connection is made, after that and before the answer returns`() {
     val (connection, url) = mockedConnection()
     val seen = mutableListOf<String>()
 
@@ -703,7 +703,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelThatArrivesBeforeTheConnectionIsMadeStopsTheRequestWithoutConnecting() {
+  fun `a cancel that arrives before the connection is made stops the request without connecting`() {
     val (connection, url) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -729,7 +729,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelThatArrivesWhileTheBodyIsReadIsReportedAsCancelledAndNotAsAnAnswer() {
+  fun `a cancel that arrives while the body is read is reported as canceled and not as an answer`() {
     val (connection, url) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -756,7 +756,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelThatArrivesAfterTheConnectionIsMadeDisconnectsItAndEndsTheRequestAtTheNextCheck() {
+  fun `a cancel after the connection is made disconnects it and ends the request at the next check`() {
     val (connection, url) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -785,7 +785,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelDoesNotWaitForADisconnectThatIsSlow() {
+  fun `a cancel does not wait for a disconnect that is slow`() {
     val (slow, _) = mockedConnection()
     val (other, _) = mockedConnection()
     val inDisconnect = java.util.concurrent.CountDownLatch(1)
@@ -822,7 +822,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aCancelAllDoesNotWaitForADisconnectThatIsSlow() {
+  fun `cancelAll does not wait for a disconnect that is slow`() {
     val (slow, _) = mockedConnection()
     val inDisconnect = java.util.concurrent.CountDownLatch(1)
     val release = java.util.concurrent.CountDownLatch(1)
@@ -854,7 +854,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun theDeadlineStartsWhenTheRequestIsAcceptedSoAWaitingRequestExpiresBeforeItStarts() {
+  fun `the deadline starts when the request is accepted so a waiting request expires before it starts`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
@@ -872,7 +872,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatExpiredWhileRunningStopsAtItsNextCheck() {
+  fun `a request that expired while running stops at its next check`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines, deadlineMs = 50)
@@ -889,7 +889,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun cancellingAWaitingRequestIsReportedSoThatItsQueueEntryCanBeRemoved() {
+  fun `canceling a waiting request is reported so that its queue entry can be removed`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -904,7 +904,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatWasStoppedFailsBecauseItWasStoppedAndNotBecauseItsSocketClosed() {
+  fun `a request that was stopped fails because it was stopped and not because its socket closed`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val tracker = InternetRequestTracker(deadlines)
@@ -922,7 +922,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRedirectFromHttpsToHttpIsRefusedAndOneWithinHttpsIsFollowed() {
+  fun `a redirect from HTTPS to HTTP is refused and one within HTTPS is followed`() {
     try {
       InternetRequests.redirectTarget(URL("https://hvsc.example/a"), "http://hvsc.example/b")
       throw AssertionError("a downgrade must be refused")
@@ -935,7 +935,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aRequestThatExpiresWhileWaitingIsReportedToItsOwnerButARunningOneIsNot() {
+  fun `a request that expires while waiting is reported to its owner but a running one is not`() {
     val (connection, _) = mockedConnection()
     val deadlines = Executors.newSingleThreadScheduledExecutor()
     val expired = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -952,7 +952,7 @@ class InternetRequestsTest {
   }
 
   @Test
-  fun aSlowDisconnectOfOneExpiredRequestDoesNotDelayTheDeadlineOfAnother() {
+  fun `a slow disconnect of one expired request does not delay the deadline of another`() {
     val (slow, _) = mockedConnection()
     val (other, _) = mockedConnection()
     val inDisconnect = java.util.concurrent.CountDownLatch(1)

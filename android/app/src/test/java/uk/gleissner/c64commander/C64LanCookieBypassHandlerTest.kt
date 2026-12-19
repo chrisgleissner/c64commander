@@ -17,7 +17,7 @@ import java.net.URI
 
 class C64LanCookieBypassHandlerTest {
   @Test
-  fun bypassesKnownC64HostsAndPrivateLanAddresses() {
+  fun `bypasses known C64 hosts and private LAN addresses`() {
     assertTrue(C64LanCookieBypassHandler.shouldBypass(URI("http://u64/v1/info")))
     assertTrue(C64LanCookieBypassHandler.shouldBypass(URI("http://c64u/v1/info")))
     assertTrue(C64LanCookieBypassHandler.shouldBypass(URI("http://ultimate64.local/v1/info")))

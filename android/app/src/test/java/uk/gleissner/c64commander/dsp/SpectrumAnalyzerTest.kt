@@ -35,7 +35,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun stereoChannelMetersPreserveIndependentRmsAndPeakLevels() {
+  fun `stereo channel meters preserve independent RMS and peak levels`() {
     val pcm = TestSignals.sine(4800, rate, 1000.0, 0.5)
     for (sample in 0 until 4800) {
       val at = sample * 4
@@ -56,7 +56,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun oppositePhaseStereoDoesNotCancelEitherChannelMeter() {
+  fun `opposite-phase stereo does not cancel either channel meter`() {
     val pcm = TestSignals.sine(4800, rate, 1000.0, 0.5)
     for (sample in 0 until 4800) {
       val at = sample * 4
@@ -74,7 +74,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun clippingIsHeldOnlyOnTheChannelThatReachedFullScaleAndResetsOnPrepare() {
+  fun `clipping is held only on the channel that reached full scale and resets on prepare`() {
     val pcm = ByteArray(4800 * 4)
     for (sample in 0 until 4800) {
       pcm[sample * 4 + 2] = 255.toByte()
@@ -92,7 +92,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun bandEdgesFollowTheSharedLogLayout() {
+  fun `band edges follow the shared log layout`() {
     assertEquals(48, SpectrumBands.COUNT)
     assertEquals(31.25, SpectrumBands.edge(0), 1e-9)
     assertEquals(250.0, SpectrumBands.edge(16), 1e-9)
@@ -102,7 +102,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aKilohertzSineLandsInItsBandAtItsTrueLevel() {
+  fun `a kilohertz sine lands in its band at its true level`() {
     feedSine(1000.0, 0.5)
     val frame = analyzer.read(true)
     val band = bandOf(1000.0)
@@ -115,7 +115,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aSineBetweenTwoBinsReadsTheSameAsOneOnABin() {
+  fun `a sine between two bins reads the same as one on a bin`() {
     val binHz = rate / 4096.0
     feedSine(binHz * 85.0, 0.5)
     val onBin = analyzer.read(true).bands.max()
@@ -131,7 +131,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aFullScaleSineReadsZeroAndLatchesTheClipFlag() {
+  fun `a full-scale sine reads zero and latches the clip flag`() {
     feedSine(1000.0, 1.0)
     val frame = analyzer.read(true)
     assertEquals(0.0, frame.bands[bandOf(1000.0)].toDouble(), 1.0)
@@ -143,7 +143,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aBandNarrowerThanOneBinStillReadsTheTone() {
+  fun `a band narrower than one bin still reads the tone`() {
     feedSine(40.0, 0.5, seconds = 1.0)
     val frame = analyzer.read(true)
     assertTrue("40 Hz band read ${frame.bands[1]}", frame.bands[1] > -14)
@@ -161,7 +161,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun bandsAboveNyquistReadTheFloorWhateverTheInput() {
+  fun `bands above Nyquist read the floor whatever the input`() {
     analyzer.prepare(22050)
     feedSine(5000.0, 0.5, sampleRate = 22050)
     val frame = analyzer.read(true)
@@ -172,7 +172,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun sequenceAdvancesOncePerAnalysisFrameAndStaysPutWithoutNewAudio() {
+  fun `the sequence advances once per analysis frame and stays put without new audio`() {
     val block = TestSignals.sine(1600, rate, 1000.0, 0.5)
     analyzer.feed(block, 1600, rate)
     val first = analyzer.read(true)
@@ -183,7 +183,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun activeFollowsWhetherAudioIsStillArriving() {
+  fun `active follows whether audio is still arriving`() {
     feedSine(1000.0, 0.5, seconds = 0.2)
     assertTrue(analyzer.read(true).active)
     now += 600_000_000L
@@ -191,7 +191,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun disabledReportsNothingEvenWhileAudioFlows() {
+  fun `disabled reports nothing even while audio flows`() {
     feedSine(1000.0, 0.5)
     val frame = analyzer.read(false)
     assertFalse(frame.enabled)
@@ -200,7 +200,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aChangeOfSampleRateRestartsTheAnalysis() {
+  fun `a change of sample rate restarts the analysis`() {
     feedSine(1000.0, 0.5, sampleRate = 48000)
     analyzer.prepare(44100)
     feedSine(1000.0, 0.5, sampleRate = 44100)
@@ -208,7 +208,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun concurrentWriterNeverPublishesDistantBandsOrIncoherentMetadata() {
+  fun `a concurrent writer never publishes distant bands or incoherent metadata`() {
     val concurrent = SpectrumAnalyzer { System.nanoTime() }.also { it.prepare(rate) }
     val running = AtomicBoolean(true)
     val writer = Thread {
@@ -243,7 +243,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aFeedInProgressDoesNotStopAReadFromAnalysingTheSamplesAlreadyStored() {
+  fun `a feed in progress does not stop a read from analyzing the samples already stored`() {
     val pausedWriter = AtomicReference<Thread?>(null)
     val writerPaused = CountDownLatch(1)
     val resumeWriter = CountDownLatch(1)
@@ -269,7 +269,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aPauseInReadingCatchesTheLevelsUpOnlyAsFarAsAClipStaysLatched() {
+  fun `a pause in reading catches the levels up only as far as a clip stays latched`() {
     feedSine(1000.0, 0.01)
     analyzer.read(true)
     feedSine(1000.0, 1.0, seconds = 0.01)
@@ -291,7 +291,7 @@ class SpectrumAnalyzerTest {
   private fun loudestBand(frame: SpectrumFrame): Int = frame.bands.indices.maxByOrNull { frame.bands[it] }!!
 
   @Test
-  fun analysesWhatTheSpeakerIsPlayingWhenTheWriterRunsAhead() {
+  fun `analyzes what the speaker is playing when the writer runs ahead`() {
     feedTone(analyzer, 500.0, rate, 0)
     feedTone(analyzer, 3000.0, rate, rate.toLong())
     // The writer is a whole second ahead of the speaker: the 500 Hz tone is what is being heard.
@@ -300,7 +300,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun followsTheSpeakerForAQuarterSecondAfterItsLastReportAndThenFreezes() {
+  fun `follows the speaker for a quarter second after its last report and then freezes`() {
     val step = rate / 30
     feedTone(analyzer, 500.0, 3 * rate, 0)
     // The writer is two seconds ahead: the speaker is at 1 s of the 3 s fed.
@@ -313,7 +313,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun onDevicePlaybackKeepsTheLongBassWindowWhileTheTrebleStillUsesAShortOne() {
+  fun `on-device playback keeps the long bass window while the treble still uses a short one`() {
     val output = SpectrumAnalyzer { now }.also { it.prepareFor(live = false, sourceRate = rate, outputRate = rate) }
     feedTone(output, 500.0, rate, 0)
     feedTone(output, 6000.0, 300, rate.toLong())
@@ -323,7 +323,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aLiveStreamPublishesAFrameEveryFourMilliseconds() {
+  fun `a live stream publishes a frame every four milliseconds`() {
     val live = SpectrumAnalyzer { now }.also { it.prepareFor(live = true, sourceRate = rate, outputRate = rate) }
     val step = rate / SpectrumAnalyzer.LIVE_STEPS_PER_SECOND
     feedTone(live, 1000.0, step, 0)
@@ -333,7 +333,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aClipBetweenTwoReadsIsLatchedWithItsPeak() {
+  fun `a clip between two reads is latched with its peak`() {
     feedTone(analyzer, 1000.0, rate / 5, 0, amplitude = 0.25)
     assertFalse(analyzer.read(true).clipped)
     feedTone(analyzer, 1000.0, rate / 100, 0, amplitude = 1.0)
@@ -344,7 +344,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun theLevelReadoutCoversTheLastThirtiethOfASecondNotTheWholeWindow() {
+  fun `the level readout covers the last thirtieth of a second not the whole window`() {
     feedTone(analyzer, 1000.0, 3000, 0, amplitude = 1.0)
     feedTone(analyzer, 1000.0, 2000, 0, amplitude = 0.1)
     val frame = analyzer.read(true)
@@ -353,7 +353,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aNewPipelineDoesNotInheritThePreviousSpeakerPosition() {
+  fun `a new pipeline does not inherit the previous speaker position`() {
     feedTone(analyzer, 500.0, rate, 0)
     analyzer.presentAt(framesAheadOfSpeaker = rate.toLong(), timestampNanos = now)
     analyzer.prepare(rate)
@@ -363,7 +363,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aTrackBufferDeeperThanTheDefaultHistoryStillShowsWhatTheSpeakerPlays() {
+  fun `a track buffer deeper than the default history still shows what the speaker plays`() {
     val deep = SpectrumAnalyzer { now }.also { it.prepareFor(live = false, sourceRate = rate, outputRate = rate, speakerLagFrames = 4 * rate) }
     feedTone(deep, 500.0, rate, 0)
     feedTone(deep, 3000.0, 4 * rate, rate.toLong())
@@ -372,14 +372,14 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun reportsASpeakerPositionBeyondItsHistory() {
+  fun `reports a speaker position beyond its history`() {
     feedTone(analyzer, 500.0, 4 * rate, 0)
     assertTrue(analyzer.presentAt(framesAheadOfSpeaker = 2L * rate, timestampNanos = now))
     assertFalse(analyzer.presentAt(framesAheadOfSpeaker = 3L * rate, timestampNanos = now))
   }
 
   @Test
-  fun reportingTheSpeakerPositionAllocatesNothing() {
+  fun `reporting the speaker position allocates nothing`() {
     val threads = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
     feedTone(analyzer, 500.0, rate, 0)
     repeat(10_000) { analyzer.presentAt(it.toLong() % rate, now) }
@@ -396,7 +396,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aLiveStreamReadsEachBandsCentreToneAtItsLevel() {
+  fun `a live stream reads each band's center tone at its level`() {
     val binHz = rate / 2048.0
     for (band in 0 until SpectrumBands.COUNT) {
       val hz = Math.sqrt(SpectrumBands.edge(band) * SpectrumBands.edge(band + 1))
@@ -415,7 +415,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aLiveStreamReadsAToneBetweenTwoBinsAsOnOne() {
+  fun `a live stream reads a tone between two bins as on one`() {
     val binHz = rate / 2048.0
     val onBin = liveReadingOf(binHz * 43.0)
     val betweenBins = liveReadingOf(binHz * 43.5)
@@ -424,7 +424,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aTrebleBurstShowsInTheLiveSpectrumWithinSevenMillisecondsAndABassBurstDoesNot() {
+  fun `a treble burst shows in the live spectrum within seven milliseconds and a bass burst does not`() {
     val burstFrames = rate * 7 / 1000
     val live = SpectrumAnalyzer { now }.also { it.prepareFor(live = true, sourceRate = rate, outputRate = rate) }
     feedTone(live, 6000.0, rate / 4, 0, amplitude = 0.0)
@@ -451,7 +451,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aTargetTimeCentresTheWindowOnTheSoundHeardAtThatMomentSoABurstShowsAtItsOwnTime() {
+  fun `a target time centers the window on the sound heard at that moment so a burst shows at its own time`() {
     val band = bandOf(6000.0)
     val atBurstCentre = speakerAlignedBurst().read(true, now + (1000 + 128) * 1_000_000_000L / rate).bands[band]
     val beforeBurst = speakerAlignedBurst().read(true, now).bands[band]
@@ -462,7 +462,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun withoutASpeakerReportTheLatestSamplesAreAnalysedWhateverTheTarget() {
+  fun `without a speaker report the latest samples are analyzed whatever the target`() {
     val live = SpectrumAnalyzer { now }.also { it.prepareFor(live = true, sourceRate = rate, outputRate = rate) }
     feedTone(live, 6000.0, rate / 4, 0, amplitude = 0.0)
     feedTone(live, 6000.0, 256, 0, amplitude = 0.5)
@@ -473,7 +473,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aTargetFarAheadStillAdvancesTheWindowWhenTheSpeakerReportIsOld() {
+  fun `a target far ahead still advances the window when the speaker report is old`() {
     val speaker = SpectrumAnalyzer { now }.also { it.prepareFor(live = false, sourceRate = rate, outputRate = rate) }
     feedTone(speaker, 1000.0, rate * 2, 0)
     speaker.presentAt(framesAheadOfSpeaker = rate.toLong(), timestampNanos = now)
@@ -483,7 +483,7 @@ class SpectrumAnalyzerTest {
     assertTrue("sequence did not advance: $first then $later", later > first)
   }
   @Test
-  fun readingWithoutBandsSkipsTheSpectrumAnalysisAndStillReturnsTheMeters() {
+  fun `reading without bands skips the spectrum analysis and still returns the meters`() {
     feedSine(1000.0, 0.5)
     val frame = analyzer.read(true, bands = false)
     assertTrue(frame.sequence > 0)
@@ -495,7 +495,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun readingBandsAfterAReadWithoutThemAtTheSameSequenceAnalysesThemInsteadOfReusingTheEmptyFrame() {
+  fun `reading bands after a bandless read at the same sequence analyzes them, not the empty frame`() {
     feedSine(1000.0, 0.5)
     val skipped = analyzer.read(true, bands = false)
     val full = analyzer.read(true)
@@ -505,7 +505,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun readingWithoutBandsAfterAFullReadAtTheSameSequenceReusesTheAnalysis() {
+  fun `reading without bands after a full read at the same sequence reuses the analysis`() {
     feedSine(1000.0, 0.5)
     val full = analyzer.read(true)
     val meters = analyzer.read(true, bands = false)
@@ -514,7 +514,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aFrameCarriesNoWaveUnlessOneWasAskedFor() {
+  fun `a frame carries no wave unless one was asked for`() {
     feedSine(440.0, 0.5)
     val frame = analyzer.read(true)
     assertEquals(null, frame.wave)
@@ -522,13 +522,13 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aDisabledAnalyzerCarriesNoWaveEvenWhenOneWasAskedFor() {
+  fun `a disabled analyzer carries no wave even when one was asked for`() {
     feedSine(440.0, 0.5)
     assertEquals(null, analyzer.read(false, wave = true).wave)
   }
 
   @Test
-  fun aLiveStreamWaveIsA256PointTriggeredWindowOfTheNewestSound() {
+  fun `a live stream wave is a 256-point triggered window of the newest sound`() {
     val live = SpectrumAnalyzer { now }.also { it.prepareFor(live = true, sourceRate = rate, outputRate = rate) }
     feedTone(live, 440.0, rate / 2, 0, amplitude = 0.5)
     val frame = live.read(true, wave = true, bands = false)
@@ -541,7 +541,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun theWaveFollowsTheSpeakerPositionAndNeverShowsSoundThatHasNotBeenPlayedYet() {
+  fun `the wave follows the speaker position and never shows sound that has not been played yet`() {
     val speaker = SpectrumAnalyzer { now }.also { it.prepareFor(live = false, sourceRate = rate, outputRate = rate) }
     feedTone(speaker, 440.0, rate, 0, amplitude = 0.5)
     feedTone(speaker, 440.0, rate, rate.toLong(), amplitude = 0.0)
@@ -559,7 +559,7 @@ class SpectrumAnalyzerTest {
   }
 
   @Test
-  fun aWaveReadBeforeAWindowOfSoundExistsIsPaddedWithSilenceInsteadOfReadingMissingSamples() {
+  fun `a wave read before a window of sound exists is padded with silence, not missing samples`() {
     feedSine(440.0, 0.5, seconds = 0.01)
     val wave = analyzer.read(true, wave = true).wave!!
     assertEquals(WaveWindow.POINTS, wave.size)

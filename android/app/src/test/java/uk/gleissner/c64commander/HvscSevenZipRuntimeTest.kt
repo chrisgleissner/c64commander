@@ -15,14 +15,14 @@ class HvscSevenZipRuntimeTest {
   }
 
   @Test
-  fun `upstream seven zip runtime command is available`() {
+  fun `upstream 7-Zip runtime command is available`() {
     val executable = HostSevenZipBinaryProvider.requireExecutable()
     assertTrue(executable.exists())
     assertTrue(executable.canExecute())
   }
 
   @Test
-  fun `seven zip fixture can be probed and extracted`() {
+  fun `7-Zip fixture can be probed and extracted`() {
     val fixture = java.io.File("src/test/fixtures/HVSC_LZMA2_tiny.7z")
     assertTrue("Fixture archive missing: ${fixture.absolutePath}", fixture.exists())
 

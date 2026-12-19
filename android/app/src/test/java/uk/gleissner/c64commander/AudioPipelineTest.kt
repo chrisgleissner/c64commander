@@ -414,7 +414,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aPauseStopsTheSpeakerWithoutDrainingWhatIsQueued() {
+  fun `a pause stops the speaker without draining what is queued`() {
     // On-device playback pauses by holding the track, not by flushing it. Flushing discarded the
     // ring, and the JS sink then rebased its write counter onto the played position while its
     // scheduler still counted that audio as in flight — a render gate that never reopened, measured
@@ -446,7 +446,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aShortWaitAfterAFlushIsCoveredByTheTrackRatherThanConcealedAsSilence() {
+  fun `a short wait after a flush is covered by the track rather than concealed as silence`() {
     // On-device playback's configuration, as a track change leaves it: the ring flushed, the track full,
     // and the next audio 25 ms away. Concealing after 8 ms wrote silence behind real audio.
     val rate = 48000
@@ -470,7 +470,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aCutDropsWhatTheTrackHoldsSoTheNextTuneIsHeardAtOnce() {
+  fun `a cut drops what the track holds so the next tune is heard at once`() {
     // A listener's skip. Flushing only the ring left the track's own buffer, ~2 s on the phone, of the
     // old tune to play out before the next one could be heard.
     val rate = 48000
@@ -496,7 +496,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aCutTrackPlaysAgainAsSoonAsTheNextTuneArrivesRatherThanOnceItsBufferIsFull() {
+  fun `a cut track plays again as soon as the next tune arrives rather than once its buffer is full`() {
     // AudioFlinger holds a flushed track silent until it is full again. The next tune arrives a fraction
     // of a second at a time, so the listener heard ~300 ms of silence between the tunes on the phone.
     val rate = 48000
@@ -525,7 +525,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aPauseDuringTheCutRampKeepsTheTrackPaused() {
+  fun `a pause during the cut ramp keeps the track paused`() {
     val clock = VirtualClock()
     val speaker = FakeSpeaker(sampleRate, clock = clock)
     val pipeline = AudioPipeline(sampleRate, 200, trackFactory = speaker.factory, clock = clock)
@@ -546,7 +546,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aFailedCutStillRestartsTheTrack() {
+  fun `a failed cut still restarts the track`() {
     val track = mock(AudioTrack::class.java)
     doThrow(IllegalStateException("flush failed")).`when`(track).flush()
 
@@ -557,7 +557,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aCutBeforeTheTrackStartedOnlyEmptiesTheRing() {
+  fun `a cut before the track started only empties the ring`() {
     val speaker = FakeSpeaker(sampleRate)
     val pipeline = AudioPipeline(sampleRate, 200, trackFactory = speaker.factory)
     val frames = 4800
@@ -569,7 +569,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun flushRingEmptiesTheRingAndReportsWhatItHeld() {
+  fun `flushRing empties the ring and reports what it held`() {
     val speaker = FakeSpeaker(sampleRate)
     val pipeline = AudioPipeline(sampleRate, 200, trackFactory = speaker.factory)
     val frames = 4800
@@ -581,7 +581,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun oneCaptureRecordsWhatEachSuccessivePipelineHandedTheTrack() {
+  fun `one capture records what each successive pipeline handed the track`() {
     // A hard cut between local tunes closes the pipeline and opens a new one. A capture owned by the
     // pipeline went with the first and read back empty, so the cut itself could never be graded.
     val capture = OutputCapture()
@@ -604,7 +604,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun anEvenStreamPlaysWithoutDefects() {
+  fun `an even stream plays without defects`() {
     // The control. With no burstiness there is nothing to absorb, so any defect here would mean the
     // pipeline itself is broken rather than the link.
     val defects = runBurstyFeed(targetLatencyMs = 60, seconds = 5, stallEveryMs = 100_000, stallMs = 0)
@@ -621,7 +621,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun theMeasuredWiFiBurstPatternPlaysCleanlyOnceSettled() {
+  fun `the measured Wi-Fi burst pattern plays cleanly once settled`() {
     // The gate. This is the pattern the Pixel 4 actually receives: ~120 ms of nothing, then the whole
     // clump at once. The shipped pipeline scored ~40 ms/s concealed and ~30 ms/s discarded against it
     // — audible, continuous crackling — because its cushion was a fixed 20 ms and the trim threw away
@@ -634,7 +634,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun latencyStaysBoundedWhileAbsorbingBursts() {
+  fun `latency stays bounded while absorbing bursts`() {
     // Absorbing a burst must not turn into unbounded latency: a pipeline that simply never discarded
     // anything would pass the gate above and drift permanently behind the picture.
     val defects = runBurstyFeed(targetLatencyMs = 60, seconds = 8, stallEveryMs = 500, stallMs = 120)
@@ -642,7 +642,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun theCushionGrowsToFitABurstyLinkAndStaysBoundedByTheCap() {
+  fun `the cushion grows to fit a bursty link and stays bounded by the cap`() {
     // The adaptive mechanism itself. A link the app was never told about — this one delivers ~120 ms
     // clumps — has to be discovered from the only evidence available, which is having had to conceal.
     // Without this the cushion would stay at whatever the setting guessed and every burst would cost
@@ -665,7 +665,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun theConverterGivesBackLatencyItDoesNotNeed_boundedToAnInaudibleAmount() {
+  fun `the converter gives back latency it does not need, bounded to an inaudible amount`() {
     // The C64's 47983 Hz and the phone's DAC are independent clocks, and a mirror that has just
     // absorbed a burst is holding latency it no longer needs. The converter's job is to bleed both
     // off continuously — a fraction of a percent at a time, so nobody hears it — rather than letting
@@ -800,7 +800,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aBacklogPresentAtStartIsSkippedNotPlayedOutSharp() {
+  fun `a backlog present at start is skipped not played out sharp`() {
     // On a Pixel 4 the mirror started with 156 ms in the ring against a 30 ms target, and the
     // converter drained it at its 0.5% recovery rate: the first six seconds of every note were eight
     // cents sharp. A clump that lands while the ring primes has not been heard by anyone, so the
@@ -813,7 +813,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aClumpJustAfterTheStartIsNotPlayedOutSharp() {
+  fun `a clump just after the start is not played out sharp`() {
     // On a Pixel 4 arrivals in the first second after playback began put the ring at 112 ms against
     // a 30 ms target, and the recovery rate ran the stream 8.6 cents sharp until about 1.0 s.
     val run = runVirtual(seconds = 2.0, extra = listOf(300L to 40), splitAtMs = 1000, settleMs = 300)
@@ -822,7 +822,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun depthJustAfterTheStartIsKeptForTheGapsThatFollow() {
+  fun `depth just after the start is kept for the gaps that follow`() {
     // Wi-Fi delivers multicast in clumps: about 120 ms of nothing, then everything that was owed. On a
     // Pixel 4 the depth a clump leaves just after the start is the cushion the next gap spends.
     // Skipping it as a surplus emptied the ring in the following gaps: underruns, and a target the
@@ -843,7 +843,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun startUpDepthOnAnEvenFeedDrainsAtTheStartUpRateAndNeverSharperLater() {
+  fun `start-up depth on an even feed drains at the start-up rate and never sharper later`() {
     // A clump at the start and then a clean link: nothing ever spends the extra depth. Holding the
     // gentle rate for a fixed two seconds only postponed the defect: the ring was still that deep
     // when the window closed, and the stream then played half a percent sharp for about eight seconds.
@@ -859,7 +859,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aBurstAfterTheStartUpDepthStillDrainsAtTheRecoveryRate() {
+  fun `a burst after the start-up depth still drains at the recovery rate`() {
     // The start-up depth drains gently, but it must not shelter what arrives later: a burst on top of
     // it is latency the stream did not start with, and holding it at a whisper took minutes to hand
     // back. It drains at the recovery rate, in a bounded time, while the start-up depth stays gentle.
@@ -869,7 +869,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun theConverterSlowsDownWhenTheCushionIsRunningThin() {
+  fun `the converter slows down when the cushion is running thin`() {
     // The other direction, and the one that matters for crackling: when the ring is shallower than the
     // target, playing at exactly nominal rate spends the last of the cushion and the next gap is a
     // hole. Easing off buys the time for the cushion to refill.
@@ -895,7 +895,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun resamplingToTheDeviceRateKeepsThePitchAndTheWaveform() {
+  fun `resampling to the device rate keeps the pitch and the waveform`() {
     // The track now runs at the DEVICE's rate rather than the stream's, which is what buys back the
     // fast mixer — but it means the pipeline resamples, and a resampler is exactly the kind of thing
     // that can silently detune the music, swap the channels or clip it. A 1 kHz tone in must come out
@@ -922,7 +922,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun withoutDriftCorrectionAtTheOutputRateTheSpeakerGetsExactlyTheSamplesFed() {
+  fun `without drift correction at the output rate the speaker gets exactly the samples fed`() {
     // On-device playback runs the source at the device's rate, so the converter's ratio is exactly 1
     // and the samples are copied rather than interpolated. The copy has to be what interpolation at
     // a ratio of 1 produces: the very same samples, channel for channel, across the ring's wrap.
@@ -971,7 +971,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun duckingAttenuatesTheOutputAndUnduckingRestoresIt() {
+  fun `ducking attenuates the output and unducking restores it`() {
     // HARD27-006: a navigation prompt or any other transient focus holder should hear the tune drop
     // under it, not stop. Ducking is separate from the volume gain so neither can wipe the other,
     // which is what this measures: the same tone, at the same requested gain, ducked and not.
@@ -1001,7 +1001,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aConcealedPacketDoesNotLeaveAClick() {
+  fun `a concealed packet does not leave a click`() {
     assertNoClick(440.0)
   }
 
@@ -1073,7 +1073,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aBurstLossKeepsTheTimeline() {
+  fun `a burst loss keeps the timeline`() {
     // Wi-Fi does not lose multicast one packet at a time; it loses it in clumps. A gap that is left
     // unfilled does not merely omit itself — it pulls everything after it earlier, so a note the C64
     // held for 160 ms arrives as 78 ms and every later onset is wrong too. A probe of fixed-length
@@ -1096,7 +1096,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aConcealedHighToneDoesNotLeaveAClick() {
+  fun `a concealed high tone does not leave a click`() {
     // The same click gate as below, but on a tone whose period is short. At 1350 Hz one period is 35
     // frames, so the period search's four-frame stride is a fifth of a period — an error that is
     // negligible at 440 Hz and a clearly audible step up here. This is the case that makes refining
@@ -1105,7 +1105,7 @@ class AudioPipelineTest {
   }
 
   @Test
-  fun aFullRingCountsWhatItRefusesRatherThanLosingItSilently() {
+  fun `a full ring counts what it refuses rather than losing it silently`() {
     // No player is started, so nothing drains: every offer past capacity must show up as dropped.
     // Audio that vanishes without being counted is why a breaking-up stream could report itself
     // healthy.

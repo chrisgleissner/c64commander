@@ -31,7 +31,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun singleArgumentConstructorUsesDefaultTimingProfile() {
+  fun `single argument constructor uses default timing profile`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
 
@@ -85,7 +85,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun configBatchUpdatesAreReflectedInCategoryResponse() {
+  fun `config batch updates are reflected in the category response`() {
     val config =
             JSONObject().apply {
               put("general", JSONObject().apply { put("baseUrl", "http://localhost") })
@@ -130,7 +130,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun memoryReadWriteEndpointsRoundTrip() {
+  fun `memory read and write endpoints round trip`() {
     val config =
             JSONObject().apply {
               put("general", JSONObject().apply { put("baseUrl", "http://localhost") })
@@ -165,7 +165,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun screenMemoryDefaultsMatchLiveHardwareAssumptions() {
+  fun `screen memory defaults match live hardware assumptions`() {
     val config =
             JSONObject().apply {
               put("general", JSONObject().apply { put("baseUrl", "http://localhost") })
@@ -201,7 +201,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun binaryWriteSupportsFullScreenBufferRoundTrip() {
+  fun `binary write supports a full screen buffer round trip`() {
     val config =
             JSONObject().apply {
               put("general", JSONObject().apply { put("baseUrl", "http://localhost") })
@@ -310,7 +310,7 @@ class MockC64UServerTest {
 
   // HARD12-017
   @Test
-  fun machineInputStartsWithNoHeldKeyboardOrJoystickInputs() {
+  fun `machine input starts with no held keyboard or joystick inputs`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -325,7 +325,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun machineInputPressThenReleaseTracksHeldJoystickInputs() {
+  fun `machine input press then release tracks held joystick inputs`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -379,7 +379,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun machineInputReleaseAllClearsKeyboardAndBothJoysticks() {
+  fun `machine input release all clears keyboard and both joysticks`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -423,7 +423,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun machineInputRejectsAnEmptyOrOversizedEventBatch() {
+  fun `machine input rejects an empty or oversized event batch`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -443,7 +443,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun machineInputRejectsAnInvalidJoystickPort() {
+  fun `machine input rejects an invalid joystick port`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -467,7 +467,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun machineResetClearsHeldMachineInput() {
+  fun `machine reset clears held machine input`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()
@@ -537,7 +537,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun serializesConcurrentRequestsUsingSharedTimingProfile() {
+  fun `serializes concurrent requests using the shared timing profile`() {
     val config =
             JSONObject().apply {
               put("general", JSONObject().apply { put("baseUrl", "http://localhost") })
@@ -623,7 +623,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun oversizedContentLengthIsRejectedWithoutAllocating() {
+  fun `an oversized content length is rejected without allocating`() {
     val server = newBareServer()
     server.start()
     waitForServer(server)
@@ -680,7 +680,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun idleConnectionIsReleasedBySocketReadTimeout() {
+  fun `an idle connection is released by the socket read timeout`() {
     val server = newBareServer()
     // Without a read timeout a client that connects and sends nothing parks a
     // worker forever (HARD10-003 H3). A short injectable timeout proves the worker
@@ -698,7 +698,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun writememBodyExceedingCapIsRejected() {
+  fun `a writemem body exceeding the cap is rejected`() {
     val server = newBareServer()
     server.start()
     waitForServer(server)
@@ -720,7 +720,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun requestsRequireMatchingTokenWhenConfigured() {
+  fun `requests require a matching token when configured`() {
     val state =
             MockC64UState.fromPayload(
                     JSONObject().apply {
@@ -755,7 +755,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun optionsPreflightIsAllowedWithoutToken() {
+  fun `an options preflight is allowed without a token`() {
     val state =
             MockC64UState.fromPayload(
                     JSONObject().apply {
@@ -776,7 +776,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun streamsStartActuallyDispatchesToTheStreamServerNotJustAcksTheRequest() {
+  fun `streams start actually dispatches to the stream server, not just acks the request`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val assetDir = java.io.File("src/main/assets/demo-stream")
     val streamServer = MockStreamServer {
@@ -816,7 +816,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun everyRunnerPutsItsOwnScreenOnTheSimulatedMachine() {
+  fun `every runner puts its own screen on the simulated machine`() {
     // Answering 200 and changing nothing is what made every launch look like it had failed: the app
     // reported success and Live View carried on showing whatever it showed before.
     val state = MockC64UState.fromPayload(JSONObject())
@@ -867,7 +867,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun writingSystemModeSwitchesTheStreamBetweenPalAndNtsc() {
+  fun `writing system mode switches the stream between PAL and NTSC`() {
     // Setting the machine to NTSC on real hardware changes what comes down the wire, so it has to
     // here too — otherwise the app's NTSC path can never be exercised without a second device.
     val payload = JSONObject()
@@ -914,7 +914,7 @@ class MockC64UServerTest {
   }
 
   @Test
-  fun streamsStartWithoutIpIsRejected() {
+  fun `streams start without an IP is rejected`() {
     val state = MockC64UState.fromPayload(JSONObject())
     val server = MockC64UServer(state)
     server.start()

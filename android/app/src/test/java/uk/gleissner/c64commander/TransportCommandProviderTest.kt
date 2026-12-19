@@ -44,14 +44,14 @@ class TransportCommandProviderTest {
       .map { it.`package` to it.getStringExtra(BackgroundExecutionService.EXTRA_TRANSPORT_COMMAND) }
 
   @Test
-  fun nextIsRelayedToThisAppAsTheMediaButtonNextCommand() {
+  fun `next is relayed to this app as the media button next command`() {
     provider().call(TransportCommandProvider.METHOD_NEXT, null, null)
 
     assertEquals(listOf(context.packageName to BackgroundExecutionService.TRANSPORT_COMMAND_NEXT), sentTransportCommands())
   }
 
   @Test
-  fun previousIsRelayedToThisAppAsTheMediaButtonPreviousCommand() {
+  fun `previous is relayed to this app as the media button previous command`() {
     provider().call(TransportCommandProvider.METHOD_PREVIOUS, null, null)
 
     assertEquals(
@@ -61,7 +61,7 @@ class TransportCommandProviderTest {
   }
 
   @Test
-  fun theReplySaysTheAppWasInFrontWhenItWasJustPausedByTheCompanion() {
+  fun `the reply says the app was in front when it was just paused by the companion`() {
     ForegroundPresence.onResumed()
     ForegroundPresence.onPaused(SystemClock.elapsedRealtime())
 
@@ -71,7 +71,7 @@ class TransportCommandProviderTest {
   }
 
   @Test
-  fun aBurstOfPressesWhileTheCompanionCoversTheAppIsAnsweredInFrontThroughout() {
+  fun `a burst of presses while the companion covers the app is answered in front throughout`() {
     ForegroundPresence.onResumed()
     ForegroundPresence.onPaused(SystemClock.elapsedRealtime())
     val step = Duration.ofMillis(ForegroundPresence.RECENT_MS - 500)
@@ -88,14 +88,14 @@ class TransportCommandProviderTest {
   }
 
   @Test
-  fun theReplySaysTheAppWasNotInFrontWhenTheUserWasElsewhere() {
+  fun `the reply says the app was not in front when the user was elsewhere`() {
     val reply = provider().call(TransportCommandProvider.METHOD_NEXT, null, null)
 
     assertFalse(reply.getBoolean(TransportCommandProvider.RESULT_WAS_IN_FRONT))
   }
 
   @Test
-  fun aCallerSignedDifferentlyIsRefusedAndNothingIsRelayed() {
+  fun `a caller signed differently is refused and nothing is relayed`() {
     assertThrows(SecurityException::class.java) {
       provider(signedAlike = false).call(TransportCommandProvider.METHOD_NEXT, null, null)
     }
@@ -109,7 +109,7 @@ class TransportCommandProviderTest {
   }
 
   @Test
-  fun theAppItselfPassesTheSignatureCheck() {
+  fun `the app itself passes the signature check`() {
     assertTrue(Robolectric.buildContentProvider(TransportCommandProvider::class.java).create().get().callerSharesSignature())
   }
 

@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class FtpDataSocketCloseTest {
   @Test
-  fun aReadWhoseRetrReplyTimesOutClosesTheDataConnectionItAlreadyOpened() {
+  fun `a read whose RETR reply times out closes the data connection it already opened`() {
     SilentRetrFtpServer().use { server ->
       val plugin = FtpClientPlugin()
       plugin.runTask = { runnable -> runnable.run() }

@@ -37,7 +37,7 @@ class WaveWindowTest {
       { index -> (amplitude * sin(2.0 * PI * hz * index / rate)).toFloat() }
 
   @Test
-  fun a440HertzSineYieldsATriggeredWindowThatStartsAtAnUpwardCrossing() {
+  fun `a 440 hertz sine yields a triggered window that starts at an upward crossing`() {
     fill(0, 6000, sine(440.0))
     val window = WaveWindow.extract(ring, end = 6000, heldFrom = 0)
     assertTrue(window.triggered)
@@ -51,7 +51,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun theWindowStartsAtTheFirstQualifyingCrossingInTheSearchSpan() {
+  fun `the window starts at the first qualifying crossing in the search span`() {
     fill(0, 6000, sine(440.0))
     val window = WaveWindow.extract(ring, end = 6000, heldFrom = 0)
     for (earlier in 6000 - WaveWindow.SEARCH_SAMPLES until window.start) {
@@ -61,7 +61,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun eachPointIsTheMeanOfFourSamplesScaledToAByte() {
+  fun `each point is the mean of four samples scaled to a byte`() {
     fill(0, 6000, sine(440.0))
     val window = WaveWindow.extract(ring, end = 6000, heldFrom = 0)
     assertEquals(WaveWindow.POINTS, window.points.size)
@@ -73,7 +73,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun silenceAndDirectCurrentFindNoCrossingAndCoverTheNewestSamples() {
+  fun `silence and direct current find no crossing and cover the newest samples`() {
     for (level in floatArrayOf(0.0f, 0.5f, -0.5f)) {
       fill(0, 6000, { level })
       val window = WaveWindow.extract(ring, end = 6000, heldFrom = 0)
@@ -83,7 +83,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun aRiseThatDoesNotStartAtOrBelowMinusTwoHundredthsIsNotATrigger() {
+  fun `a rise that does not start at or below minus two hundredths is not a trigger`() {
     fill(0, 6000, { index -> if (index % 200 < 100) -0.019f else 0.3f })
     assertFalse(WaveWindow.extract(ring, end = 6000, heldFrom = 0).triggered)
     fill(0, 6000, { index -> if (index % 200 < 100) -0.02f else 0.3f })
@@ -91,7 +91,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun fullScaleMapsToPlusAndMinus127AndOverloadIsClamped() {
+  fun `full scale maps to plus and minus 127 and overload is clamped`() {
     fill(0, 6000, { 1.0f })
     assertTrue(WaveWindow.extract(ring, end = 6000, heldFrom = 0).points.all { it.toInt() == 127 })
     fill(0, 6000, { -1.0f })
@@ -103,7 +103,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun theWindowNeverReadsSamplesAfterTheFramesPosition() {
+  fun `the window never reads samples after the frame's position`() {
     ring.fill(1.0f)
     fill(0, 1500, { 0.0f })
     val window = WaveWindow.extract(ring, end = 1500, heldFrom = 0)
@@ -112,7 +112,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun theWindowNeverReadsSamplesTheRingNoLongerHolds() {
+  fun `the window never reads samples the ring no longer holds`() {
     ring.fill(1.0f)
     fill(3000, 3600, { 0.0f })
     val window = WaveWindow.extract(ring, end = 3600, heldFrom = 3000)
@@ -122,7 +122,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun aCrossingAtTheOldestHeldSampleIsNotUsedBecauseItsPredecessorIsNotHeld() {
+  fun `a crossing at the oldest held sample is not used because its predecessor is not held`() {
     ring.fill(-1.0f)
     fill(3000, 4100, { index -> if (index == 3000L) 0.5f else 0.0f })
     val window = WaveWindow.extract(ring, end = 4100, heldFrom = 3000)
@@ -130,7 +130,7 @@ class WaveWindowTest {
   }
 
   @Test
-  fun aStreamShorterThanTheWindowIsPaddedWithSilenceBeforeItsFirstSample() {
+  fun `a stream shorter than the window is padded with silence before its first sample`() {
     ring.fill(1.0f)
     fill(0, 500, sine(440.0))
     val window = WaveWindow.extract(ring, end = 500, heldFrom = 0)
@@ -171,7 +171,7 @@ class AudioProcessingBridgeWaveWindowTest {
   }
 
   @Test
-  fun aWaveRequestAddsA344CharacterBase64WindowAndItsTriggerFlag() {
+  fun `a wave request adds a 344-character Base64 window and its trigger flag`() {
     val result = read(JSObject().put("wave", true))
     val encoded = result.getString("wave")!!
     assertEquals(344, encoded.length)
@@ -182,7 +182,7 @@ class AudioProcessingBridgeWaveWindowTest {
   }
 
   @Test
-  fun aRequestWithoutTheFlagCarriesNoWave() {
+  fun `a request without the flag carries no wave`() {
     val result = read(JSObject().put("targetNanos", clock + 10_000_000L))
     assertFalse(result.has("wave"))
     assertFalse(result.has("waveTriggered"))
@@ -190,13 +190,13 @@ class AudioProcessingBridgeWaveWindowTest {
   }
 
   @Test
-  fun aRequestWithNoBodyAtAllStillWorks() {
+  fun `a request with no body at all still works`() {
     val result = read(null)
     assertFalse(result.has("wave"))
   }
 
   @Test
-  fun bandsFalseReturnsAFlatFloorOfBandsWithTheMetersAndTheWave() {
+  fun `bands false returns a flat floor of bands with the meters and the wave`() {
     val result = read(JSObject().put("wave", true).put("bands", false))
     for (i in 0 until 48) assertEquals(-100, result.getJSONArray("bands").getInt(i))
     assertEquals(48, result.getJSONArray("bands").length())
@@ -206,7 +206,7 @@ class AudioProcessingBridgeWaveWindowTest {
   }
 
   @Test
-  fun everyFrameAheadCarriesItsOwnWindowWhenAskedFor() {
+  fun `every frame ahead carries its own window when asked for`() {
     val request = JSObject().put("wave", true).put("targetNanos", clock + 10_000_000L).put("count", 4).put("stepNanos", 16_700_000)
     val result = read(request)
     val ahead = result.getJSONArray("ahead")

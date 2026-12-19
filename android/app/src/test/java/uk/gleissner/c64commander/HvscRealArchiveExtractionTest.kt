@@ -17,7 +17,7 @@ class HvscRealArchiveExtractionTest {
   }
 
   @Test
-  fun `real hvsc archive probe captures expected scale and method chain`() {
+  fun `real HVSC archive probe captures expected scale and method chain`() {
     val archive = RealHvscArchiveProvider.requireArchive()
     val startNanos = System.nanoTime()
 
@@ -41,7 +41,7 @@ class HvscRealArchiveExtractionTest {
   }
 
   @Test
-  fun `real hvsc archive extracts 100 sid samples with valid headers`() {
+  fun `real HVSC archive extracts 100 SID samples with valid headers`() {
     val archive = RealHvscArchiveProvider.requireArchive()
     val outputDir = Files.createTempDirectory("hvsc-real-samples-").toFile()
     val startNanos = System.nanoTime()
@@ -95,7 +95,7 @@ class HvscRealArchiveExtractionTest {
   }
 
   @Test
-  fun `real hvsc archive is rejected when memory budget is below measured requirement`() {
+  fun `real HVSC archive is rejected when memory budget is below measured requirement`() {
     val archive = RealHvscArchiveProvider.requireArchive()
     val outputDir = Files.createTempDirectory("hvsc-real-budget-").toFile()
 

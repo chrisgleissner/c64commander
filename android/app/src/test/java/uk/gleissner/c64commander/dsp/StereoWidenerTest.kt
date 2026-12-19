@@ -33,7 +33,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun offIsIdleAndNeverTouchesTheSamples() {
+  fun `off is idle and never touches the samples`() {
     val widener = StereoWidener(rate)
     assertTrue(widener.isIdle)
     val l = FloatArray(240) { it / 300.0f }
@@ -45,7 +45,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun theMonoDownmixIsUnchangedWhateverTheWidth() {
+  fun `the mono downmix is unchanged whatever the width`() {
     val frames = rate
     val (left, right) = widen(1.0, frames)
     val mono = TestSignals.sine(frames, rate, 440.0, 0.4)
@@ -56,7 +56,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun aMonoSourceGainsASideSignalButNothingEscapesTheMidLevelPlusTheSideGain() {
+  fun `a mono source gains a side signal but nothing escapes the mid level plus the side gain`() {
     val frames = rate
     val (left, right) = widen(1.0, frames)
     var side = 0.0
@@ -70,7 +70,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun halfWidthAddsLessSideThanFullWidth() {
+  fun `half width adds less side than full width`() {
     val frames = rate
     fun sideRms(width: Double): Double {
       val (l, r) = widen(width, frames)
@@ -80,7 +80,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun anExistingSideSignalIsKept() {
+  fun `an existing side signal is kept`() {
     val frames = rate
     val (left, right) = widen(0.0, frames, fromSide = 0.5)
     val side = TestSignals.rmsOf(FloatArray(frames) { (left[it] - right[it]) * 0.5f }, 4800, frames)
@@ -88,7 +88,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun switchingOnRampsWithoutAJump() {
+  fun `switching on ramps without a jump`() {
     val widener = StereoWidener(rate)
     widener.setTarget(1.0)
     val l = FloatArray(240) { 0.3f }
@@ -100,7 +100,7 @@ class StereoWidenerTest {
   }
 
   @Test
-  fun turningOffClearsDelayedHistoryBeforeSilenceIsWidenedAgain() {
+  fun `turning off clears delayed history before silence is widened again`() {
     val widener = StereoWidener(rate)
     widener.setTarget(1.0)
     repeat(20) {

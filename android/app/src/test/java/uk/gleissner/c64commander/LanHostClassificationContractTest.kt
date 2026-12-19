@@ -58,7 +58,7 @@ class LanHostClassificationContractTest {
   }
 
   @Test
-  fun fixtureCoversBothAnswersAndTheLoopbackException() {
+  fun `the fixture covers both answers and the loopback exception`() {
     val cases = loadCases()
     assertTrue(cases.any { case -> case.privateLan })
     assertTrue(cases.any { case -> !case.privateLan })
@@ -66,7 +66,7 @@ class LanHostClassificationContractTest {
   }
 
   @Test
-  fun classifiesEveryFixtureAddressLikeTheWebServerDoes() {
+  fun `classifies every fixture address like the web server does`() {
     for (case in loadCases()) {
       assertEquals(
         "${case.host} (${case.note})",
@@ -82,7 +82,7 @@ class LanHostClassificationContractTest {
   }
 
   @Test
-  fun bypassFollowsTheSharedRuleExceptForTheLoopback() {
+  fun `bypass follows the shared rule except for the loopback`() {
     for (case in loadCases()) {
       val expected = case.privateLan && !case.loopback
       assertEquals(
