@@ -10,7 +10,7 @@ import * as React from "react";
 
 import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
 import { loadNotificationVisibility } from "@/lib/config/appSettings";
-import { staysUntilHandled } from "@/lib/ui/toastPersistence";
+import { staysUntilHandled, waitsWhenCovered } from "@/lib/ui/toastPersistence";
 
 const WAITING_BEHIND_A_NOTICE = 2;
 const WAITING_BEHIND_A_TOAST_THAT_STAYS = 1;
@@ -65,14 +65,14 @@ interface State {
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
- * Only the newest toast is drawn. Older ones that stay until handled wait behind it, errors before
- * actions: two behind a notice, which leaves again by itself, and one behind a toast that stays.
- * A notice that a newer toast covers is dropped.
+ * Only the newest toast is drawn. Older errors and toasts with a button wait behind it, errors first:
+ * two behind a toast that closes by itself, and one behind an error.
+ * A notice without a button that a newer toast covers is dropped.
  */
 const limitToasts = (toasts: ToasterToast[]) => {
   const [newest, ...older] = toasts.filter((toast) => toast.open !== false);
   if (!newest) return [];
-  const waiting = older.filter(staysUntilHandled);
+  const waiting = older.filter(waitsWhenCovered);
   const errorsFirst = [
     ...waiting.filter((toast) => toast.variant === "destructive"),
     ...waiting.filter((toast) => toast.variant !== "destructive"),

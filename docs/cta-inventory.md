@@ -476,7 +476,7 @@ sender the session is filtering out]` — the mirror pins one sender, so a secon
   - Move to bottom — action — code-verified — moves the row to the last place.
     `[disabled: Shuffle on, playlist loading, a text or type filter is active, or the row is last]`
   - Remove from playlist — action (destructive) — code-verified — removes the row and raises a notification
-    "Removed 1 item" with an **Undo** button that puts the row back at its position. The notification stays until Undo or Close is used, or until the playlist is replaced. Undo restores rows only and
+    "Removed 1 item" with an **Undo** button that puts the row back at its position. The notification closes itself after 10 s, or earlier when the playlist is replaced. Undo restores rows only and
     never resumes playback that the removal stopped. Removing the playing row stops it. The same notification
     and Undo follow **Remove selected items** and **Clear playlist**. Keypad: notifications are outside the focus
     ring, so Undo is reached through the Quick menu entry "Notification: Undo" (`keypad-quick-menu-toast-action`).
@@ -1969,9 +1969,9 @@ Notifications sit in a strip directly above the tab bar. The page area ends abov
 (the Toaster reserves its height as `--app-toast-reserved-height`), so a notification never
 covers a page control; dialogs and sheets draw over it. Only one notification is drawn at a time,
 the newest. An error, or a notification with an action, that a newer one covers waits behind it
-(errors first; up to two behind a notice, one behind a toast that stays) and is drawn again when the newer one has gone; a covered notice without an action
-is dropped. Errors and notifications with an action stay until closed or used; a notice without an
-action closes itself after the Notifications duration (4 to 10 s, default 4 s). Each notification
+(errors first; up to two behind a notification that closes itself, one behind an error) and is drawn again when the newer one has gone; a covered notice without an action
+is dropped. Errors stay until closed or used. A notification with an action closes itself after 10 s; a notice
+without an action after the Notifications duration (4 to 10 s, default 4 s). Each notification
 is one `app-toast` (the container, not a control). Tapping its body does nothing; swiping it
 sideways closes it. A notification carries at most one action. Code-verified against source and
 `playwright/toastPlacement.spec.ts`, **not yet enumerated on hardware**.
@@ -1979,7 +1979,7 @@ sideways closes it. A notification carries at most one action. Code-verified aga
 - Details — button — `app-toast-details` — `[only on an error without its own action]` closes the
   notification and opens Diagnostics on the error log (§5.2)
 - Close notification — icon button (44x44) — `app-toast-close` — closes the notification
-  `[only on an error or a notification with an action; a notice that closes itself has no Close
+  `[only on an error or a notification with an action; a notice without an action has no Close
   button and is not a ring stop]`
 - Retry (or another action, such as Save a local copy) — button — no testid, inside
   `app-toast-action` `[only on a notification raised with an action; it replaces Details]`. Each such
@@ -1988,7 +1988,7 @@ sideways closes it. A notification carries at most one action. Code-verified aga
   Read them now when the ROM setting is switched on or the KERNAL and BASIC ROMs have been read, Show me how when the C64 answers again.
 - Connect — button — `demo-found-connect`, inside `app-toast-action` — on the notice "Found your C64. Connect?",
   raised while Demo Mode is active when a search finds a C64. It is shown with notifications set to errors only
-  and stays until Connect or Close is used, or Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password
+  and closes itself after 10 s, or earlier when Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password
   is not saved, start the search that leaves Demo Mode and opens the picker or the password prompt. Each C64 is
   announced once per session, and nothing connects until Connect is pressed.
 

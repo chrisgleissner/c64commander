@@ -65,9 +65,7 @@ describe("toasts follow the snackbar guidance", () => {
     expect(drawn()).toHaveLength(0);
   });
 
-  it("keeps a toast with an action until the action is used", () => {
-    const onUndo = vi.fn();
-    render(<Toaster />);
+  const raiseUndo = (onUndo = vi.fn()) => {
     act(
       () =>
         void toast({
@@ -79,14 +77,44 @@ describe("toasts follow the snackbar guidance", () => {
           ),
         }),
     );
+    return onUndo;
+  };
 
-    advance(120_000);
+  it("closes a toast with an action by itself after 10 s, and not after the shorter notice duration", () => {
+    render(<Toaster />);
+    const onUndo = raiseUndo();
+
+    advance(9_900);
     expect(drawnTitles()).toEqual(["Removed 1 item"]);
 
+    advance(200);
+    expect(drawn()).toHaveLength(0);
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
+  it("runs the action of a toast that is still open", () => {
+    render(<Toaster />);
+    const onUndo = raiseUndo();
+
+    advance(9_000);
     act(() => screen.getByRole("button", { name: "Undo" }).click());
     advance(1_000);
 
     expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("draws a covered toast with an action again after the newer notice, and then closes it by itself", () => {
+    render(<Toaster />);
+    raiseUndo();
+    act(() => void toast({ title: "Saved" }));
+    expect(drawnTitles()).toEqual(["Saved"]);
+
+    advance(4_000);
+    advance(1_000);
+    expect(drawnTitles()).toEqual(["Removed 1 item"]);
+
+    advance(10_000);
     expect(drawn()).toHaveLength(0);
   });
 

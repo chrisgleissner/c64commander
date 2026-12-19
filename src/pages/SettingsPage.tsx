@@ -2786,7 +2786,8 @@ export default function SettingsPage() {
                   data-testid="settings-notification-duration-slider"
                 />
                 <HelperText>
-                  Default 4s. Range 4–10s. Errors and notifications with a button stay until you close them.
+                  Default 4s. Range 4–10s. A notification with a button closes after 10s. Errors stay until you close
+                  them.
                 </HelperText>
               </div>
             </div>
