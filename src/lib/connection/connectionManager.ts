@@ -893,8 +893,6 @@ const transitionToDemoActive = async (
   cancelActiveDiscovery();
   resetInteractionState("transition-demo-active");
 
-  // Show the interstitial early so the UI responds immediately while the mock
-  // server is still starting up.
   if (shouldShowDemoInterstitial(trigger)) {
     demoInterstitialShownThisSession = true;
     persistDemoModeSessionFlag(DEMO_INTERSTITIAL_SESSION_KEY, true);
@@ -905,17 +903,10 @@ const transitionToDemoActive = async (
     });
   }
 
-  // Configure the API base URL BEFORE transitioning state so that queries
-  // triggered by the DEMO_ACTIVE re-render already target the mock server
-  // instead of the unreachable real-device hostname.
-
   if (fuzzBaseUrl) {
     const mockHost = getDeviceHostFromBaseUrl(fuzzBaseUrl);
     applyC64APIRuntimeConfig(fuzzBaseUrl, undefined, mockHost);
-    addLog("info", "Fuzz mode using forced mock base URL", {
-      trigger,
-      baseUrl: fuzzBaseUrl,
-    });
+    addLog("info", "Fuzz mode using forced mock base URL", { trigger, baseUrl: fuzzBaseUrl });
     transitionTo("DEMO_ACTIVE", trigger);
     logDiscoveryDecision("DEMO_ACTIVE", trigger, { mode: "demo" });
     return;
@@ -951,39 +942,24 @@ const transitionToDemoActive = async (
       mockToken: startedMock.token,
     });
     if (startedMock.ftpPort) setRuntimeFtpPortOverride(startedMock.ftpPort);
-    // The token is applied below, once the active server is known.
   }
 
   const activeMockUrl = getActiveMockBaseUrl();
   if (activeMockUrl) {
     const mockHost = getDeviceHostFromBaseUrl(activeMockUrl);
     applyC64APIRuntimeConfig(activeMockUrl, undefined, mockHost, { mockToken: getActiveMockToken() ?? undefined });
-    // Redirect every other service that has to follow the mock, authenticated with the same token.
     pointServicesAtMock(activeMockUrl, getActiveMockFtpPort(), getActiveMockToken() ?? null);
-    addLog("info", "Demo mode using mock C64U", {
-      trigger,
-      baseUrl: activeMockUrl,
-    });
+    addLog("info", "Demo mode using mock C64U", { trigger, baseUrl: activeMockUrl });
   } else {
     const fallbackHost = resolveDeviceHostFromStorage();
     const fallbackBaseUrl = buildBaseUrlFromDeviceHost(fallbackHost);
     applyC64APIRuntimeConfig(fallbackBaseUrl, undefined, fallbackHost);
-    addLog("info", "Demo mode using stored device host", {
-      trigger,
-      baseUrl: fallbackBaseUrl,
-    });
+    addLog("info", "Demo mode using stored device host", { trigger, baseUrl: fallbackBaseUrl });
   }
 
-  // Transition state AFTER the URL is configured so that React queries
-  // triggered by the DEMO_ACTIVE re-render hit the correct endpoint. The previous device's
-  // identity is dropped in the same step: keeping it would let the simulated device advertise
-  // the capabilities of hardware that is no longer being talked to.
   setSnapshot({ deviceInfo: null });
   transitionTo("DEMO_ACTIVE", trigger);
   logDiscoveryDecision("DEMO_ACTIVE", trigger, { mode: "demo" });
-  // The simulated device has an identity of its own; read it, so capability-gated features are offered
-  // in Demo Mode exactly as against real hardware. Only when the API points at the mock server: without
-  // one the request would go to the stored real host, which the no-network path must never do.
   if (activeMockUrl) {
     void ensureDeviceIdentityAfterConnect({ useRuntimeTarget: true });
   }
