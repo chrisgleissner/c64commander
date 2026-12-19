@@ -39,7 +39,7 @@ import { FeatureFlagsProvider, useFeatureFlag, useFeatureFlags } from "@/hooks/u
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { FocusNavigationProvider, type KeypadShortcutHandlers } from "@/hooks/useFocusNavigation";
 import { TraceContextBridge } from "@/components/TraceContextBridge";
-import { GlobalDiagnosticsOverlay } from "@/components/diagnostics/GlobalDiagnosticsOverlay";
+import { LazyGlobalDiagnosticsOverlay } from "@/components/diagnostics/LazyGlobalDiagnosticsOverlay";
 import { createNormalNavigationFunctionShortcut, createRemoteFunctionHandlers } from "@/lib/input/functionKeyShortcuts";
 import { loadRemoteFunction1Action, loadRemoteFunction3Action } from "@/lib/config/appSettings";
 import { installNativeMediaButtons } from "@/lib/input/nativeMediaButtons";
@@ -362,7 +362,7 @@ const AppRoutes = () => {
             <DebugStartupLogger />
             <DiagnosticsRuntimeBridge />
             <TraceContextBridge />
-            <GlobalDiagnosticsOverlay />
+            <LazyGlobalDiagnosticsOverlay />
             <KeypadQuickMenu />
             <KeypadMachineShortcuts />
             {/* The search key has its OWN window listener rather than a keypad shortcut, so it

@@ -22,6 +22,14 @@ export type ResumableArchiveDownloadOptions = {
 /* Re-exported from its shared home so the existing callers and tests keep working. */
 export { isPluginMethodUnimplemented };
 
+/**
+ * Only Capacitor's own `UNIMPLEMENTED` code, or a proxy without the method, says that the platform lacks it. The
+ * wording of an error is not enough: a server's "501 Not Implemented" reaches here as a failure of the download.
+ */
+const isMethodMissing = (error: unknown) =>
+  String((error as { code?: unknown } | null)?.code).toUpperCase() === "UNIMPLEMENTED" ||
+  (error instanceof TypeError && /is not a function/i.test(error.message));
+
 // Cached because an unimplemented method stays unimplemented for the life of the process, and
 // every probe otherwise writes another rejection into the log.
 let nativeResumeSupported: boolean | null = null;
@@ -69,7 +77,7 @@ export const downloadArchiveWithResume = async (
     });
     return result;
   } catch (error) {
-    if (isPluginMethodUnimplemented(error)) {
+    if (isMethodMissing(error)) {
       nativeResumeSupported = false;
       addLog("info", "HVSC resumable download is unavailable on this platform; downloading the whole archive", {
         archiveName,

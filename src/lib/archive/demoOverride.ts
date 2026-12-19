@@ -36,3 +36,11 @@ export const clearRuntimeArchiveOverride = () => {
 };
 
 export const getRuntimeArchiveOverride = (): ArchiveRuntimeOverride | null => runtimeOverride;
+
+const LOOPBACK_URL = /\b([a-z][a-z\d+.-]*:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?)\/\S*/gi;
+
+/**
+ * [text] with every loopback URL cut to scheme, host and port. Demo Mode's simulated device lives on loopback and its
+ * per-boot token is in the path, so this holds also after the override was cleared while a request was still running.
+ */
+export const redactDemoToken = (text: string): string => text.replace(LOOPBACK_URL, "$1/...");

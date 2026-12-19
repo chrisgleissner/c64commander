@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import type { DeviceFamily, SituationId } from "@/lib/connection/connectionHelp";
+import type { DeviceFamily, PhoneNetwork, SituationId } from "@/lib/connection/connectionHelp";
 import { NEEDS_NEWER_FIRMWARE_LEAD, PASSWORD_NEEDED_LEAD } from "@/lib/connection/connectionHelpMessages";
 import type { RepairService } from "@/lib/connection/connectionHelpActionMessages";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
@@ -41,6 +41,9 @@ export type ConnectionHelpCopyContext = {
   family?: DeviceFamily;
   platform: "android" | "ios" | "web";
   address?: string;
+  phoneNetwork?: PhoneNetwork;
+  /** False where the Wi-Fi settings screen is no use: a device policy forbids changing Wi-Fi, or it did not open. */
+  wifiSettingsAvailable?: boolean;
 };
 
 const ACTION_LABELS: Record<ConnectionHelpActionId, string> = {
@@ -93,6 +96,11 @@ export const setupSteps = (
   return [menu, `Set ${item} to Enabled.`, SAVE_STEP];
 };
 
+const linkWordFor = (network: PhoneNetwork | undefined) =>
+  network === "ethernet-no-internet" || network === "ethernet-unused" ? "wired network" : "Wi-Fi";
+
+const OWN_WIFI_SETTINGS = "Open your phone's own settings and choose Wi-Fi.";
+
 const appName = (variant: string) => (isKeypadEdition(variant) ? "C64U Remote" : "C64 Commander");
 
 export const deviceAddressSteps = (context: ConnectionHelpCopyContext): string[] => {
@@ -124,6 +132,7 @@ const setupOffer = (off: ConnectionHelpCopyContext["servicesOff"]) => {
 
 export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCopyContext): ConnectionHelpCopy => {
   const phone = appDeviceName(context.variant);
+  const link = linkWordFor(context.phoneNetwork);
   const setup = setupSteps(context);
   switch (id) {
     case "phone-off-network":
@@ -134,10 +143,24 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
           `Connect your ${phone} to the same local network as your C64. Avoid guest Wi-Fi.`,
           "If a VPN is on, switch it off while you use the app.",
         ],
-        notes: [],
-        ...(context.platform === "android"
-          ? { primary: action("open-wifi-settings"), secondary: action("retry") }
-          : { primary: action("retry") }),
+        ...(context.platform === "android" && context.wifiSettingsAvailable !== false
+          ? { notes: [], primary: action("open-wifi-settings"), secondary: action("retry") }
+          : {
+              notes: context.platform === "android" ? [OWN_WIFI_SETTINGS] : [],
+              primary: action("retry"),
+            }),
+      };
+    case "wifi-not-used":
+      return {
+        title: `The app is not using your ${link}`,
+        lead: `Your ${link} has no internet, so Android sends the ${phone}'s traffic over mobile data, which cannot reach your C64.`,
+        steps: ["Switch mobile data off.", "Choose Try again."],
+        notes: [
+          `Your C64 needs no internet access, so this ${link} is fine for it.`,
+          "If you know your C64's address, choose Enter address and type it.",
+        ],
+        primary: action("retry"),
+        secondary: action("enter-address"),
       };
     case "c64-forgot-settings":
       return {
@@ -185,6 +208,9 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         lead: "Check that remote control is enabled:",
         steps: setup,
         notes: [
+          ...(context.phoneNetwork === "wifi-no-internet" || context.phoneNetwork === "ethernet-no-internet"
+            ? [`Your ${link} has no internet. That does not matter for your C64.`]
+            : []),
           "Still no answer? Make sure your C64 is switched on and has finished starting.",
           `Also check that your C64 and your ${phone} are on the same local network.`,
           ...deviceAddressSteps(context),

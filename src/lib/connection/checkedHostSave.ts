@@ -20,6 +20,7 @@ import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { isUntouchedBootstrapDefault } from "@/lib/home/offlineArrangement";
+import { withProbeRouting } from "@/lib/connection/c64Routing";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
@@ -78,43 +79,41 @@ const verdictOf = (
   return "no-answer";
 };
 
-const probeWithinDeadline = async (
+const probeUntilAborted = (
   deviceHost: string,
   readPassword: () => Promise<string | null>,
   isStale: () => boolean,
-  signal?: AbortSignal,
-): Promise<ProbeInfoResult | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-  let over = false;
-  const ended = new Promise<null>((resolve) => {
-    const end = () => {
-      over = true;
-      resolve(null);
-    };
-    timer = setTimeout(end, HOST_CHECK_DEADLINE_MS);
-    onAbort = end;
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  signal: AbortSignal,
+): Promise<ProbeInfoResult | null> =>
+  Promise.race([
+    readPassword().then((password) =>
+      signal.aborted || isStale()
+        ? null
+        : probeDeviceReachability({
+            deviceHost,
+            password,
+            timeoutMs: HOST_CHECK_TIMEOUT_MS,
+            signal,
+            privateAnswer: true,
+          }),
+    ),
+    new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null))),
+  ]);
+
+/** One signal that ends when the caller cancels or the whole check, routing included, has run for the deadline. */
+const withCheckDeadline = async <T>(
+  callerSignal: AbortSignal | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> => {
+  const check = new AbortController();
+  const abort = () => check.abort();
+  callerSignal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, HOST_CHECK_DEADLINE_MS);
   try {
-    return await Promise.race([
-      readPassword().then((password) =>
-        over || isStale()
-          ? null
-          : probeDeviceReachability({
-              deviceHost,
-              password,
-              timeoutMs: HOST_CHECK_TIMEOUT_MS,
-              signal,
-              privateAnswer: true,
-            }),
-      ),
-      ended,
-    ]);
+    return await run(check.signal);
   } finally {
-    over = true;
     clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
+    callerSignal?.removeEventListener("abort", abort);
   }
 };
 
@@ -282,7 +281,9 @@ export const checkAndSaveHost = (
       submittedFor && !options.asNewDevice && mayPasswordGoTo(submittedFor, host)
         ? getPasswordForDevice(submittedFor.id)
         : null;
-    const probe = await probeWithinDeadline(host, readPassword, isStale, options.signal);
+    const probe = await withCheckDeadline(options.signal, (signal) =>
+      withProbeRouting(host, () => probeUntilAborted(host, readPassword, isStale, signal), signal),
+    );
     if (isStale()) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });

@@ -1370,6 +1370,76 @@ class DeviceDiscoveryPluginTest {
     assertTrue(resolved!!.getBoolean("supported"))
     assertTrue(resolved.has("online"))
     assertTrue(resolved.has("transport"))
+    assertTrue(resolved.has("wifiWithoutInternet"))
+    assertTrue(resolved.has("wifiSettingsAllowed"))
+  }
+
+  private fun reportedWifiSettingsAllowed(): Boolean {
+    val call = mock(PluginCall::class.java)
+    var payload: JSObject? = null
+    doAnswer { invocation ->
+      payload = invocation.getArgument(0) as JSObject
+      null
+    }.`when`(call).resolve(any())
+    plugin.getNetworkStatus(call)
+    return payload!!.getBoolean("wifiSettingsAllowed")
+  }
+
+  private fun restrictWifiConfiguration(restricted: Boolean) {
+    val users = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.USER_SERVICE) as android.os.UserManager
+    org.robolectric.Shadows.shadowOf(users)
+      .setUserRestriction(android.os.Process.myUserHandle(), android.os.UserManager.DISALLOW_CONFIG_WIFI, restricted)
+  }
+
+  @Test
+  fun `a device policy that forbids changing Wi-Fi is reported as settings not allowed`() {
+    restrictWifiConfiguration(true)
+
+    assertFalse(reportedWifiSettingsAllowed())
+  }
+
+  @Test
+  fun `a device without that restriction is reported as settings allowed`() {
+    restrictWifiConfiguration(false)
+
+    assertTrue(reportedWifiSettingsAllowed())
+  }
+
+  @Test
+  fun `the Wi-Fi settings becoming restricted publishes network status although nothing else changed`() {
+    var allowed = true
+    val published = mutableListOf<Boolean>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "wifi" }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.wifiSettingsAllowedReader = { allowed }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiSettingsAllowed) }
+
+    plugin.publishNetworkStatusIfChanged()
+    allowed = false
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(true, false), published)
+  }
+
+  @Test
+  fun `the Wi-Fi losing or regaining its internet publishes network status although transport and online stay`() {
+    var withoutInternet = false
+    val published = mutableListOf<Boolean>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "cellular" }
+    plugin.wifiWithoutInternetReader = { withoutInternet }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiWithoutInternet) }
+
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = true
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = false
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(false, true, false), published)
   }
 
   // Connectivity callbacks arrive several per change; the WebView is told only when the answer changes,
@@ -1380,7 +1450,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Boolean>()
     plugin.onlineReader = { online }
     plugin.transportReader = { "wifi" }
-    plugin.networkStatusPublisher = { online, _ -> published.add(online) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()
@@ -1460,7 +1531,7 @@ class DeviceDiscoveryPluginTest {
     }
     plugin.publishNetworkStatusIfChanged()
     val published = mutableListOf<Pair<Boolean, String>>()
-    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+    plugin.networkStatusPublisher = { status -> published.add(status.online to status.transport) }
     val callback = plugin.networkChangeCallback()
     val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
 
@@ -1478,7 +1549,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Pair<Boolean, String>>()
     plugin.onlineReader = { true }
     plugin.transportReader = { transport }
-    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online to status.transport) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()

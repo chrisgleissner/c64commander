@@ -100,3 +100,9 @@ export const sanitizeArchiveHeadersForLogging = (headers: Record<string, string>
   "Client-Id": headers["Client-Id"],
   "User-Agent": headers["User-Agent"],
 });
+
+/** The resolved configuration without the headers that carry Demo Mode's per-boot token. */
+export const sanitizeArchiveConfigForLogging = (config: ArchiveClientResolvedConfig) => ({
+  ...config,
+  headers: sanitizeArchiveHeadersForLogging(config.headers),
+});

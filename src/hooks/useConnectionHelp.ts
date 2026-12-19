@@ -28,7 +28,12 @@ import {
   type NetworkServices,
 } from "@/lib/connection/connectionHelpState";
 import { getRepairConsent, subscribeRepairConsent, type RepairConsent } from "@/lib/connection/repairConsent";
-import { getPhoneNetworkTransport, subscribeNetworkTransport } from "@/lib/connection/networkStatusWatch";
+import {
+  getPhoneNetwork,
+  getWifiSettingsAvailable,
+  subscribePhoneNetwork,
+  subscribeWifiSettings,
+} from "@/lib/connection/networkStatusWatch";
 import type { ConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { getPlatform } from "@/lib/native/platform";
 
@@ -56,6 +61,7 @@ type ConnectionHelpInputs = {
   selectedHost: string | null;
   platform: ConnectionFacts["platform"];
   phoneNetwork: ConnectionFacts["phoneNetwork"];
+  wifiSettingsAvailable: boolean;
   /** The stored answer for the connected device; an explicit option wins. */
   consent?: RepairConsent;
   options: ConnectionHelpOptions;
@@ -98,6 +104,8 @@ export const deriveConnectionHelp = (inputs: ConnectionHelpInputs, variantId: st
     platform: inputs.platform,
     family: product ? deviceFamilyFromProduct(product) : undefined,
     address: attemptedHost,
+    phoneNetwork: inputs.phoneNetwork,
+    wifiSettingsAvailable: inputs.wifiSettingsAvailable,
     servicesOff: servicesOffFrom(facts.servicesFromConfig),
   });
   return { facts, diagnosis, copy };
@@ -109,10 +117,11 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
     getConnectionHelpState,
     getConnectionHelpState,
   );
-  const phoneNetwork = useSyncExternalStore(
-    subscribeNetworkTransport,
-    getPhoneNetworkTransport,
-    getPhoneNetworkTransport,
+  const phoneNetwork = useSyncExternalStore(subscribePhoneNetwork, getPhoneNetwork, getPhoneNetwork);
+  const wifiSettingsAvailable = useSyncExternalStore(
+    subscribeWifiSettings,
+    getWifiSettingsAvailable,
+    getWifiSettingsAvailable,
   );
   const connection = useConnectionProbeState();
   const savedDevices = useSavedDevices();
@@ -133,6 +142,7 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
           selectedHost: getC64APIConfigSnapshot().deviceHost ?? null,
           platform: resolveConnectionHelpPlatform(getPlatform()),
           phoneNetwork,
+          wifiSettingsAvailable,
           consent: uniqueId ? storedConsent : undefined,
           options: { featureNeeds, servicesFromConfig, consent, ftp, telnet, includeStreamStart },
         },
@@ -142,6 +152,7 @@ export function useConnectionHelp(options: ConnectionHelpOptions = {}): Connecti
       connectionHelp,
       connection,
       phoneNetwork,
+      wifiSettingsAvailable,
       savedDevices,
       uniqueId,
       storedConsent,

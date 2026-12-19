@@ -7,14 +7,30 @@
  */
 
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/native/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/native/platform")>()),
+  getPlatform: () => "android",
+}));
+
 import { useConnectionHelp } from "@/hooks/useConnectionHelp";
 import { getC64APIConfigSnapshot } from "@/lib/c64api";
 import { recordProbeOutcome, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
-import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
+import {
+  noteWifiSettingsFailedToOpen,
+  recordNetworkStatus,
+  resetNetworkStatusWatchForTests,
+} from "@/lib/connection/networkStatusWatch";
 
-const report = (transport: "wifi" | "cellular" | "unknown") =>
-  act(() => recordNetworkStatus({ online: true, supported: true, transport }));
+const report = (
+  transport: "wifi" | "ethernet" | "cellular" | "unknown",
+  wifiWithoutInternet = false,
+  linkWithoutInternet?: "wifi" | "ethernet",
+) =>
+  act(() =>
+    recordNetworkStatus({ online: true, supported: true, transport, wifiWithoutInternet, linkWithoutInternet }),
+  );
 
 describe("useConnectionHelp network type", () => {
   beforeEach(() => {
@@ -42,6 +58,55 @@ describe("useConnectionHelp network type", () => {
 
     report("unknown");
     expect(result.current.diagnosis.id).toBe("c64-not-answering");
+  });
+
+  it("names a Wi-Fi without internet that the app does not use, and drops it when mobile data stops being used", () => {
+    report("cellular", true);
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.diagnosis.id).toBe("wifi-not-used");
+    expect(result.current.copy.title).toBe("The app is not using your Wi-Fi");
+
+    report("wifi", true);
+    expect(result.current.diagnosis.id).toBe("c64-not-answering");
+    expect(result.current.copy.notes[0]).toBe("Your Wi-Fi has no internet. That does not matter for your C64.");
+
+    report("wifi", false);
+    expect(result.current.copy.notes[0]).not.toContain("no internet");
+  });
+
+  it("calls an Ethernet network without internet a wired network, never Wi-Fi", () => {
+    report("cellular", true, "ethernet");
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.diagnosis.id).toBe("wifi-not-used");
+    expect(result.current.copy.title).toBe("The app is not using your wired network");
+
+    report("ethernet", true);
+    expect(result.current.diagnosis.id).toBe("c64-not-answering");
+    expect(result.current.copy.notes[0]).toBe("Your wired network has no internet. That does not matter for your C64.");
+  });
+
+  it("shows the sentence instead of the settings button when a device policy forbids changing Wi-Fi", () => {
+    const send = (wifiSettingsAllowed: boolean) =>
+      act(() => recordNetworkStatus({ online: true, supported: true, transport: "cellular", wifiSettingsAllowed }));
+    send(true);
+    const { result } = renderHook(() => useConnectionHelp());
+    expect(result.current.copy.primary?.id).toBe("open-wifi-settings");
+
+    send(false);
+    expect(result.current.copy.primary?.id).toBe("retry");
+    expect(result.current.copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+
+    send(true);
+    expect(result.current.copy.primary?.id).toBe("open-wifi-settings");
+  });
+
+  it("shows the sentence once the settings screen failed to open", () => {
+    report("cellular");
+    const { result } = renderHook(() => useConnectionHelp());
+
+    act(() => noteWifiSettingsFailedToOpen());
+
+    expect(result.current.copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
   });
 
   it("learns the first network type that is recorded after it was rendered with none", () => {

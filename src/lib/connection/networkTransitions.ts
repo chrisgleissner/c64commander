@@ -28,6 +28,7 @@ import { isLocalPlaybackActive } from "@/lib/playback/activePlaybackSession";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { avMirrorSession, type AvMirrorSnapshot } from "@/lib/streams/avMirrorSession";
 import { stopLeftoverDeviceStreams } from "@/lib/streams/leftoverDeviceStreams";
+import { installC64Routing } from "@/lib/connection/c64Routing";
 import { isNetworkKnownOffline, recordNetworkStatus, subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
 import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
 import { registerUnreachableListener } from "@/lib/connection/reachabilityEvents";
@@ -207,6 +208,7 @@ export const installNetworkTransitions = () => {
   const unsubscribeEdges = subscribeNetworkEdges(handleNetworkEdge);
   const unsubscribeConnection = subscribeConnection(resumeMirrorAfterOutage);
   const unsubscribeMirror = avMirrorSession.subscribe(trackMirror);
+  const uninstallRouting = installC64Routing();
   // Health checks probe the other saved devices too; one of those not answering says nothing about this one.
   const unregisterUnreachable = registerUnreachableListener((host) => {
     if (isActiveReachabilityHost(host)) void confirmDeviceUnreachable();
@@ -234,6 +236,7 @@ export const installNetworkTransitions = () => {
     unsubscribeEdges();
     unsubscribeConnection();
     unsubscribeMirror();
+    uninstallRouting();
     unregisterUnreachable();
     removeNativeListener?.();
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", handleVisibilityChange);

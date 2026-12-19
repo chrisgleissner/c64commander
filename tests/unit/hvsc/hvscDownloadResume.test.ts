@@ -22,6 +22,7 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: vi.fn(() => true),
     isPluginAvailable: vi.fn(() => true),
+    getPlatform: vi.fn(() => "ios"),
   },
   registerPlugin: vi.fn(() => nativePlugin),
 }));
@@ -58,6 +59,7 @@ import { resetResumableDownloadSupportForTests } from "@/lib/hvsc/hvscResumableD
 import { deleteCachedArchivePart } from "@/lib/hvsc/hvscFilesystem";
 import { HVSC_NO_NETWORK_MESSAGE } from "@/lib/hvsc/hvscReleaseService";
 import { Filesystem } from "@capacitor/filesystem";
+import { Capacitor } from "@capacitor/core";
 
 const ARCHIVE_BYTES = 81_000;
 
@@ -81,6 +83,7 @@ describe("downloadArchive on the native path", () => {
     vi.clearAllMocks();
     __resetNativeDownloadStateForTests();
     resetResumableDownloadSupportForTests();
+    vi.mocked(Capacitor.getPlatform).mockReturnValue("ios");
     delete process.env.VITE_ENABLE_TEST_PROBES;
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -155,6 +158,17 @@ describe("downloadArchive on the native path", () => {
     await downloadArchive(makeOptions());
 
     expect(Filesystem.downloadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses the whole-file plugin download on Android, which would bypass the app's network routing", async () => {
+    vi.mocked(Capacitor.getPlatform).mockReturnValue("android");
+    nativePlugin.downloadArchive.mockRejectedValue(
+      Object.assign(new Error("not implemented"), { code: "UNIMPLEMENTED" }),
+    );
+
+    await expect(downloadArchive(makeOptions())).rejects.toThrow(/needs the resumable native download/);
+
+    expect(Filesystem.downloadFile).not.toHaveBeenCalled();
   });
 
   it("surfaces a real download failure instead of restarting through the fallback", async () => {

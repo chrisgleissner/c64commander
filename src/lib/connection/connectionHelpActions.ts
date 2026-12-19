@@ -16,6 +16,7 @@ import { getConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIden
 import { discoverConnection } from "@/lib/connection/connectionManager";
 import { setRepairConsent } from "@/lib/connection/repairConsent";
 import { buildErrorLogDetails } from "@/lib/logging";
+import { noteWifiSettingsFailedToOpen } from "@/lib/connection/networkStatusWatch";
 import { openWifiSettings } from "@/lib/native/deviceDiscovery";
 import { requestSectionOpen } from "@/lib/ui/collapsibleSectionStore";
 
@@ -81,7 +82,7 @@ const dispatchAction = async (
       await (context.retry ? context.retry() : discoverConnection("manual"));
       return;
     case "open-wifi-settings":
-      await openWifiSettings();
+      if (!(await openWifiSettings())) noteWifiSettingsFailedToOpen();
       return;
     case "enter-address":
       openAddressEntry(context);

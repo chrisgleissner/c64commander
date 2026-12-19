@@ -6,6 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { internetFetch } from "@/lib/network/internetRequest";
+import { getPlatform } from "@/lib/native/platform";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
 import type { HvscProgressEvent } from "./hvscTypes";
@@ -20,6 +22,7 @@ import {
 } from "./hvscFilesystem";
 import { HvscIngestion } from "@/lib/native/hvscIngestion";
 import { addLog } from "@/lib/logging";
+import { redactDemoToken } from "@/lib/archive/demoOverride";
 import { beginHvscPerfScope, endHvscPerfScope } from "./hvscPerformance";
 import { createHvscCancellationError } from "./hvscCancellation";
 import { downloadArchiveWithResume } from "./hvscResumableDownload";
@@ -102,16 +105,17 @@ export const parseContentLength = (value: string | null) => {
   return parsed;
 };
 
-export const fetchContentLength = async (url: string) => {
+export const fetchContentLength = async (url: string, signal?: AbortSignal) => {
   if (typeof fetch === "undefined") return null;
   try {
-    const response = await fetch(url, { method: "HEAD", cache: "no-store" });
+    const response = await internetFetch(url, { method: "HEAD", cache: "no-store", signal });
     if (!response.ok) return null;
     return parseContentLength(response.headers.get("content-length"));
   } catch (error) {
+    if (signal?.aborted) return null;
     addLog("warn", "Failed to read HVSC content length", {
-      url,
-      error: (error as Error).message,
+      url: redactDemoToken(url),
+      error: redactDemoToken((error as Error).message),
     });
     return null;
   }
@@ -592,7 +596,7 @@ const downloadArchiveViaFilesystemPlugin = async (
     await deleteCachedArchive(archivePath);
     if (!isExistsError(error)) throw error;
     ensureNotCancelled();
-    const response = await fetch(downloadUrl, { cache: "no-store" });
+    const response = await internetFetch(downloadUrl, { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`Download failed: ${response.status} ${response.statusText}`);
     }
@@ -625,7 +629,7 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
     archivePath,
     archiveType: plan.type,
     archiveVersion: plan.version,
-    downloadUrl,
+    downloadUrl: redactDemoToken(downloadUrl),
   });
   let downloadError: Error | null = null;
 
@@ -639,9 +643,12 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
     });
     await waitForNativeArchiveDownload(archivePath);
     await deleteCachedArchive(archivePath);
-    addLog("info", "HVSC download started", { archiveName, url: downloadUrl });
+    addLog("info", "HVSC download started", { archiveName, url: redactDemoToken(downloadUrl) });
     const downloadHeapBefore = readHeapUsageBytes();
-    const totalBytesHint = options.expectedSizeBytesHint ?? (await fetchContentLength(downloadUrl));
+    const totalBytesHint =
+      options.expectedSizeBytesHint !== undefined
+        ? options.expectedSizeBytesHint
+        : await fetchContentLength(downloadUrl);
     expectedSizeBytes = totalBytesHint;
     if (shouldUseNativeDownload()) {
       const cacheDir = getHvscCacheDir();
@@ -664,6 +671,12 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
         ensureNotCancelled();
         if (resumed.totalBytes > 0) expectedSizeBytes = resumed.totalBytes;
       } else {
+        if (getPlatform() === "android") {
+          throw new Error(
+            `HVSC download of "${archiveName}" needs the resumable native download, which this app build lacks; ` +
+              "the generic file download would bypass the app's network routing",
+          );
+        }
         const fallback = await downloadArchiveViaFilesystemPlugin({
           archivePath,
           archiveName,
@@ -702,7 +715,7 @@ export const downloadArchive = async (options: DownloadArchiveOptions): Promise<
       }
     } else {
       ensureNotCancelled();
-      const response = await fetch(downloadUrl, { cache: "no-store" });
+      const response = await internetFetch(downloadUrl, { cache: "no-store" });
       if (!response.ok) {
         throw new Error(`Download failed: ${response.status} ${response.statusText}`);
       }

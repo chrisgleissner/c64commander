@@ -31,6 +31,7 @@ import {
 } from "../../../../src/lib/connection/offlineStartup";
 import {
   getPhoneNetworkTransport,
+  getWifiSettingsAvailable,
   resetNetworkStatusWatchForTests,
 } from "../../../../src/lib/connection/networkStatusWatch";
 import { resetPluginAvailabilityForTests } from "../../../../src/lib/native/pluginAvailability";
@@ -100,6 +101,23 @@ describe("readNativeNetworkStatus", () => {
     await expect(readNativeNetworkStatus()).resolves.toEqual({ online: true, supported: true });
 
     expect(getPhoneNetworkTransport()).toBe("vpn");
+  });
+
+  it("keeps a restriction on the Wi-Fi settings that the status poll reports, as the status event does", async () => {
+    resetNetworkStatusWatchForTests();
+    getNetworkStatus.mockResolvedValue({
+      online: true,
+      supported: true,
+      transport: "wifi",
+      wifiSettingsAllowed: false,
+    });
+
+    await readNativeNetworkStatus();
+
+    expect(getWifiSettingsAvailable()).toBe(false);
+    getNetworkStatus.mockResolvedValue({ online: true, supported: true, transport: "wifi", wifiSettingsAllowed: true });
+    await readNativeNetworkStatus();
+    expect(getWifiSettingsAvailable()).toBe(true);
   });
 
   it("reports connectivity as unknown when the bridge is missing the method", async () => {

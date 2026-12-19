@@ -80,6 +80,9 @@ let activeSilentScan: Promise<Awaited<ReturnType<typeof scanAndResolveCandidates
 let silentScanFound: DeviceDiscoveryCandidate[] = [];
 let silentScanListener: ((candidates: DeviceDiscoveryCandidate[]) => void) | null = null;
 let scanEpoch = 0;
+let currentSequence: number | null = null;
+let dismissal: { sequence: number; candidateIds: ReadonlySet<string> } | null = null;
+let carriedDismissalIds: ReadonlySet<string> | null = null;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -109,6 +112,9 @@ export const getDeviceDiscoveryState = () => state;
 export const discardDeviceDiscovery = (): void => {
   scanEpoch += 1;
   activeDiscovery = null;
+  currentSequence = null;
+  dismissal = null;
+  carriedDismissalIds = null;
   setState({
     phase: "idle",
     trigger: null,
@@ -134,6 +140,9 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
+  currentSequence = null;
+  dismissal = null;
+  carriedDismissalIds = null;
   activeSilentScan = null;
   silentScanFound = [];
   silentScanListener = null;
@@ -165,6 +174,10 @@ export const acknowledgeDeviceDiscoveryResults = () => {
   heldBackForOffer = false;
   if (state.phase !== "complete" && state.phase !== "scanning") return;
   if (state.acknowledged) return;
+  if (currentSequence !== null) {
+    dismissal = { sequence: currentSequence, candidateIds: new Set(state.candidates.map((candidate) => candidate.id)) };
+  }
+  carriedDismissalIds = null;
   setState({ acknowledged: true });
 };
 
@@ -180,6 +193,11 @@ export const holdBackDeviceDiscoveryResults = () => {
 export const reopenDeviceDiscoveryResults = () => {
   if (heldBackForOffer && state.phase === "complete" && state.acknowledged) setState({ acknowledged: false });
 };
+
+/** A dismissal holds while later scans of the same sequence show nothing the user has not already dismissed. */
+const stillDismissed = (candidates: DeviceDiscoveryCandidate[]) =>
+  state.acknowledged &&
+  (carriedDismissalIds === null || candidates.every((candidate) => carriedDismissalIds?.has(candidate.id)));
 
 const normalizeToken = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
 
@@ -342,6 +360,11 @@ const nextScanId = () => {
 
 type DiscoveryScanOptions = {
   trigger: DeviceDiscoveryTrigger;
+  /**
+   * Scans that belong to one connection run share a sequence. A result the user dismissed is not offered again by a
+   * later scan of the same sequence, such as the scan when the startup window ends, unless it holds a new C64.
+   */
+  sequence?: number;
   includeLanScan?: boolean;
   timeoutMs?: number;
 };
@@ -508,6 +531,11 @@ export async function startDeviceDiscovery(
   if (activeDiscovery) return activeDiscovery;
 
   const startedAt = new Date().toISOString();
+  const continuesDismissedSequence =
+    state.acknowledged && options.sequence !== undefined && dismissal?.sequence === options.sequence;
+  currentSequence = options.sequence ?? null;
+  carriedDismissalIds = continuesDismissedSequence ? (dismissal?.candidateIds ?? null) : null;
+  if (!continuesDismissedSequence) dismissal = null;
   setState({
     phase: "scanning",
     trigger: options.trigger,
@@ -519,8 +547,9 @@ export async function startDeviceDiscovery(
     error: null,
     unsupported: false,
     // A new scan supersedes any previously-dismissed result: re-arm the picker
-    // gate so a genuinely new discovery is offered again (HARD19-028).
-    acknowledged: false,
+    // gate so a genuinely new discovery is offered again (HARD19-028). A later scan of the same sequence keeps
+    // the dismissal.
+    acknowledged: continuesDismissedSequence,
   });
 
   const epoch = scanEpoch;
@@ -528,7 +557,9 @@ export async function startDeviceDiscovery(
     try {
       // A visible search takes over a silent scan that is running instead of scanning the network again.
       const publishFound = (found: DeviceDiscoveryCandidate[]) => {
-        if (epoch === scanEpoch && state.phase === "scanning") setState({ candidates: found });
+        if (epoch === scanEpoch && state.phase === "scanning") {
+          setState({ candidates: found, acknowledged: stillDismissed(found) });
+        }
       };
       const { resolved, lastSeenAt } = await (activeSilentScan
         ? followSilentScan(activeSilentScan, publishFound)
@@ -543,6 +574,7 @@ export async function startDeviceDiscovery(
         phase: "complete",
         completedAt: lastSeenAt,
         candidates: keepShownOrder(state.candidates, resolved.candidates),
+        acknowledged: stillDismissed(resolved.candidates),
         scannedHosts: resolved.scannedHosts,
         elapsedMs: resolved.elapsedMs,
         unsupported: resolved.unsupported,

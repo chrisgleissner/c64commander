@@ -38,6 +38,7 @@ vi.mock("@/lib/logging", async (importOriginal) => ({
 }));
 
 import { registerRepairActionHandler, runConnectionHelpAction } from "@/lib/connection/connectionHelpActions";
+import { getWifiSettingsAvailable, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import { getRepairConsent } from "@/lib/connection/repairConsent";
 
@@ -109,8 +110,20 @@ describe("runConnectionHelpAction", () => {
   });
 
   it("opens the Wi-Fi settings", async () => {
+    resetNetworkStatusWatchForTests();
     await runConnectionHelpAction("open-wifi-settings", { situation: "phone-off-network" });
     expect(openWifiSettings).toHaveBeenCalledTimes(1);
+    expect(getWifiSettingsAvailable()).toBe(true);
+  });
+
+  it("stops offering the Wi-Fi settings once the screen could not be opened", async () => {
+    resetNetworkStatusWatchForTests();
+    openWifiSettings.mockResolvedValueOnce(false);
+
+    await runConnectionHelpAction("open-wifi-settings", { situation: "phone-off-network" });
+
+    expect(getWifiSettingsAvailable()).toBe(false);
+    resetNetworkStatusWatchForTests();
   });
 
   it("enters the address through the surface's own field when it has one, and stays open", async () => {

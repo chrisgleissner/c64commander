@@ -17,6 +17,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import com.getcapacitor.JSArray
@@ -155,21 +156,26 @@ class DeviceDiscoveryPlugin : Plugin() {
     private set
   internal var lastPublishedTransport: String? = null
     private set
+  private var lastPublished: NetworkStatusSnapshot? = null
   internal var onlineReader: () -> Boolean = { hasRoutableNetworkInterface() }
   internal var transportReader: () -> String = { readNetworkTransport() }
-  internal var networkStatusPublisher: (Boolean, String) -> Unit = { online, transport ->
-    notifyListeners(
-      NETWORK_STATUS_EVENT,
-      JSObject().put("supported", true).put("online", online).put("transport", transport),
-    )
+  internal var wifiWithoutInternetReader: () -> Boolean = { readWifiWithoutInternet() }
+  internal var linkWithoutInternetReader: () -> String = { readLinkWithoutInternet() }
+  internal var wifiSettingsAllowedReader: () -> Boolean = { readWifiSettingsAllowed() }
+  internal var networkStatusPublisher: (NetworkStatusSnapshot) -> Unit = { status ->
+    notifyListeners(NETWORK_STATUS_EVENT, JSObject().put("supported", true).also { status.writeTo(it) })
   }
+
+  private val bindingChanged: () -> Unit = { scheduleNetworkStatusCheck() }
 
   override fun load() {
     super.load()
     registerNetworkCallback()
+    NetworkBindingEvents.subscribe(bindingChanged)
   }
 
   override fun handleOnDestroy() {
+    NetworkBindingEvents.unsubscribe(bindingChanged)
     networkCallback?.let { callback ->
       try {
         (context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
@@ -219,12 +225,20 @@ class DeviceDiscoveryPlugin : Plugin() {
   }
 
   internal fun publishNetworkStatusIfChanged() {
-    val online = onlineReader()
-    val transport = transportReader()
-    if (online == lastPublishedOnline && transport == lastPublishedTransport) return
-    lastPublishedOnline = online
-    lastPublishedTransport = transport
-    networkStatusPublisher(online, transport)
+    val withoutInternet = wifiWithoutInternetReader()
+    val status =
+      NetworkStatusSnapshot(
+        onlineReader(),
+        transportReader(),
+        withoutInternet,
+        wifiSettingsAllowedReader(),
+        if (withoutInternet) linkWithoutInternetReader() else "",
+      )
+    if (status == lastPublished) return
+    lastPublished = status
+    lastPublishedOnline = status.online
+    lastPublishedTransport = status.transport
+    networkStatusPublisher(status)
   }
 
   // Answered inline rather than on `executor`: that executor is serialised behind a
@@ -233,8 +247,14 @@ class DeviceDiscoveryPlugin : Plugin() {
   fun getNetworkStatus(call: PluginCall) {
     val payload = JSObject()
     payload.put("supported", true)
-    payload.put("online", hasRoutableNetworkInterface())
-    payload.put("transport", readNetworkTransport())
+    NetworkStatusSnapshot(
+        hasRoutableNetworkInterface(),
+        readNetworkTransport(),
+        readWifiWithoutInternet(),
+        wifiSettingsAllowedReader(),
+        readLinkWithoutInternet(),
+      )
+      .writeTo(payload)
     call.resolve(payload)
   }
 
@@ -255,7 +275,7 @@ class DeviceDiscoveryPlugin : Plugin() {
   private fun readNetworkTransport(): String =
     try {
       val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-      val capabilities = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+      val capabilities = manager?.let { LocalNetworks.networkTheAppUses(it) }?.let { manager.getNetworkCapabilities(it) }
       val flags = capabilities?.let(::transportFlagsOf)
       val underlying =
         if (manager != null && capabilities != null && flags != null && flags.vpn && !flags.hasPhysicalTransport()) {
@@ -273,6 +293,55 @@ class DeviceDiscoveryPlugin : Plugin() {
         error,
       )
       TRANSPORT_UNKNOWN
+    }
+
+  // Reported false on failure: the flag only words a hint and chooses no route.
+  private fun readWifiWithoutInternet(): Boolean =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      manager != null && LocalNetworks.wifiWithoutInternet(LocalNetworks.readDefault(manager), LocalNetworks.readAll(manager), C64Target.address)
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read whether the Wi-Fi has no internet; reporting that it has",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      false
+    }
+
+  // Empty on failure and when no network lacks internet; the text then says Wi-Fi.
+  private fun readLinkWithoutInternet(): String =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      manager?.let { LocalNetworks.linkWithoutInternet(LocalNetworks.readDefault(it), LocalNetworks.readAll(it), C64Target.address) }.orEmpty()
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read which network has no internet; reporting none",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      ""
+    }
+
+  // A device policy can forbid changing Wi-Fi; its settings screen then only says so. Reported allowed on
+  // failure, because the screen failing to open is handled where it is opened.
+  private fun readWifiSettingsAllowed(): Boolean =
+    try {
+      val users = context?.getSystemService(Context.USER_SERVICE) as? UserManager
+      users == null || !users.hasUserRestriction(UserManager.DISALLOW_CONFIG_WIFI)
+    } catch (error: Exception) {
+      AppLogger.warn(
+        context,
+        logTag,
+        "Failed to read whether changing Wi-Fi is restricted; reporting that it is allowed",
+        "DeviceDiscoveryPlugin",
+        error,
+      )
+      true
     }
 
   internal data class NetworkTransportFlags(
@@ -454,12 +523,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
         kinds[name] =
           LanScanPlan.kindOfTransport(
-            NetworkTransportFlags(
-              vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-              wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-              ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-              cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-            ),
+            transportFlagsOf(capabilities),
           )
       }
       kinds
@@ -887,10 +951,6 @@ class DeviceDiscoveryPlugin : Plugin() {
     internal const val TRANSPORT_NONE = "none"
     internal const val TRANSPORT_UNKNOWN = "unknown"
 
-    /**
-     * The network the phone is on, so a change from mobile data to Wi-Fi under an always-on VPN is still a change.
-     * A VPN is named only when no network beneath it is known; null flags mean there is no active network.
-     */
     /** The one physical transport that all candidate networks share; null when none qualifies or they differ. */
     internal fun soleTransportOf(candidates: List<NetworkTransportFlags>): NetworkTransportFlags? =
       candidates
@@ -899,6 +959,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         .distinct()
         .singleOrNull()
 
+    /** A VPN is named only when no network beneath it is known; null flags mean there is no active network. */
     internal fun networkTransportOf(
       flags: NetworkTransportFlags?,
       underlying: NetworkTransportFlags? = null,

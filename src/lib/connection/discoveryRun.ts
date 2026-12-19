@@ -32,12 +32,12 @@ export const supersedeDiscoveryRuns = ({ keepSearch = false }: SupersedeOptions 
 
 export const joinCurrentDiscoveryRun = () => {
   const token = runToken;
-  return { isCurrent: () => token === runToken };
+  return { id: token, isCurrent: () => token === runToken };
 };
 
 export const beginNewDiscoveryRun = (options: SupersedeOptions = {}) => {
   const token = supersedeDiscoveryRuns(options);
-  return { isCurrent: () => token === runToken };
+  return { id: token, isCurrent: () => token === runToken };
 };
 
 /**
