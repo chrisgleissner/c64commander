@@ -18,6 +18,7 @@ import org.json.JSONObject
 
 /** Asks a C64 who it is, over one chosen network, so that two C64s at the same address on two networks can be told apart. */
 internal object C64Identities {
+  const val DEFAULT_HTTP_PORT = 80
   private const val CONNECT_TIMEOUT_MS = 1_000
   private const val READ_TIMEOUT_MS = 500
   const val DEADLINE_MS = 3_000L
@@ -27,9 +28,9 @@ internal object C64Identities {
    * Any HTTP answer means a machine answered; its unique id is in the body of a successful `/v1/info`. The whole
    * exchange ends after [DEADLINE_MS] plus at most one read timeout, however slowly the body arrives.
    */
-  fun read(network: Network, address: Inet4Address, deadlineMs: Long = DEADLINE_MS): C64Identity {
+  fun read(network: Network, address: Inet4Address, httpPort: Int = DEFAULT_HTTP_PORT, deadlineMs: Long = DEADLINE_MS): C64Identity {
     val deadline = System.nanoTime() + deadlineMs * 1_000_000
-    val connection = network.openConnection(URL("http://${address.hostAddress}/v1/info")) as HttpURLConnection
+    val connection = network.openConnection(URL("http://${address.hostAddress}${if (httpPort == DEFAULT_HTTP_PORT) "" else ":$httpPort"}/v1/info")) as HttpURLConnection
     try {
       connection.connectTimeout = CONNECT_TIMEOUT_MS
       connection.readTimeout = READ_TIMEOUT_MS

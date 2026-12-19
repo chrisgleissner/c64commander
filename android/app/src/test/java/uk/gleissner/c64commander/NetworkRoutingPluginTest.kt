@@ -1024,4 +1024,41 @@ class NetworkRoutingPluginTest {
     lifecycle("handleOnDestroy")
     assertTrue(identities.shutDown)
   }
+
+  private fun twoNetworksHoldingTheC64(httpPort: Int? = null): Pair<List<android.net.Network>, MutableList<String>> {
+    val wired = connectivity.network(ethernet = true, validated = false, address = "192.168.1.30")
+    val wireless = connectivity.network(wifi = true, validated = false, address = "192.168.1.20")
+    connectivity.default = mobile
+    connectivity.networks = listOf(mobile, wired, wireless)
+    val urls = mutableListOf<String>()
+    listOf(wired, wireless).forEach { network ->
+      `when`(network.openConnection(any<java.net.URL>())).thenAnswer {
+        urls.add((it.arguments[0] as java.net.URL).toString())
+        throw IllegalStateException("the platform refused the connection")
+      }
+    }
+    plugin.load()
+    val call = mock(PluginCall::class.java)
+    `when`(call.getBoolean("wanted")).thenReturn(true)
+    `when`(call.getString("host")).thenReturn(c64)
+    `when`(call.getInt("httpPort")).thenReturn(httpPort)
+    plugin.setC64Wanted(call)
+    idle()
+    return listOf(wired, wireless) to urls
+  }
+
+  @Test
+  fun theIdentityCheckAsksThePortOfTheSavedC64() {
+    val (_, urls) = twoNetworksHoldingTheC64(httpPort = 8064)
+
+    assertEquals(listOf("http://$c64:8064/v1/info", "http://$c64:8064/v1/info"), urls)
+  }
+
+  @Test
+  fun anExceptionOfAnyKindInAnIdentityCheckEndsTheCheckAndIsLogged() {
+    val (_, urls) = twoNetworksHoldingTheC64()
+
+    assertEquals(2, urls.size)
+    assertEquals(null, connectivity.bound)
+  }
 }

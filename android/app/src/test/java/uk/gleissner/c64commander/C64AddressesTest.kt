@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class C64AddressesTest {
@@ -59,6 +60,22 @@ class C64AddressesTest {
     val none = { _: String -> emptyList<InetAddress>() }
 
     assertEquals("192.168.1.146", resolve("c64u", 2000, none, answering("192.168.1.146"))?.address?.hostAddress)
+  }
+
+  @Test
+  fun theResolutionNamesTheNetworkWhoseDnsGaveTheAddress() {
+    val none = { _: String -> emptyList<InetAddress>() }
+    val first = Any()
+    val second = Any()
+    val networks =
+      listOf(
+        C64Addresses.NetworkLookup("first", { true }, first, none),
+        C64Addresses.NetworkLookup("second", { true }, second, answering("192.168.1.146")),
+      )
+
+    val resolution = C64Addresses.resolve("c64u", networks, executor, 2000)
+
+    assertSame(second, resolution.answeredOn)
   }
 
   @Test

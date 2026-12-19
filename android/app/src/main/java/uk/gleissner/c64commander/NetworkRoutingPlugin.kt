@@ -231,9 +231,10 @@ class NetworkRoutingPlugin : Plugin() {
     val wanted = (call.getBoolean("wanted") ?: false) && host.isNotEmpty()
     val settleWithinMs = (call.getInt("settleWithinMs") ?: 0).coerceIn(0, MAX_SETTLE_MS)
     val identity = call.getString("identity")?.trim()?.takeIf { it.isNotEmpty() }
+    val httpPort = call.getInt("httpPort")?.takeIf { it in 1..65_535 } ?: C64Identities.DEFAULT_HTTP_PORT
     mainHandler.post {
       answerSettlingCalls()
-      binder?.setC64Host(if (wanted) host else null, identity)
+      binder?.setC64Host(if (wanted) host else null, identity, httpPort)
       if (settleWithinMs > 0 && wanted) settleOrWait(call, settleWithinMs) else call.resolve()
     }
   }
@@ -324,7 +325,7 @@ class NetworkRoutingPlugin : Plugin() {
   }
 
   /** Asks the C64 at [address] on [network] for `/v1/info`; [deliver] runs on the main thread exactly once. */
-  private fun identifyOnNetwork(network: Network, address: Inet4Address, deliver: (C64Identity) -> Unit) {
+  private fun identifyOnNetwork(network: Network, address: Inet4Address, httpPort: Int, deliver: (C64Identity) -> Unit) {
     val delivered = AtomicBoolean(false)
     val deliverOnce = { identity: C64Identity ->
       if (delivered.compareAndSet(false, true)) mainHandler.post { deliver(identity) }
@@ -333,8 +334,8 @@ class NetworkRoutingPlugin : Plugin() {
       identities.execute {
         deliverOnce(
           try {
-            C64Identities.read(network, address)
-          } catch (error: IOException) {
+            C64Identities.read(network, address, httpPort)
+          } catch (error: Exception) {
             AppLogger.warn(context, logTag, "Asking ${address.hostAddress} on $network who it is failed", "NetworkRoutingPlugin", error)
             C64Identity.NOT_ANSWERING
           },

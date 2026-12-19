@@ -39,8 +39,10 @@ internal data class C64Identity(val answered: Boolean, val id: String?) {
  * host, set of networks or target and a resume start afresh. [dispose] ends all of it for good.
  *
  * When several local networks contain the C64's address, the app does not guess. If the saved identity is known,
- * only a network on which [identify] finds that C64 is bound. If it is not known, the network is bound only if a
- * C64 answers on that one alone. In every other case nothing is bound and the check is repeated on the retry
+ * a network where [identify] finds that C64 is bound, else the first network whose C64 hides its id (a password
+ * protected C64 answers 401 without it). If it is not known, a network is bound when every C64 that answers has
+ * the same id or all of them hide it, which is one machine reached over several networks. A network where a
+ * different C64 answers is never bound. Otherwise nothing is bound and the check is repeated on the retry
  * schedule, so that no command reaches the wrong machine.
  */
 internal class LocalNetworkBinder<N>(
@@ -50,12 +52,13 @@ internal class LocalNetworkBinder<N>(
   private val resolve: (host: String, networks: List<N>, deliver: (C64Addresses.Resolution) -> Unit) -> Unit,
   private val schedule: (delayMs: Long, task: () -> Unit) -> () -> Unit,
   private val warn: (String, Throwable?) -> Unit,
-  private val identify: (network: N, address: Inet4Address, deliver: (C64Identity) -> Unit) -> Unit =
-    { _, _, deliver -> deliver(C64Identity.NOT_ANSWERING) },
+  private val identify: (network: N, address: Inet4Address, httpPort: Int, deliver: (C64Identity) -> Unit) -> Unit =
+    { _, _, _, deliver -> deliver(C64Identity.NOT_ANSWERING) },
 ) {
   private var host: String? = null
   private var disposed = false
   private var paused = false
+  private var c64HttpPort = C64Identities.DEFAULT_HTTP_PORT
   private var cached: Pair<Set<N>, Inet4Address>? = null
   private var cacheDue = false
   private var answerMayBeStale = false
@@ -129,10 +132,11 @@ internal class LocalNetworkBinder<N>(
   }
 
   /** The host or dotted address of the C64 the app is to reach, or null while none is wanted. */
-  fun setC64Host(value: String?, identity: String? = null) {
+  fun setC64Host(value: String?, identity: String? = null, httpPort: Int = C64Identities.DEFAULT_HTTP_PORT) {
     val next = value?.trim()?.takeIf { it.isNotEmpty() }
-    if (identity != expectedIdentity) {
+    if (identity != expectedIdentity || httpPort != c64HttpPort) {
       expectedIdentity = identity
+      c64HttpPort = httpPort
       verification = null
     }
     if (next != host) {
@@ -285,7 +289,7 @@ internal class LocalNetworkBinder<N>(
       schedule(ANSWER_TTL_MS) {
         cancelExpiry = null
         cacheDue = true
-        reconcile()
+        if (!paused) reconcile()
       }
   }
 
@@ -354,7 +358,7 @@ internal class LocalNetworkBinder<N>(
     val started = Verification(address, holders, expectedIdentity)
     verification = started
     holders.forEach { holder ->
-      identify(holder, address) { identity -> onIdentified(started, holder, identity) }
+      identify(holder, address, c64HttpPort) { identity -> onIdentified(started, holder, identity) }
     }
     started.starting = false
     return started
@@ -378,16 +382,21 @@ internal class LocalNetworkBinder<N>(
   }
 
   private fun decide(started: Verification<N>): N? {
-    val candidates = started.answers.filterValues { it.answered && (started.expected == null || it.id == started.expected) }
-    val ids = candidates.values.map { it.id }.toSet()
-    val sameMachine = candidates.size > 1 && ids.size == 1 && ids.first() != null
-    val chosen = if (candidates.size == 1 || sameMachine) candidates.keys.first() else null
+    val answering = started.answers.filterValues { it.answered }
+    val expected = started.expected
+    val chosen =
+      when {
+        expected != null ->
+          (answering.filterValues { it.id == expected }.keys + answering.filterValues { it.id == null }.keys).firstOrNull()
+        answering.values.map { it.id }.toSet().size == 1 -> answering.keys.first()
+        else -> null
+      }
     val describe = "${started.address.hostAddress} lies on ${started.holders.size} local networks"
     if (chosen == null) {
-      val known = if (started.expected == null) "no saved identity" else "the saved C64 does not answer on any of them"
-      warn("$describe and ${candidates.size} candidates remain ($known), so the app binds to none and asks again", null)
+      val known = if (expected == null) "no saved identity" else "the saved C64 does not answer on any of them"
+      warn("$describe and ${answering.size} of them answer ($known), so the app binds to none and asks again", null)
     } else {
-      warn("$describe; the app binds to $chosen, where ${if (started.expected == null) "a C64 answers" else "the saved C64 answers"}", null)
+      warn("$describe; the app binds to $chosen, where ${if (expected == null) "a C64 answers" else "the saved C64 answers"}", null)
     }
     return chosen
   }

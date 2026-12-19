@@ -135,4 +135,20 @@ class C64IdentitiesTest {
     }
     assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000)
   }
+
+  @Test
+  fun theCheckAsksThePortOfTheSavedC64() {
+    val network = mock(Network::class.java)
+    var asked: String? = null
+    `when`(network.openConnection(any<URL>())).thenAnswer {
+      asked = (it.arguments[0] as URL).toString()
+      throw IOException("stop")
+    }
+
+    try {
+      C64Identities.read(network, address, httpPort = 8064)
+    } catch (_: IOException) {}
+
+    assertEquals("http://192.168.1.146:8064/v1/info", asked)
+  }
 }
