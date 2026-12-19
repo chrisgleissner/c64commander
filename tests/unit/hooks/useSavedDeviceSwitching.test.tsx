@@ -281,6 +281,63 @@ describe("useSavedDeviceSwitching", () => {
     });
   });
 
+  it("uses the password it was given instead of reading the stored one, so a failing secure store cannot stop it", async () => {
+    const store = await import("@/lib/savedDevices/store");
+    store.addSavedDevice({
+      id: "device-new",
+      name: "New",
+      host: "192.0.2.61",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      hasPassword: true,
+    });
+    mockVerifyCurrentConnectionTarget.mockResolvedValueOnce({
+      ok: true,
+      deviceInfo: { product: "C64 Ultimate", unique_id: "UID-NEW" },
+    });
+    const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
+    const { result } = renderHook(() => useSavedDeviceSwitching(), { wrapper: createWrapper("/play") });
+
+    await act(async () => {
+      await result.current("device-new", { password: "given" });
+    });
+
+    expect(mockGetPasswordForDevice).not.toHaveBeenCalled();
+    expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledWith(expect.objectContaining({ password: "given" }));
+  });
+
+  it("gives up on a stored password that is never read, so the next switch is not stuck behind it", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = await import("@/lib/savedDevices/store");
+      store.addSavedDevice({
+        id: "device-stuck",
+        name: "Stuck",
+        host: "192.0.2.62",
+        httpPort: 80,
+        ftpPort: 21,
+        telnetPort: 23,
+        hasPassword: true,
+      });
+      mockGetPasswordForDevice.mockReturnValueOnce(new Promise<string>(() => undefined));
+      const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
+      const { result } = renderHook(() => useSavedDeviceSwitching(), { wrapper: createWrapper("/play") });
+      let failure: unknown = null;
+
+      await act(async () => {
+        const switching = result.current("device-stuck").catch((error: unknown) => (failure = error));
+        await vi.advanceTimersByTimeAsync(8_001);
+        await switching;
+      });
+
+      expect((failure as Error).message).toContain("Reading the saved password");
+      expect(mockVerifyCurrentConnectionTarget).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects an unknown saved-device switch without mutating connection state", async () => {
     const { useSavedDeviceSwitching } = await import("@/hooks/useSavedDeviceSwitching");
     const { result } = renderHook(() => useSavedDeviceSwitching(), {
@@ -1332,16 +1389,12 @@ describe("useSavedDeviceSwitching", () => {
       expect(mockResetMachineExecution).not.toHaveBeenCalled();
     });
 
-    it("selects and targets the earlier device again, and leaves nothing verifying, when it is given up during verification", async () => {
+    it("keeps the device selected and records what the verification found when it is given up during verification", async () => {
       const store = await addTarget();
       const c64api = await import("@/lib/c64api");
       const { isCanceledSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
-      const originalId = store.getSavedDevicesSnapshot().selectedDeviceId;
-      store.updateSavedDevice(originalId, { host: "192.0.2.7" });
       const verification = createDeferred<unknown>();
-      mockVerifyCurrentConnectionTarget
-        .mockReturnValueOnce(verification.promise)
-        .mockResolvedValueOnce({ ok: true, deviceInfo: { product: "C64 Ultimate", unique_id: "UID-ORIGINAL" } });
+      mockVerifyCurrentConnectionTarget.mockReturnValueOnce(verification.promise);
       let current = true;
       const result = await switchHook();
 
@@ -1359,13 +1412,31 @@ describe("useSavedDeviceSwitching", () => {
 
       expect(isCanceledSavedDeviceSwitch(await outcome)).toBe(true);
       const after = store.getSavedDevicesSnapshot();
-      expect(after.selectedDeviceId).toBe(originalId);
-      expect(after.runtimeStatuses["device-target"] ?? null).toBeNull();
-      expect(c64api.getC64APIConfigSnapshot().deviceHost).toBe("192.0.2.7");
-      expect(mockVerifyCurrentConnectionTarget).toHaveBeenLastCalledWith(
-        expect.objectContaining({ deviceHost: "192.0.2.7" }),
-      );
-      expect(store.getSavedDeviceById("device-target")?.lastSuccessfulConnectionAt ?? null).toBeNull();
+      expect(after.selectedDeviceId).toBe("device-target");
+      expect(after.runtimeStatuses["device-target"]).not.toBe("verifying");
+      expect(c64api.getC64APIConfigSnapshot().deviceHost).toBe("192.0.2.50");
+      expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves nothing verifying when the verification of a switch that was given up did not answer", async () => {
+      const store = await addTarget();
+      const verification = createDeferred<unknown>();
+      mockVerifyCurrentConnectionTarget.mockReturnValueOnce(verification.promise);
+      let current = true;
+      const result = await switchHook();
+
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = result.current("device-target", { isCurrent: () => current });
+      });
+      await waitFor(() => expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1));
+      current = false;
+      verification.resolve({ ok: false, deviceInfo: null, error: "No answer" });
+      await act(async () => {
+        await outcome;
+      });
+
+      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"]).not.toBe("verifying");
     });
 
     it("leaves a newer selection alone when it is given up after the user chose another device", async () => {
@@ -1389,7 +1460,7 @@ describe("useSavedDeviceSwitching", () => {
       });
 
       expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe("device-newer");
-      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"] ?? null).toBeNull();
+      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"]).not.toBe("verifying");
       expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1);
     });
 

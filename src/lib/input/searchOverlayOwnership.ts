@@ -42,11 +42,24 @@ const isModalAbove = (modal: Element, overlay: HTMLElement): boolean => {
   return modalLevel > overlayLevel || (modalLevel === overlayLevel && isFollowing(overlay, modal));
 };
 
-/** The dialog that stacks above the overlay, wherever focus or a key press happens to be; null when none does. */
+const isClosing = (modal: Element): boolean => modal.getAttribute("data-state") === "closed";
+
+const stacksAbove = (candidate: Element, other: Element): boolean => {
+  const candidateLevel = stackingLevelOf(candidate);
+  const otherLevel = stackingLevelOf(other);
+  return candidateLevel > otherLevel || (candidateLevel === otherLevel && isFollowing(other, candidate));
+};
+
+/** The topmost open dialog that stacks above the overlay, wherever focus or a key press happens to be; null when none does. */
 const modalAboveSearchOverlay = (): Element | null => {
   const overlay = openSearchOverlay();
   if (overlay === null) return null;
-  return Array.from(document.querySelectorAll(MODAL_SELECTOR)).find((modal) => isModalAbove(modal, overlay)) ?? null;
+  return Array.from(document.querySelectorAll(MODAL_SELECTOR))
+    .filter((modal) => !isClosing(modal) && isModalAbove(modal, overlay))
+    .reduce<Element | null>(
+      (topmost, modal) => (topmost === null || stacksAbove(modal, topmost) ? modal : topmost),
+      null,
+    );
 };
 
 export const hasModalAboveSearchOverlay = (): boolean => modalAboveSearchOverlay() !== null;

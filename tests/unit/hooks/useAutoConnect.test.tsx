@@ -13,7 +13,7 @@ import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 const mocks = vi.hoisted(() => ({
   connectCandidate: vi.fn(),
   connectOptions: undefined as { announceSelection?: boolean } | undefined,
-  transitionToOfflineNoDemo: vi.fn(async () => undefined),
+  switchSavedDevice: vi.fn(async (_deviceId: string) => ({ ok: true })),
   acknowledge: vi.fn(),
 }));
 
@@ -23,10 +23,8 @@ vi.mock("@/hooks/useConnectDiscoveredDevice", () => ({
     return { busyCandidateId: null, connectCandidate: mocks.connectCandidate };
   },
 }));
-vi.mock("@/lib/connection/connectionManager", () => ({
-  transitionToOfflineNoDemo: (...args: unknown[]) =>
-    (mocks.transitionToOfflineNoDemo as (...a: unknown[]) => unknown)(...args),
-  isDemoModePinnedByUser: () => false,
+vi.mock("@/hooks/useSavedDeviceSwitching", () => ({
+  useSavedDeviceSwitching: () => mocks.switchSavedDevice,
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   acknowledgeDeviceDiscoveryResults: () => mocks.acknowledge(),
@@ -87,7 +85,7 @@ describe("useAutoConnect", () => {
       .devices.filter((device) => device.id === "found")
       .forEach((device) => removeSavedDevice(device.id));
     mocks.connectCandidate.mockReset();
-    mocks.transitionToOfflineNoDemo.mockClear();
+    mocks.switchSavedDevice.mockClear();
   });
 
   it("connects without the generic device-selected notice, because its own dialog confirms the C64", () => {
@@ -96,20 +94,20 @@ describe("useAutoConnect", () => {
     expect(mocks.connectOptions).toEqual({ announceSelection: false });
   });
 
-  it("waits for the user's answer once the connection worked, and leaves the saved device in place", async () => {
+  it("waits for the user's answer once the connection worked, and switches nowhere", async () => {
     await connectAndWait(async () => "connected");
 
     expect(getAutoConnect().phase).toBe("confirming");
-    expect(getSavedDevicesSnapshot().selectedDeviceId).toBe("found");
-    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
+    expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
   });
 
-  it("takes the C64 back, goes offline and does not try it again when the connection did not work", async () => {
+  it("switches back to the earlier saved device and does not try the C64 again when the connection did not work", async () => {
+    const earlierDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
+
     await connectAndWait(async () => "failed");
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
-    expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledWith("manual");
+    expect(mocks.switchSavedDevice).toHaveBeenCalledWith(earlierDeviceId);
     expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
   });
 
@@ -120,23 +118,15 @@ describe("useAutoConnect", () => {
     expect(attempt.failureIsNotShown).toBe(true);
   });
 
-  it("goes offline only when taking the C64 back selected the earlier device again", async () => {
-    await connectAndWait(async () => {
-      selectSavedDevice(getSavedDevicesSnapshot().devices.find((device) => device.id !== "found")!.id);
-      return "failed";
-    });
+  it("switches back when connecting throws", async () => {
+    const earlierDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
 
-    expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
-  });
-
-  it("takes the C64 back when connecting throws", async () => {
     await connectAndWait(async () => {
       throw new Error("device vanished");
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
+    expect(mocks.switchSavedDevice).toHaveBeenCalledWith(earlierDeviceId);
   });
 
   it("starts one connection at a time", async () => {

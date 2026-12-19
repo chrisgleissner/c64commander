@@ -306,6 +306,34 @@ describe("search overlay ownership", () => {
       expect(stop).toHaveBeenCalled();
     });
 
+    it("moves focus to the topmost of three stacked dialogs, not the first one in the document", () => {
+      const { overlay, field } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const lower = mountDialog("210");
+      const topmost = mountDialog("260");
+      const middle = mountDialog("230");
+      field.focus();
+      const event = keyDownOn(field, "ArrowDown");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(document.activeElement).toBe(topmost.closest('[role="alertdialog"]'));
+      expect(document.activeElement).not.toBe(lower.closest('[role="alertdialog"]'));
+      expect(document.activeElement).not.toBe(middle.closest('[role="alertdialog"]'));
+    });
+
+    it("ignores a dialog that is closing when it decides who owns the keys", () => {
+      const page = mountPageButton();
+      const { overlay } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const closing = mountDialog("210").closest('[role="alertdialog"]')!;
+      closing.setAttribute("data-state", "closed");
+
+      expect(isOutsideSearchOverlay(page)).toBe(true);
+    });
+
     it("takes the keys of the page again once the dialog is gone", () => {
       const page = mountPageButton();
       const { confirm } = openOverlayBelowAQuestion();

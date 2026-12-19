@@ -542,6 +542,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   dismissDemoInterstitial: vi.fn(),
   getConnectionSnapshot: mockGetConnectionSnapshot,
   isDemoModePinnedByUser: () => demoModePinnedRef.current,
+  probeDeviceReachability: vi.fn(async () => ({ ok: true, deviceInfo: null, error: null })),
 }));
 
 vi.mock("@/lib/connection/addDeviceReachability", () => ({
@@ -1521,8 +1522,8 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("settings-use-discovered-device-id:38c1ba"));
 
     await waitFor(() => {
-      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: true, passwordPresent: false });
-      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device");
+      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: false });
+      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device", expect.anything());
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Discovered device selected" }));
     });
   });
@@ -1559,7 +1560,7 @@ describe("SettingsPage", () => {
     renderSettingsPage();
     fireEvent.click(screen.getByTestId("settings-use-discovered-device-id:38c1ba"));
 
-    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device"));
+    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device", expect.anything()));
     // Query by test id: a role + accessible-name lookup walks the whole (large) Settings tree and
     // takes seconds on a loaded machine, which alone can exhaust waitFor's 1 s budget.
     await waitFor(() => {
@@ -1670,9 +1671,12 @@ describe("SettingsPage", () => {
 
     await waitFor(() => {
       expect(mockResolveDiscoveredCandidateIdentity).toHaveBeenCalledWith(candidate, "secret");
-      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: true, passwordPresent: true });
+      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: false });
       expect(vi.mocked(setPasswordForDevice)).toHaveBeenCalledWith("discovered-device", "secret");
-      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device");
+      expect(mockSwitchSavedDevice).toHaveBeenCalledWith(
+        "discovered-device",
+        expect.objectContaining({ password: "secret" }),
+      );
     });
   });
 

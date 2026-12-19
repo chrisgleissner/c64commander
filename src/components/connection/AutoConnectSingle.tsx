@@ -17,7 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { returnToOffline, useAutoConnect } from "@/hooks/useAutoConnect";
+import { useAutoConnect, useGoBackFromAutoConnected } from "@/hooks/useAutoConnect";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
@@ -26,7 +26,6 @@ import {
   keepAutoConnected,
   soleCandidateToAutoConnect,
   subscribeAutoConnect,
-  takeBackAutoConnected,
 } from "@/lib/connection/autoConnectSingle";
 import { isAutomaticResultOpenToConnect } from "@/lib/connection/autoConnectEligibility";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
@@ -40,7 +39,7 @@ export const AUTO_CONNECT_CLOSE_AFTER_MS = 15_000;
 
 /**
  * Connects to the only C64 a search found, for somebody who has never connected, and shows which C64 it is.
- * "Not this one" puts the saved devices and the connection back as they were. The welcome starts the connection
+ * "Not this one" switches back to the saved device that was selected before. The welcome starts the connection
  * itself on its connect step; this component then only shows the confirmation.
  */
 export function AutoConnectSingle() {
@@ -49,6 +48,7 @@ export function AutoConnectSingle() {
   const welcomeActive = useWelcomeActive();
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const autoConnect = useAutoConnect();
+  const goBack = useGoBackFromAutoConnected();
 
   const candidate = isAutomaticResultOpenToConnect(discovery)
     ? soleCandidateToAutoConnect(discovery.candidates, discovery.phase)
@@ -60,9 +60,8 @@ export function AutoConnectSingle() {
   }, [autoConnect, candidate, ready]);
 
   const notThisOne = () => {
-    if (!takeBackAutoConnected()) return;
-    returnToOffline().catch((error: unknown) =>
-      addLog("warn", "Returning to offline after declining a C64 failed", buildErrorLogDetails(error as Error)),
+    goBack().catch((error: unknown) =>
+      addLog("warn", "Switching back after declining a C64 failed", buildErrorLogDetails(error as Error)),
     );
   };
 

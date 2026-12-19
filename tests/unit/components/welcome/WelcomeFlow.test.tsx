@@ -43,8 +43,7 @@ const mocks = vi.hoisted(() => ({
   autoPending: false,
   sole: null as unknown,
   autoConnect: vi.fn(),
-  abandonAutoConnect: vi.fn(() => false),
-  returnToOffline: vi.fn(async () => undefined),
+  abandonAutoConnect: vi.fn(),
   wakeLock: vi.fn(),
 }));
 
@@ -58,7 +57,6 @@ vi.mock("@/hooks/useScreenWakeLock", () => ({
 vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => mocks.autoPending }));
 vi.mock("@/hooks/useAutoConnect", () => ({
   useAutoConnect: () => mocks.autoConnect,
-  returnToOffline: () => mocks.returnToOffline(),
 }));
 vi.mock("@/lib/connection/autoConnectSingle", () => ({
   soleCandidateToAutoConnect: () => mocks.sole,
@@ -142,8 +140,7 @@ describe("WelcomeFlow", () => {
     mocks.autoPending = false;
     mocks.sole = null;
     mocks.autoConnect.mockReset();
-    mocks.abandonAutoConnect.mockReset().mockReturnValue(false);
-    mocks.returnToOffline.mockClear();
+    mocks.abandonAutoConnect.mockReset();
     mocks.wakeLock.mockReset();
     Object.values(mocks.actions).forEach((mock) => mock.mockClear());
     mocks.check.tryAgain.mockClear();
@@ -673,28 +670,13 @@ describe("WelcomeFlow", () => {
     expect(attempt.isCurrent()).toBe(false);
   });
 
-  it.each(["welcome-skip", "welcome-back"])(
-    "%s ends an automatic connection the welcome started, and goes offline when that put the earlier device back",
-    async (button) => {
-      mocks.abandonAutoConnect.mockReturnValue(true);
-      toChoices();
-
-      fireEvent.click(screen.getByTestId(button));
-      await act(async () => undefined);
-
-      expect(mocks.abandonAutoConnect).toHaveBeenCalled();
-      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("does not go offline when ending the automatic connection restored nothing", async () => {
-    mocks.abandonAutoConnect.mockReturnValue(false);
+  it.each(["welcome-skip", "welcome-back"])("%s ends an automatic connection the welcome started", async (button) => {
     toChoices();
 
-    fireEvent.click(screen.getByTestId("welcome-back"));
+    fireEvent.click(screen.getByTestId(button));
     await act(async () => undefined);
 
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.abandonAutoConnect).toHaveBeenCalled();
   });
 
   it("ends the connection to a found C64 when the welcome goes away", () => {

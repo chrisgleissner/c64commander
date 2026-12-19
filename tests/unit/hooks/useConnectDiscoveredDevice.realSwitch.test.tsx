@@ -101,47 +101,63 @@ describe("connecting to a found C64 with the real saved-device switch and connec
     secure.clearPasswordForDevice.mockClear();
   });
 
-  const startConnection = async (isCurrent: () => boolean) => {
-    let answerFoundHost!: (response: Response) => void;
+  const respondWith = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  const startConnection = async (
+    isCurrent: () => boolean,
+    options: { password?: string; foundHostAnswers?: boolean; holdFirstAnswer?: boolean } = {},
+  ) => {
+    const { foundHostAnswers = true, holdFirstAnswer = false } = options;
+    let releaseFirstAnswer: (() => void) | null = null;
+    let held = holdFirstAnswer;
     const probedHosts: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const host = new URL(String(input)).host;
         probedHosts.push(host);
-        if (host !== FOUND_HOST) throw new TypeError("Failed to fetch");
-        return new Promise<Response>((resolve) => {
-          answerFoundHost = resolve;
-        });
+        if (host !== FOUND_HOST || !foundHostAnswers) throw new TypeError("Failed to fetch");
+        if (held) {
+          held = false;
+          await new Promise<void>((resolve) => {
+            releaseFirstAnswer = resolve;
+          });
+        }
+        return respondWith(200, answer);
       }),
     );
     const manager = await import("@/lib/connection/connectionManager");
     const store = await import("@/lib/savedDevices/store");
     const api = await import("@/lib/c64api");
     await manager.initializeConnectionManager();
-    const original = { id: store.getSelectedSavedDevice()!.id, host: api.getC64APIConfigSnapshot().deviceHost };
+    const before = {
+      ids: store.getSavedDevicesSnapshot().devices.map((device) => device.id),
+      selectedId: store.getSelectedSavedDevice()!.id,
+      host: api.getC64APIConfigSnapshot().deviceHost,
+      state: manager.getConnectionSnapshot().state,
+    };
     const { useConnectDiscoveredDevice } = await import("@/hooks/useConnectDiscoveredDevice");
     const onConnected = vi.fn();
     const { result } = renderHook(() => useConnectDiscoveredDevice(onConnected), { wrapper });
     let outcome: Promise<string>;
     await act(async () => {
-      outcome = result.current.connectCandidate(found, undefined, { isCurrent });
+      outcome = result.current.connectCandidate(found, options.password, { isCurrent });
     });
-    await waitFor(() => expect(probedHosts).toContain(FOUND_HOST));
-    const respond = () =>
-      answerFoundHost(
-        new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } }),
-      );
-    return { manager, store, api, original, onConnected, respond, outcome: outcome! };
+    return {
+      manager,
+      store,
+      api,
+      before,
+      onConnected,
+      probedHosts,
+      releaseFirstAnswer: () => releaseFirstAnswer?.(),
+      outcome: outcome!,
+    };
   };
 
   it("records the identity and the time of the connection when the attempt is still wanted", async () => {
-    const { manager, store, api, onConnected, respond, outcome } = await startConnection(() => true);
-
-    await act(async () => {
-      respond();
-      await outcome;
-    });
+    const { manager, store, api, onConnected, outcome } = await startConnection(() => true);
 
     await expect(outcome).resolves.toBe("connected");
     expect(onConnected).toHaveBeenCalledTimes(1);
@@ -151,55 +167,62 @@ describe("connecting to a found C64 with the real saved-device switch and connec
     expect(manager.getConnectionSnapshot().state).toBe("REAL_CONNECTED");
   });
 
-  it("leaves the earlier device selected, targeted and not verifying when the attempt was given up before the answer came", async () => {
+  it("changes nothing when the attempt was given up while the C64 was still being asked", async () => {
     let current = true;
-    const { manager, store, api, original, onConnected, respond, outcome } = await startConnection(() => current);
-    expect(store.getSelectedSavedDevice()?.id).not.toBe(original.id);
+    const { manager, store, api, before, onConnected, probedHosts, releaseFirstAnswer, outcome } =
+      await startConnection(() => current, { holdFirstAnswer: true });
+    await waitFor(() => expect(probedHosts).toContain(FOUND_HOST));
     const publishedStates: string[] = [];
     manager.subscribeConnection(() => publishedStates.push(manager.getConnectionSnapshot().state));
     current = false;
 
     await act(async () => {
-      respond();
+      releaseFirstAnswer();
       await outcome;
     });
 
     await expect(outcome).resolves.toBe("canceled");
     expect(onConnected).not.toHaveBeenCalled();
     const after = store.getSavedDevicesSnapshot();
-    expect(after.selectedDeviceId).toBe(original.id);
-    expect(api.getC64APIConfigSnapshot().deviceHost).toBe(original.host);
+    expect(after.devices.map((device) => device.id)).toEqual(before.ids);
+    expect(after.selectedDeviceId).toBe(before.selectedId);
+    expect(api.getC64APIConfigSnapshot().deviceHost).toBe(before.host);
     expect(Object.values(after.runtimeStatuses)).not.toContain("verifying");
-    expect(after.devices.some((device) => device.lastKnownUniqueId === "AAAAAA")).toBe(false);
-    expect(Object.values(after.verifiedByDeviceId).some((verified) => verified?.uniqueId === "AAAAAA")).toBe(false);
-    expect(publishedStates).not.toContain("REAL_CONNECTED");
-    expect(manager.getConnectionSnapshot().deviceInfo?.unique_id).not.toBe("AAAAAA");
+    expect(publishedStates).toEqual([]);
+    expect(manager.getConnectionSnapshot().state).toBe(before.state);
+    expect(secure.setPasswordForDevice).not.toHaveBeenCalled();
   });
 
-  it("removes the entry it saved and puts the password back when the attempt is given up while the password is being stored", async () => {
-    const store = await import("@/lib/savedDevices/store");
-    const { useConnectDiscoveredDevice } = await import("@/hooks/useConnectDiscoveredDevice");
-    const fetchMock = vi.fn(async () => {
-      throw new TypeError("Failed to fetch");
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const entriesBefore = store.getSavedDevicesSnapshot().devices.map((device) => device.id);
-    let current = true;
-    secure.setPasswordForDevice.mockImplementationOnce(async () => {
-      current = false;
-    });
-    const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()), { wrapper });
-    let outcome = "";
-
-    await act(async () => {
-      outcome = await result.current.connectCandidate({ ...found, requiresPassword: false }, "secret", {
-        isCurrent: () => current,
-      });
+  it("saves nothing and stores no password when the C64 does not answer the check", async () => {
+    const { manager, store, api, before, outcome } = await startConnection(() => true, {
+      password: "secret",
+      foundHostAnswers: false,
     });
 
-    expect(outcome).toBe("canceled");
-    expect(store.getSavedDevicesSnapshot().devices.map((device) => device.id)).toEqual(entriesBefore);
-    expect(secure.clearPasswordForDevice).toHaveBeenCalledTimes(1);
-    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(outcome).resolves.toBe("failed");
+    expect(store.getSavedDevicesSnapshot().devices.map((device) => device.id)).toEqual(before.ids);
+    expect(store.getSavedDevicesSnapshot().selectedDeviceId).toBe(before.selectedId);
+    expect(api.getC64APIConfigSnapshot().deviceHost).toBe(before.host);
+    expect(manager.getConnectionSnapshot().state).toBe(before.state);
+    expect(secure.setPasswordForDevice).not.toHaveBeenCalled();
+  });
+
+  it("stores the password after the connection works, and marks the entry only then", async () => {
+    const { store, outcome } = await startConnection(() => true, { password: "secret" });
+
+    await expect(outcome).resolves.toBe("connected");
+    expect(secure.setPasswordForDevice).toHaveBeenCalledWith(store.getSelectedSavedDevice()!.id, "secret");
+    expect(store.getSelectedSavedDevice()?.hasPassword).toBe(true);
+  });
+
+  it("stays connected and tells the user when the password cannot be stored", async () => {
+    secure.setPasswordForDevice.mockRejectedValueOnce(new Error("keystore unavailable"));
+    const { manager, store, outcome } = await startConnection(() => true, { password: "secret" });
+
+    await expect(outcome).resolves.toBe("connected");
+    expect(manager.getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    expect(store.getSelectedSavedDevice()?.hasPassword).toBe(false);
+    const { toast } = await import("@/hooks/use-toast");
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Password not saved" }));
   });
 });

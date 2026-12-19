@@ -14,7 +14,7 @@ import { WelcomeConnectStep } from "@/components/welcome/WelcomeConnectStep";
 import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
-import { returnToOffline, useAutoConnect } from "@/hooks/useAutoConnect";
+import { useAutoConnect } from "@/hooks/useAutoConnect";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -161,13 +161,7 @@ export default function WelcomeFlow() {
   const endConnectionAttempts = useCallback(() => {
     check.cancel();
     foundDeviceAttempt.cancel();
-    if (!abandonAutoConnect()) return;
-    returnToOffline().catch((error: unknown) =>
-      addErrorLog("Welcome could not return to offline after ending an automatic connection", {
-        error: (error as Error)?.message ?? String(error),
-        stack: (error as Error)?.stack,
-      }),
-    );
+    abandonAutoConnect();
   }, [check, foundDeviceAttempt]);
 
   const wasConnected = useRef(connected);

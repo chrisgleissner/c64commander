@@ -15,8 +15,23 @@ export const isSupersededSavedDeviceSwitch = (value: unknown): value is Supersed
 
 export type CanceledSavedDeviceSwitch = { readonly canceled: true };
 
-/** The caller no longer wanted the switch: nothing of it was committed, or it was undone before this was returned. */
+/** The caller no longer wanted the switch: it ended without a connection being claimed for it. */
 export const SAVED_DEVICE_SWITCH_CANCELED: CanceledSavedDeviceSwitch = Object.freeze({ canceled: true });
 
 export const isCanceledSavedDeviceSwitch = (value: unknown): value is CanceledSavedDeviceSwitch =>
   value === SAVED_DEVICE_SWITCH_CANCELED;
+
+export const isOfflineSwitchResult = (
+  value: unknown,
+): value is { ok: false; error?: string | null; authRequired?: boolean } =>
+  typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
+
+// The device answered but rejected the password (HTTP 401/403) — this is not the same
+// failure as an unreachable device, and must not be reported as one (HARD9-028).
+export const describeSwitchFailure = (
+  verification: { error?: string | null; authRequired?: boolean },
+  fallbackMessage: string,
+): string =>
+  verification.authRequired
+    ? "The device rejected the password. Check the password and try again."
+    : (verification.error ?? fallbackMessage);

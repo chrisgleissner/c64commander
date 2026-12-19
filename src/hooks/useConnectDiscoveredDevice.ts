@@ -9,44 +9,53 @@
 import { useCallback, useState } from "react";
 import { toast } from "@/hooks/use-toast";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
+import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
+import { boundedStep } from "@/lib/connection/boundedStep";
+import { probeDeviceReachability } from "@/lib/connection/connectionManager";
 import { persistDiscoveredDevice, resolveDiscoveredCandidateIdentity } from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
-import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import {
+  describeSwitchFailure,
   isCanceledSavedDeviceSwitch,
+  isOfflineSwitchResult,
   isSupersededSavedDeviceSwitch,
 } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
-import { undoPersistedCandidate, type PersistedCandidateWrite } from "@/lib/savedDevices/undoPersistedCandidate";
-import { getPasswordForDevice, setPasswordForDevice } from "@/lib/secureStorage";
+import { updateSavedDevice } from "@/lib/savedDevices/store";
+import { setPasswordForDevice } from "@/lib/secureStorage";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { reportUserError } from "@/lib/uiErrors";
 
-const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: string | null } =>
-  typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
-
 /**
- * Connects to a device the search found: saves it, stores its password when one was given, switches to it and
- * checks that it answers. The startup picker and the welcome both use it, so "Use" means the same in both.
+ * Connects to a device the search found: asks it at its address with the given password first, and only when it
+ * answers saves it, switches to it and stores the password. The startup picker and the welcome both use it, so
+ * "Use" means the same in both. Nothing is saved or changed before the device has answered.
  */
 export type ConnectAttempt = {
   /** False once the caller no longer wants this attempt, so it stops saving and switching and reports nothing. */
   isCurrent: () => boolean;
-  /** Called with the id of the saved entry the attempt is about to switch to. */
-  onPersisted?: (deviceId: string) => void;
   /** The caller shows its own recovery when the connection fails, so no error toast is raised. */
   failureIsNotShown?: boolean;
+  /** Called with the id of the saved entry the attempt is about to switch to. */
+  onPersisted?: (deviceId: string) => void;
 };
 
 /** How a connection to a found C64 ended. "canceled" and "superseded" mean the caller has nothing to report. */
 export type ConnectOutcome = "connected" | "failed" | "canceled" | "superseded";
 
-const attemptsPerDevice = new Map<string, number>();
-const countAttempt = (deviceId: string, change: 1 | -1) =>
-  attemptsPerDevice.set(deviceId, (attemptsPerDevice.get(deviceId) ?? 0) + change);
-
-const giveUp = async (write: PersistedCandidateWrite): Promise<"canceled"> => {
-  if ((attemptsPerDevice.get(write.deviceId) ?? 0) <= 1) await undoPersistedCandidate(write);
-  return "canceled";
+const rememberPassword = async (deviceId: string, password: string): Promise<void> => {
+  try {
+    await boundedStep("Storing the password", setPasswordForDevice(deviceId, password));
+    updateSavedDevice(deviceId, { hasPassword: true });
+  } catch (error) {
+    addLog("warn", "The password of a connected C64 could not be stored", {
+      ...buildErrorLogDetails(error as Error),
+      deviceId,
+    });
+    toast({
+      title: "Password not saved",
+      description: "The C64 is connected, but the app could not store its password. Enter it again next time.",
+    });
+  }
 };
 
 export function useConnectDiscoveredDevice(onConnected: () => void, options: { announceSelection?: boolean } = {}) {
@@ -62,43 +71,38 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
     ): Promise<ConnectOutcome> => {
       setBusyCandidateId(candidate.id);
       const isCurrent = () => attempt?.isCurrent() ?? true;
-      let write: PersistedCandidateWrite | null = null;
       try {
-        // HARD12-003: persist without selecting, then store the password (a native
-        // keystore write that can throw) BEFORE switching. switchSavedDevice selects
-        // and verifies the device anyway, so a keystore failure here cannot strand a
-        // half-selected device — the user stays on their current device.
         const identity = await resolveDiscoveredCandidateIdentity(candidate, password);
         if (!isCurrent()) return "canceled";
-        const before = getSavedDevicesSnapshot();
-        const persisted = persistDiscoveredDevice(identity, { select: false, passwordPresent: Boolean(password) });
-        const entry = getSavedDevicesSnapshot().devices.find((device) => device.id === persisted.deviceId);
-        write = {
-          deviceId: persisted.deviceId,
-          earlier: before.devices.find((device) => device.id === persisted.deviceId) ?? null,
-          earlierSummary: before.summaries[persisted.deviceId],
-          earlierPassword: undefined,
-          written: { host: entry?.host ?? persisted.host, httpPort: entry?.httpPort ?? 80 },
-        };
-        countAttempt(persisted.deviceId, 1);
-        attempt?.onPersisted?.(persisted.deviceId);
-        if (password) {
-          write.earlierPassword = await getPasswordForDevice(persisted.deviceId);
-          await setPasswordForDevice(persisted.deviceId, password);
+        const answer = await probeDeviceReachability({
+          deviceHost: buildDeviceHostWithHttpPort(identity.address, identity.httpPort),
+          password,
+          recordOutcome: false,
+        });
+        if (!isCurrent()) return "canceled";
+        if (!answer.ok) {
+          throw new Error(
+            describeSwitchFailure(
+              answer,
+              `Unable to connect to ${identity.address}. The device was discovered, but did not answer the follow-up connection check.`,
+            ),
+          );
         }
-        if (!isCurrent()) return await giveUp(write);
-        const verification = await (attempt
-          ? switchSavedDevice(persisted.deviceId, { isCurrent })
-          : switchSavedDevice(persisted.deviceId));
-        if (isCanceledSavedDeviceSwitch(verification)) return await giveUp(write);
+        const persisted = persistDiscoveredDevice(identity, { select: false });
+        attempt?.onPersisted?.(persisted.deviceId);
+        const verification = await switchSavedDevice(persisted.deviceId, { isCurrent, password });
+        if (isCanceledSavedDeviceSwitch(verification)) return "canceled";
         if (isSupersededSavedDeviceSwitch(verification)) return "superseded";
         if (!isCurrent()) return "canceled";
         if (isOfflineSwitchResult(verification)) {
           throw new Error(
-            verification.error ??
+            describeSwitchFailure(
+              verification,
               `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
+            ),
           );
         }
+        if (password) await rememberPassword(persisted.deviceId, password);
         if (announceSelection) toast({ title: "Discovered device selected" });
         onConnected();
         return "connected";
@@ -108,7 +112,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
             ...buildErrorLogDetails(error as Error),
             candidate: candidate.address,
           });
-          return write ? await giveUp(write).catch(() => "canceled" as const) : "canceled";
+          return "canceled";
         }
         if (attempt?.failureIsNotShown) {
           addLog("warn", "Connecting to a discovered device failed", buildErrorLogDetails(error as Error));
@@ -123,7 +127,6 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
         });
         return "failed";
       } finally {
-        if (write) countAttempt(write.deviceId, -1);
         setBusyCandidateId(null);
       }
     },

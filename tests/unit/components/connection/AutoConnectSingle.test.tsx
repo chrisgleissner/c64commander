@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO" },
   welcomeActive: false,
   autoConnect: vi.fn(),
-  returnToOffline: vi.fn(async () => undefined),
+  goBack: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/hooks/useDeviceDiscovery", () => ({ useDeviceDiscovery: () => mocks.discovery }));
@@ -23,7 +23,10 @@ vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => mocks.c
 vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive }));
 vi.mock("@/hooks/useAutoConnect", () => ({
   useAutoConnect: () => mocks.autoConnect,
-  returnToOffline: () => mocks.returnToOffline(),
+  useGoBackFromAutoConnected: () => async () => {
+    takeBackAutoConnected();
+    await mocks.goBack();
+  },
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({ isDemoModePinnedByUser: () => false }));
 
@@ -32,9 +35,10 @@ import {
   beginAutoConnect,
   getAutoConnect,
   markAutoConnected,
-  recordAutoConnectAttempt,
+  recordAutoConnectedDevice,
   resetAutoConnectForTests,
   soleCandidateToAutoConnect,
+  takeBackAutoConnected,
 } from "@/lib/connection/autoConnectSingle";
 import { addSavedDevice, selectSavedDevice } from "@/lib/savedDevices/store";
 
@@ -60,7 +64,7 @@ const connectingToASavedEntry = () => {
     telnetPort: 23,
     hasPassword: false,
   });
-  recordAutoConnectAttempt("attempted");
+  recordAutoConnectedDevice("attempted");
   selectSavedDevice("attempted");
 };
 
@@ -79,7 +83,7 @@ describe("AutoConnectSingle", () => {
     mocks.connection = { state: "OFFLINE_NO_DEMO" };
     mocks.welcomeActive = false;
     mocks.autoConnect.mockReset();
-    mocks.returnToOffline.mockClear();
+    mocks.goBack.mockClear();
   });
 
   it("connects to the only C64 a finished search found", () => {
@@ -134,11 +138,11 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
     expect(soleCandidateToAutoConnect([found], "complete")).toBe(found);
   });
 
-  it("takes the C64 back, returns to offline and does not take it again when the user presses Not this one", async () => {
+  it("takes the C64 back, switches back and does not take it again when the user presses Not this one", async () => {
     connectingToASavedEntry();
     markAutoConnected();
     render(<AutoConnectSingle />);
@@ -148,31 +152,8 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+    expect(mocks.goBack).toHaveBeenCalledTimes(1);
     expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
-  });
-
-  it("leaves the connection alone when the user pressed Not this one after another C64 was selected", async () => {
-    connectingToASavedEntry();
-    markAutoConnected();
-    addSavedDevice({
-      id: "newer",
-      name: "Newer",
-      host: "192.0.2.77",
-      httpPort: 80,
-      ftpPort: 21,
-      telnetPort: 23,
-      hasPassword: false,
-    });
-    selectSavedDevice("newer");
-    render(<AutoConnectSingle />);
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("auto-connect-not-this-one"));
-    });
-
-    expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
   });
 
   it("says it is connecting, without buttons, while the connection is being made", () => {
@@ -215,7 +196,7 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("connecting");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
   });
 
   it("keeps the C64 when the dialog is dismissed with Escape", async () => {
@@ -228,7 +209,7 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
   });
 
   describe("when the connection takes long", () => {
@@ -249,7 +230,7 @@ describe("AutoConnectSingle", () => {
       expect(getAutoConnect().phase).toBe("connecting");
     });
 
-    it("shows Close after 15 s, and Close takes the C64 back and returns to offline", async () => {
+    it("shows Close after 15 s, and Close takes the C64 back and switches back", async () => {
       connectingToASavedEntry();
       render(<AutoConnectSingle />);
       await act(async () => {
@@ -260,7 +241,7 @@ describe("AutoConnectSingle", () => {
 
       expect(getAutoConnect().phase).toBe("idle");
       expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
-      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+      expect(mocks.goBack).toHaveBeenCalledTimes(1);
     });
 
     it("lets Escape close the dialog once Close is shown", async () => {
@@ -275,7 +256,7 @@ describe("AutoConnectSingle", () => {
       });
 
       expect(getAutoConnect().phase).toBe("idle");
-      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+      expect(mocks.goBack).toHaveBeenCalledTimes(1);
     });
 
     it("shows no Close once the connection succeeded", async () => {

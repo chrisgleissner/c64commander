@@ -520,10 +520,11 @@ describe("DeviceDiscoveryInterstitial", () => {
         expect.objectContaining({
           id: "manual-192-0-2-14-80",
           host: "192.0.2.14",
-          hasPassword: true,
+          hasPassword: false,
         }),
       );
       expect(setPasswordForDevice).toHaveBeenCalledWith("manual-192-0-2-14-80", "secret");
+      expect(updateSavedDevice).toHaveBeenCalledWith("manual-192-0-2-14-80", { hasPassword: true });
       expect(switchSavedDevice).toHaveBeenCalledWith("manual-192-0-2-14-80");
     });
   });
@@ -646,10 +647,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-save-discovered-device-id:38c1ba"));
 
     await waitFor(() => {
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], {
-        select: false,
-        passwordPresent: false,
-      });
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
     });
     expect(switchSavedDevice).not.toHaveBeenCalled();
     expect(screen.getByTestId("startup-save-discovered-device-id:38c1ba")).toHaveTextContent("Saved");
@@ -661,11 +659,11 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-use-discovered-device-id:38c1ba"));
 
     await waitFor(() => {
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], {
-        select: false,
-        passwordPresent: false,
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
+        isCurrent: expect.any(Function),
+        password: undefined,
       });
-      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) });
     });
   });
 
@@ -683,7 +681,7 @@ describe("DeviceDiscoveryInterstitial", () => {
 
     await waitFor(() => {
       expect(resolveDiscoveredCandidateIdentity).toHaveBeenCalledWith(discoveryState.candidates[0], "secret");
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(identified, { select: false, passwordPresent: true });
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(identified, { select: false });
     });
   });
 
@@ -706,12 +704,12 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-device-password-confirm"));
 
     await waitFor(() => {
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], {
-        select: false,
-        passwordPresent: true,
-      });
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
       expect(setPasswordForDevice).toHaveBeenCalledWith("saved-device", "secret");
-      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) });
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
+        isCurrent: expect.any(Function),
+        password: "secret",
+      });
     });
   });
 
@@ -726,13 +724,23 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-use-discovered-device-address:192.0.2.14"));
 
     await waitFor(() => {
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], {
-        select: false,
-        passwordPresent: false,
-      });
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
     });
     expect(screen.queryByTestId("startup-device-password-panel")).not.toBeInTheDocument();
     expect(setPasswordForDevice).not.toHaveBeenCalled();
+  });
+
+  it("marks a saved device as having a password only after the password was stored", async () => {
+    setPasswordForDevice.mockRejectedValueOnce(new Error("keystore unavailable"));
+    discoveryState = { ...discoveryState, candidates: [candidate(true)] };
+    renderDialog();
+
+    fireEvent.click(screen.getByTestId("startup-save-discovered-device-address:192.0.2.14"));
+    fireEvent.change(screen.getByTestId("startup-device-password-input"), { target: { value: "hunter2" } });
+    fireEvent.click(screen.getByTestId("startup-device-password-confirm"));
+
+    await waitFor(() => expect(reportUserError).toHaveBeenCalled());
+    expect(updateSavedDevice).not.toHaveBeenCalledWith("saved-device", { hasPassword: true });
   });
 
   it("saves a password-protected device and stores the entered password", async () => {
@@ -746,10 +754,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-device-password-confirm"));
 
     await waitFor(() => {
-      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], {
-        select: false,
-        passwordPresent: true,
-      });
+      expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
       expect(setPasswordForDevice).toHaveBeenCalledWith("saved-device", "hunter2");
     });
     expect(switchSavedDevice).not.toHaveBeenCalled();
@@ -793,7 +798,10 @@ describe("DeviceDiscoveryInterstitial", () => {
     fireEvent.click(screen.getByTestId("startup-use-discovered-device-id:38c1ba"));
 
     await waitFor(() =>
-      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", { isCurrent: expect.any(Function) }),
+      expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
+        isCurrent: expect.any(Function),
+        password: undefined,
+      }),
     );
     await waitFor(() => expect(screen.getByTestId("startup-use-discovered-device-id:38c1ba")).not.toBeDisabled());
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Discovered device selected" }));

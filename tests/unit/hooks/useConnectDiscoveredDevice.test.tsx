@@ -15,13 +15,22 @@ const mocks = vi.hoisted(() => ({
   switchSavedDevice: vi.fn(async () => ({ ok: true })),
   setPassword: vi.fn(async () => undefined),
   addLog: vi.fn(),
+  probe: vi.fn(async (_options: unknown) => ({ ok: true, deviceInfo: null, error: null }) as Record<string, unknown>),
+  updateSavedDevice: vi.fn(),
+  persist: vi.fn(() => ({ deviceId: "found", host: "192.0.2.10" })),
 }));
 
 vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => mocks.toast(...args) }));
 vi.mock("@/hooks/useSavedDeviceSwitching", () => ({ useSavedDeviceSwitching: () => mocks.switchSavedDevice }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   resolveDiscoveredCandidateIdentity: async (candidate: unknown) => candidate,
-  persistDiscoveredDevice: () => ({ deviceId: "found", host: "192.0.2.10" }),
+  persistDiscoveredDevice: (...args: unknown[]) => (mocks.persist as (...a: unknown[]) => unknown)(...args),
+}));
+vi.mock("@/lib/connection/connectionManager", () => ({
+  probeDeviceReachability: (options: unknown) => mocks.probe(options),
+}));
+vi.mock("@/lib/savedDevices/store", () => ({
+  updateSavedDevice: (...args: unknown[]) => mocks.updateSavedDevice(...args),
 }));
 vi.mock("@/lib/secureStorage", () => ({
   setPasswordForDevice: mocks.setPassword,
@@ -54,6 +63,9 @@ describe("useConnectDiscoveredDevice", () => {
     mocks.switchSavedDevice.mockClear();
     mocks.setPassword.mockClear();
     mocks.addLog.mockClear();
+    mocks.persist.mockClear();
+    mocks.updateSavedDevice.mockClear();
+    mocks.probe.mockClear();
   });
 
   it("announces the selected device by default", async () => {
@@ -72,10 +84,11 @@ describe("useConnectDiscoveredDevice", () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it("does not switch to the device when the attempt was given up while its password was being stored", async () => {
+  it("saves and switches nothing when the attempt was given up while the C64 was being asked", async () => {
     let current = true;
-    mocks.setPassword.mockImplementationOnce(async () => {
+    mocks.probe.mockImplementationOnce(async () => {
       current = false;
+      return { ok: true, deviceInfo: null, error: null };
     });
     const onConnected = vi.fn();
     const { result } = renderHook(() => useConnectDiscoveredDevice(onConnected));
@@ -85,17 +98,78 @@ describe("useConnectDiscoveredDevice", () => {
       connected = await result.current.connectCandidate(found, "secret", { isCurrent: () => current });
     });
 
-    expect(mocks.setPassword).toHaveBeenCalledTimes(1);
+    expect(mocks.persist).not.toHaveBeenCalled();
+    expect(mocks.setPassword).not.toHaveBeenCalled();
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
     expect(connected).toBe("canceled");
     expect(onConnected).not.toHaveBeenCalled();
   });
 
+  it("asks the C64 with the given password before it saves anything", async () => {
+    const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()));
+    await act(async () => {
+      await result.current.connectCandidate(found, "secret");
+    });
+
+    expect(mocks.probe).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceHost: "192.0.2.10", password: "secret", recordOutcome: false }),
+    );
+    expect(mocks.switchSavedDevice).toHaveBeenCalledWith("found", expect.objectContaining({ password: "secret" }));
+  });
+
+  it("saves nothing and reports a failure when the C64 does not answer", async () => {
+    mocks.probe.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "No answer" });
+    const { connected } = await connect();
+
+    expect(connected).toBe("failed");
+    expect(mocks.persist).not.toHaveBeenCalled();
+    expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
+  });
+
+  it("marks the entry as having a password only after the password was stored", async () => {
+    const order: string[] = [];
+    mocks.setPassword.mockImplementationOnce(async () => {
+      order.push("stored");
+    });
+    mocks.updateSavedDevice.mockImplementationOnce(() => {
+      order.push("marked");
+    });
+    const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()));
+
+    await act(async () => {
+      await result.current.connectCandidate(found, "secret");
+    });
+
+    expect(order).toEqual(["stored", "marked"]);
+    expect(mocks.updateSavedDevice).toHaveBeenCalledWith("found", { hasPassword: true });
+  });
+
+  it("stays connected, marks nothing and tells the user when the password cannot be stored", async () => {
+    mocks.setPassword.mockRejectedValueOnce(new Error("keystore unavailable"));
+    const onConnected = vi.fn();
+    const { result } = renderHook(() => useConnectDiscoveredDevice(onConnected));
+    let outcome = "";
+
+    await act(async () => {
+      outcome = await result.current.connectCandidate(found, "secret");
+    });
+
+    expect(outcome).toBe("connected");
+    expect(onConnected).toHaveBeenCalledTimes(1);
+    expect(mocks.updateSavedDevice).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Password not saved" }));
+    expect(mocks.addLog).toHaveBeenCalledWith(
+      "warn",
+      expect.stringContaining("could not be stored"),
+      expect.objectContaining({ errorStack: expect.stringContaining("keystore unavailable") }),
+    );
+  });
+
   it("logs the failure at warn level with its stack when an attempt that was given up fails", async () => {
     let current = true;
-    mocks.setPassword.mockImplementationOnce(async () => {
+    mocks.probe.mockImplementationOnce(async () => {
       current = false;
-      throw new Error("keystore unavailable");
+      throw new Error("network unavailable");
     });
     const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()));
     let outcome = "";
@@ -108,7 +182,7 @@ describe("useConnectDiscoveredDevice", () => {
     expect(mocks.addLog).toHaveBeenCalledWith(
       "warn",
       expect.stringContaining("given up"),
-      expect.objectContaining({ errorStack: expect.stringContaining("keystore unavailable") }),
+      expect.objectContaining({ errorStack: expect.stringContaining("network unavailable") }),
     );
   });
 
