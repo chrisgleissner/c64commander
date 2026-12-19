@@ -31,6 +31,15 @@ describe("isLikelyIpAddress", () => {
 });
 
 describe("evaluateNewDeviceReachability", () => {
+  it("asks privately, so checking an address does not move the connection before it is saved", async () => {
+    const deps = {
+      probe: vi.fn(async () => ({ ok: true, error: null, deviceInfo: null }) as never),
+      discover: vi.fn(),
+    };
+    await evaluateNewDeviceReachability({ host: "192.168.1.5", deviceHost: "192.168.1.5:8080" }, deps as never);
+    expect(deps.probe).toHaveBeenCalledWith({ deviceHost: "192.168.1.5:8080", password: null, privateAnswer: true });
+  });
+
   it("returns reachable when the host answers /v1/info", async () => {
     const deps = makeDeps({ ok: true });
     const result = await evaluateNewDeviceReachability({ host: "c64u", deviceHost: "c64u:80" }, deps);
