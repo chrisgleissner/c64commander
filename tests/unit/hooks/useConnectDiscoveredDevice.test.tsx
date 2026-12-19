@@ -17,14 +17,20 @@ const mocks = vi.hoisted(() => ({
   addLog: vi.fn(),
   probe: vi.fn(async (_options: unknown) => ({ ok: true, deviceInfo: null, error: null }) as Record<string, unknown>),
   updateSavedDevice: vi.fn(),
-  persist: vi.fn(() => ({ deviceId: "found", host: "192.0.2.10" })),
+  persist: vi.fn((_candidate: unknown) => ({ deviceId: "found", host: "192.0.2.10", created: true })),
+  answeredAs: vi.fn((candidate: unknown, _info: unknown) => candidate),
+  savedPassword: vi.fn(async (_found: unknown): Promise<string | undefined> => undefined),
 }));
 
 vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => mocks.toast(...args) }));
 vi.mock("@/hooks/useSavedDeviceSwitching", () => ({ useSavedDeviceSwitching: () => mocks.switchSavedDevice }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   resolveDiscoveredCandidateIdentity: async (candidate: unknown) => candidate,
+  candidateAsAnswered: (candidate: unknown, info: unknown) => mocks.answeredAs(candidate, info),
   persistDiscoveredDevice: (...args: unknown[]) => (mocks.persist as (...a: unknown[]) => unknown)(...args),
+}));
+vi.mock("@/lib/connection/passwordDestination", () => ({
+  readSavedPasswordFor: (found: unknown) => mocks.savedPassword(found),
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({
   probeDeviceReachability: (options: unknown) => mocks.probe(options),
@@ -66,6 +72,41 @@ describe("useConnectDiscoveredDevice", () => {
     mocks.persist.mockClear();
     mocks.updateSavedDevice.mockClear();
     mocks.probe.mockClear();
+    mocks.savedPassword.mockClear();
+    mocks.answeredAs.mockClear();
+  });
+
+  it("asks a found C64 whose password is saved with that password, and prompts for nothing", async () => {
+    mocks.savedPassword.mockResolvedValueOnce("saved-secret");
+    const { connected } = await connect();
+
+    expect(connected).toBe("connected");
+    expect(mocks.probe).toHaveBeenCalledWith(expect.objectContaining({ password: "saved-secret" }));
+    expect(mocks.setPassword).not.toHaveBeenCalled();
+  });
+
+  it("prefers the password the user typed over the saved one", async () => {
+    mocks.savedPassword.mockResolvedValue("saved-secret");
+    const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()));
+    await act(async () => {
+      await result.current.connectCandidate(found, "typed");
+    });
+
+    expect(mocks.probe).toHaveBeenCalledWith(expect.objectContaining({ password: "typed" }));
+    expect(mocks.savedPassword).not.toHaveBeenCalled();
+    mocks.savedPassword.mockReset();
+    mocks.savedPassword.mockResolvedValue(undefined);
+  });
+
+  it("saves the C64 that answered, not the one the search showed", async () => {
+    const info = { unique_id: "BBBBBB", hostname: "c64u-bbbbbb" };
+    mocks.probe.mockResolvedValueOnce({ ok: true, deviceInfo: info, error: null });
+    const answered = { ...found, uniqueId: "BBBBBB" };
+    mocks.answeredAs.mockReturnValueOnce(answered);
+    await connect();
+
+    expect(mocks.answeredAs).toHaveBeenCalledWith(found, info);
+    expect(mocks.persist).toHaveBeenCalledWith(answered, { select: false });
   });
 
   it("announces the selected device by default", async () => {

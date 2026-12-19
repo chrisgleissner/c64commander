@@ -217,12 +217,16 @@ const shouldAttemptAutomaticDeviceDiscovery = (trigger: DiscoveryTrigger) =>
 // The app performs no custom name resolution; DHCP-aware routers may make the
 // firmware hostname reachable through normal LAN DNS.
 const loadPersistedConnectionConfig = async () => {
-  const password = await boundedStep("Reading the saved password", loadStoredPassword());
+  const selectedId = getSelectedSavedDevice()?.id;
   const deviceHost = resolveDeviceHostFromStorage();
+  const password = await boundedStep("Reading the saved password", loadStoredPassword());
+  const unchanged = getSelectedSavedDevice()?.id === selectedId && resolveDeviceHostFromStorage() === deviceHost;
   return {
     baseUrl: buildBaseUrlFromDeviceHost(deviceHost),
-    password: password ?? undefined,
+    password: unchanged ? (password ?? undefined) : undefined,
     deviceHost,
+    selectedId,
+    unchanged,
   };
 };
 
@@ -240,6 +244,7 @@ let lastProbedDeviceInfo: DeviceInfo | null = null;
 export async function probeSelectedDevice(options: ProbeRequestOptions = {}): Promise<SelectedProbeResult> {
   const selectedBefore = getSelectedSavedDevice()?.id;
   const config = await loadPersistedConnectionConfig();
+  if (!config.unchanged || getSelectedSavedDevice()?.id !== selectedBefore) return "selection-changed";
   const outcome = await runProbeInfo(config, options);
   if (getSelectedSavedDevice()?.id !== selectedBefore) return "selection-changed";
   lastProbedDeviceInfo = outcome.result.deviceInfo;
@@ -283,7 +288,8 @@ export async function probeDeviceReachability(options: {
 export async function probeInfoOnce(
   options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<ProbeInfoResult> {
-  return probeInfoWithConnectionConfig(await loadPersistedConnectionConfig(), options);
+  const config = await loadPersistedConnectionConfig();
+  return probeInfoWithConnectionConfig(config.unchanged ? config : { ...config, password: undefined }, options);
 }
 
 /** The answer of a verification; `superseded` is set when something else claimed the connection while it ran. */

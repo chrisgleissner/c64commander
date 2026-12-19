@@ -7,6 +7,7 @@
  */
 
 import { buildBaseUrlFromDeviceHost, getC64APIConfigSnapshot, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
+import { addressOf, isOtherKnownMachine, mayPasswordGoTo } from "@/lib/connection/passwordDestination";
 import { searchUntilAborted } from "@/lib/connection/searchEndedOnAbort";
 import {
   declineDemoMode,
@@ -14,7 +15,6 @@ import {
   probeDeviceReachability,
   type DiscoveryTrigger,
 } from "@/lib/connection/connectionManager";
-import { getDeviceDiscoveryState } from "@/lib/deviceDiscovery/discoveryManager";
 import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
@@ -27,7 +27,6 @@ import {
   isSameMachine,
   machineIdentityKey,
   savedEntryMachineIdentity,
-  type MachineIdentity,
 } from "@/lib/savedDevices/machineIdentity";
 import {
   addSavedDevice,
@@ -114,47 +113,11 @@ const probeWithinDeadline = async (
   }
 };
 
-const bareName = (value: string) =>
-  splitSavedDeviceHostAndHttpPort(value)
-    .host.toLowerCase()
-    .replace(/\.local$/, "");
-
-/**
- * Whether the typed address is already tied to the C64 the selected entry stands for: the entry has this address,
- * its recorded hostname is the typed name, or a search found the same machine there. Only then may the entry's
- * saved password go with the check; any other address that asks for one is answered with the password prompt.
- */
-const isTiedToSelected = (selected: SavedDevice, host: string): boolean => {
-  const wanted = splitSavedDeviceHostAndHttpPort(host);
-  const snapshot = getSavedDevicesSnapshot();
-  const identity = savedEntryMachineIdentity(snapshot, selected.id);
-  if (addressOf(selected.host, selected.httpPort) === addressOf(wanted.host, wanted.httpPort)) {
-    return !findDevicesAt(host).some((other) =>
-      isOtherKnownMachine(identity, savedEntryMachineIdentity(snapshot, other.id)),
-    );
-  }
-  if (wanted.httpPort !== selected.httpPort) return false;
-  if (identity.hostname && bareName(identity.hostname) === bareName(host)) return true;
-  return getDeviceDiscoveryState().candidates.some(
-    (candidate) =>
-      candidate.httpPort === wanted.httpPort &&
-      isSameMachine(candidate, identity) &&
-      [candidate.address, candidate.host, ...(candidate.addresses ?? [])].some(
-        (address) => address && bareName(address) === bareName(host),
-      ),
-  );
-};
-
-const isOtherKnownMachine = (first: MachineIdentity, second: MachineIdentity): boolean =>
-  Boolean(machineIdentityKey(first) && machineIdentityKey(second) && !isSameMachine(first, second));
-
 const identityOf = (answer: DeviceInfo) => ({
   lastKnownProduct: resolveCanonicalProductFamilyCode(answer.product),
   lastKnownHostname: answer.hostname?.trim() || null,
   lastKnownUniqueId: answer.unique_id?.trim() || null,
 });
-
-const addressOf = (host: string, httpPort: number) => `${host.toLowerCase()}:${httpPort}`;
 
 const findDevicesAt = (host: string): SavedDevice[] => {
   const wanted = splitSavedDeviceHostAndHttpPort(host);
@@ -258,13 +221,18 @@ export const saveAnsweredHost = (
     answer !== null &&
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
   const identityConflict = isDifferentKnownMachine(selected, answer);
+  const holdsPasswordOfUnknownMachine =
+    selected.hasPassword &&
+    !machineIdentityKey(savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id)) &&
+    !mayPasswordGoTo(selected, host);
   const keepsConfiguredDevice =
-    Boolean(selected.lastSuccessfulConnectionAt || selected.hasPassword) && (answer === null || identityConflict);
+    Boolean(selected.lastSuccessfulConnectionAt || selected.hasPassword) &&
+    (answer === null || identityConflict || holdsPasswordOfUnknownMachine);
 
   if (
     ((selectedIsAtHost && identityConflict) || ((options.asNewDevice || keepsConfiguredDevice) && !selectedIsAtHost)) &&
     !sameMachineAsSelected &&
-    !isUntouchedBootstrapDefault(selected)
+    !(isUntouchedBootstrapDefault(selected) && !selected.hasPassword)
   ) {
     const deviceId = reuseSavedDevice(host, answer) ?? addAsNewDevice(host, answer);
     if (deviceId !== selected.id) return { status, host, deviceId, switchRequired: true };
@@ -304,7 +272,7 @@ export const checkAndSaveHost = (
     const selectionChanged = () => revisionOf(getSelectedSavedDevice()) !== submittedRevision;
     if (options.signal?.aborted || selectionChanged()) return { status: "cancelled" as const, host };
     const readPassword = async () =>
-      submittedFor && !options.asNewDevice && isTiedToSelected(submittedFor, host)
+      submittedFor && !options.asNewDevice && mayPasswordGoTo(submittedFor, host)
         ? getPasswordForDevice(submittedFor.id)
         : null;
     const probe = await probeWithinDeadline(host, readPassword, selectionChanged, options.signal);

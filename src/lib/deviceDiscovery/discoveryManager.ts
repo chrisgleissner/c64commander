@@ -11,7 +11,7 @@ import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurface
 import { DeviceDiscovery, type NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
 import { boundedStep } from "@/lib/connection/boundedStep";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { C64API } from "@/lib/c64api";
+import { C64API, type DeviceInfo } from "@/lib/c64api";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
 import {
   buildBaseUrlFromDeviceHost,
@@ -619,6 +619,29 @@ export const resolveDiscoveredCandidateIdentity = async (
     if (isSameMachine(deviceInfoMachineIdentity(savedAnswer.info), identified)) addresses.push(savedHost);
   }
   return { ...identified, addresses, alreadySavedDeviceId: savedDeviceId };
+};
+
+/**
+ * The candidate as the C64 that answered the follow-up check reports itself. A search result can be out of date: another
+ * C64 may now hold the address, or the result may lack the identity a password-protected C64 hides. Where the answer
+ * names a C64 other than the one found, the entry is saved and its password decided for the one that answered.
+ */
+export const candidateAsAnswered = (
+  candidate: DeviceDiscoveryCandidate,
+  info: DeviceInfo | null,
+): DeviceDiscoveryCandidate => {
+  const reported = deviceInfoMachineIdentity(info);
+  if (!info || !machineIdentityKey(reported) || isSameMachine(reported, candidate)) return candidate;
+  const identityWasHidden = !machineIdentityKey(candidate);
+  const answered = {
+    ...candidate,
+    uniqueId: reported.uniqueId ?? null,
+    hostname: reported.hostname ?? null,
+    product: info.product?.trim() || candidate.product,
+    firmwareVersion: info.firmware_version?.trim() || candidate.firmwareVersion,
+    addresses: identityWasHidden ? candidate.addresses : [candidate.address],
+  };
+  return { ...answered, id: candidateKey(answered), alreadySavedDeviceId: findSavedDeviceId(answered) };
 };
 
 const isIpAddressLiteral = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[");

@@ -11,8 +11,13 @@ import { toast } from "@/hooks/use-toast";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { boundedStep } from "@/lib/connection/boundedStep";
+import { readSavedPasswordFor } from "@/lib/connection/passwordDestination";
 import { probeDeviceReachability } from "@/lib/connection/connectionManager";
-import { persistDiscoveredDevice, resolveDiscoveredCandidateIdentity } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  candidateAsAnswered,
+  persistDiscoveredDevice,
+  resolveDiscoveredCandidateIdentity,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import {
   describeSwitchFailure,
@@ -74,9 +79,11 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
       try {
         const identity = await resolveDiscoveredCandidateIdentity(candidate, password);
         if (!isCurrent()) return "canceled";
+        const sentPassword = password ?? (await readSavedPasswordFor(identity));
+        if (!isCurrent()) return "canceled";
         const answer = await probeDeviceReachability({
           deviceHost: buildDeviceHostWithHttpPort(identity.address, identity.httpPort),
-          password,
+          password: sentPassword,
           recordOutcome: false,
           privateAnswer: true,
         });
@@ -89,7 +96,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
             ),
           );
         }
-        const persisted = persistDiscoveredDevice(identity, { select: false });
+        const persisted = persistDiscoveredDevice(candidateAsAnswered(identity, answer.deviceInfo), { select: false });
         attempt?.onPersisted?.({ deviceId: persisted.deviceId, created: persisted.created });
         const verification = await switchSavedDevice(persisted.deviceId, { isCurrent, password });
         if (isCanceledSavedDeviceSwitch(verification)) return "canceled";

@@ -196,6 +196,40 @@ describe("which password a typed address receives, seen at the transport", () =>
     expect(store.getSavedDeviceById(id)).toMatchObject({ host: "192.0.2.10", hasPassword: true });
   });
 
+  it("saves the address as its own entry when the selected entry holds a password but no known identity", async () => {
+    const sent = servers({ "192.0.2.99": { info: MINE } });
+    const { save, store, id } = await load();
+    store.updateSavedDevice(id, { host: "192.0.2.11" });
+
+    const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.11", { trigger: "manual" });
+
+    expect(outcome).toMatchObject({ status: "saved", switchRequired: true });
+    expect(outcome).not.toMatchObject({ deviceId: id });
+    expect(store.getSavedDeviceById(id)).toMatchObject({ host: "192.0.2.11", hasPassword: true });
+    expect(sent).toEqual([{ host: "192.0.2.99", password: null }]);
+  });
+
+  it("sends no password to a name that another saved C64 with a different machine identity also carries", async () => {
+    const sent = servers({ [MINE.hostname]: { password: "secret", info: MINE } });
+    const { save, store } = await load();
+    store.addSavedDevice({
+      id: "namesake",
+      name: "Namesake",
+      host: "192.0.2.30",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      hasPassword: false,
+      lastKnownProduct: "C64U",
+      lastKnownHostname: MINE.hostname,
+      lastKnownUniqueId: "DDDDDD",
+    });
+
+    await save.checkAndSaveHost(MINE.hostname, "192.0.2.10", { trigger: "manual" });
+
+    expect(sent).toEqual([{ host: MINE.hostname, password: null }]);
+  });
+
   it("sends nothing when the selected entry's address was edited while its password was being read", async () => {
     const sent = servers({ "192.0.2.10": { password: "secret", info: MINE } });
     const { save, store, id } = await load();

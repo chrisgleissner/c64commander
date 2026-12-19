@@ -74,6 +74,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   persistDiscoveredDevice: (...args: unknown[]) => persistDiscoveredDevice(...args),
+  candidateAsAnswered: (candidate: unknown) => candidate,
   resolveDiscoveredCandidateIdentity: (candidate: unknown, password?: string) =>
     resolveDiscoveredCandidateIdentity(candidate, password),
   acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),

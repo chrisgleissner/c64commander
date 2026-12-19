@@ -27,6 +27,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", async () => {
   const store = await import("@/lib/savedDevices/store");
   return {
     acknowledgeDeviceDiscoveryResults: vi.fn(),
+    candidateAsAnswered: (candidate: unknown) => candidate,
     resolveDiscoveredCandidateIdentity: (candidate: unknown) => mocks.resolveIdentity(candidate),
     persistDiscoveredDevice: () => {
       persistedHosts.push("192.0.2.10");

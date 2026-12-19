@@ -295,6 +295,7 @@ vi.mock("@/hooks/useDeviceDiscovery", () => ({
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   startDeviceDiscovery: mockStartDeviceDiscovery,
   persistDiscoveredDevice: mockPersistDiscoveredDevice,
+  candidateAsAnswered: (candidate: unknown) => candidate,
   resolveDiscoveredCandidateIdentity: mockResolveDiscoveredCandidateIdentity,
 }));
 
