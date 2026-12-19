@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { clickSourceSelectionButton } from "./sourceSelection";
+import { clearToasts } from "./toasts";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { seedUiMocks } from "./uiMocks";
 import { disableTraceAssertions } from "./traceUtils";
@@ -398,8 +399,7 @@ test.describe("Now playing links on a phone", () => {
       await expect(tunes).toBeVisible();
       await expect(card.getByTestId("now-playing-ranking")).toBeVisible();
       // The "Items added" toast sits over the transport on a short screen and would answer for it.
-      for (const close of await page.getByTestId("app-toast-close").all()) await close.click();
-      await expect(page.getByTestId("app-toast-close")).toHaveCount(0);
+      await clearToasts(page);
       await card.scrollIntoViewIfNeeded();
       await waitForFiniteAnimations(page);
       const factsLineOfTunes = await tunes.evaluate((element) => {

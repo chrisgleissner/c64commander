@@ -12,7 +12,8 @@ import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
 import { loadNotificationVisibility } from "@/lib/config/appSettings";
 import { staysUntilHandled } from "@/lib/ui/toastPersistence";
 
-const TOAST_LIMIT = 2;
+const WAITING_BEHIND_A_NOTICE = 2;
+const WAITING_BEHIND_A_TOAST_THAT_STAYS = 1;
 const TOAST_REMOVE_DELAY = 1000;
 
 type ToasterToast = ToastProps & {
@@ -64,14 +65,20 @@ interface State {
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
- * Only the newest toast is drawn. Older ones that stay until handled wait behind it, an error before an
- * action, and are drawn again once the newer one is gone. A notice that a newer one covers is dropped.
+ * Only the newest toast is drawn. Older ones that stay until handled wait behind it, errors before
+ * actions: two behind a notice, which leaves again by itself, and one behind a toast that stays.
+ * A notice that a newer toast covers is dropped.
  */
 const limitToasts = (toasts: ToasterToast[]) => {
   const [newest, ...older] = toasts.filter((toast) => toast.open !== false);
+  if (!newest) return [];
   const waiting = older.filter(staysUntilHandled);
-  const next = [newest, waiting.find((toast) => toast.variant === "destructive") ?? waiting[0]];
-  return next.filter((toast): toast is ToasterToast => toast !== undefined).slice(0, TOAST_LIMIT);
+  const errorsFirst = [
+    ...waiting.filter((toast) => toast.variant === "destructive"),
+    ...waiting.filter((toast) => toast.variant !== "destructive"),
+  ];
+  const room = staysUntilHandled(newest) ? WAITING_BEHIND_A_TOAST_THAT_STAYS : WAITING_BEHIND_A_NOTICE;
+  return [newest, ...errorsFirst.slice(0, room)];
 };
 
 const addToRemoveQueue = (toastId: string) => {

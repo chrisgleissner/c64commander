@@ -199,8 +199,10 @@ test.describe("Persistent error toast placement", () => {
     const openToasts = page.locator('[data-testid="app-toast"][data-state="open"]');
     await controls.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
+    const firstToastId = await openToasts.getAttribute("data-toast-id");
     await controls.getByRole("button", { name: "Menu", exact: true }).click();
     await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
+    await expect(openToasts).not.toHaveAttribute("data-toast-id", firstToastId!);
     await page.waitForTimeout(400);
 
     const pageAreaPx = await page
@@ -228,7 +230,7 @@ test.describe("Toast strip touch scrolling", () => {
     await server?.close();
   });
 
-  test("a clipped second error toast can be scrolled into view by touch and closed with a tap on the smallest screen", async ({
+  test("a tall error toast scrolls by touch, and closing it brings back the error that waited behind it", async ({
     page,
   }, testInfo) => {
     test.skip(!testInfo.project.use.hasTouch, "Needs a touch-enabled context.");
@@ -241,7 +243,11 @@ test.describe("Toast strip touch scrolling", () => {
     }, profile.override);
     await page.setViewportSize({ width: profile.viewport.width, height: 340 });
     const longError = JSON.stringify({
-      errors: ["The device refused the request because another client holds the machine; try again in a moment."],
+      errors: [
+        "The device refused the request because another client is holding the machine at the moment. " +
+          "Wait until that client has finished, check that nothing else is connected to the C64, and then try the " +
+          "same action again from this screen.",
+      ],
     });
     for (const action of ["pause", "menu_button"]) {
       await page.route(`**/v1/machine:${action}**`, (route) =>
@@ -259,33 +265,21 @@ test.describe("Toast strip touch scrolling", () => {
     const openToasts = page.locator('[data-testid="app-toast"][data-state="open"]');
     await controls.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
+    const firstToastId = await openToasts.getAttribute("data-toast-id");
     await controls.getByRole("button", { name: "Menu", exact: true }).click();
-    await expect(openToasts).toHaveCount(2, { timeout: 20_000 });
+    await expect(openToasts).toHaveCount(1, { timeout: 20_000 });
+    await expect(openToasts).not.toHaveAttribute("data-toast-id", firstToastId!);
     await page.waitForTimeout(600);
 
-    const strip = await stripRect(page);
-    const closeRects = await openToasts.evaluateAll((toasts) =>
-      toasts.map((toast) => {
-        const r = toast.querySelector('[data-testid="app-toast-close"]')!.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-      }),
-    );
-    const clippedIndex = closeRects.findIndex((r) => r.top < strip.top || r.bottom > strip.bottom);
-    expect(clippedIndex, "one toast's close button must start outside the strip").toBeGreaterThanOrEqual(0);
-    const clippedClose = openToasts.nth(clippedIndex).getByTestId("app-toast-close");
-    const scrollDown = closeRects[clippedIndex].bottom > strip.bottom;
+    const viewport = page.locator(".toast-viewport");
+    const scrollTop = () => viewport.evaluate((el) => el.scrollTop);
+    const overflowPx = await viewport.evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(overflowPx, "the toast must be taller than the capped strip").toBeGreaterThan(0);
 
     const cdp = await page.context().newCDPSession(page);
+    const strip = await stripRect(page);
     const fingerX = Math.round((strip.left + strip.right) / 2);
-    const closeInStrip = async () => {
-      const box = await clippedClose.boundingBox();
-      const now = await stripRect(page);
-      return box !== null && box.y >= now.top && box.y + box.height <= now.bottom;
-    };
-    for (let attempt = 0; attempt < 6 && !(await closeInStrip()); attempt += 1) {
-      const now = await stripRect(page);
-      const from = Math.round(scrollDown ? now.bottom - 12 : now.top + 12);
-      const to = Math.round(scrollDown ? now.top + 12 : now.bottom - 12);
+    const drag = async (from: number, to: number) => {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: fingerX, y: from }] });
       const steps = 12;
       for (let step = 1; step <= steps; step += 1) {
@@ -293,13 +287,17 @@ test.describe("Toast strip touch scrolling", () => {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: fingerX, y }] });
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await page.waitForTimeout(300);
-    }
-    expect(await closeInStrip(), "the clipped toast's close button must scroll into the strip by touch").toBe(true);
+    };
+    const upper = Math.round(strip.top + 12);
+    const lower = Math.round(strip.bottom - 12);
+    await drag(lower, upper);
+    await expect.poll(scrollTop, { message: "a vertical drag must scroll the strip" }).toBeGreaterThan(0);
+    await drag(upper, lower);
+    await expect.poll(scrollTop).toBe(0);
 
-    const closeBox = (await clippedClose.boundingBox())!;
+    const closeBox = (await openToasts.getByTestId("app-toast-close").boundingBox())!;
     await page.touchscreen.tap(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
-    await expect(openToasts).toHaveCount(1);
+    await expect(openToasts, "the waiting error is drawn again").toHaveAttribute("data-toast-id", firstToastId!);
     await expect(page.getByTestId("diagnostics-dialog")).toHaveCount(0);
 
     const remainingTitle = openToasts.first().getByTestId("app-toast-title");

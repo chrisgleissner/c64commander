@@ -1969,7 +1969,7 @@ Notifications sit in a strip directly above the tab bar. The page area ends abov
 (the Toaster reserves its height as `--app-toast-reserved-height`), so a notification never
 covers a page control; dialogs and sheets draw over it. Only one notification is drawn at a time,
 the newest. An error, or a notification with an action, that a newer one covers waits behind it
-(at most one) and is drawn again when the newer one has gone; a covered notice without an action
+(errors first; up to two behind a notice, one behind a toast that stays) and is drawn again when the newer one has gone; a covered notice without an action
 is dropped. Errors and notifications with an action stay until closed or used; a notice without an
 action closes itself after the Notifications duration (4 to 10 s, default 4 s). Each notification
 is one `app-toast` (the container, not a control). Tapping its body does nothing; swiping it
@@ -1984,8 +1984,8 @@ sideways closes it. A notification carries at most one action. Code-verified aga
 - Retry (or another action, such as Save a local copy) — button — no testid, inside
   `app-toast-action` `[only on a notification raised with an action; it replaces Details]`. Each such
   notification closes itself when its action stops being valid: Undo when the queue is replaced,
-  Save a local copy when the session cache expires after 10 minutes, Connect when Demo Mode ends,
-  Read them now when the ROM setting is switched on, Show me how when the C64 answers again.
+  Save a local copy when the cached disk expires (10 minutes after it was cached), Connect when Demo Mode ends,
+  Read them now when the ROM setting is switched on or the KERNAL and BASIC ROMs have been read, Show me how when the C64 answers again.
 - Connect — button — `demo-found-connect`, inside `app-toast-action` — on the notice "Found your C64. Connect?",
   raised while Demo Mode is active when a search finds a C64. It is shown with notifications set to errors only
   and stays until Connect or Close is used, or Demo Mode ends. One C64 that needs no new password is connected to directly; several, or one whose password

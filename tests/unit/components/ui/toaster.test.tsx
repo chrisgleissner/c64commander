@@ -298,18 +298,18 @@ describe("Toaster destructive-toast persistence (HARD19-037)", () => {
     expect(captured?.duration).toBe(Infinity);
   });
 
-  it("leaves a default notice toast's duration undefined so it inherits the provider duration", () => {
+  it("switches Radix's timer off for a default notice, which the Toaster closes with its own timer", () => {
     mockToasts.value = [{ id: "note-1", title: "Saved", variant: "default" } as any];
     render(<Toaster />);
     const captured = capturedToastProps.value.find((p) => p.variant === "default");
     expect(captured).toBeDefined();
-    expect(captured?.duration).toBeUndefined();
+    expect(captured?.duration).toBe(Infinity);
   });
 
-  it("treats a variant-less toast as a notice (inherits provider duration)", () => {
+  it("treats a variant-less toast as a notice and switches Radix's timer off for it too", () => {
     mockToasts.value = [{ id: "note-2", title: "Info" } as any];
     render(<Toaster />);
-    expect(capturedToastProps.value[0]?.duration).toBeUndefined();
+    expect(capturedToastProps.value[0]?.duration).toBe(Infinity);
   });
 
   it("passes duration=Infinity to a notice with an action so it stays until used", () => {

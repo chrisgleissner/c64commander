@@ -14,7 +14,7 @@ import { useC64ConfigItems, useC64Connection, useC64Drives } from "@/hooks/useC6
 import { useDiskLibrary } from "@/hooks/useDiskLibrary";
 import { getC64API } from "@/lib/c64api";
 import { toast } from "@/hooks/use-toast";
-import { DISK_CACHE_TTL_MS } from "@/lib/archive/archiveDiskCache";
+import { clearArchiveDiskCacheForTests, setCachedArchiveDiskBlob } from "@/lib/archive/archiveDiskCache";
 import { reportUserError } from "@/lib/uiErrors";
 import { DRIVE_CHANGED_EJECT_MESSAGE, DRIVE_CHANGED_ROTATE_MESSAGE } from "@/components/disks/driveMountSupport";
 import { mountDiskToDrive, getMaterializedWorkPath, hasShownArchiveDiskWriteBackAdvisory } from "@/lib/disks/diskMount";
@@ -1102,6 +1102,8 @@ describe("HomeDiskManager UI & Interactions", () => {
     const { finalizeDiskWriteBack, saveArchiveDiskCopyToLocalFolder } = await import("@/lib/disks/diskMount");
     const offer = { archiveRef: { sourceId: "commoserve-1" } as any, fileName: "game.d64" };
     (finalizeDiskWriteBack as any).mockResolvedValueOnce({ attempted: true, success: true, archiveCopyOffer: offer });
+    (toast as any).mockReturnValueOnce({ id: "1", dismiss: vi.fn(), update: vi.fn() });
+    setCachedArchiveDiskBlob(offer.archiveRef, new Blob(["disk"]));
 
     const driveA = createMockDrive();
     driveA.image_file = "game.d64";
@@ -1124,12 +1126,19 @@ describe("HomeDiskManager UI & Interactions", () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Saved a local copy" })));
   });
 
-  it("takes the 'Save a local copy' offer away when the session cache that holds the disk has expired", async () => {
+  it("takes the 'Save a local copy' offer away when the cached disk expires, counted from when it was cached", async () => {
     const { finalizeDiskWriteBack } = await import("@/lib/disks/diskMount");
-    const offer = { archiveRef: { sourceId: "commoserve-1" } as any, fileName: "game.d64" };
+    const offer = {
+      archiveRef: { sourceId: "commoserve-1", resultId: "r1", category: 1, entryId: 2 } as any,
+      fileName: "game.d64",
+    };
     (finalizeDiskWriteBack as any).mockResolvedValueOnce({ attempted: true, success: true, archiveCopyOffer: offer });
     const dismiss = vi.fn();
     (toast as any).mockReturnValueOnce({ id: "1", dismiss, update: vi.fn() });
+    clearArchiveDiskCacheForTests();
+    setCachedArchiveDiskBlob(offer.archiveRef, new Blob(["disk"]));
+    const fourMinutesLater = Date.now() + 4 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(fourMinutesLater);
     const scheduled = vi.spyOn(globalThis, "setTimeout");
 
     const driveA = createMockDrive();
@@ -1139,12 +1148,15 @@ describe("HomeDiskManager UI & Interactions", () => {
     render(<HomeDiskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Drive A Eject disk" }));
 
-    await waitFor(() => expect(scheduled.mock.calls.some(([, delay]) => delay === DISK_CACHE_TTL_MS)).toBe(true));
+    const sixMinutes = 6 * 60_000;
+    await waitFor(() => expect(scheduled.mock.calls.some(([, delay]) => delay === sixMinutes)).toBe(true));
     expect(dismiss).not.toHaveBeenCalled();
-    scheduled.mock.calls.find(([, delay]) => delay === DISK_CACHE_TTL_MS)![0]();
+    scheduled.mock.calls.find(([, delay]) => delay === sixMinutes)![0]();
 
     expect(dismiss).toHaveBeenCalledTimes(1);
     scheduled.mockRestore();
+    vi.mocked(Date.now).mockRestore();
+    clearArchiveDiskCacheForTests();
   });
 
   it("HARD18-025: buildDiskWriteBackDependencies wires the real FTP read/write callbacks used during eject write-back", async () => {

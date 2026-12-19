@@ -1156,7 +1156,7 @@ You add and edit saved devices in **Settings → Connection**, under **Saved dev
 
 ### Reading Diagnostics
 
-Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on a notification.
+Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on an error that has no button of its own.
 
 Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key, and so does a message with a button, such as **Undo**. Other messages close by themselves after the time you set in Settings. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.
 

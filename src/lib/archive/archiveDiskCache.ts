@@ -20,7 +20,7 @@ export type CachedArchiveDiskBlob = {
 };
 
 const MAX_DISK_CACHE_ENTRIES = 100;
-export const DISK_CACHE_TTL_MS = 10 * 60 * 1000;
+const DISK_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const diskCache = new Map<string, CachedArchiveDiskBlob>();
 
@@ -39,6 +39,14 @@ export const getCachedArchiveDiskBlob = (reference: ArchivePlaylistReference): B
   diskCache.delete(key);
   diskCache.set(key, cached);
   return cached.blob;
+};
+
+/** Milliseconds until the cached disk expires, counted from when it was cached; 0 when it is not cached. */
+export const archiveDiskTtlLeftMs = (reference: ArchivePlaylistReference): number => {
+  const cached = diskCache.get(buildArchivePlaybackCacheKey(reference));
+  if (!cached) return 0;
+  const age = Date.now() - (cached.cachedAt ?? Date.now());
+  return Math.max(0, DISK_CACHE_TTL_MS - age);
 };
 
 export const setCachedArchiveDiskBlob = (reference: ArchivePlaylistReference, blob: Blob): Blob => {

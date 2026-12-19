@@ -150,6 +150,8 @@ export function hasCompleteRomSet(): boolean {
   return roms.kernal !== undefined && roms.basic !== undefined;
 }
 
+export const ROM_STORED_EVENT = "c64u-rom-stored";
+
 export function saveRom(
   kind: C64RomKind,
   bytes: Uint8Array,
@@ -181,6 +183,7 @@ export function saveRom(
       },
     );
   }
+  window.dispatchEvent(new Event(ROM_STORED_EVENT));
 }
 
 /** Lets the user revoke the images at any time. */

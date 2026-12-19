@@ -76,7 +76,7 @@ import {
   type ArchiveDiskCopyOffer,
 } from "@/lib/disks/diskMount";
 import { ToastAction } from "@/components/ui/toast";
-import { DISK_CACHE_TTL_MS } from "@/lib/archive/archiveDiskCache";
+import { archiveDiskTtlLeftMs } from "@/lib/archive/archiveDiskCache";
 import { useFeatureFlagValue } from "@/hooks/useFeatureFlags";
 import {
   DiskExplorerMountNotCompletedError,
@@ -910,7 +910,7 @@ export const HomeDiskManager = () => {
       } else {
         const archiveCopyOffer =
           writeBackResult.attempted && writeBackResult.success ? writeBackResult.archiveCopyOffer : undefined;
-        const ejectedNotice = toast({
+        const notice = toast({
           title: "Disk ejected",
           description: archiveCopyOffer
             ? `${buildDriveLabel(drive)} cleared. Changes are kept only for this session — save a local copy to keep them.`
@@ -925,7 +925,7 @@ export const HomeDiskManager = () => {
               }
             : {}),
         });
-        if (archiveCopyOffer) setTimeout(() => ejectedNotice.dismiss(), DISK_CACHE_TTL_MS);
+        if (archiveCopyOffer) setTimeout(() => notice.dismiss(), archiveDiskTtlLeftMs(archiveCopyOffer.archiveRef));
       }
     } catch (error) {
       setDriveErrors((prev) => ({

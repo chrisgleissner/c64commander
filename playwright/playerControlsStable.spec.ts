@@ -9,6 +9,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { createMockC64Server } from "../tests/mocks/mockC64Server";
 import { seedUiMocks } from "./uiMocks";
+import { clearToasts } from "./toasts";
 import { disableTraceAssertions } from "./traceUtils";
 import { DISPLAY_PROFILE_VIEWPORTS } from "./displayProfileViewports";
 import { installAudioFxMock } from "./audioFxMock";
@@ -360,18 +361,7 @@ const expectUnmoved = (where: string, movements: Movement[]) => {
 const titleOf = async (page: Page) =>
   (await activeSlot(page).getByTestId("playback-current-title").textContent()) ?? "";
 
-const dismissToasts = async (page: Page) => {
-  const closes = page.getByTestId("app-toast-close");
-  for (let remaining = await closes.count(); remaining > 0; remaining = await closes.count()) {
-    await closes
-      .first()
-      .click({ timeout: 2_000 })
-      .catch(async (error: unknown) => {
-        // A toast that times out on its own while being clicked is gone, which is all this wants.
-        if ((await closes.count()) >= remaining) throw error;
-      });
-  }
-};
+const dismissToasts = clearToasts;
 
 const documentPositionOfPlay = (page: Page) =>
   page.evaluate(() => {

@@ -56,7 +56,7 @@ describe("toast reducer", () => {
     expect(result.toasts.map((toast) => toast.id)).toEqual(["next", "undo"]);
   });
 
-  it("waits an error before a toast with an action when several are covered", () => {
+  it("keeps an Undo and an error waiting behind a newer notice, the error first", () => {
     const state = {
       toasts: [
         { id: "undo", open: true, action: createElement("button") as never },
@@ -66,7 +66,36 @@ describe("toast reducer", () => {
 
     const result = reducer(state, { type: "ADD_TOAST", toast: { id: "next", open: true } });
 
-    expect(result.toasts.map((toast) => toast.id)).toEqual(["next", "err"]);
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["next", "err", "undo"]);
+  });
+
+  it("keeps an Undo that waits behind an error when a notice and then a second notice arrive", () => {
+    const undo = { id: "undo", open: true, action: createElement("button") as never };
+    const withError = reducer(
+      { toasts: [undo] },
+      { type: "ADD_TOAST", toast: { id: "err", variant: "destructive", open: true } },
+    );
+
+    const afterNotices = ["notice-1", "notice-2"].reduce(
+      (state, id) => reducer(state, { type: "ADD_TOAST", toast: { id, open: true } }),
+      withError,
+    );
+
+    expect(withError.toasts.map((toast) => toast.id)).toEqual(["err", "undo"]);
+    expect(afterNotices.toasts.map((toast) => toast.id)).toEqual(["notice-2", "err", "undo"]);
+  });
+
+  it("keeps only one waiting toast behind a newer toast that itself stays, an error before an action", () => {
+    const state = {
+      toasts: [
+        { id: "undo", open: true, action: createElement("button") as never },
+        { id: "err", variant: "destructive" as const, open: true },
+      ],
+    };
+
+    const result = reducer(state, { type: "ADD_TOAST", toast: { id: "next-err", variant: "destructive", open: true } });
+
+    expect(result.toasts.map((toast) => toast.id)).toEqual(["next-err", "err"]);
   });
 
   it("S3 error evicts a dismissed S3 error (second failure replaces first)", () => {
@@ -91,9 +120,9 @@ describe("toast reducer", () => {
       toasts: [keptError, { id: "e2", variant: "destructive" as const, open: true, onToastDismiss: evictedDismiss }],
     };
 
-    const result = reducer(state, { type: "ADD_TOAST", toast: { id: "e3", open: true } });
+    const result = reducer(state, { type: "ADD_TOAST", toast: { id: "e3", variant: "destructive", open: true } });
 
-    // Only the newest error waits behind the new toast; the older error is dropped without ever
+    // Only the newest error waits behind the new error; the older error is dropped without ever
     // being dismissed, so only the eviction can run its dismiss side effect.
     expect(result.toasts.map((toast) => toast.id)).toEqual(["e3", "e1"]);
     expect(evictedDismiss).toHaveBeenCalledTimes(1);

@@ -15,9 +15,40 @@ vi.mock("@/lib/roms/ensureSystemRoms", () => ({ ensureSystemRoms }));
 import { Toaster } from "@/components/ui/toaster";
 import { __clearToastStateForTests } from "@/hooks/use-toast";
 import { saveLocalEngineAutoRoms, saveNotificationVisibility } from "@/lib/config/appSettings";
+import { C64_ROM_BYTES, romFingerprint } from "@/lib/roms/c64SystemRoms";
+import { saveRom } from "@/lib/roms/romStore";
 import { promptForSystemRoms, resetSystemRomPromptForTests } from "@/lib/roms/promptForSystemRoms";
 
 const PROMPT_TITLE = "On-device playback needs the C64 ROMs";
+
+const syntheticImage = (seed: number, mark: (bytes: Uint8Array) => void) => {
+  const bytes = new Uint8Array(C64_ROM_BYTES);
+  let state = seed;
+  for (let i = 0; i < bytes.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    bytes[i] = state >>> 24;
+  }
+  mark(bytes);
+  return bytes;
+};
+
+const storeKernal = () => {
+  const bytes = syntheticImage(0x1234, (image) => {
+    image[0xff80 - 0xe000] = 0x03;
+    image[0xfffc - 0xe000] = 0xe2;
+    image[0xfffc - 0xe000 + 1] = 0xfc;
+  });
+  saveRom("kernal", bytes, { description: "test kernal", fingerprint: romFingerprint(bytes), capturedFrom: "test" });
+};
+
+const storeBasic = () => {
+  const bytes = syntheticImage(0x5678, (image) => {
+    "CBMBASIC".split("").forEach((char, index) => {
+      image[4 + index] = char.charCodeAt(0);
+    });
+  });
+  saveRom("basic", bytes, { description: "test basic", fingerprint: romFingerprint(bytes), capturedFrom: "test" });
+};
 
 describe("promptForSystemRoms", () => {
   beforeEach(() => {
@@ -67,5 +98,17 @@ describe("promptForSystemRoms", () => {
     act(() => saveNotificationVisibility("errors-only"));
 
     expect(screen.getByText(PROMPT_TITLE)).toBeInTheDocument();
+  });
+
+  it("takes the offer away once Read from C64 in Settings has stored KERNAL and BASIC, not before", () => {
+    act(() => promptForSystemRoms());
+
+    act(() => storeKernal());
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(screen.getByText(PROMPT_TITLE)).toBeInTheDocument();
+
+    act(() => storeBasic());
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(screen.queryByText(PROMPT_TITLE)).toBeNull();
   });
 });

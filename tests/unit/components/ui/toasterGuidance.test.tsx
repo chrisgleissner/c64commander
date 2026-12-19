@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __clearToastStateForTests, toast } from "@/hooks/use-toast";
 import { Toaster } from "@/components/ui/toaster";
@@ -127,5 +127,22 @@ describe("toasts follow the snackbar guidance", () => {
     act(() => void toast({ title: "Saved" }));
     expect(screen.queryByTestId("app-toast-details")).toBeNull();
     expect(screen.queryByTestId("app-toast-close")).toBeNull();
+  });
+
+  it("closes a notice after the duration although an error was closed under the pointer before it", () => {
+    render(<Toaster />);
+    act(() => void toast({ title: "Mount failed", variant: "destructive" }));
+    const wrapper = document.querySelector("ol")!.parentElement!;
+    fireEvent.pointerMove(wrapper);
+
+    act(() => screen.getByTestId("app-toast-close").click());
+    advance(1_000);
+    expect(drawn()).toHaveLength(0);
+
+    act(() => void toast({ title: "Saved" }));
+    expect(drawnTitles()).toEqual(["Saved"]);
+
+    advance(4_100);
+    expect(drawn()).toHaveLength(0);
   });
 });

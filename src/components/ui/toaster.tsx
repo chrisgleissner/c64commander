@@ -89,6 +89,7 @@ export function Toaster() {
             description={description}
             action={action}
             dismiss={dismiss}
+            noticeDurationMs={duration}
             {...props}
           />
         ),
@@ -104,6 +105,7 @@ type ToastItemProps = {
   description?: React.ReactNode;
   action?: React.ReactElement;
   dismiss: (id?: string) => void;
+  noticeDurationMs: number;
   variant?: "default" | "destructive" | null;
   [key: string]: unknown;
 };
@@ -111,9 +113,20 @@ type ToastItemProps = {
 const TOAST_BUTTON_CLASS =
   "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-base font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-function ToastItem({ id, title, description, action, dismiss, variant, ...props }: ToastItemProps) {
+function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, variant, ...props }: ToastItemProps) {
   const persistent = staysUntilHandled({ variant, action });
   const needsDetails = variant === "destructive" && !action;
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+  const open = props.open !== false;
+
+  // Radix starts its timer only while the provider is not paused by the pointer or by focus. That
+  // flag stays set when a toast is removed under the pointer, and a notice has no Close button.
+  useEffect(() => {
+    if (persistent || !open) return undefined;
+    const timer = window.setTimeout(() => dismissRef.current(id), noticeDurationMs);
+    return () => window.clearTimeout(timer);
+  }, [persistent, open, id, noticeDurationMs]);
 
   // Radix dismisses on a rightward swipe itself; a leftward one is dismissed here.
   const handleSwipeEnd: NonNullable<ComponentProps<typeof Toast>["onSwipeEnd"]> = (e) => {
@@ -133,9 +146,9 @@ function ToastItem({ id, title, description, action, dismiss, variant, ...props 
       data-toast-id={id}
       variant={variant}
       {...props}
-      // The provider duration is the notice duration. An error or a toast with an action
-      // stays until it is closed or used (HARD19-037).
-      duration={persistent ? Infinity : undefined}
+      // An error or a toast with an action stays until it is closed or used (HARD19-037).
+      // A notice is closed by the timer above, so Radix's own timer is off for every toast.
+      duration={Infinity}
       {...(persistent ? {} : { tabIndex: -1, [SKIP_ATTR]: "" })}
       onSwipeEnd={handleSwipeEnd}
     >
