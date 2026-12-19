@@ -37,7 +37,7 @@ import {
 import { featureFlagManager } from "@/lib/config/featureFlags";
 import { loadDeviceSafetyConfig } from "@/lib/config/deviceSafetySettings";
 import { applyFuzzModeDefaults, getFuzzMockBaseUrl, isFuzzModeEnabled } from "@/lib/fuzz/fuzzMode";
-import { addLog } from "@/lib/logging";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
   isRuntimeUsingTestTarget,
   isTestProbeEnabled,
@@ -156,6 +156,7 @@ const STARTUP_PROBE_INTERVAL_MS = 700;
 const PROBE_REQUEST_TIMEOUT_MS = 2500;
 export const AUTH_REQUIRED_PROBE_ERROR = "Password required";
 export const NO_NETWORK_PROBE_ERROR = "No network connection on this device.";
+export const DEMO_MODE_COULD_NOT_START_MESSAGE = "Demo Mode could not start, so the app stays offline.";
 
 const isDemoModeAvailable = () => featureFlagManager.getSnapshot().flags.demo_mode_enabled;
 
@@ -923,16 +924,17 @@ const transitionToDemoActive = async (
     try {
       startedMock = await boundedStep("Starting the simulated device", startMockServer());
     } catch (error) {
-      // A simulated device that fails to start still enters DEMO_ACTIVE for deterministic UI/state behavior.
-      setSnapshot({ lastProbeError: (error as Error).message });
-      addLog("info", "Demo mode mock server unavailable", {
-        error: (error as Error).message,
-      });
+      addLog("warn", "Demo mode mock server unavailable", buildErrorLogDetails(error as Error));
     }
   }
   // A switch or reconnect that completed while the simulated device was starting owns the connection now.
   if (connectionTransitionCount !== transitionsAtEntry) {
     addLog("info", "Demo Mode entry abandoned: the connection changed while it started", { trigger });
+    return;
+  }
+  if (shouldStartDemoServer && !startedMock && !getActiveMockBaseUrl()) {
+    await transitionToOfflineNoDemo(trigger);
+    setSnapshot({ lastProbeError: DEMO_MODE_COULD_NOT_START_MESSAGE });
     return;
   }
   if (startedMock) {

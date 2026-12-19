@@ -544,6 +544,10 @@ describe("startup with a network on the device", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     activeMockBaseUrl = null;
+    startMockServer.mockImplementation(async () => {
+      activeMockBaseUrl = MOCK_BASE_URL;
+      return { baseUrl: MOCK_BASE_URL, ftpPort: 42121, token: "mock-token" };
+    });
     startMockServer.mockClear();
     stopMockServer.mockClear();
     startDeviceDiscovery.mockClear();
@@ -833,6 +837,10 @@ describe("startup away from a device that has connected before", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     activeMockBaseUrl = null;
+    startMockServer.mockImplementation(async () => {
+      activeMockBaseUrl = MOCK_BASE_URL;
+      return { baseUrl: MOCK_BASE_URL, ftpPort: 42121, token: "mock-token" };
+    });
     startMockServer.mockClear();
     stopMockServer.mockClear();
     startDeviceDiscovery.mockClear();

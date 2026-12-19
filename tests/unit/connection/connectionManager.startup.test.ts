@@ -75,9 +75,7 @@ vi.mock("../../../src/lib/secureStorage", () => ({
   getCachedPassword: vi.fn(() => null),
 }));
 
-const startMockServer = vi.fn(async () => {
-  throw new Error("Mock C64U server is only available on native platforms.");
-});
+const startMockServer = vi.fn(async () => ({ baseUrl: "http://127.0.0.1:45999", token: "mock-token" }));
 const stopMockServer = vi.fn(async () => undefined);
 
 vi.mock("../../../src/lib/mock/mockServer", () => ({

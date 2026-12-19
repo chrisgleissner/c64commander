@@ -579,7 +579,7 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
   ],
 };
 
-const apiConsistentWithState = (report: Report, demoServerStarted: boolean) => {
+const apiConsistentWithState = (report: Report) => {
   const state = getConnectionSnapshot().state;
   const config = getC64APIConfigSnapshot();
   if (state === "REAL_CONNECTED" || state === "OFFLINE_NO_DEMO") {
@@ -589,9 +589,8 @@ const apiConsistentWithState = (report: Report, demoServerStarted: boolean) => {
       );
     }
   }
-  const expectedDemoTarget = demoServerStarted ? DEMO_URL : `http://${selectedHost()}`;
-  if (state === "DEMO_ACTIVE" && !config.baseUrl.startsWith(expectedDemoTarget)) {
-    report.problems.push(`DEMO_ACTIVE: API target is ${config.baseUrl}, expected ${expectedDemoTarget}`);
+  if (state === "DEMO_ACTIVE" && !config.baseUrl.startsWith(DEMO_URL)) {
+    report.problems.push(`DEMO_ACTIVE: API target is ${config.baseUrl}, not the simulated device ${DEMO_URL}`);
   }
   if (state === "REAL_CONNECTED") {
     const identity = getConnectionSnapshot().deviceInfo?.hostname;
@@ -670,13 +669,7 @@ type Pause = { name: string; outcome: Outcome } | null;
 const settledChecks = (report: Report, interference: Interference | null, scenario: Scenario, pause: Pause) => {
   if (getConnectionSnapshot().state === "DISCOVERING") report.problems.push("the connection is still DISCOVERING");
   if (getDeviceDiscoveryState().phase === "scanning") report.problems.push("a search is still scanning");
-  const userStartedDemoMode =
-    interference?.name === "the user chooses Demo Mode" ||
-    interference?.name === "the user chooses a found C64 that does not answer" ||
-    interference?.name === "the network switches from Wi-Fi to mobile data and back" ||
-    interference?.name === "the user retries the connection";
-  const demoServerStarted = userStartedDemoMode || !(pause?.name === "demo-server-start" && pause.outcome !== "ok");
-  apiConsistentWithState(report, demoServerStarted);
+  apiConsistentWithState(report);
   const sharedScanFailed = pause?.name === "scan" && pause.outcome !== "ok";
   if (sharedScanFailed) {
     const phase = getDeviceDiscoveryState().phase;
