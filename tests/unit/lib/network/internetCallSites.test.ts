@@ -499,7 +499,7 @@ const filesBelow = (directory: string, pattern: RegExp): string[] =>
   });
 
 /** Scripts that the app serves as they are: nothing here is checked by the compiler or goes through the helper. */
-const SERVED_SCRIPT_ALLOWANCES: Allowance[] = [
+const SERVED_SCRIPT_ALLOWANCES: (Allowance & { generatedByBuild?: true })[] = [
   {
     file: "public/sw.js",
     symbols: { fetch: 3 },
@@ -507,11 +507,13 @@ const SERVED_SCRIPT_ALLOWANCES: Allowance[] = [
   },
   {
     file: "public/wasm/libsidplayfp/dist/libsidplayfp.js",
+    generatedByBuild: true,
     symbols: { XMLHttpRequest: 5, fetch: 3 },
     reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
   },
   {
     file: "public/wasm/libsidplayfp/dist/sidlite/libsidplayfp.js",
+    generatedByBuild: true,
     symbols: { XMLHttpRequest: 5, fetch: 3 },
     reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
   },
@@ -530,7 +532,11 @@ describe("executable assets", () => {
       }
     }
 
-    const expected = Object.fromEntries(SERVED_SCRIPT_ALLOWANCES.map(({ file, symbols }) => [file, symbols]));
+    const present = new Set(servedScripts());
+    const required = SERVED_SCRIPT_ALLOWANCES.filter(
+      ({ file, generatedByBuild }) => !generatedByBuild || present.has(file),
+    );
+    const expected = Object.fromEntries(required.map(({ file, symbols }) => [file, symbols]));
     expect(found).toEqual(expected);
     SERVED_SCRIPT_ALLOWANCES.forEach(({ reason, file }) => expect(reason.length, file).toBeGreaterThan(0));
   });
