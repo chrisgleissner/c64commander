@@ -11,6 +11,8 @@ import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { checkAndSaveHost, type HostSaveOptions, type HostSaveOutcome } from "@/lib/connection/checkedHostSave";
 import { isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
+import { searchUntilAborted } from "@/lib/connection/searchEndedOnAbort";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
 
 /**
  * Switches to the device a saved address belongs to when the save left the selected device alone
@@ -29,7 +31,11 @@ export function useSwitchAfterHostSave() {
         : switchSavedDevice(outcome.deviceId));
       if (signal?.aborted || isUnfinishedSavedDeviceSwitch(result)) return false;
       // The switch does not raise the password prompt; the normal connection attempt does.
-      if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
+      if (outcome.status === "needs-password") {
+        searchUntilAborted(signal, () => discoverConnection(options.trigger ?? "settings")).catch((error: unknown) =>
+          addLog("warn", "The connection search after a typed address failed", buildErrorLogDetails(error as Error)),
+        );
+      }
       return true;
     },
     [switchSavedDevice],

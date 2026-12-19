@@ -7,6 +7,7 @@
  */
 
 import { buildBaseUrlFromDeviceHost, getC64APIConfigSnapshot, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
+import { searchUntilAborted } from "@/lib/connection/searchEndedOnAbort";
 import {
   declineDemoMode,
   discoverConnection,
@@ -18,7 +19,7 @@ import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { isUntouchedBootstrapDefault } from "@/lib/home/offlineArrangement";
-import { addLog } from "@/lib/logging";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
 import {
@@ -231,8 +232,11 @@ const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInf
   // A new address clears the stored identity, so what the answering device reported is written after it.
   if (answer) updateSavedDevice(selected.id, identityOf(answer));
   const trigger = options.trigger ?? "settings";
-  if (options.dismissInterstitial) void declineDemoMode({ retry: trigger });
-  else void discoverConnection(trigger);
+  const search = () =>
+    options.dismissInterstitial ? declineDemoMode({ retry: trigger }) : discoverConnection(trigger);
+  searchUntilAborted(options.signal, search).catch((error: unknown) =>
+    addLog("warn", "The connection search after a typed address failed", buildErrorLogDetails(error as Error)),
+  );
 };
 
 /**

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   switchDevice: vi.fn(),
   discoverConnection: vi.fn(),
   declineDemoMode: vi.fn(),
+  goOffline: vi.fn(async (_trigger: string) => undefined),
   order: [] as string[],
 }));
 
@@ -22,6 +23,8 @@ vi.mock("@/hooks/useSavedDeviceSwitching", () => ({ useSavedDeviceSwitching: () 
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: (...args: unknown[]) => mocks.discoverConnection(...args),
   declineDemoMode: (...args: unknown[]) => mocks.declineDemoMode(...args),
+  getConnectionSnapshot: () => ({ state: "DISCOVERING" }),
+  transitionToOfflineNoDemo: (trigger: string) => mocks.goOffline(trigger),
 }));
 
 import { useCheckedHostSave, useSwitchAfterHostSave } from "@/hooks/useCheckedHostSave";
@@ -110,6 +113,24 @@ describe("useCheckedHostSave", () => {
 
     expect(outcome).toEqual({ status: "cancelled", host: "192.0.2.9" });
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
+  });
+
+  it("ends the connection attempt that followed the switch when the address is canceled while it runs", async () => {
+    const controller = new AbortController();
+    mocks.check.mockResolvedValue({
+      status: "needs-password",
+      host: "192.0.2.9",
+      deviceId: "new-1",
+      switchRequired: true,
+    });
+    mocks.discoverConnection.mockImplementation(() => new Promise<void>(() => undefined));
+
+    await run({ asNewDevice: true, trigger: "manual", signal: controller.signal });
+    expect(mocks.discoverConnection).toHaveBeenCalledWith("manual");
+    expect(mocks.goOffline).not.toHaveBeenCalled();
+    controller.abort();
+
+    await vi.waitFor(() => expect(mocks.goOffline).toHaveBeenCalledWith("manual"));
   });
 
   it("starts the normal connection attempt after the switch when the C64 wants a password", async () => {

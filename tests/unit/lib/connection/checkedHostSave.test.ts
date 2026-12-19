@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   probe: vi.fn(),
   discoverConnection: vi.fn(),
   declineDemoMode: vi.fn(),
+  connectionState: "DISCOVERING",
+  goOffline: vi.fn(async (_trigger: string) => undefined),
   addLog: vi.fn(),
   discovery: { candidates: [] as unknown[] },
 }));
@@ -25,6 +27,8 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   probeDeviceReachability: (...args: unknown[]) => mocks.probe(...args),
   discoverConnection: (...args: unknown[]) => mocks.discoverConnection(...args),
   declineDemoMode: (...args: unknown[]) => mocks.declineDemoMode(...args),
+  getConnectionSnapshot: () => ({ state: mocks.connectionState }),
+  transitionToOfflineNoDemo: (trigger: string) => mocks.goOffline(trigger),
 }));
 
 vi.mock("@/lib/logging", async (importOriginal) => ({
@@ -108,6 +112,24 @@ describe("checking a typed address before saving it", () => {
     expect(api.getC64APIConfigSnapshot()).toEqual(runtimeBefore);
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
     expect(mocks.declineDemoMode).not.toHaveBeenCalled();
+  });
+
+  it("ends the connection search that followed a saved address when the address is canceled while it runs", async () => {
+    const { save, store } = await load();
+    seedConnectedDevice(store);
+    mocks.probe.mockResolvedValue(answered(SAME_MACHINE));
+    mocks.discoverConnection.mockImplementation(() => new Promise<void>(() => undefined));
+    const controller = new AbortController();
+
+    const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", {
+      trigger: "manual",
+      signal: controller.signal,
+    });
+    expect(outcome).toMatchObject({ status: "saved" });
+    expect(mocks.goOffline).not.toHaveBeenCalled();
+    controller.abort();
+
+    await vi.waitFor(() => expect(mocks.goOffline).toHaveBeenCalledWith("manual"));
   });
 
   it.each([["an unrelated product"], [""]])(
