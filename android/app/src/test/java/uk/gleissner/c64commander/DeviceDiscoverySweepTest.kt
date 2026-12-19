@@ -165,7 +165,8 @@ class DeviceDiscoverySweepTest {
 
   // ---- an ident answer is confirmed on the right ports, through the right network ----------------------------
 
-  private class OneAnswerSocket(private val from: String, private val token: String) : IdentSocket {
+  private class OneAnswerSocket(private val from: String, private val token: String, private val delayMs: Long = 0) :
+    IdentSocket {
     @Volatile private var sent = false
     @Volatile private var delivered = false
 
@@ -175,6 +176,7 @@ class DeviceDiscoverySweepTest {
 
     override fun receive(timeoutMs: Int): IdentDatagram? {
       if (sent && !delivered) {
+        Thread.sleep(delayMs)
         delivered = true
         val body = """{"product":"C64 Ultimate","your_string":"$token"}"""
         return IdentDatagram(InetAddress.getByName(from), body.toByteArray(StandardCharsets.UTF_8), false)
@@ -215,7 +217,7 @@ class DeviceDiscoverySweepTest {
     val androidNetwork = mock(Network::class.java)
     plugin.identNetworks = { listOf(IdentNetwork("eth0", ip("192.168.1.20"), 24, androidNetwork)) }
     plugin.identToken = { token }
-    plugin.identSocketFactory = { OneAnswerSocket("192.168.1.77", token) }
+    plugin.identSocketFactory = { network -> OneAnswerSocket("192.168.1.77", token, if (network.name == "wlan0") 800 else 0) }
     val usedNetworks = Collections.synchronizedList(mutableListOf<Network>())
     plugin.networkConnectionFactory = { network, url ->
       usedNetworks.add(network)
