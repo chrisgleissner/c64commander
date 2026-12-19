@@ -17,7 +17,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.UnknownHostException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -176,22 +175,12 @@ internal object InternetRequests {
     var current = url
     var method = call.getString("method") ?: "GET"
     repeat(MAX_REDIRECTS + 1) {
-      var connection = InternetConnections.open(manager, current)
+      val connection = InternetConnections.open(manager, current, askLocalNetworks = current === url)
       try {
         onOpened(connection)
         configure(connection, call, url, current, method)
         checkNotStopped()
-        try {
-          connection.connect()
-        } catch (unknown: UnknownHostException) {
-          val local = InternetConnections.openOnLocalNetwork(manager, current) ?: throw unknown
-          connection.disconnect()
-          connection = local
-          onOpened(connection)
-          configure(connection, call, url, current, method)
-          checkNotStopped()
-          connection.connect()
-        }
+        connection.connect()
         checkNotStopped()
         val status = connection.responseCode
         if (status in REDIRECTS) {

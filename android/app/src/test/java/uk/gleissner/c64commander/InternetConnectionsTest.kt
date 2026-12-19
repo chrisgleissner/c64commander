@@ -10,12 +10,12 @@ package uk.gleissner.c64commander
 
 import android.net.ConnectivityManager
 import android.net.Network
-import com.getcapacitor.PluginCall
 import java.net.HttpURLConnection
 import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,41 +53,95 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameThatPublicDnsDoesNotKnowIsLookedUpOnTheLocalNetworkAndReachedThere() {
+  fun aNameThatMobileDataDoesNotKnowIsOpenedOnTheLocalNetworkWhoseDnsResolvesIt() {
     val mobile = mobile()
+    `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
+    val wifi = lan("192.168.178.20", names = mapOf("nas.fritz.box" to "192.168.178.5"))
+    networks(mobile, mobile, wifi)
+    val url = URL("http://nas.fritz.box/hvsc")
+    val viaWifi = mock(HttpURLConnection::class.java)
+    `when`(wifi.openConnection(url)).thenReturn(viaWifi)
+
+    assertSame(viaWifi, InternetConnections.open(connectivity.manager, url))
+  }
+
+  @Test
+  fun theTargetOfARedirectIsNeverLookedUpOnTheLocalNetworks() {
+    val mobile = mobile()
+    `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     val wifi = lan("192.168.178.20", names = mapOf("nas.fritz.box" to "192.168.178.5"))
     networks(mobile, mobile, wifi)
     val url = URL("http://nas.fritz.box/hvsc")
     val viaMobile = mock(HttpURLConnection::class.java)
-    `when`(viaMobile.connect()).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     `when`(mobile.openConnection(url)).thenReturn(viaMobile)
-    val viaWifi = mock(HttpURLConnection::class.java)
-    `when`(viaWifi.responseCode).thenReturn(204)
-    `when`(viaWifi.inputStream).thenReturn(ByteArray(0).inputStream())
-    `when`(wifi.openConnection(url)).thenReturn(viaWifi)
 
-    InternetRequests.execute(connectivity.manager, mock(PluginCall::class.java), url)
-
-    verify(viaMobile).disconnect()
-    verify(viaWifi).connect()
+    assertSame(viaMobile, InternetConnections.open(connectivity.manager, url, askLocalNetworks = false))
+    verify(wifi, never()).openConnection(url)
   }
 
   @Test
-  fun aNameThatNoNetworkKnowsFailsWithTheOriginalLookupError() {
+  fun aNameThatNoNetworkKnowsFailsWithTheLookupErrorsOfTheLocalNetworksAttached() {
     val mobile = mobile()
+    `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     val wifi = lan("192.168.178.20")
-    `when`(wifi.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
+    `when`(wifi.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box on wifi"))
     networks(mobile, mobile, wifi)
-    val url = URL("http://nas.fritz.box/hvsc")
-    val viaMobile = mock(HttpURLConnection::class.java)
-    `when`(viaMobile.connect()).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
-    `when`(mobile.openConnection(url)).thenReturn(viaMobile)
 
     try {
-      InternetRequests.execute(connectivity.manager, mock(PluginCall::class.java), url)
+      InternetConnections.open(connectivity.manager, URL("http://nas.fritz.box/hvsc"))
       throw AssertionError("an unknown name must fail")
     } catch (expected: java.net.UnknownHostException) {
       assertEquals("nas.fritz.box", expected.message)
+      assertEquals(listOf("nas.fritz.box on wifi"), expected.suppressed.map { it.message })
+    }
+  }
+
+  @Test
+  fun aLocalNameThatNoLocalNetworkResolvesCarriesTheLookupErrorsAsSuppressed() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20")
+    `when`(wifi.getAllByName("nas.local")).thenThrow(java.net.UnknownHostException("no nas.local"))
+    networks(mobile, mobile, wifi)
+
+    try {
+      InternetConnections.open(connectivity.manager, URL("http://nas.local/hvsc"))
+      throw AssertionError("an unresolved local name must fail")
+    } catch (expected: java.io.IOException) {
+      assertEquals(listOf("no nas.local"), expected.suppressed.map { it.message })
+    }
+  }
+
+  @Test
+  fun aRequestThatIsCancelledWhileItsLocalNameIsLookedUpNeverConnects() {
+    val mobile = mobile()
+    val wifi = lan("192.168.1.20")
+    networks(mobile, mobile, wifi)
+    val deadlines = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+    val tracker = InternetRequestTracker(deadlines)
+    tracker.queued("a")
+    val url = URL("http://nas.local/hvsc")
+    org.mockito.Mockito.doAnswer {
+        tracker.cancel("a")
+        arrayOf(java.net.InetAddress.getByName("192.168.1.5"))
+      }
+      .`when`(wifi)
+      .getAllByName("nas.local")
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(wifi.openConnection(url)).thenReturn(connection)
+
+    try {
+      InternetRequests.execute(
+        connectivity.manager,
+        mock(com.getcapacitor.PluginCall::class.java),
+        url,
+        onOpened = { tracker.started("a", it) },
+        checkNotStopped = { tracker.checkNotStopped("a") },
+      )
+      throw AssertionError("a cancelled request must not run")
+    } catch (expected: RequestCancelledException) {
+      verify(connection, never()).connect()
+    } finally {
+      deadlines.shutdownNow()
     }
   }
 
@@ -236,23 +290,15 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun anOrdinaryDnsNameThatOnlyALocalNetworkResolvesIsOpenedThereWhenTheDefaultNetworkDoesNotKnowIt() {
-    val mobile = mobile()
-    val wifi = lan("192.168.1.20", names = mapOf("nas.example.com" to "192.168.1.5"))
-    networks(mobile, mobile, wifi)
-    val url = URL("http://nas.example.com/hvsc")
-    val connection = mock(HttpURLConnection::class.java)
-    `when`(wifi.openConnection(url)).thenReturn(connection)
-
-    assertSame(connection, InternetConnections.openOnLocalNetwork(connectivity.manager, url))
-  }
-
-  @Test
-  fun aNameThatALocalNetworkAnswersWithAnAddressOutsideItsPrefixIsNotOpenedThere() {
+  fun aNameThatALocalNetworkAnswersWithAnAddressOutsideItsPrefixIsNotOpenedThereAndFailsAsUnknown() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20", names = mapOf("nas.example.com" to "93.184.216.34"))
+    `when`(mobile.getAllByName("nas.example.com")).thenThrow(java.net.UnknownHostException("nas.example.com"))
     networks(mobile, mobile, wifi)
 
-    assertEquals(null, InternetConnections.openOnLocalNetwork(connectivity.manager, URL("http://nas.example.com/hvsc")))
+    assertThrows(java.net.UnknownHostException::class.java) {
+      InternetConnections.open(connectivity.manager, URL("http://nas.example.com/hvsc"))
+    }
+    verify(wifi, never()).openConnection(org.mockito.ArgumentMatchers.any(URL::class.java))
   }
 }

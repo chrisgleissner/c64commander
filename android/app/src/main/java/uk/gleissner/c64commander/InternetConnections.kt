@@ -29,46 +29,64 @@ import java.net.UnknownHostException
  * there would only expose the request.
  */
 internal object InternetConnections {
-  fun open(manager: ConnectivityManager?, url: URL): HttpURLConnection {
+  /**
+   * Opens [url]. A name that does not look local is first looked up on the default network; when that network
+   * does not know it (mobile data does not know a name of the home network) and [askLocalNetworks] is set, the
+   * local networks are asked, so every transport reaches such a name alike. The caller clears [askLocalNetworks]
+   * for the target of a redirect, which the server chose and which must not be looked up on the home network.
+   */
+  fun open(manager: ConnectivityManager?, url: URL, askLocalNetworks: Boolean = true): HttpURLConnection {
     val host = hostOf(url)
     if (isLoopback(host)) return url.openConnection() as HttpURLConnection
-    if (isLocalDestination(url)) return openLocal(manager, url) ?: throw noLocalRoute(host)
+    val failures = mutableListOf<Exception>()
+    if (isLocalDestination(url)) return openLocal(manager, url, failures) ?: throw noLocalRoute(host, failures)
     val defaultNetwork = manager?.activeNetwork
+    val unknown = if (askLocalNetworks && manager != null && defaultNetwork != null) unknownTo(manager, defaultNetwork, host) else null
+    if (unknown != null) return openLocal(manager, url, failures) ?: throw unknown.also { error -> failures.forEach(error::addSuppressed) }
     return (defaultNetwork?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
   }
 
-  fun open(context: Context?, url: URL): HttpURLConnection =
-    open(context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager, url)
+  fun open(context: Context?, url: URL, askLocalNetworks: Boolean = true): HttpURLConnection =
+    open(context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager, url, askLocalNetworks)
 
-  /**
-   * A connection on the local network whose own DNS resolves [url]'s host to an address on that network, for a
-   * name that the default network's DNS does not know. Null when no local network resolves it.
-   */
-  fun openOnLocalNetwork(manager: ConnectivityManager?, url: URL): HttpURLConnection? = manager?.let { openLocal(it, url) }
+  /** The failure of the default network to resolve [host], while that network is mobile data; null when it resolves. */
+  private fun unknownTo(manager: ConnectivityManager, default: Network, host: String): UnknownHostException? {
+    if (C64Addresses.literal(host) != null || host.contains(':')) return null
+    if (!LocalNetworks.needsLocalBinding(LocalNetworks.readDefault(manager))) return null
+    return try {
+      default.getAllByName(host)
+      null
+    } catch (error: UnknownHostException) {
+      error
+    }
+  }
 
-  private fun noLocalRoute(host: String) =
-    IOException("No local network holds $host, and mobile data cannot reach it, so the request is not sent")
+  private fun noLocalRoute(host: String, failures: List<Exception>) =
+    IOException("No local network holds $host, and mobile data cannot reach it, so the request is not sent").also { error ->
+      failures.forEach(error::addSuppressed)
+    }
 
-  private fun openLocal(manager: ConnectivityManager?, url: URL): HttpURLConnection? {
+  private fun openLocal(manager: ConnectivityManager?, url: URL, failures: MutableList<Exception>): HttpURLConnection? {
     val host = hostOf(url)
-    val local = manager?.let { holder(it, host) }
+    val local = manager?.let { holder(it, host, failures) }
     if (local != null) return local.openConnection(url) as HttpURLConnection
     val defaultFacts = manager?.let { LocalNetworks.readDefault(it) }
     return if (manager == null || !LocalNetworks.needsLocalBinding(defaultFacts)) url.openConnection() as HttpURLConnection else null
   }
 
   /** The local network that holds [host]: it contains the literal address, or its DNS resolves the name to one. */
-  private fun holder(manager: ConnectivityManager, host: String): Network? {
+  private fun holder(manager: ConnectivityManager, host: String, failures: MutableList<Exception>): Network? {
     val literal = C64Addresses.literal(host)
     val candidates = LocalNetworks.candidates(LocalNetworks.readAll(manager))
     if (literal != null) return LocalNetworks.candidatesContaining(candidates, literal).firstOrNull()?.network
-    return candidates.firstOrNull { facts -> resolvesOnto(facts, host) }?.network
+    return candidates.firstOrNull { facts -> resolvesOnto(facts, host, failures) }?.network
   }
 
-  private fun resolvesOnto(facts: NetworkFacts<Network>, host: String): Boolean =
+  private fun resolvesOnto(facts: NetworkFacts<Network>, host: String, failures: MutableList<Exception>): Boolean =
     try {
       (facts.network.getAllByName(host) ?: emptyArray()).filterIsInstance<Inet4Address>().any { answer -> facts.subnets.any { it.contains(answer) } }
-    } catch (_: UnknownHostException) {
+    } catch (error: UnknownHostException) {
+      failures.add(error)
       false
     }
 

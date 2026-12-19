@@ -490,6 +490,23 @@ class InternetRequestsTest {
   }
 
   @Test
+  fun theTargetOfARedirectIsNotLookedUpOnTheLocalNetworksWhenMobileDataDoesNotKnowIt() {
+    val origin = RawServer { redirect(302, "http://nas.fritz.box/x") }
+    val mobile = mock(android.net.Network::class.java)
+    val manager = mock(ConnectivityManager::class.java)
+    `when`(manager.activeNetwork).thenReturn(mobile)
+    val connection = mock(HttpURLConnection::class.java)
+    `when`(connection.responseCode).thenReturn(200)
+    `when`(connection.inputStream).thenReturn(java.io.ByteArrayInputStream(ByteArray(0)))
+    `when`(mobile.openConnection(org.mockito.ArgumentMatchers.any(URL::class.java))).thenReturn(connection)
+
+    InternetRequests.execute(manager, call(), origin.url)
+
+    verify(mobile, never()).getAllByName(org.mockito.ArgumentMatchers.anyString())
+    verify(mobile).openConnection(org.mockito.ArgumentMatchers.argThat { it.toString() == "http://nas.fritz.box/x" })
+  }
+
+  @Test
   fun theHeadersOfTheCallAreKeptOnARedirectWithinTheSameOrigin() {
     lateinit var origin: RawServer
     origin = RawServer { head ->
