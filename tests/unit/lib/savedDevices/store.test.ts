@@ -900,26 +900,72 @@ describe("savedDevices store", () => {
     expect(reloadedStore.getSavedDevicesSnapshot().hasEverHadMultipleDevices).toBe(true);
   });
 
-  it("forgets the C64s whose switch was declined for a saved device when that device is deleted", async () => {
-    const declinedKey = "c64u_machine_switch_declined_by_device";
-    localStorage.setItem(declinedKey, JSON.stringify({ doomed: ["attic1"], kept: ["attic1"] }));
+  const savedAt = (id: string, host: string, uniqueId: string | null, hostname: string | null) => ({
+    id,
+    name: id,
+    host,
+    httpPort: 80,
+    ftpPort: 21,
+    telnetPort: 23,
+    lastKnownProduct: null,
+    lastKnownHostname: hostname,
+    lastKnownUniqueId: uniqueId,
+    hasPassword: false,
+  });
+  const declinedKey = "c64u_machine_switch_declined_by_device";
+
+  it("forgets the answers given from a saved device when that device is deleted", async () => {
+    localStorage.setItem(
+      declinedKey,
+      JSON.stringify({ doomed: [{ from: "", machine: "attic1" }], kept: [{ from: "", machine: "attic1" }] }),
+    );
     const store = await loadStore();
-    store.addSavedDevice({
-      id: "doomed",
-      name: "Doomed",
-      host: "192.0.2.90",
-      httpPort: 80,
-      ftpPort: 21,
-      telnetPort: 23,
-      lastKnownProduct: null,
-      lastKnownHostname: null,
-      lastKnownUniqueId: null,
-      hasPassword: false,
-    });
+    store.addSavedDevice(savedAt("doomed", "192.0.2.90", null, null));
 
     store.removeSavedDevice("doomed");
 
-    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({ kept: ["attic1"] });
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({ kept: [{ from: "", machine: "attic1" }] });
+  });
+
+  it("forgets the answers about a deleted machine, so a machine that later has that identity is asked about", async () => {
+    const attic = JSON.stringify(["attic1", "attic"]);
+    const cellar = JSON.stringify(["cellar1", "cellar"]);
+    localStorage.setItem(
+      declinedKey,
+      JSON.stringify({
+        selected: [
+          { from: "desk", machine: attic },
+          { from: "desk", machine: cellar },
+        ],
+        other: [{ from: "desk", machine: attic }],
+      }),
+    );
+    const store = await loadStore();
+    const declined = await import("@/lib/connection/machineSwitchDeclined");
+    declined.dismissMachineSwitchForSession("selected", "desk", attic);
+    store.addSavedDevice(savedAt("attic", "192.0.2.91", "ATTIC1", "attic"));
+
+    store.removeSavedDevice("attic");
+
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({
+      selected: [{ from: "desk", machine: cellar }],
+    });
+    expect(declined.isMachineSwitchDismissed("selected", "desk", attic)).toBe(false);
+  });
+
+  it("keeps the answers about a machine while another saved entry is the same machine", async () => {
+    const attic = JSON.stringify(["attic1", "attic"]);
+    const answers = { selected: [{ from: "desk", machine: attic }] };
+    localStorage.setItem(declinedKey, JSON.stringify(answers));
+    const store = await loadStore();
+    store.addSavedDevice(savedAt("attic-wifi", "192.0.2.91", "ATTIC1", "attic"));
+    store.addSavedDevice(savedAt("attic-ethernet", "192.0.2.92", "ATTIC1", "attic"));
+
+    store.removeSavedDevice("attic-wifi");
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual(answers);
+
+    store.removeSavedDevice("attic-ethernet");
+    expect(JSON.parse(localStorage.getItem(declinedKey) ?? "{}")).toEqual({});
   });
 
   it("resets to a fresh default device when the last saved device is deleted", async () => {

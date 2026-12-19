@@ -168,6 +168,25 @@ describe("device discovery manager", () => {
     expect(getDeviceDiscoveryState().candidates).toHaveLength(1);
   });
 
+  it("ends a search as failed when the native scan never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      discover.mockImplementation(() => new Promise(() => undefined));
+      const { getDeviceDiscoveryState, startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+      const search = startDeviceDiscovery({ trigger: "manual", includeLanScan: true, timeoutMs: 8000 });
+      await vi.advanceTimersByTimeAsync(34_999);
+      expect(getDeviceDiscoveryState().phase).toBe("scanning");
+      await vi.advanceTimersByTimeAsync(1);
+      await search;
+
+      expect(getDeviceDiscoveryState()).toMatchObject({ phase: "error" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a failed silent scan that a visible search took over as a failed search", async () => {
     let fail: (error: Error) => void = () => undefined;
     discover.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
@@ -227,6 +246,58 @@ describe("device discovery manager", () => {
     // A fresh scan supersedes the dismissed result and re-arms the picker gate.
     await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
     expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
+  });
+
+  it("shows a held back result again when it is reopened, and only a completed one", async () => {
+    discover.mockResolvedValue({
+      candidates: [{ address: "192.0.2.13", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64 Elite" }],
+      scannedHosts: 254,
+      elapsedMs: 120,
+      unsupported: false,
+    });
+    const {
+      getDeviceDiscoveryState,
+      startDeviceDiscovery,
+      holdBackDeviceDiscoveryResults,
+      reopenDeviceDiscoveryResults,
+    } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    reopenDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().phase).toBe("idle");
+    await startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+    holdBackDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().acknowledged).toBe(true);
+
+    reopenDeviceDiscoveryResults();
+
+    expect(getDeviceDiscoveryState()).toMatchObject({ phase: "complete", acknowledged: false });
+  });
+
+  it("does not show a result again that the user dismissed, even after the run held it back", async () => {
+    discover.mockResolvedValue({
+      candidates: [{ address: "192.0.2.14", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64 Elite" }],
+      scannedHosts: 254,
+      elapsedMs: 120,
+      unsupported: false,
+    });
+    const {
+      getDeviceDiscoveryState,
+      startDeviceDiscovery,
+      acknowledgeDeviceDiscoveryResults,
+      holdBackDeviceDiscoveryResults,
+      reopenDeviceDiscoveryResults,
+    } = await import("@/lib/deviceDiscovery/discoveryManager");
+
+    await startDeviceDiscovery({ trigger: "startup", includeLanScan: true });
+    acknowledgeDeviceDiscoveryResults();
+    reopenDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().acknowledged).toBe(true);
+
+    await startDeviceDiscovery({ trigger: "resume", includeLanScan: true });
+    holdBackDeviceDiscoveryResults();
+    acknowledgeDeviceDiscoveryResults();
+    reopenDeviceDiscoveryResults();
+    expect(getDeviceDiscoveryState().acknowledged).toBe(true);
   });
 
   it("does not acknowledge when no completed discovery result is present (HARD19-028)", async () => {

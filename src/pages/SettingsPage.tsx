@@ -31,8 +31,8 @@ import {
 import { useC64Connection } from "@/hooks/useC64Connection";
 import { useFocusItem } from "@/hooks/useFocusNavigation";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
+import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
-import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { getDeviceHostFromBaseUrl, getDeviceHostHttpPort, stripPortFromDeviceHost } from "@/lib/c64api/hostConfig";
 import { cn } from "@/lib/utils";
 import { AppBar } from "@/components/AppBar";
@@ -65,12 +65,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/use-toast";
 import { reportUserError } from "@/lib/uiErrors";
 import { useConnectionSaveReporter } from "@/pages/settings/connectionSaveRefusal";
-import {
-  describeSwitchFailure,
-  isOfflineSwitchResult,
-  saveConnection,
-  useConnectionSaveInFlight,
-} from "@/pages/settings/saveConnection";
+import { saveConnection, useConnectionSaveInFlight } from "@/pages/settings/saveConnection";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -215,18 +210,13 @@ import {
   getSavedDeviceDependencySummary,
   type SavedDeviceDependencySummary,
 } from "@/lib/savedDevices/deviceDependencies";
-import { clearPasswordForDevice, setPasswordForDevice } from "@/lib/secureStorage";
+import { clearPasswordForDevice } from "@/lib/secureStorage";
 import { FEATURE_FLAG_DEFINITIONS, FEATURE_FLAG_GROUPS } from "@/lib/config/featureFlags";
 import { isDefaultT9InputEnabled } from "@/lib/input/t9Defaults";
 import { applyScreenOrientationMode } from "@/lib/native/screenOrientation";
 import { variant } from "@/generated/variant";
 import { shareSettingsExport } from "@/lib/config/settingsExportShare";
-import {
-  discardUserStartedDeviceDiscovery,
-  persistDiscoveredDevice,
-  resolveDiscoveredCandidateIdentity,
-  searchNetworkAddresses,
-} from "@/lib/deviceDiscovery/discoveryManager";
+import { discardUserStartedDeviceDiscovery, searchNetworkAddresses } from "@/lib/deviceDiscovery/discoveryManager";
 import { describeSameDeviceEntry } from "@/lib/savedDevices/sameDevice";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
 import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
@@ -289,6 +279,7 @@ export default function SettingsPage() {
   const [textScaleId, setTextScaleIdState] = useState(getTextScaleId);
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
+  const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(() => undefined);
   const deviceDiscovery = useDeviceDiscovery();
   const sweepWaiting = Boolean(deviceDiscovery.sweepRequested);
   const sweepRunning = sweepWaiting || deviceDiscovery.scope === "sweep";
@@ -345,7 +336,6 @@ export default function SettingsPage() {
     discoveryPasswordCandidate !== null,
     discoveryPasswordCandidate ? [discoveryPasswordCandidate.id] : [],
   );
-  const [discoverySwitchBusyId, setDiscoverySwitchBusyId] = useState<string | null>(null);
   const [discoveryPasswordInput, setDiscoveryPasswordInput] = useState("");
   const [discoveryPasswordError, setDiscoveryPasswordError] = useState<string | null>(null);
   const [demoPreviewBusy, setDemoPreviewBusy] = useState(false);
@@ -848,45 +838,17 @@ export default function SettingsPage() {
     candidate: DeviceDiscoveryCandidate,
     suppliedPassword?: string,
   ) {
-    if (candidate.requiresPassword && !suppliedPassword && !hasSavedPasswordForDiscoveredDevice(candidate)) {
+    const askForPassword = () => {
       setDiscoveryPasswordCandidate(candidate);
       setDiscoveryPasswordInput("");
       setDiscoveryPasswordError(null);
-      return;
-    }
-    if (discoverySwitchBusyId) return;
-    setDiscoverySwitchBusyId(candidate.id);
-    try {
-      const persisted = persistDiscoveredDevice(await resolveDiscoveredCandidateIdentity(candidate, suppliedPassword), {
-        select: true,
-        passwordPresent: Boolean(suppliedPassword),
-      });
-      if (suppliedPassword) {
-        await setPasswordForDevice(persisted.deviceId, suppliedPassword);
-      }
-      const verification = await switchSavedDevice(persisted.deviceId);
-      if (isSupersededSavedDeviceSwitch(verification)) return;
-      if (isOfflineSwitchResult(verification)) {
-        throw new Error(
-          describeSwitchFailure(
-            verification,
-            `Unable to connect to ${persisted.host}. The device was discovered, but did not answer the follow-up connection check.`,
-          ),
-        );
-      }
-      toast({ title: "Discovered device selected" });
-      clearDiscoveryPassword();
-    } catch (error) {
-      reportUserError({
-        operation: "DEVICE_DISCOVERY_SELECT",
-        title: "Unable to select discovered device",
-        description: (error as Error).message,
-        error,
-        deviceHost: candidate.address,
-      });
-    } finally {
-      setDiscoverySwitchBusyId(null);
-    }
+    };
+    const needsPassword = candidate.requiresPassword && !suppliedPassword;
+    if (needsPassword && !hasSavedPasswordForDiscoveredDevice(candidate)) return askForPassword();
+    if (busyCandidateId) return;
+    const outcome = await connectCandidate(candidate, suppliedPassword);
+    if (outcome === "connected") clearDiscoveryPassword();
+    else if (outcome === "failed" && needsPassword) askForPassword();
   });
 
   const handleConfirmDiscoveryPassword = trace(async function handleConfirmDiscoveryPassword() {
@@ -1786,10 +1748,10 @@ export default function SettingsPage() {
                               variant={candidate.alreadySavedDeviceId ? "secondary" : "outline"}
                               size="sm"
                               onClick={() => void handleUseDiscoveredDevice(candidate)}
-                              disabled={Boolean(discoverySwitchBusyId)}
+                              disabled={Boolean(busyCandidateId)}
                               data-testid={`settings-use-discovered-device-${candidate.id}`}
                             >
-                              {discoverySwitchBusyId === candidate.id ? "Connecting" : "Use"}
+                              {busyCandidateId === candidate.id ? "Connecting" : "Use"}
                             </Button>
                           </div>
                           {discoveryPasswordCandidate?.id === candidate.id ? (
@@ -1840,7 +1802,7 @@ export default function SettingsPage() {
                                   variant="outline"
                                   size="sm"
                                   onClick={clearDiscoveryPassword}
-                                  disabled={Boolean(discoverySwitchBusyId)}
+                                  disabled={Boolean(busyCandidateId)}
                                   data-testid="settings-device-password-cancel"
                                 >
                                   Cancel
@@ -1848,10 +1810,10 @@ export default function SettingsPage() {
                                 <Button
                                   type="submit"
                                   size="sm"
-                                  disabled={Boolean(discoverySwitchBusyId)}
+                                  disabled={Boolean(busyCandidateId)}
                                   data-testid="settings-device-password-confirm"
                                 >
-                                  {discoverySwitchBusyId === candidate.id ? "Connecting" : "Use device"}
+                                  {busyCandidateId === candidate.id ? "Connecting" : "Use device"}
                                 </Button>
                               </div>
                             </form>

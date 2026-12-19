@@ -125,6 +125,7 @@ for (const profile of PROFILES) {
             Object.fromEntries(
               Object.keys(localStorage)
                 .filter((key) => /playlist|saved_devices|feature_flag|liked|recent|settings/i.test(key))
+                .filter((key) => !key.startsWith("c64u:configEnrichment"))
                 .sort()
                 .map((key) => {
                   const value = localStorage.getItem(key);

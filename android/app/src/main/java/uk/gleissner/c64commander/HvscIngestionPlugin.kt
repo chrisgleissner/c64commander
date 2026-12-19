@@ -25,6 +25,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
 import kotlinx.coroutines.CancellationException
@@ -125,7 +126,8 @@ open class HvscIngestionPlugin : Plugin() {
   /** Overridable so a Robolectric test can supply a known figure; its [StatFs] shadow reports 0. */
   internal open fun readAvailableBytes(dir: File): Long = StatFs(dir.absolutePath).availableBytes
 
-  internal open fun createResumableDownload(): HvscResumableDownload = HvscResumableDownload()
+  internal open fun createResumableDownload(): HvscResumableDownload =
+    HvscResumableDownload { url -> InternetConnections.open(context, URL(url)) }
 
   /** Overridable so a test can take the network away; an unreadable interface list counts as online. */
   internal open fun hasRoutableNetwork(): Boolean = runCatching { DeviceDiscoveryPlugin.readsRoutableNetwork() }.getOrDefault(true)

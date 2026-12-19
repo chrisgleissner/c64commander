@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO" },
   welcomeActive: false,
   autoConnect: vi.fn(),
-  returnToOffline: vi.fn(async () => undefined),
+  goBack: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/hooks/useDeviceDiscovery", () => ({ useDeviceDiscovery: () => mocks.discovery }));
@@ -23,7 +23,10 @@ vi.mock("@/hooks/useConnectionState", () => ({ useConnectionState: () => mocks.c
 vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive }));
 vi.mock("@/hooks/useAutoConnect", () => ({
   useAutoConnect: () => mocks.autoConnect,
-  returnToOffline: () => mocks.returnToOffline(),
+  useGoBackFromAutoConnected: () => async () => {
+    takeBackAutoConnected();
+    await mocks.goBack();
+  },
 }));
 vi.mock("@/lib/connection/connectionManager", () => ({ isDemoModePinnedByUser: () => false }));
 
@@ -32,9 +35,12 @@ import {
   beginAutoConnect,
   getAutoConnect,
   markAutoConnected,
+  recordAutoConnectedDevice,
   resetAutoConnectForTests,
   soleCandidateToAutoConnect,
+  takeBackAutoConnected,
 } from "@/lib/connection/autoConnectSingle";
+import { addSavedDevice, selectSavedDevice } from "@/lib/savedDevices/store";
 
 const found = {
   id: "id:AAAAAA",
@@ -47,16 +53,37 @@ const found = {
   requiresPassword: false,
 } as unknown as DeviceDiscoveryCandidate;
 
+const connectingToASavedEntry = () => {
+  beginAutoConnect(found);
+  addSavedDevice({
+    id: "attempted",
+    name: "Attempted",
+    host: "192.0.2.10",
+    httpPort: 80,
+    ftpPort: 21,
+    telnetPort: 23,
+    hasPassword: false,
+  });
+  recordAutoConnectedDevice("attempted");
+  selectSavedDevice("attempted");
+};
+
 describe("AutoConnectSingle", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     resetAutoConnectForTests();
-    mocks.discovery = { phase: "complete", acknowledged: false, candidates: [found] };
+    mocks.discovery = {
+      phase: "complete",
+      acknowledged: false,
+      candidates: [found],
+      trigger: "startup",
+      completedAt: new Date().toISOString(),
+    };
     mocks.connection = { state: "OFFLINE_NO_DEMO" };
     mocks.welcomeActive = false;
     mocks.autoConnect.mockReset();
-    mocks.returnToOffline.mockClear();
+    mocks.goBack.mockClear();
   });
 
   it("connects to the only C64 a finished search found", () => {
@@ -72,6 +99,11 @@ describe("AutoConnectSingle", () => {
     ],
     ["the search is still running", () => (mocks.discovery.phase = "scanning")],
     ["the results were dismissed", () => (mocks.discovery.acknowledged = true)],
+    ["the search was started from Settings", () => (mocks.discovery.trigger = "settings")],
+    [
+      "the finished search is older than a minute, as after a stay in Demo Mode",
+      () => (mocks.discovery.completedAt = new Date(Date.now() - 61_000).toISOString()),
+    ],
     ["the wizard is open and connects by itself", () => (mocks.welcomeActive = true)],
     ["the app is connected", () => (mocks.connection.state = "REAL_CONNECTED")],
     ["the app is in Demo Mode", () => (mocks.connection.state = "DEMO_ACTIVE")],
@@ -106,12 +138,12 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
     expect(soleCandidateToAutoConnect([found], "complete")).toBe(found);
   });
 
-  it("takes the C64 back, returns to offline and does not take it again when the user presses Not this one", async () => {
-    beginAutoConnect(found);
+  it("takes the C64 back, switches back and does not take it again when the user presses Not this one", async () => {
+    connectingToASavedEntry();
     markAutoConnected();
     render(<AutoConnectSingle />);
 
@@ -120,7 +152,7 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+    expect(mocks.goBack).toHaveBeenCalledTimes(1);
     expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
   });
 
@@ -164,7 +196,7 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("connecting");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
   });
 
   it("keeps the C64 when the dialog is dismissed with Escape", async () => {
@@ -177,7 +209,7 @@ describe("AutoConnectSingle", () => {
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.returnToOffline).not.toHaveBeenCalled();
+    expect(mocks.goBack).not.toHaveBeenCalled();
   });
 
   describe("when the connection takes long", () => {
@@ -198,8 +230,8 @@ describe("AutoConnectSingle", () => {
       expect(getAutoConnect().phase).toBe("connecting");
     });
 
-    it("shows Close after 15 s, and Close takes the C64 back and returns to offline", async () => {
-      beginAutoConnect(found);
+    it("shows Close after 15 s, and Close takes the C64 back and switches back", async () => {
+      connectingToASavedEntry();
       render(<AutoConnectSingle />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
@@ -209,11 +241,11 @@ describe("AutoConnectSingle", () => {
 
       expect(getAutoConnect().phase).toBe("idle");
       expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
-      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+      expect(mocks.goBack).toHaveBeenCalledTimes(1);
     });
 
     it("lets Escape close the dialog once Close is shown", async () => {
-      beginAutoConnect(found);
+      connectingToASavedEntry();
       render(<AutoConnectSingle />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(AUTO_CONNECT_CLOSE_AFTER_MS);
@@ -224,7 +256,7 @@ describe("AutoConnectSingle", () => {
       });
 
       expect(getAutoConnect().phase).toBe("idle");
-      expect(mocks.returnToOffline).toHaveBeenCalledTimes(1);
+      expect(mocks.goBack).toHaveBeenCalledTimes(1);
     });
 
     it("shows no Close once the connection succeeded", async () => {

@@ -1111,6 +1111,76 @@ class DeviceDiscoveryPluginTest {
     assertTrue(resolved!!.getBoolean("supported"))
     assertTrue(resolved.has("online"))
     assertTrue(resolved.has("transport"))
+    assertTrue(resolved.has("wifiWithoutInternet"))
+    assertTrue(resolved.has("wifiSettingsAllowed"))
+  }
+
+  private fun reportedWifiSettingsAllowed(): Boolean {
+    val call = mock(PluginCall::class.java)
+    var payload: JSObject? = null
+    doAnswer { invocation ->
+      payload = invocation.getArgument(0) as JSObject
+      null
+    }.`when`(call).resolve(any())
+    plugin.getNetworkStatus(call)
+    return payload!!.getBoolean("wifiSettingsAllowed")
+  }
+
+  private fun restrictWifiConfiguration(restricted: Boolean) {
+    val users = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.USER_SERVICE) as android.os.UserManager
+    org.robolectric.Shadows.shadowOf(users)
+      .setUserRestriction(android.os.Process.myUserHandle(), android.os.UserManager.DISALLOW_CONFIG_WIFI, restricted)
+  }
+
+  @Test
+  fun `a device policy that forbids changing Wi-Fi is reported as settings not allowed`() {
+    restrictWifiConfiguration(true)
+
+    assertFalse(reportedWifiSettingsAllowed())
+  }
+
+  @Test
+  fun `a device without that restriction is reported as settings allowed`() {
+    restrictWifiConfiguration(false)
+
+    assertTrue(reportedWifiSettingsAllowed())
+  }
+
+  @Test
+  fun `the Wi-Fi settings becoming restricted publishes network status although nothing else changed`() {
+    var allowed = true
+    val published = mutableListOf<Boolean>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "wifi" }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.wifiSettingsAllowedReader = { allowed }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiSettingsAllowed) }
+
+    plugin.publishNetworkStatusIfChanged()
+    allowed = false
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(true, false), published)
+  }
+
+  @Test
+  fun `the Wi-Fi losing or regaining its internet publishes network status although transport and online stay`() {
+    var withoutInternet = false
+    val published = mutableListOf<Boolean>()
+    plugin.onlineReader = { true }
+    plugin.transportReader = { "cellular" }
+    plugin.wifiWithoutInternetReader = { withoutInternet }
+    plugin.networkStatusPublisher = { status -> published.add(status.wifiWithoutInternet) }
+
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = true
+    plugin.publishNetworkStatusIfChanged()
+    plugin.publishNetworkStatusIfChanged()
+    withoutInternet = false
+    plugin.publishNetworkStatusIfChanged()
+
+    assertEquals(listOf(false, true, false), published)
   }
 
   // Connectivity callbacks arrive several per change; the WebView is told only when the answer changes,
@@ -1121,7 +1191,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Boolean>()
     plugin.onlineReader = { online }
     plugin.transportReader = { "wifi" }
-    plugin.networkStatusPublisher = { online, _ -> published.add(online) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()
@@ -1146,9 +1217,71 @@ class DeviceDiscoveryPluginTest {
     assertEquals("cellular", DeviceDiscoveryPlugin.networkTransportOf(flags(cellular = true)))
     assertEquals("unknown", DeviceDiscoveryPlugin.networkTransportOf(flags()))
     assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, wifi = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, cellular = true)))
-    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, ethernet = true)))
+  }
+
+  @Test
+  fun `names the network beneath a VPN so a switch under an always-on VPN is seen`() {
+    fun flags(vpn: Boolean = false, wifi: Boolean = false, ethernet: Boolean = false, cellular: Boolean = false) =
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = vpn, wifi = wifi, ethernet = ethernet, cellular = cellular)
+
+    assertEquals("wifi", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, wifi = true)))
+    assertEquals("cellular", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, cellular = true)))
+    assertEquals("ethernet", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true, ethernet = true)))
+    assertEquals(
+      "cellular",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(cellular = true)),
+    )
+    assertEquals(
+      "wifi",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(wifi = true)),
+    )
+    assertEquals(
+      "vpn",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = flags(vpn = true)),
+    )
+    assertEquals("vpn", DeviceDiscoveryPlugin.networkTransportOf(flags(vpn = true), underlying = null))
+    assertEquals(
+      "wifi",
+      DeviceDiscoveryPlugin.networkTransportOf(flags(wifi = true), underlying = flags(cellular = true)),
+    )
+  }
+
+  @Test
+  fun `names no network beneath a VPN when the phone's validated networks differ in kind`() {
+    fun flags(wifi: Boolean = false, ethernet: Boolean = false, cellular: Boolean = false) =
+      DeviceDiscoveryPlugin.NetworkTransportFlags(vpn = false, wifi = wifi, ethernet = ethernet, cellular = cellular)
+
+    assertEquals(
+      flags(wifi = true),
+      DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(wifi = true), flags(wifi = true))),
+    )
+    assertEquals(flags(cellular = true), DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(cellular = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(wifi = true), flags(cellular = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags(ethernet = true), flags(wifi = true))))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(listOf(flags())))
+    assertNull(DeviceDiscoveryPlugin.soleTransportOf(emptyList()))
+  }
+
+  @Test
+  fun `a capability change of a network schedules one network status check after the settle time`() {
+    var reads = 0
+    plugin.onlineReader = { true }
+    plugin.transportReader = {
+      reads += 1
+      if (reads == 1) "cellular" else "wifi"
+    }
+    plugin.publishNetworkStatusIfChanged()
+    val published = mutableListOf<Pair<Boolean, String>>()
+    plugin.networkStatusPublisher = { status -> published.add(status.online to status.transport) }
+    val callback = plugin.networkChangeCallback()
+    val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+
+    callback.onCapabilitiesChanged(mock(android.net.Network::class.java), mock(android.net.NetworkCapabilities::class.java))
+    callback.onCapabilitiesChanged(mock(android.net.Network::class.java), mock(android.net.NetworkCapabilities::class.java))
+    assertTrue(published.isEmpty())
+    looper.idleFor(DeviceDiscoveryPlugin.NETWORK_STATUS_SETTLE_MS, TimeUnit.MILLISECONDS)
+
+    assertEquals(listOf(true to "wifi"), published)
   }
 
   @Test
@@ -1157,7 +1290,8 @@ class DeviceDiscoveryPluginTest {
     val published = mutableListOf<Pair<Boolean, String>>()
     plugin.onlineReader = { true }
     plugin.transportReader = { transport }
-    plugin.networkStatusPublisher = { online, name -> published.add(online to name) }
+    plugin.wifiWithoutInternetReader = { false }
+    plugin.networkStatusPublisher = { status -> published.add(status.online to status.transport) }
 
     plugin.publishNetworkStatusIfChanged()
     plugin.publishNetworkStatusIfChanged()

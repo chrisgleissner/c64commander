@@ -641,6 +641,55 @@ describe("web server platform runtime", () => {
     }
   });
 
+  it("does not follow a redirect from the device, so the device password never reaches the other server", async () => {
+    const distDir = await makeTempDir("c64-web-dist-");
+    const configDir = await makeTempDir("c64-web-config-");
+    await writeFile(path.join(distDir, "index.html"), "<html><body>proxy</body></html>", "utf8");
+    const elsewhereSeen: Array<string | undefined> = [];
+    const listen = (server: http.Server) =>
+      new Promise<number>((resolve, reject) => {
+        server.listen(0, "127.0.0.1", () => {
+          const address = server.address();
+          if (!address || typeof address === "string") reject(new Error("Invalid upstream address"));
+          else resolve(address.port);
+        });
+        server.once("error", reject);
+      });
+    const elsewhere = http.createServer((req, res) => {
+      elsewhereSeen.push(req.headers["x-password"]?.toString());
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ errors: [] }));
+    });
+    const elsewherePort = await listen(elsewhere);
+    const device = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: `http://127.0.0.1:${elsewherePort}/v1/info` });
+      res.end();
+    });
+    const devicePort = await listen(device);
+
+    try {
+      const server = await startWebServer({
+        HOST: "127.0.0.1",
+        PORT: "0",
+        WEB_DIST_DIR: distDir,
+        WEB_CONFIG_DIR: configDir,
+        C64U_NETWORK_PASSWORD: "server-device-secret",
+        C64U_DEVICE_HOST: `127.0.0.1:${devicePort}`,
+      });
+      const cookie = await loginAndGetCookie(server.baseUrl, "server-device-secret");
+
+      const response = await fetch(`${server.baseUrl}/api/rest/v1/info`, {
+        headers: { Cookie: cookie, "X-C64U-Host": `127.0.0.1:${devicePort}` },
+      });
+
+      expect(response.status).toBe(502);
+      expect(elsewhereSeen).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => device.close(() => resolve()));
+      await new Promise<void>((resolve) => elsewhere.close(() => resolve()));
+    }
+  });
+
   // HARD27-016 on the FTP paths. The REST proxy now attaches the configured
   // password only to the configured device, but the four FTP handlers still
   // read `config.networkPassword ?? payload.password`, so they send it to every

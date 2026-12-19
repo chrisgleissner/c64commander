@@ -167,7 +167,7 @@ describe("hvscIngestionRuntime library source", () => {
     expect(addLog).toHaveBeenCalledWith(
       "info",
       "HVSC install skipped: Demo Mode never replaces a real library",
-      expect.objectContaining({ baseUrl: DEMO_BASE_URL }),
+      expect.objectContaining({ baseUrl: "http://127.0.0.1:41955/..." }),
     );
   });
 

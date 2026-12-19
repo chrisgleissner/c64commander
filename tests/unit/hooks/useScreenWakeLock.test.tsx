@@ -311,6 +311,16 @@ describe("useScreenWakeLock (HARD27-021)", () => {
       expect(request).toHaveBeenCalledTimes(1);
     });
 
+    it("leaves no pending time limit behind when the hook ends first", async () => {
+      const view = render(<Probe active={true} maxHoldMs={60_000} />);
+      await act(async () => {});
+      expect(vi.getTimerCount()).toBe(1);
+
+      view.unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("keeps the lock until the time is up", async () => {
       render(<Probe active={true} maxHoldMs={60_000} />);
       await act(async () => {});

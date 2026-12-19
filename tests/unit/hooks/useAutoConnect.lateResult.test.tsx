@@ -13,22 +13,24 @@ import type { DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 const mocks = vi.hoisted(() => ({
   switchSavedDevice: vi.fn(),
   resolveIdentity: vi.fn(),
-  transitionToOfflineNoDemo: vi.fn(async () => undefined),
+  probeDeviceReachability: vi.fn(async () => ({ ok: true, deviceInfo: null, error: null })),
   reportUserError: vi.fn(),
 }));
 
 vi.mock("@/hooks/useSavedDeviceSwitching", () => ({ useSavedDeviceSwitching: () => mocks.switchSavedDevice }));
 vi.mock("@/lib/connection/connectionManager", () => ({
-  transitionToOfflineNoDemo: (...args: unknown[]) =>
-    (mocks.transitionToOfflineNoDemo as (...a: unknown[]) => unknown)(...args),
+  probeDeviceReachability: (...args: unknown[]) =>
+    (mocks.probeDeviceReachability as (...a: unknown[]) => unknown)(...args),
   isDemoModePinnedByUser: () => false,
 }));
 vi.mock("@/lib/deviceDiscovery/discoveryManager", async () => {
   const store = await import("@/lib/savedDevices/store");
   return {
     acknowledgeDeviceDiscoveryResults: vi.fn(),
+    candidateAsAnswered: (candidate: unknown) => candidate,
     resolveDiscoveredCandidateIdentity: (candidate: unknown) => mocks.resolveIdentity(candidate),
     persistDiscoveredDevice: () => {
+      persistedHosts.push("192.0.2.10");
       store.addSavedDevice({
         id: "found",
         name: "Found",
@@ -46,12 +48,7 @@ vi.mock("@/lib/uiErrors", () => ({ reportUserError: (...args: unknown[]) => mock
 
 import { useAutoConnect } from "@/hooks/useAutoConnect";
 import { getAutoConnect, resetAutoConnectForTests, takeBackAutoConnected } from "@/lib/connection/autoConnectSingle";
-import {
-  addSavedDevice,
-  getSavedDevicesSnapshot,
-  removeSavedDevice,
-  selectSavedDevice,
-} from "@/lib/savedDevices/store";
+import { getSavedDevicesSnapshot, removeSavedDevice, selectSavedDevice } from "@/lib/savedDevices/store";
 
 const found = {
   id: "id:AAAAAA",
@@ -62,6 +59,8 @@ const found = {
   uniqueId: "AAAAAA",
   requiresPassword: false,
 } as unknown as DeviceDiscoveryCandidate;
+
+const persistedHosts: string[] = [];
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
@@ -91,11 +90,12 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     mocks.switchSavedDevice.mockReset();
     mocks.resolveIdentity.mockReset();
     mocks.resolveIdentity.mockImplementation(async (candidate: unknown) => candidate);
-    mocks.transitionToOfflineNoDemo.mockClear();
+    mocks.probeDeviceReachability.mockClear();
     mocks.reportUserError.mockReset();
+    persistedHosts.length = 0;
   });
 
-  it("raises no error when the switch to the entry that Close removed fails", async () => {
+  it("raises no error when the switch fails after Close", async () => {
     const switching = deferred<unknown>();
     mocks.switchSavedDevice.mockReturnValue(switching.promise);
     await startAttempt();
@@ -106,7 +106,34 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     });
 
     expect(mocks.reportUserError).not.toHaveBeenCalled();
-    expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
+    expect(mocks.switchSavedDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("raises no error toast when the connection fails while the dialog is still waiting, and switches back", async () => {
+    const earlierDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
+    mocks.switchSavedDevice.mockImplementation(async (deviceId: string) => {
+      if (deviceId === earlierDeviceId) return { ok: true };
+      selectSavedDevice(deviceId);
+      throw new Error("Unable to connect to 192.0.2.10.");
+    });
+    await startAttempt();
+
+    await act(async () => undefined);
+
+    expect(mocks.reportUserError).not.toHaveBeenCalled();
+    expect(getAutoConnect().phase).toBe("idle");
+    expect(mocks.switchSavedDevice).toHaveBeenLastCalledWith(earlierDeviceId);
+  });
+
+  it("asks the C64 before saving anything, and saves nothing when it does not answer", async () => {
+    mocks.probeDeviceReachability.mockResolvedValueOnce({ ok: false, deviceInfo: null, error: "No answer" });
+    await startAttempt();
+
+    await act(async () => undefined);
+
+    expect(mocks.probeDeviceReachability).toHaveBeenCalledWith(expect.objectContaining({ deviceHost: "192.0.2.10" }));
+    expect(persistedHosts).toEqual([]);
+    expect(mocks.reportUserError).not.toHaveBeenCalled();
   });
 
   it("saves and switches nothing when Close came before the identity of the C64 was read", async () => {
@@ -119,22 +146,12 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
       identity.resolve(found);
     });
 
-    expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
+    expect(persistedHosts).toEqual([]);
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
     expect(mocks.reportUserError).not.toHaveBeenCalled();
   });
 
-  it("goes offline once when the connection works late and the attempted C64 is still the selected one", async () => {
-    addSavedDevice({
-      id: "found",
-      name: "Found",
-      host: "192.0.2.10",
-      httpPort: 80,
-      ftpPort: 21,
-      telnetPort: 23,
-      hasPassword: false,
-    });
-    selectSavedDevice("found");
+  it("does not switch again when the connection works late after Close", async () => {
     const switching = deferred<unknown>();
     mocks.switchSavedDevice.mockReturnValue(switching.promise);
     await startAttempt();
@@ -145,31 +162,6 @@ describe("useAutoConnect with the real connection hook, when the answer arrives 
     });
 
     expect(getAutoConnect().phase).toBe("idle");
-    expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves the connection alone when the connection works late and another C64 is selected by now", async () => {
-    addSavedDevice({
-      id: "earlier",
-      name: "Earlier",
-      host: "192.0.2.20",
-      httpPort: 80,
-      ftpPort: 21,
-      telnetPort: 23,
-      hasPassword: false,
-    });
-    selectSavedDevice("earlier");
-    const switching = deferred<unknown>();
-    mocks.switchSavedDevice.mockReturnValue(switching.promise);
-    await startAttempt();
-    takeBackAutoConnected();
-    expect(getSavedDevicesSnapshot().selectedDeviceId).toBe("earlier");
-
-    await act(async () => {
-      switching.resolve({ ok: true });
-    });
-
-    expect(mocks.transitionToOfflineNoDemo).not.toHaveBeenCalled();
-    removeSavedDevice("earlier");
+    expect(mocks.switchSavedDevice).toHaveBeenCalledTimes(1);
   });
 });

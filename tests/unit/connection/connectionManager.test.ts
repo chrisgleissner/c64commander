@@ -52,7 +52,7 @@ vi.mock("../../../src/lib/c64api", async () => {
   const actual = await vi.importActual<typeof import("../../../src/lib/c64api")>("../../../src/lib/c64api");
   return {
     ...actual,
-    applyC64APIRuntimeConfig: vi.fn(),
+    applyC64APIRuntimeConfig: vi.fn(actual.applyC64APIRuntimeConfig),
   };
 });
 
@@ -107,6 +107,7 @@ vi.mock("../../../src/lib/mock/mockServer", () => ({
 }));
 
 vi.mock("../../../src/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery,
   persistDiscoveredDevice,
 }));
@@ -170,9 +171,9 @@ describe("connectionManager", () => {
     vi.mocked(featureFlagManager.getSnapshot).mockReturnValue({ flags: { demo_mode_enabled: false } } as never);
     vi.mocked(recordSmokeStatus).mockResolvedValue(undefined);
     vi.mocked(getSmokeConfig as any).mockReturnValue(null);
-    startMockServer.mockImplementation(async () => {
-      throw new Error("Mock C64U server is only available on native platforms.");
-    });
+    startMockServer.mockImplementation(
+      async () => ({ baseUrl: "http://127.0.0.1:45999", token: "mock-token" }) as never,
+    );
     startMockServer.mockClear();
     stopMockServer.mockClear();
     getActiveMockBaseUrl.mockClear();
@@ -1551,12 +1552,11 @@ describe("connectionManager", () => {
     expect(init?.signal?.aborted).toBe(true);
   });
 
-  it("demo fallback uses stored device host when no mock server is active", async () => {
+  it("stays offline, and sends nothing to the stored device, when the simulated device does not start", async () => {
     const { discoverConnection, getConnectionSnapshot, initializeConnectionManager } =
       await import("../../../src/lib/connection/connectionManager");
     const { applyC64APIRuntimeConfig } = await import("../../../src/lib/c64api");
 
-    // Mock server throws but getActiveMockBaseUrl returns null
     startMockServer.mockRejectedValue(new Error("not available"));
     getActiveMockBaseUrl.mockReturnValue(null);
 
@@ -1572,9 +1572,9 @@ describe("connectionManager", () => {
     await vi.advanceTimersByTimeAsync(800);
     await discovery;
 
-    expect(getConnectionSnapshot().state).toBe("DEMO_ACTIVE");
-    // Should fallback to stored host-based URL
-    expect(vi.mocked(applyC64APIRuntimeConfig)).toHaveBeenCalledWith("http://192.0.2.100", undefined, "192.0.2.100");
+    const snapshot = getConnectionSnapshot();
+    expect(snapshot.state).toBe("OFFLINE_NO_DEMO");
+    expect(snapshot.lastProbeError).toBe("Demo Mode could not start, so the app stays offline.");
   });
 
   it("demo fallback applies FTP port override when mock server provides one", async () => {

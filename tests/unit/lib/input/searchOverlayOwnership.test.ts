@@ -53,6 +53,52 @@ describe("search overlay ownership", () => {
     expect(isOutsideSearchOverlay(null)).toBe(true);
   });
 
+  const mountDialog = (zIndex: string, role = "alertdialog") => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", role);
+    dialog.style.zIndex = zIndex;
+    dialog.style.position = "fixed";
+    dialog.tabIndex = -1;
+    const button = document.createElement("button");
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+    return button;
+  };
+
+  it("does not treat a dialog that opened above the overlay as the page beneath it", () => {
+    const { overlay } = mountOverlay();
+    overlay.style.zIndex = "70";
+    overlay.style.position = "fixed";
+    const confirm = mountDialog("210");
+    confirm.focus();
+
+    expect(isOutsideSearchOverlay(confirm)).toBe(false);
+    const event = keyDownOn(confirm, "ArrowDown");
+    expect(claimKeyForSearchOverlay(event, false)).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(confirm);
+  });
+
+  it("lets a dialog that sets no stacking level but comes later in the document keep its keys", () => {
+    mountOverlay();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "alertdialog");
+    const button = document.createElement("button");
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+
+    expect(isOutsideSearchOverlay(button)).toBe(false);
+  });
+
+  it("still treats a dialog that lies below the overlay as the page beneath it", () => {
+    const { overlay } = mountOverlay();
+    overlay.style.zIndex = "70";
+    overlay.style.position = "fixed";
+    const beneath = mountDialog("50", "dialog");
+
+    expect(isOutsideSearchOverlay(beneath)).toBe(true);
+  });
+
   it("returns focus to the overlay's field", () => {
     const page = mountPageButton();
     const { field } = mountOverlay();
@@ -91,6 +137,35 @@ describe("search overlay ownership", () => {
 
     expect(document.activeElement).toBe(field);
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("moves focus to the field for Backspace and leaves its default action so the field deletes a character", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    page.focus();
+    const event = keyDownOn(page, "Backspace");
+
+    expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+    expect(document.activeElement).toBe(field);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("sends Backspace to the field as a key, so a T9 field clears, and stops the original", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    const seen: string[] = [];
+    field.addEventListener("keydown", (forwarded) => {
+      seen.push(forwarded.key);
+      forwarded.preventDefault();
+    });
+    page.focus();
+    const event = keyDownOn(page, "Backspace");
+
+    claimKeyForSearchOverlay(event, false);
+
+    expect(seen).toEqual(["Backspace"]);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("leaves a browser shortcut its default action while keeping it from the page", () => {
@@ -161,6 +236,113 @@ describe("search overlay ownership", () => {
     expect(event.defaultPrevented).toBe(true);
     unsubscribe();
     requestSearchClose();
+  });
+
+  it("sends the keypad's clear key to the field as a key, so a T9 field clears, and stops the original", () => {
+    const page = mountPageButton();
+    const { field } = mountOverlay();
+    const seen: string[] = [];
+    field.addEventListener("keydown", (forwarded) => {
+      seen.push(`${forwarded.key}:${forwarded.code}`);
+      forwarded.preventDefault();
+    });
+    page.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "SoftRight",
+      code: "SoftRight",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, "target", { value: page });
+
+    claimKeyForSearchOverlay(event, false, "softRight");
+
+    expect(seen).toEqual(["SoftRight:SoftRight"]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  describe("while a dialog stands above the overlay", () => {
+    const openOverlayBelowAQuestion = () => {
+      const { overlay, field } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const confirm = mountDialog("210");
+      return { field, confirm };
+    };
+
+    it("keeps Back from closing the search when the key is aimed at the page behind both", () => {
+      openOverlayBelowAQuestion();
+      const closed = vi.fn();
+      const unsubscribe = subscribeSearchClose(closed);
+      const event = keyDownOn(document.body, "Escape");
+
+      expect(claimKeyForSearchOverlay(event, true)).toBe(false);
+
+      expect(closed).not.toHaveBeenCalled();
+      unsubscribe();
+    });
+
+    it("stops a direction key aimed at the search field and moves focus to the dialog above", () => {
+      const { field, confirm } = openOverlayBelowAQuestion();
+      field.focus();
+      const event = keyDownOn(field, "ArrowDown");
+      const stop = vi.spyOn(event, "stopPropagation");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(stop).toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(confirm.closest('[role="alertdialog"]'));
+    });
+
+    it("stops a digit aimed at the page so it cannot reach a global shortcut", () => {
+      const page = mountPageButton();
+      openOverlayBelowAQuestion();
+      const event = keyDownOn(page, "3");
+      const stop = vi.spyOn(event, "stopPropagation");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(stop).toHaveBeenCalled();
+    });
+
+    it("moves focus to the topmost of three stacked dialogs, not the first one in the document", () => {
+      const { overlay, field } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const lower = mountDialog("210");
+      const topmost = mountDialog("260");
+      const middle = mountDialog("230");
+      field.focus();
+      const event = keyDownOn(field, "ArrowDown");
+
+      expect(claimKeyForSearchOverlay(event, false)).toBe(true);
+
+      expect(document.activeElement).toBe(topmost.closest('[role="alertdialog"]'));
+      expect(document.activeElement).not.toBe(lower.closest('[role="alertdialog"]'));
+      expect(document.activeElement).not.toBe(middle.closest('[role="alertdialog"]'));
+    });
+
+    it("ignores a dialog that is closing when it decides who owns the keys", () => {
+      const page = mountPageButton();
+      const { overlay } = mountOverlay();
+      overlay.style.zIndex = "70";
+      overlay.style.position = "fixed";
+      const closing = mountDialog("210").closest('[role="alertdialog"]')!;
+      closing.setAttribute("data-state", "closed");
+
+      expect(isOutsideSearchOverlay(page)).toBe(true);
+    });
+
+    it("takes the keys of the page again once the dialog is gone", () => {
+      const page = mountPageButton();
+      const { confirm } = openOverlayBelowAQuestion();
+      expect(isOutsideSearchOverlay(page)).toBe(false);
+
+      confirm.parentElement?.remove();
+
+      expect(isOutsideSearchOverlay(page)).toBe(true);
+    });
   });
 
   it("leaves a key alone that is aimed at the overlay or when no overlay is open", () => {

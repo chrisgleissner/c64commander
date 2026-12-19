@@ -16,6 +16,7 @@ const startDeviceDiscovery = vi.fn(async () => ({
 }));
 
 vi.mock("../../../src/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery,
   persistDiscoveredDevice: vi.fn(),
 }));
@@ -84,6 +85,10 @@ const isNativePlatform = vi.fn(() => true);
 vi.mock("../../../src/lib/native/platform", () => ({
   isNativePlatform: () => isNativePlatform(),
   getPlatform: () => "android",
+}));
+
+vi.mock("../../../src/lib/connection/c64Routing", () => ({
+  withProbeRouting: async <T>(_host: string, task: () => Promise<T>) => task(),
 }));
 
 const getNetworkStatus = vi.fn(async () => ({ online: false, supported: true }));
@@ -543,6 +548,10 @@ describe("startup with a network on the device", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     activeMockBaseUrl = null;
+    startMockServer.mockImplementation(async () => {
+      activeMockBaseUrl = MOCK_BASE_URL;
+      return { baseUrl: MOCK_BASE_URL, ftpPort: 42121, token: "mock-token" };
+    });
     startMockServer.mockClear();
     stopMockServer.mockClear();
     startDeviceDiscovery.mockClear();
@@ -714,6 +723,24 @@ describe("startup with a network on the device", () => {
     expect(getConnectionSnapshot().state).not.toBe("DISCOVERING");
   });
 
+  it("records the scan a network type change started although the real manager returns while it still searches", async () => {
+    const { getConnectionSnapshot, recordNetworkStatus } = await connectThenLoseNetwork();
+    const { installNetworkTypeRecovery, NETWORK_TYPE_QUIET_MS } =
+      await import("../../../src/lib/connection/networkTypeRecovery");
+    const { networkSwitchScanWaitMs } = await import("../../../src/lib/connection/networkSwitchScanLimit");
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    setNetwork(true);
+    recordNetworkStatus({ online: true, supported: true, transport: "cellular" });
+    const uninstall = installNetworkTypeRecovery({ mayRun: () => true });
+
+    recordNetworkStatus({ online: true, supported: true, transport: "wifi" });
+    await vi.advanceTimersByTimeAsync(NETWORK_TYPE_QUIET_MS + 10);
+    uninstall();
+
+    expect(getConnectionSnapshot().state).toBe("DISCOVERING");
+    expect(networkSwitchScanWaitMs()).toBeGreaterThan(0);
+  });
+
   it("keeps discovering when a device answer arrives after the network dropped mid-discovery", async () => {
     const releaseAnswers = holdDeviceAnswers();
     localStorage.setItem("c64u_device_host", "192.0.2.64");
@@ -814,6 +841,10 @@ describe("startup away from a device that has connected before", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     activeMockBaseUrl = null;
+    startMockServer.mockImplementation(async () => {
+      activeMockBaseUrl = MOCK_BASE_URL;
+      return { baseUrl: MOCK_BASE_URL, ftpPort: 42121, token: "mock-token" };
+    });
     startMockServer.mockClear();
     stopMockServer.mockClear();
     startDeviceDiscovery.mockClear();

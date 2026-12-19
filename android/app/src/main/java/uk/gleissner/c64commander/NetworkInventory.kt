@@ -31,6 +31,20 @@ internal class NetworkInventory(private val context: Context?, private val warn:
       }
   }
 
+  /** Reads the networks once; the result names the local network an address has to be asked through, if any. */
+  fun localRoutes(): (Inet4Address) -> Network? =
+    try {
+      val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      val default = manager?.let { LocalNetworks.readDefault(it) }
+      val all = manager?.let { LocalNetworks.readAll(it) }.orEmpty()
+      val route: (Inet4Address) -> Network? = { LocalNetworks.routeTo(it, default, all) }
+      route
+    } catch (error: Exception) {
+      warn("Failed to read the local networks; the search follows the default network", error)
+      val none: (Inet4Address) -> Network? = { null }
+      none
+    }
+
   // The network an interface belongs to decides where Android routes a socket, which a source address does not.
   private fun androidNetworksByInterfaceName(): Map<String, Network> =
     try {
@@ -81,12 +95,7 @@ internal class NetworkInventory(private val context: Context?, private val warn:
         val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
         kinds[name] =
           LanScanPlan.kindOfTransport(
-            DeviceDiscoveryPlugin.NetworkTransportFlags(
-              vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-              wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-              ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-              cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-            ),
+            transportFlagsOf(capabilities),
           )
       }
       kinds
@@ -100,3 +109,11 @@ internal class NetworkInventory(private val context: Context?, private val warn:
     const val MAX_IDENT_PREFIX = 30
   }
 }
+
+internal fun transportFlagsOf(capabilities: NetworkCapabilities) =
+  DeviceDiscoveryPlugin.NetworkTransportFlags(
+    vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+    wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+    ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+    cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+  )

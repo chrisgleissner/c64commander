@@ -16,7 +16,7 @@ import {
   subscribeConnection,
 } from "@/lib/connection/connectionManager";
 import { startForStartupMode } from "@/lib/appMode/appModeTransitions";
-import { useAppMode } from "@/lib/appMode/appModeStore";
+import { isSidPlayerActive, useAppMode } from "@/lib/appMode/appModeStore";
 import { buildBaseUrlFromDeviceHost, resolveDeviceHostFromStorage } from "@/lib/c64api";
 import { APP_SETTINGS_KEYS, loadBackgroundRediscoveryIntervalMs } from "@/lib/config/appSettings";
 import { getPassword as loadStoredPassword, hasStoredPasswordFlag } from "@/lib/secureStorage";
@@ -58,6 +58,7 @@ const hasAutomaticDiscoveryResultsAwaitingSelection = () => {
 };
 
 const mayRunNetworkTypeRecovery = () =>
+  !isSidPlayerActive() &&
   allowBackgroundRediscovery() &&
   isAppVisibleForRediscovery() &&
   !isWelcomeActive() &&

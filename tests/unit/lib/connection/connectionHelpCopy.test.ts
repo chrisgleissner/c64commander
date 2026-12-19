@@ -232,3 +232,100 @@ describe("the Live View situations", () => {
     expect(copy.primary?.id).toBe("retry");
   });
 });
+
+describe("connection help copy for a Wi-Fi without internet", () => {
+  const context = { variant: "c64commander", platform: "android" as const };
+
+  it("tells the user to switch mobile data off when the app does not use the Wi-Fi", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", context);
+
+    expect(copy.lead).toContain("Your Wi-Fi has no internet");
+    expect(copy.lead).toContain("mobile data");
+    expect(copy.steps).toEqual(["Switch mobile data off.", "Choose Try again."]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+
+  it("offers Enter address, so that a C64 whose name does not resolve can still be reached by its address", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", context);
+
+    expect(copy.secondary?.id).toBe("enter-address");
+    expect(copy.notes).toContain("If you know your C64's address, choose Enter address and type it.");
+  });
+
+  it("says that a Wi-Fi without internet does not matter when the app is using it and the C64 does not answer", () => {
+    const withNote = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi-no-internet" });
+    const without = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "wifi" });
+
+    expect(withNote.notes[0]).toBe("Your Wi-Fi has no internet. That does not matter for your C64.");
+    expect(without.notes).toEqual(withNote.notes.slice(1));
+  });
+
+  it("names the keypad edition's device as a phone", () => {
+    expect(getConnectionHelpCopy("wifi-not-used", { ...context, variant: "c64u-remote" }).lead).toContain(
+      "phone's traffic",
+    );
+  });
+});
+
+describe("connection help copy for an Ethernet network without internet", () => {
+  const context = { variant: "c64commander", platform: "android" as const };
+  const wired = { ...context, phoneNetwork: "ethernet-unused" as const };
+
+  it("says wired network and never Wi-Fi when the app does not use the network", () => {
+    const copy = getConnectionHelpCopy("wifi-not-used", wired);
+
+    expect(copy.title).toBe("The app is not using your wired network");
+    expect(copy.lead).toContain("Your wired network has no internet");
+    expect(copy.notes[0]).toBe("Your C64 needs no internet access, so this wired network is fine for it.");
+    expect([copy.title, copy.lead, ...copy.steps, ...copy.notes].join(" ")).not.toContain("Wi-Fi");
+  });
+
+  it("says wired network in the note for a C64 that does not answer", () => {
+    const copy = getConnectionHelpCopy("c64-not-answering", { ...context, phoneNetwork: "ethernet-no-internet" });
+
+    expect(copy.notes[0]).toBe("Your wired network has no internet. That does not matter for your C64.");
+  });
+
+  it("keeps saying Wi-Fi for a Wi-Fi without internet", () => {
+    expect(getConnectionHelpCopy("wifi-not-used", { ...context, phoneNetwork: "wifi-unused" }).title).toBe(
+      "The app is not using your Wi-Fi",
+    );
+  });
+});
+
+describe("connection help copy for the Wi-Fi settings screen", () => {
+  const phoneOffNetwork = (context: Partial<Parameters<typeof getConnectionHelpCopy>[1]>) =>
+    getConnectionHelpCopy("phone-off-network", { variant: "c64commander", platform: "android", ...context });
+
+  it("offers the settings button on Android when the settings are available or not yet known", () => {
+    for (const wifiSettingsAvailable of [true, undefined]) {
+      const copy = phoneOffNetwork({ wifiSettingsAvailable });
+
+      expect(copy.primary?.id, String(wifiSettingsAvailable)).toBe("open-wifi-settings");
+      expect(copy.secondary?.id).toBe("retry");
+      expect(copy.notes).toEqual([]);
+    }
+  });
+
+  it("shows one sentence instead of the button when the settings are not available", () => {
+    const copy = phoneOffNetwork({ wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+    expect(copy.primary?.id).toBe("retry");
+    expect(copy.secondary).toBeUndefined();
+  });
+
+  it("names the same sentence in the keypad edition, which is not told apart by edition", () => {
+    const copy = phoneOffNetwork({ variant: "c64u-remote", wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual(["Open your phone's own settings and choose Wi-Fi."]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+
+  it("does not say it outside Android, where there was no button either", () => {
+    const copy = phoneOffNetwork({ platform: "ios", wifiSettingsAvailable: false });
+
+    expect(copy.notes).toEqual([]);
+    expect(copy.primary?.id).toBe("retry");
+  });
+});

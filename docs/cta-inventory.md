@@ -787,7 +787,8 @@ past it to anything below.
   offers the built-in simulated device when real-device discovery fails) ;
   Preview Demo Mode — button — `settings-preview-demo-mode` — R✅ I✅ `[visible
 while not already in Demo Mode; switches to the simulated device immediately,
-even with a real C64U connected]`
+even with a real C64U connected; if the simulated device cannot start, the app
+stays offline and says Demo Mode could not start]`
 - **Open diagnostics** — button — `diagnostics-open-dialog` — R✅ I✅
 - **Feature flags** — switch — `feature-flag-*` (incl.
   `feature-flag-keypad_input_enabled`) — R✅ I✅ (`c64u-remote`: RAM snapshots
@@ -1801,7 +1802,7 @@ of it is left to open a picker or the Demo Mode offer. Close, Back and a new add
 typed address that is still running; a late answer saves and switches nothing. While SID Player is on, the
 overlay opens on a short notice instead (`welcome-sid-player-gate`, title "SID Player is on") with the primary
 button **Leave SID Player** (`welcome-next`), which turns SID Player off and shows the connect step, and Close, which
-changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Connect your C64 in Diagnostics
+changes nothing. No search, check or address form is available before that. While the connect step is shown, the screen is kept on for at most ten minutes. Its background search for a C64 stops after 15 minutes in the foreground and starts again on the next touch or key press. Connect your C64 in Diagnostics
 closes the Diagnostics sheet first.
 
 **Other entries into connection help**
@@ -1840,7 +1841,11 @@ write path.
 ### 5.2.3 Switch to another C64 (`machine-switch-offer-dialog`)
 
 Opens by itself when the selected C64 does not answer at startup, on resume or after a
-manual check, and another saved C64 does answer with a different unique id. It does not
+manual check, and another saved C64 does answer with a different unique id, or with the same
+unique id and a different hostname. A machine is named by unique id and hostname together, so
+Stay and closing the question for one machine do not hide another machine that shares its
+unique id. When the search also finds a C64 that is not saved, the question is not asked and
+the search result picker lists every C64 found. It does not
 open while the welcome is on screen, in SID Player, while a search runs, or while
 playback or Live View is running, because switching stops both; it opens when they
 stop. It closes without a choice when the selected C64 connects or the selection
@@ -1849,7 +1854,8 @@ changes. Code-verified against source; the R/I marks are omitted, as in §5.1.
 - Stay — button — `machine-switch-offer-stay` — focused when the dialog opens; keeps the
   selected C64 unchanged and the question is not asked again for that machine. The choice
   is stored per saved device in localStorage, so it survives restarts, and it is dropped when
-  that saved device is removed. Escape and closing the dialog in any other way do the same
+  that saved device is removed. Escape and closing the dialog in any other way only close it
+  for now: nothing is stored and the question is not asked again until the app restarts
 - Switch — button — `machine-switch-offer-switch` — selects the C64 that answered and
   connects to it
 
@@ -1868,9 +1874,10 @@ Code-verified against source; the R/I marks are omitted, as in §5.1.
 
 - Use it — button — `auto-connect-use-it` — focused when the dialog opens (first in the DOM); keeps the C64.
   Escape and closing the dialog in any other way do the same
-- Not this one — button — `auto-connect-not-this-one` — removes the saved entry that was added, selects the
-  earlier device again with its firmware and verification summary as they were, takes the connection back to
-  offline and does not connect to that C64 by itself again in this session
+- Not this one — button — `auto-connect-not-this-one` — switches back to the saved device that was selected
+  before, like any other device switch, and does not connect to that C64 by itself again in this session. Once the
+  switch back is done, the entry of the C64 that was found is removed when this connection added it and it is not the
+  selected one; an entry that existed before stays. A device the user selected since is left selected
 - Close — button — `auto-connect-close` — only while the connection is still being made and 15 s have passed
   without a result; does what Not this one does
 

@@ -97,6 +97,36 @@ describe("C64API native device transport (BUG-066: reboot stale-connection recov
     expect(CapacitorHttp.request).toHaveBeenCalledTimes(2);
   });
 
+  it("starts no native call for a request that was aborted while it waited for the lane", async () => {
+    const nativeCallUrls: string[] = [];
+    let settleFirst!: () => void;
+    const first = new Promise<void>((resolve) => (settleFirst = resolve));
+    vi.mocked(CapacitorHttp.request).mockImplementation((async (options: { url: string }) => {
+      nativeCallUrls.push(options.url);
+      if (nativeCallUrls.length === 1) await first;
+      return { status: 200, headers: { "Content-Type": "application/json" }, data: infoPayload, url: options.url };
+    }) as never);
+    const read = (base: string, signal?: AbortSignal) =>
+      new C64API(base, undefined, base.slice("http://".length)).getInfo({
+        signal,
+        timeoutMs: 1500,
+        __c64uIntent: "system",
+        __c64uBypassCache: true,
+      } as never);
+    const running = read(DEVICE_BASE);
+    await vi.waitFor(() => expect(nativeCallUrls).toHaveLength(1));
+    const controller = new AbortController();
+    const queued = read(DEVICE_BASE, controller.signal).catch((error: unknown) => error);
+
+    controller.abort();
+    settleFirst();
+    await running;
+    expect(await queued).toBeInstanceOf(Error);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(nativeCallUrls).toHaveLength(1);
+  });
+
   it("holds the single-connection lane while an aborted request's native call is still open", async () => {
     // HARD27-014: aborting a request rejects its JavaScript promise, but CapacitorHttp.request
     // has no cancellation, so the native call it started stays open. If the lane is released at

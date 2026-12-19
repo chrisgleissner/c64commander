@@ -20,7 +20,7 @@ import {
   validateSavedDevicePorts,
   type SavedDeviceEditorDraft,
 } from "@/lib/savedDevices/deviceEditor";
-import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import {
   getSavedDevicesSnapshot,
   updateSavedDevice,
@@ -30,22 +30,8 @@ import {
 import { clearPasswordForDevice, getPasswordForDevice, setPasswordForDevice } from "@/lib/secureStorage";
 import { setStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 import { validateDeviceHost } from "@/lib/validation/connectionValidation";
+import { describeSwitchFailure, isOfflineSwitchResult } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { describeUnreachableHost, type ConnectionSaveReporter } from "@/pages/settings/connectionSaveRefusal";
-
-export const isOfflineSwitchResult = (
-  value: unknown,
-): value is { ok: false; error?: string | null; authRequired?: boolean } =>
-  typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
-
-// The device answered but rejected the password (HTTP 401/403) — this is not the same
-// failure as an unreachable device, and must not be reported as one (HARD9-028).
-export const describeSwitchFailure = (
-  verification: { error?: string | null; authRequired?: boolean },
-  fallbackMessage: string,
-): string =>
-  verification.authRequired
-    ? "The device rejected the password. Check the password and try again."
-    : (verification.error ?? fallbackMessage);
 
 const SAVE_TIMEOUT_MS = 30_000;
 
@@ -245,7 +231,7 @@ export const saveConnection = async (context: SaveConnectionContext): Promise<vo
     // HARD27-037 removed.
     if (!isLocalOnlyEdit || context.isConnected) {
       const verification = await deadline.guard(context.switchSavedDevice(device.id));
-      if (isSupersededSavedDeviceSwitch(verification)) {
+      if (isUnfinishedSavedDeviceSwitch(verification)) {
         report.dismiss();
         return;
       }

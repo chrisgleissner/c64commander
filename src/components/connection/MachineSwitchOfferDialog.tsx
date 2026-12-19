@@ -26,6 +26,7 @@ import { hasLiveAvMirror, readAvMirrorRetargetState } from "@/lib/connection/dev
 import {
   clearMachineSwitchOffer,
   declineMachineSwitchOffer,
+  dismissMachineSwitchOffer,
   getMachineSwitchOffer,
   subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
@@ -109,7 +110,7 @@ export function MachineSwitchOfferDialog() {
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !switching.current) declineMachineSwitchOffer();
+        if (!next && !switching.current) dismissMachineSwitchOffer();
       }}
     >
       <AlertDialogContent data-testid="machine-switch-offer-dialog">
@@ -120,7 +121,12 @@ export function MachineSwitchOfferDialog() {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel id="machine-switch-offer-stay" data-testid="machine-switch-offer-stay" data-open-focus>
+          <AlertDialogCancel
+            id="machine-switch-offer-stay"
+            data-testid="machine-switch-offer-stay"
+            data-open-focus
+            onClick={declineMachineSwitchOffer}
+          >
             {copy.stay}
           </AlertDialogCancel>
           <AlertDialogAction

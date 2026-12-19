@@ -35,6 +35,7 @@ import { openConnectionHelpForOfflineControl } from "@/lib/connection/offlineCon
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { isSearchEntryShown } from "@/lib/appMode/searchVisibility";
 import { navigateToSearchTarget } from "@/lib/search/navigate";
+import { hasModalAboveSearchOverlay } from "@/lib/input/searchOverlayOwnership";
 import { markSearchKeystroke, markSearchResultsPainted } from "@/lib/search/latencyProbe";
 import { SEARCH_OVERLAY_TESTID, subscribeSearchClose, type SearchOpenRequest } from "@/lib/search/overlayState";
 import { GROUP_WEIGHTS, compareWithinGroup, type ScoredEntry } from "@/lib/search/score";
@@ -245,7 +246,7 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
   useEffect(() => dismissAllToasts(), []);
   useEffect(() => {
     const onDocumentKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || hasModalAboveSearchOverlay()) return;
       // Consumed, or the app's Back listener would also leave the page underneath.
       event.preventDefault();
       close();
@@ -259,9 +260,18 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
     // takes back in the same frame is tried again for a few frames instead of being given up on.
     let frame = 0;
     let remaining = FOCUS_ATTEMPT_FRAMES;
+    const focusKeptElsewhere = () => {
+      const field = inputRef.current;
+      const overlay = field?.closest('[role="dialog"]') ?? null;
+      const active = document.activeElement;
+      const inOverlay = active !== field && active !== overlay && overlay?.contains(active);
+      return Boolean(inOverlay) || (hasModalAboveSearchOverlay() && active !== field);
+    };
     const focusField = () => {
+      if (focusKeptElsewhere()) return;
       inputRef.current?.focus();
-      if (document.activeElement !== inputRef.current && remaining-- > 0) frame = requestAnimationFrame(focusField);
+      if (document.activeElement !== inputRef.current && !focusKeptElsewhere() && remaining-- > 0)
+        frame = requestAnimationFrame(focusField);
     };
     frame = requestAnimationFrame(focusField);
     return () => cancelAnimationFrame(frame);
@@ -349,6 +359,7 @@ export const SearchOverlay = ({ request, onClose }: SearchOverlayProps) => {
    */
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (hasModalAboveSearchOverlay()) return;
       const action = resolveSemanticAction(resolveInputProfile("keypad"), event);
       // The device Back key resolves to no action at all, so it is asked for by name. Without this
       // the hardware Back button could not close the overlay on the handset.

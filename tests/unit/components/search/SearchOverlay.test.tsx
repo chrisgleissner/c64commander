@@ -204,6 +204,111 @@ describe("SearchOverlay", () => {
       }
     });
 
+    it("stops offering the field focus once the user has moved focus to another control in the overlay", async () => {
+      const realFocus = HTMLInputElement.prototype.focus;
+      let attempts = 0;
+      const spy = vi.spyOn(HTMLInputElement.prototype, "focus").mockImplementation(function (
+        this: HTMLInputElement,
+        options?: FocusOptions,
+      ) {
+        attempts += 1;
+        if (attempts === 1) screen.getByTestId("search-close").focus();
+        else realFocus.call(this, options);
+      });
+      try {
+        renderOverlay();
+        await open();
+        await waitFor(() => expect(attempts).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        expect(attempts).toBe(1);
+        expect(document.activeElement).toBe(screen.getByTestId("search-close"));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("does not take focus from a control the user focused before the first frame", async () => {
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+      const focusField = vi.spyOn(HTMLInputElement.prototype, "focus");
+      try {
+        renderOverlay();
+        await open();
+        screen.getByTestId("search-close").focus();
+
+        while (frames.length > 0) frames.shift()?.(0);
+
+        expect(focusField).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(screen.getByTestId("search-close"));
+      } finally {
+        focusField.mockRestore();
+        raf.mockRestore();
+      }
+    });
+
+    it("does not take focus from a dialog that opened above it before the first frame", async () => {
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+      const focusField = vi.spyOn(HTMLInputElement.prototype, "focus");
+      try {
+        renderOverlay();
+        await open();
+        const question = document.createElement("div");
+        question.setAttribute("role", "alertdialog");
+        question.style.cssText = "position: fixed; z-index: 210";
+        document.body.appendChild(question);
+
+        while (frames.length > 0) frames.shift()?.(0);
+
+        expect(focusField).not.toHaveBeenCalled();
+        question.remove();
+      } finally {
+        focusField.mockRestore();
+        raf.mockRestore();
+      }
+    });
+
+    describe("with a dialog above it", () => {
+      const openQuestionAbove = () => {
+        const question = document.createElement("div");
+        question.setAttribute("role", "alertdialog");
+        question.style.cssText = "position: fixed; z-index: 210";
+        document.body.appendChild(question);
+        return question;
+      };
+
+      it("leaves Escape, Back, the direction keys and Enter to the dialog", async () => {
+        renderOverlay();
+        await open();
+        const input = screen.getByTestId("search-input");
+        type("radio");
+        await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(1));
+        const active = input.getAttribute("aria-activedescendant");
+        const question = openQuestionAbove();
+
+        fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(input, { key: "Escape", code: "", keyCode: 0 });
+
+        expect(input.getAttribute("aria-activedescendant")).toBe(active);
+        expect(screen.getByTestId("search-overlay")).toBeInTheDocument();
+        question.remove();
+      });
+
+      it("closes on Escape again once the dialog is gone", async () => {
+        renderOverlay();
+        await open();
+        const question = openQuestionAbove();
+        question.remove();
+
+        fireEvent.keyDown(screen.getByTestId("search-input"), { key: "Escape", code: "Escape" });
+
+        await waitFor(() => expect(screen.queryByTestId("search-overlay")).not.toBeInTheDocument());
+      });
+    });
+
     it("advances aria-activedescendant on Down and returns it on Up", async () => {
       renderOverlay();
       await open();

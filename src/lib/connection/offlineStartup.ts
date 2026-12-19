@@ -99,7 +99,13 @@ export const readNativeNetworkStatus = async (): Promise<NativeNetworkStatus> =>
       return UNKNOWN_NETWORK_STATUS;
     }
     const answered = { online: status.online !== false, supported: status.supported === true };
-    recordNetworkStatus({ ...answered, transport: status.transport });
+    recordNetworkStatus({
+      ...answered,
+      transport: status.transport,
+      wifiWithoutInternet: status.wifiWithoutInternet,
+      linkWithoutInternet: status.linkWithoutInternet,
+      wifiSettingsAllowed: status.wifiSettingsAllowed,
+    });
     return answered;
   } catch (error) {
     /*

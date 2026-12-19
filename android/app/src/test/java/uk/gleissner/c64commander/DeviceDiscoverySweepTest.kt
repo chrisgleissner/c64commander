@@ -89,6 +89,28 @@ class DeviceDiscoverySweepTest {
   }
 
   @Test
+  fun anAddressOfALocalNetworkBesideMobileDataIsAskedThroughThatNetworkAndEveryOtherOneThroughTheDefault() {
+    val wifi = mock(Network::class.java)
+    val overWifi = Collections.synchronizedSet(mutableSetOf<String>())
+    val overDefault = Collections.synchronizedSet(mutableSetOf<String>())
+    plugin.lanHostEnumerator = { hosts("192.168.1", 3) }
+    plugin.localRoutes = { { address -> wifi.takeIf { address.hostAddress.orEmpty().startsWith("192.168.1.") } } }
+    plugin.networkConnectionFactory = { network, url ->
+      assertEquals(wifi, network)
+      ScriptedConnection(url, onConnect = { overWifi.add(url.host) }, answer = c64Answer)
+    }
+    plugin.httpConnectionFactory = { url ->
+      ScriptedConnection(url, onConnect = { overDefault.add(url.host); throw ConnectException("refused") }, answer = c64Answer)
+    }
+
+    val run = plugin.runDiscovery(listOf("10.0.0.5"), true, 8_000, 300, 8, null) { }
+
+    assertEquals(hosts("192.168.1", 3).toSet(), overWifi)
+    assertEquals(setOf("10.0.0.5"), overDefault)
+    assertEquals(1, run.candidates.size)
+  }
+
+  @Test
   fun aSavedHostnameThatTimedOutIsStillRetriedOnceBecauseItIsNotAnAddressOfTheSweep() {
     val attempts = AtomicInteger()
     plugin.httpConnectionFactory = { url ->

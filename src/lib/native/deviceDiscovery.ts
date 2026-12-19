@@ -68,6 +68,12 @@ export type NativeNetworkStatus = {
   supported: boolean;
   /** The network type the phone is using; absent from platforms that cannot tell, which read as "unknown". */
   transport?: NativeNetworkTransport;
+  /** A Wi-Fi or Ethernet network is up without internet access while the phone's default network is another one. */
+  wifiWithoutInternet?: boolean;
+  /** Which kind of network that is, so the help can say "Wi-Fi" or "wired network"; absent reads as "wifi". */
+  linkWithoutInternet?: "wifi" | "ethernet";
+  /** False where a device policy forbids changing Wi-Fi, so that its settings screen is a dead end. */
+  wifiSettingsAllowed?: boolean;
 };
 
 /** One C64 that answered, sent while the search is still running; `discover` still returns the complete result. */

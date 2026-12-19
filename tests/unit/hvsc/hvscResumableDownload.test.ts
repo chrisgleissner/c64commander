@@ -122,6 +122,23 @@ describe("hvscResumableDownload", () => {
     expect(nativeMock.downloadArchive).not.toHaveBeenCalled();
   });
 
+  it.each(["HVSC download failed: HTTP 501 Not Implemented", "HVSC download failed: server method not found"])(
+    "does not mistake the download failure %j for a missing method, and tries again next time",
+    async (message) => {
+      nativeMock.downloadArchive.mockRejectedValueOnce(new Error(message));
+
+      await expect(downloadArchiveWithResume(baseOptions)).rejects.toThrow(message);
+      nativeMock.downloadArchive.mockResolvedValueOnce({
+        totalBytes: 1_000,
+        resumedFromBytes: 0,
+        transferredBytes: 1_000,
+      });
+
+      await expect(downloadArchiveWithResume(baseOptions)).resolves.toMatchObject({ totalBytes: 1_000 });
+      expect(nativeMock.downloadArchive).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("propagates a real download failure instead of silently falling back", async () => {
     nativeMock.downloadArchive.mockRejectedValue(new Error("HVSC download is incomplete: 25000 of 81000 bytes"));
 

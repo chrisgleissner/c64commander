@@ -153,4 +153,63 @@ test.describe("another saved C64 answers while the selected one does not", () =>
     await expect(dialog).toHaveCount(0);
     expect(await selectedDeviceId(page)).toBe("desk");
   });
+
+  test("a question that arrives over an open search keeps its keys, and Stay with OK closes only the question", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem("c64u_startup_discovery_window_ms", "6000"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="app-shell"]')?.getAttribute("data-launch-phase") === "app-ready",
+    );
+    const dialog = page.getByTestId("machine-switch-offer-dialog");
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("7");
+    await expect(page.getByTestId("search-overlay")).toBeVisible();
+
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("machine-switch-offer-stay")).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("search-overlay")).toBeVisible();
+    expect(await selectedDeviceId(page)).toBe("desk");
+  });
+
+  test("asks, and keeps the picker closed, when the search lists the machine that answered", async ({ page }) => {
+    const atticPort = Number(new URL(attic.baseUrl).port);
+    await page.addInitScript((port) => {
+      const candidate = {
+        id: "lan-attic",
+        address: "localhost",
+        host: "localhost",
+        httpPort: port,
+        product: "C64 Ultimate",
+        hostname: "attic",
+        uniqueId: "ATTIC1",
+        source: ["lan-scan"],
+        firmwareVersion: "1.2.1",
+        coreVersion: null,
+        fpgaVersion: null,
+        requiresPassword: false,
+        alreadySavedDeviceId: "attic",
+        confidence: "verified",
+        lastSeenAt: new Date().toISOString(),
+      };
+      (window as Window & { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        supported: true,
+        scannedHosts: 254,
+        elapsedMs: 1_500,
+        unsupported: false,
+        candidates: [candidate],
+        early: [{ afterMs: 100, candidate }],
+      };
+    }, atticPort);
+    await page.reload({ waitUntil: "domcontentloaded" });
+
+    const dialog = page.getByTestId("machine-switch-offer-dialog");
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("startup-device-discovery-list")).toHaveCount(0);
+    expect(await selectedDeviceId(page)).toBe("desk");
+  });
 });

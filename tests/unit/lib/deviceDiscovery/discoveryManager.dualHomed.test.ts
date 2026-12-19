@@ -96,6 +96,7 @@ describe("discovery of an Ultimate that answers on two addresses", () => {
     const persisted = await discoverAndPersist(WIFI);
 
     expect(persisted.deviceId).toBe("saved-1");
+    expect(persisted.created).toBe(false);
     expect(persisted.host).toBe(ETHERNET);
     expect(await savedHost()).toBe(ETHERNET);
   });
@@ -172,6 +173,7 @@ describe("discovery of an Ultimate that answers on two addresses", () => {
     const persisted = persistDiscoveredDevice(result.candidates[0], { select: false });
 
     expect(result.candidates[0].alreadySavedDeviceId).toBeNull();
+    expect(persisted.created).toBe(true);
     expect(persisted.deviceId).not.toBe("saved-1");
     expect(await savedHost()).toBe(ETHERNET);
   });

@@ -34,9 +34,10 @@ import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
+import { useOwnedAttempt } from "@/hooks/useOwnedAttempt";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
-import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { isOfflineSwitchResult, isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
@@ -63,9 +64,6 @@ const NO_CANDIDATES: DeviceDiscoveryCandidate[] = [];
 const surfaceCopy = thisAppConnectionSurfaceCopy();
 const DEFAULT_FTP_PORT = 21;
 const DEFAULT_TELNET_PORT = 23;
-
-const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: string | null } =>
-  typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
 
 // One key per search, so a C64 that answers later, or the search ending, neither reopens a dismissed dialog nor opens it twice.
 const buildDiscoveryDialogKey = (startedAt: string | null, completedAt: string | null) =>
@@ -125,7 +123,7 @@ export function DeviceDiscoveryInterstitial() {
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
-  const autoConnectPending = useAutoConnectPending(candidates, deviceDiscovery.phase);
+  const autoConnectPending = useAutoConnectPending(deviceDiscovery);
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
@@ -143,7 +141,9 @@ export function DeviceDiscoveryInterstitial() {
     setManualError(null);
   };
 
+  const connectionAttempt = useOwnedAttempt();
   const dismissCurrentDiscovery = () => {
+    connectionAttempt.cancel();
     if (searchingNetwork) discardUserStartedDeviceDiscovery();
     recordManualHost(null);
     setDismissedKey(discoveryKey);
@@ -238,10 +238,10 @@ export function DeviceDiscoveryInterstitial() {
   const saveCandidate = async (candidate: DeviceDiscoveryCandidate, password?: string) => {
     const persisted = persistDiscoveredDevice(await resolveDiscoveredCandidateIdentity(candidate, password), {
       select: false,
-      passwordPresent: Boolean(password),
     });
     if (password) {
       await setPasswordForDevice(persisted.deviceId, password);
+      updateSavedDevice(persisted.deviceId, { hasPassword: true });
     }
     setSavedCandidateIds((previous) => new Set(previous).add(candidate.id));
     toast({ title: "Device saved" });
@@ -272,7 +272,10 @@ export function DeviceDiscoveryInterstitial() {
       openPasswordPrompt(candidate, "use");
       return false;
     }
-    return connectCandidate(candidate, password);
+    const outcome = await connectCandidate(candidate, password, connectionAttempt.begin());
+    const savedPasswordFailed = outcome === "failed" && candidate.requiresPassword && !password;
+    if (savedPasswordFailed) openPasswordPrompt(candidate, "use");
+    return outcome === "connected";
   };
 
   const handleConfirmPassword = async () => {
@@ -354,17 +357,18 @@ export function DeviceDiscoveryInterstitial() {
       lastKnownProduct: product,
       lastKnownHostname: probe.deviceInfo?.hostname ?? null,
       lastKnownUniqueId: probe.deviceInfo?.unique_id ?? null,
-      hasPassword: Boolean(password),
+      hasPassword: false,
     });
     if (password) {
       await setPasswordForDevice(target.id, password);
+      updateSavedDevice(target.id, { hasPassword: true });
     }
     return target.id;
   };
 
   const switchToManualDevice = async (deviceId: string, host: string) => {
     const verification = await switchSavedDevice(deviceId);
-    if (isSupersededSavedDeviceSwitch(verification)) return;
+    if (isUnfinishedSavedDeviceSwitch(verification)) return;
     if (isOfflineSwitchResult(verification)) {
       throw new Error(verification.error ?? `Saved ${host}, but it did not answer the connection check.`);
     }

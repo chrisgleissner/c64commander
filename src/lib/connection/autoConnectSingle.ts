@@ -11,17 +11,14 @@ import type { ConnectionState } from "@/lib/connection/connectionManager";
 import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { hasNeverConnectedDevice } from "@/lib/connection/demoOfferMemory";
 import { isDemoModeChosenDeliberately } from "@/lib/connection/demoOfferAcceptance";
-import type { DeviceDiscoveryCandidate, DeviceDiscoveryPhase } from "@/lib/deviceDiscovery/types";
-import { restoreSavedDeviceEntry } from "@/lib/savedDevices/restoreSavedDeviceEntry";
-import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import {
-  getSavedDevicesSnapshot,
-  removeSavedDevice,
-  selectSavedDevice,
-  updateSavedDevice,
-  type DeviceSwitchSummary,
-  type SavedDevice,
-} from "@/lib/savedDevices/store";
+  isAutomaticDiscoveryTrigger,
+  type DeviceDiscoveryCandidate,
+  type DeviceDiscoveryPhase,
+  type DeviceDiscoveryState,
+} from "@/lib/deviceDiscovery/types";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 
 const DECLINED_SESSION_KEY = "c64u_auto_connect_declined";
 
@@ -51,6 +48,10 @@ const writeDeclined = (keys: Set<string>) => {
 
 const isDeclined = (candidate: DeviceDiscoveryCandidate) => readDeclined().has(candidateKey(candidate));
 
+/** Whether a found C64 must not be connected to by itself: the user turned it down, or an automatic connection is under way. */
+export const isAutomaticConnectionBlocked = (candidate: DeviceDiscoveryCandidate): boolean =>
+  isDeclined(candidate) || snapshot.phase !== "idle";
+
 const onlyCandidateWithoutPassword = (
   candidates: readonly DeviceDiscoveryCandidate[],
 ): DeviceDiscoveryCandidate | null => {
@@ -73,6 +74,33 @@ export const soleCandidateToAutoConnect = (
   phase: DeviceDiscoveryPhase,
 ): DeviceDiscoveryCandidate | null => (phase === "complete" ? onlyCandidateWithoutPassword(candidates) : null);
 
+export const AUTO_CONNECT_RESULT_MAX_AGE_MS = 60_000;
+
+/**
+ * Whether a search result may be connected to without asking: the app started the search itself, and an ended
+ * search ended recently. A result from the Settings search, or one left over from before Demo Mode, is not.
+ */
+export const isAutomaticResultFresh = (
+  discovery: Pick<DeviceDiscoveryState, "trigger" | "phase" | "completedAt">,
+  nowMs = Date.now(),
+): boolean => {
+  if (!isAutomaticDiscoveryTrigger(discovery.trigger)) return false;
+  if (discovery.phase !== "complete") return true;
+  const completedAtMs = Date.parse(discovery.completedAt ?? "");
+  return Number.isFinite(completedAtMs) && nowMs - completedAtMs <= AUTO_CONNECT_RESULT_MAX_AGE_MS;
+};
+
+/** How long a finished automatic result stays fresh from `nowMs`; null when it does not expire (running, not automatic). */
+export const msUntilAutomaticResultGoesStale = (
+  discovery: Pick<DeviceDiscoveryState, "trigger" | "phase" | "completedAt">,
+  nowMs = Date.now(),
+): number | null => {
+  if (!isAutomaticDiscoveryTrigger(discovery.trigger) || discovery.phase !== "complete") return null;
+  const completedAtMs = Date.parse(discovery.completedAt ?? "");
+  if (!Number.isFinite(completedAtMs)) return null;
+  return Math.max(0, completedAtMs + AUTO_CONNECT_RESULT_MAX_AGE_MS - nowMs);
+};
+
 /**
  * Whether a found C64 is about to be connected, or will be once the search ends if no other C64 answers, so the
  * screens that would ask about it keep quiet. A search that failed connects nothing, so it holds nothing back.
@@ -86,53 +114,26 @@ export const isAutoConnectPending = (
   WAITING_STATES.has(state) &&
   onlyCandidateWithoutPassword(candidates) !== null;
 
-export type SavedDevicesBefore = Readonly<{
-  selectedDeviceId: string;
-  devices: readonly SavedDevice[];
-  summaries: Readonly<Record<string, DeviceSwitchSummary>>;
-}>;
-
-export const captureSavedDevices = (): SavedDevicesBefore => {
-  const { selectedDeviceId, devices, summaries } = getSavedDevicesSnapshot();
-  return {
-    selectedDeviceId,
-    devices: devices.map((device) => ({ ...device })),
-    summaries: Object.fromEntries(Object.entries(summaries).map(([id, summary]) => [id, { ...summary }])),
-  };
-};
-
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * Puts the saved devices back as they were: entries that were added are removed, entries that were changed get
- * their earlier values, and the earlier device is selected again.
- */
-export const restoreSavedDevices = (before: SavedDevicesBefore): void => {
-  const { devices: current, summaries } = getSavedDevicesSnapshot();
-  before.devices.forEach((earlier) => {
-    const now = current.find((device) => device.id === earlier.id);
-    if (!now) return;
-    const earlierSummary = before.summaries[earlier.id];
-    if (sameValue(now, earlier) && sameValue(summaries[earlier.id], earlierSummary)) return;
-    restoreSavedDeviceEntry(earlier, earlierSummary);
-  });
-  getSavedDevicesSnapshot()
-    .devices.filter((device) => !before.devices.some((earlier) => earlier.id === device.id))
-    .forEach((added) => removeSavedDevice(added.id));
-  selectSavedDevice(before.selectedDeviceId);
-  const earlierSelected = before.devices.find((device) => device.id === before.selectedDeviceId);
-  if (earlierSelected) updateSavedDevice(earlierSelected.id, { lastUsedAt: earlierSelected.lastUsedAt });
-};
-
 export type AutoConnectPhase = "idle" | "connecting" | "confirming";
 
 export type AutoConnectSnapshot = Readonly<{
   phase: AutoConnectPhase;
   candidate: DeviceDiscoveryCandidate | null;
-  before: SavedDevicesBefore | null;
+  /** The saved device that was selected when the connection began, which "not this one" switches back to. */
+  previousDeviceId: string | null;
+  /** The saved entry the connection switched to. */
+  connectedDeviceId: string | null;
+  /** Whether the connection added that entry, so taking it back may remove it again. */
+  connectedDeviceCreated: boolean;
 }>;
 
-const IDLE: AutoConnectSnapshot = { phase: "idle", candidate: null, before: null };
+const IDLE: AutoConnectSnapshot = {
+  phase: "idle",
+  candidate: null,
+  previousDeviceId: null,
+  connectedDeviceId: null,
+  connectedDeviceCreated: false,
+};
 let snapshot: AutoConnectSnapshot = IDLE;
 const listeners = new Set<() => void>();
 
@@ -150,12 +151,25 @@ export const subscribeAutoConnect = (listener: () => void) => {
   };
 };
 
-/** Marks the connection to the found C64 as started and remembers the saved devices as they are now. */
+/** Marks the connection to the found C64 as started and remembers which saved device was selected. */
 export const beginAutoConnect = (candidate: DeviceDiscoveryCandidate): boolean => {
   if (snapshot.phase !== "idle") return false;
   addLog("info", "Connecting to the only C64 that was found", { address: candidate.address });
-  publish({ phase: "connecting", candidate, before: captureSavedDevices() });
+  publish({
+    phase: "connecting",
+    candidate,
+    previousDeviceId: getSavedDevicesSnapshot().selectedDeviceId,
+    connectedDeviceId: null,
+    connectedDeviceCreated: false,
+  });
   return true;
+};
+
+/** The saved entry the connection is about to switch to, so "not this one" leaves a device chosen since alone. */
+export const recordAutoConnectedDevice = ({ deviceId, created }: { deviceId: string; created: boolean }) => {
+  if (snapshot.phase === "connecting") {
+    publish({ ...snapshot, connectedDeviceId: deviceId, connectedDeviceCreated: created });
+  }
 };
 
 /** The connection worked: the user is shown which C64 it is and can keep it or take it back. */
@@ -170,19 +184,36 @@ export const keepAutoConnected = () => {
   publish(IDLE);
 };
 
+export type AutoConnectTakeBack = {
+  /** The saved device to switch back to like any other switch, or null when nothing is to be switched. */
+  switchBackTo: string | null;
+  /** The entry the connection added, to be removed once it is no longer the selected one, or null. */
+  removeDeviceId: string | null;
+};
+
 /**
- * The connection did not work, or the user said it is not their C64. The saved devices go back to how they were and
- * the C64 is not connected to by itself again in this session. The caller returns the connection to offline.
+ * The connection did not work, or the user said it is not their C64. The C64 is not connected to by itself again in
+ * this session. `switchBackTo` is the device selected before, and only while the entry of this C64 is still the
+ * selected one. `removeDeviceId` is that entry when the connection added it.
  */
-export const takeBackAutoConnected = (): void => {
-  const { candidate, before } = snapshot;
-  if (!candidate || !before) return;
+export const takeBackAutoConnected = (): AutoConnectTakeBack => {
+  const { candidate, previousDeviceId, connectedDeviceId, connectedDeviceCreated } = snapshot;
+  if (!candidate) return { switchBackTo: null, removeDeviceId: null };
   const declined = readDeclined();
   declined.add(candidateKey(candidate));
   writeDeclined(declined);
-  restoreSavedDevices(before);
   addLog("info", "The C64 that was found was taken back", { address: candidate.address });
   publish(IDLE);
+  const stillSelected = connectedDeviceId !== null && getSavedDevicesSnapshot().selectedDeviceId === connectedDeviceId;
+  return {
+    switchBackTo: stillSelected && previousDeviceId !== connectedDeviceId ? previousDeviceId : null,
+    removeDeviceId: connectedDeviceCreated ? connectedDeviceId : null,
+  };
+};
+
+/** The screen that started the connection was left before it finished; the C64 stays available to connect to later. */
+export const abandonAutoConnect = () => {
+  if (snapshot.phase === "connecting") publish(IDLE);
 };
 
 export const resetAutoConnectForTests = () => {

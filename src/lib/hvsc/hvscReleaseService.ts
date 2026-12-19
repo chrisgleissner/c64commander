@@ -6,7 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { internetFetch, internetRequest } from "@/lib/network/internetRequest";
 import { variant } from "@/generated/variant";
 
 export type HvscReleaseStatus = {
@@ -186,7 +187,7 @@ const fetchHvscIndex = async (baseUrl: string) => {
 
 const fetchHvscIndexOnce = async (baseUrl: string) => {
   if (isNativePlatform()) {
-    const response = await CapacitorHttp.request({
+    const response = await internetRequest({
       url: baseUrl,
       method: "GET",
       headers: { "Cache-Control": "no-store" },
@@ -197,7 +198,7 @@ const fetchHvscIndexOnce = async (baseUrl: string) => {
     return typeof response.data === "string" ? response.data : JSON.stringify(response.data ?? "");
   }
 
-  const response = await fetch(baseUrl, { cache: "no-store" });
+  const response = await internetFetch(baseUrl, { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HVSC release fetch failed: ${response.status} ${response.statusText}`);
   }

@@ -389,6 +389,7 @@ const handleRestProxy = async (req: IncomingMessage, res: ServerResponse, config
       method: req.method,
       headers: outgoingHeaders,
       body: body.length > 0 ? body : undefined,
+      redirect: "manual",
       signal: AbortSignal.timeout(REST_PROXY_TIMEOUT_MS),
     });
   } catch (error) {
@@ -404,6 +405,16 @@ const handleRestProxy = async (req: IncomingMessage, res: ServerResponse, config
       return;
     }
     writeJson(res, 502, { error: "REST proxy upstream request failed" });
+    return;
+  }
+
+  if (upstream.status >= 300 && upstream.status < 400) {
+    log("error", "REST proxy upstream answered with a redirect, which is not followed", {
+      targetHost,
+      path: requestUrl.pathname,
+      status: upstream.status,
+    });
+    writeJson(res, 502, { error: "REST proxy upstream answered with a redirect" });
     return;
   }
 

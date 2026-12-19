@@ -129,7 +129,7 @@ function startAvMirrorStreams(state: AvMirrorRetargetState, toDeviceId: string):
  * call (HARD27-010). Any future addition here (e.g. the HARD19-017
  * injection-queue drain) must also be reflected in `executeSavedDeviceSwitch`.
  *
- * Safe to call pre-UI (during startup): every step tolerates uninitialised
+ * Safe to call pre-UI (during startup): every step tolerates uninitialized
  * singletons, and query invalidation is skipped when no client is registered yet.
  *
  * @param fromDeviceId the previously-selected device id (may be null on cold start)

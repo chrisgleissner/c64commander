@@ -7,16 +7,22 @@
  */
 
 import { buildBaseUrlFromDeviceHost, getC64APIConfigSnapshot, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
+import type { ConnectionClaim } from "@/lib/connection/connectionClaim";
+import { addressOf, isOtherKnownMachine, mayPasswordGoTo } from "@/lib/connection/passwordDestination";
+import { searchUntilAborted } from "@/lib/connection/searchEndedOnAbort";
 import {
   declineDemoMode,
   discoverConnection,
   probeDeviceReachability,
   type DiscoveryTrigger,
 } from "@/lib/connection/connectionManager";
+import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import { normalizeConfiguredHost } from "@/lib/connection/hostEdit";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { isUntouchedBootstrapDefault } from "@/lib/home/offlineArrangement";
-import { addLog } from "@/lib/logging";
+import { withProbeRouting } from "@/lib/connection/c64Routing";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { getPasswordForDevice } from "@/lib/secureStorage";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
 import {
   deviceInfoMachineIdentity,
@@ -42,6 +48,10 @@ export type HostSaveOptions = {
   trigger?: DiscoveryTrigger;
   /** Aborted when the person who typed the address no longer wants it: nothing is saved after that. */
   signal?: AbortSignal;
+  /** Taken when the person submitted the address; a newer action on the connection ends this one. */
+  claim?: ConnectionClaim;
+  /** Called just before the Demo Mode offer is dismissed by the save itself, which is not the person giving up. */
+  onOfferDismissedBySave?: () => void;
 };
 
 /**
@@ -61,7 +71,7 @@ const DEFAULT_TELNET_PORT = 23;
 const verdictOf = (
   probe: ProbeInfoResult,
 ): "c64" | "needs-password" | "not-a-c64" | "busy" | "refused" | "no-answer" => {
-  if (probe.ok) return "c64";
+  if (probe.ok) return isUltimateProduct(probe.deviceInfo?.product) ? "c64" : "not-a-c64";
   if (probe.authRequired || probe.restOutcome === "auth") return "needs-password";
   if (probe.restOutcome === "not-ultimate") return "not-a-c64";
   if (probe.restOutcome === "http-error") return "busy";
@@ -69,26 +79,41 @@ const verdictOf = (
   return "no-answer";
 };
 
-const probeWithinDeadline = async (
+const probeUntilAborted = (
   deviceHost: string,
-  password: string | null,
-  signal?: AbortSignal,
-): Promise<ProbeInfoResult | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-  const ended = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), HOST_CHECK_DEADLINE_MS);
-    onAbort = () => resolve(null);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  readPassword: () => Promise<string | null>,
+  isStale: () => boolean,
+  signal: AbortSignal,
+): Promise<ProbeInfoResult | null> =>
+  Promise.race([
+    readPassword().then((password) =>
+      signal.aborted || isStale()
+        ? null
+        : probeDeviceReachability({
+            deviceHost,
+            password,
+            timeoutMs: HOST_CHECK_TIMEOUT_MS,
+            signal,
+            privateAnswer: true,
+          }),
+    ),
+    new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null))),
+  ]);
+
+/** One signal that ends when the caller cancels or the whole check, routing included, has run for the deadline. */
+const withCheckDeadline = async <T>(
+  callerSignal: AbortSignal | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> => {
+  const check = new AbortController();
+  const abort = () => check.abort();
+  callerSignal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, HOST_CHECK_DEADLINE_MS);
   try {
-    return await Promise.race([
-      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
-      ended,
-    ]);
+    return await run(check.signal);
   } finally {
     clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
+    callerSignal?.removeEventListener("abort", abort);
   }
 };
 
@@ -98,14 +123,10 @@ const identityOf = (answer: DeviceInfo) => ({
   lastKnownUniqueId: answer.unique_id?.trim() || null,
 });
 
-const addressOf = (host: string, httpPort: number) => `${host.toLowerCase()}:${httpPort}`;
-
-const findDeviceAt = (host: string): SavedDevice | null => {
+const findDevicesAt = (host: string): SavedDevice[] => {
   const wanted = splitSavedDeviceHostAndHttpPort(host);
-  return (
-    getSavedDevicesSnapshot().devices.find(
-      (device) => addressOf(device.host, device.httpPort) === addressOf(wanted.host, wanted.httpPort),
-    ) ?? null
+  return getSavedDevicesSnapshot().devices.filter(
+    (device) => addressOf(device.host, device.httpPort) === addressOf(wanted.host, wanted.httpPort),
   );
 };
 
@@ -118,12 +139,21 @@ const findDeviceOfMachine = (answer: DeviceInfo): SavedDevice | null => {
 };
 
 /**
- * The saved entry a typed address belongs to. An entry that already has the address wins unless it is known to be
- * another machine, and nothing is moved. Otherwise the entry of this machine is moved to the address.
+ * The saved entry a typed address belongs to. Among the entries that have the address, one known to be this machine
+ * wins; a single entry whose machine is not known is used; several that cannot be told apart are ambiguous, and an
+ * entry known to be another machine is never used. Without an entry at the address, the entry of this machine is
+ * moved to it. Null means a new entry is needed.
  */
 const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | null => {
-  const atAddress = findDeviceAt(host);
-  if (atAddress && !isDifferentKnownMachine(atAddress, answer)) return atAddress.id;
+  const snapshot = getSavedDevicesSnapshot();
+  const machine = answer ? deviceInfoMachineIdentity(answer) : null;
+  const atAddress = findDevicesAt(host).filter((device) => !isDifferentKnownMachine(device, answer));
+  const sameMachine = machine
+    ? atAddress.find((device) => isSameMachine(machine, savedEntryMachineIdentity(snapshot, device.id)))
+    : undefined;
+  if (sameMachine) return sameMachine.id;
+  if (atAddress.length === 1) return atAddress[0].id;
+  if (atAddress.length > 1) return null;
   const ofMachine = answer ? findDeviceOfMachine(answer) : null;
   if (ofMachine && answer) {
     const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
@@ -131,16 +161,15 @@ const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | nul
     updateSavedDevice(ofMachine.id, identityOf(answer));
     return ofMachine.id;
   }
-  return atAddress?.id ?? null;
+  return null;
 };
 
-const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {
-  if (!answer) return false;
-  const snapshot = getSavedDevicesSnapshot();
-  const answering = deviceInfoMachineIdentity(answer);
-  const saved = savedEntryMachineIdentity(snapshot, selected.id);
-  return Boolean(machineIdentityKey(answering) && machineIdentityKey(saved) && !isSameMachine(answering, saved));
-};
+const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean =>
+  answer !== null &&
+  isOtherKnownMachine(
+    deviceInfoMachineIdentity(answer),
+    savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id),
+  );
 
 const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
   const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
@@ -164,12 +193,18 @@ const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
 };
 
 const saveOverSelected = (selected: SavedDevice, host: string, answer: DeviceInfo | null, options: HostSaveOptions) => {
-  updateC64APIConfig(buildBaseUrlFromDeviceHost(host), getC64APIConfigSnapshot().password, host);
+  updateC64APIConfig(buildBaseUrlFromDeviceHost(host), getC64APIConfigSnapshot().password, host, {
+    keepStoredPassword: true,
+  });
   // A new address clears the stored identity, so what the answering device reported is written after it.
   if (answer) updateSavedDevice(selected.id, identityOf(answer));
   const trigger = options.trigger ?? "settings";
-  if (options.dismissInterstitial) void declineDemoMode({ retry: trigger });
-  else void discoverConnection(trigger);
+  if (options.dismissInterstitial) options.onOfferDismissedBySave?.();
+  const search = () =>
+    options.dismissInterstitial ? declineDemoMode({ retry: trigger }) : discoverConnection(trigger);
+  searchUntilAborted(options.signal, search).catch((error: unknown) =>
+    addLog("warn", "The connection search after a typed address failed", buildErrorLogDetails(error as Error)),
+  );
 };
 
 /**
@@ -190,15 +225,19 @@ export const saveAnsweredHost = (
   const sameMachineAsSelected =
     answer !== null &&
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
-  // The probe used the selected device's password: a password request means another machine or a changed password.
-  const keepsConnectedDevice =
-    Boolean(selected.lastSuccessfulConnectionAt) && (answer === null || isDifferentKnownMachine(selected, answer));
+  const identityConflict = isDifferentKnownMachine(selected, answer);
+  const holdsPasswordOfUnknownMachine =
+    selected.hasPassword &&
+    !machineIdentityKey(savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id)) &&
+    !mayPasswordGoTo(selected, host);
+  const keepsConfiguredDevice =
+    Boolean(selected.lastSuccessfulConnectionAt || selected.hasPassword) &&
+    (answer === null || identityConflict || holdsPasswordOfUnknownMachine);
 
   if (
-    (options.asNewDevice || keepsConnectedDevice) &&
-    !selectedIsAtHost &&
+    ((selectedIsAtHost && identityConflict) || ((options.asNewDevice || keepsConfiguredDevice) && !selectedIsAtHost)) &&
     !sameMachineAsSelected &&
-    !isUntouchedBootstrapDefault(selected)
+    !(isUntouchedBootstrapDefault(selected) && !selected.hasPassword)
   ) {
     const deviceId = reuseSavedDevice(host, answer) ?? addAsNewDevice(host, answer);
     if (deviceId !== selected.id) return { status, host, deviceId, switchRequired: true };
@@ -228,14 +267,25 @@ export const checkAndSaveHost = (
   input: string,
   fallbackHost: string,
   options: HostSaveOptions = {},
-): Promise<HostSaveOutcome> =>
-  runOneAtATime(async () => {
+): Promise<HostSaveOutcome> => {
+  const submittedFor = getSelectedSavedDevice();
+  const revisionOf = (device: SavedDevice | null) =>
+    device ? [device.id, device.host, device.httpPort].join("|") : null;
+  const submittedRevision = revisionOf(submittedFor);
+  return runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
-    if (options.signal?.aborted) return { status: "cancelled" as const, host };
-    // A new device is another machine, so the selected device's password does not belong in the probe.
-    const password = options.asNewDevice ? null : (getC64APIConfigSnapshot().password ?? null);
-    const probe = await probeWithinDeadline(host, password, options.signal);
-    if (options.signal?.aborted) return { status: "cancelled" as const, host };
+    const selectionChanged = () => revisionOf(getSelectedSavedDevice()) !== submittedRevision;
+    const abandoned = () => Boolean(options.signal?.aborted) || options.claim?.isCurrent() === false;
+    const isStale = () => selectionChanged() || abandoned();
+    if (isStale()) return { status: "cancelled" as const, host };
+    const readPassword = async () =>
+      submittedFor && !options.asNewDevice && mayPasswordGoTo(submittedFor, host)
+        ? getPasswordForDevice(submittedFor.id)
+        : null;
+    const probe = await withCheckDeadline(options.signal, (signal) =>
+      withProbeRouting(host, () => probeUntilAborted(host, readPassword, isStale, signal), signal),
+    );
+    if (isStale()) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
       return { status: "no-answer", host };
@@ -244,3 +294,4 @@ export const checkAndSaveHost = (
     if (verdict !== "c64" && verdict !== "needs-password") return { status: verdict, host };
     return saveAnsweredHost(host, verdict === "c64" ? probe.deviceInfo : null, options);
   });
+};

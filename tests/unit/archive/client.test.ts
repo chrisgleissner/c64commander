@@ -12,6 +12,7 @@ vi.mock("@capacitor/core", () => ({
   CapacitorHttp: {
     request: vi.fn(),
   },
+  registerPlugin: vi.fn(() => ({})),
 }));
 
 describe("archive client", () => {

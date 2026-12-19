@@ -53,20 +53,23 @@ type CheckOutcome = { kind: "done" } | { kind: "deferred"; notBeforeMs: number }
 const DONE: CheckOutcome = { kind: "done" };
 const DEFERRED_UNTIL_REOPENED: CheckOutcome = { kind: "deferred", notBeforeMs: 0 };
 
-/** A search ran when the connection entered DISCOVERING during the call and no other run took it over. */
-const searchRan = (transitionBefore: number | undefined) => {
-  const { state, lastTransitionAtMs } = getConnectionSnapshot();
-  return lastTransitionAtMs !== transitionBefore && state !== "DISCOVERING";
-};
+/** A search started when the connection changed state during the call; it is still running when the call returns. */
+const searchStarted = (transitionBefore: number | undefined) =>
+  getConnectionSnapshot().lastTransitionAtMs !== transitionBefore;
 
-const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolean): Promise<CheckOutcome> => {
+const checkConnection = async (
+  settled: NetworkTypeSettled,
+  mayRun: () => boolean,
+  isSuperseded: () => boolean,
+): Promise<CheckOutcome> => {
   if (isNetworkKnownOffline()) return DONE;
-  const { state } = getConnectionSnapshot();
-  if (!mayRun() || isBusyConnecting(state)) return DEFERRED_UNTIL_REOPENED;
-  if (state === "REAL_CONNECTED") {
+  if (!mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return DEFERRED_UNTIL_REOPENED;
+  if (getConnectionSnapshot().state === "REAL_CONNECTED") {
     await revalidateConnectionOnResume();
-    return DONE;
+    if (getConnectionSnapshot().state === "REAL_CONNECTED" || isSuperseded() || isNetworkKnownOffline()) return DONE;
+    if (!mayRun() || isBusyConnecting(getConnectionSnapshot().state)) return DEFERRED_UNTIL_REOPENED;
   }
+  const { state } = getConnectionSnapshot();
   if (!settled.atHomeNetwork) return DONE;
   if (state === "DEMO_ACTIVE") {
     await discoverConnection("background");
@@ -77,7 +80,7 @@ const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolea
   if (waitMs > 0) return { kind: "deferred", notBeforeMs: Date.now() + waitMs };
   const transitionBefore = getConnectionSnapshot().lastTransitionAtMs;
   await discoverConnection("resume");
-  if (searchRan(transitionBefore)) noteNetworkSwitchScanRan();
+  if (searchStarted(transitionBefore)) noteNetworkSwitchScanRan();
   return DONE;
 };
 
@@ -94,6 +97,9 @@ export type NetworkTypeRecoveryOptions = {
 type PendingSwitch = { settled: NetworkTypeSettled; replay: boolean; recordedAtMs: number };
 
 /**
+ * Every report of a changed network type, including one that is no switch (the network went away or came back),
+ * invalidates the check that is pending or running, so work for a network the phone has left is never carried out.
+ *
  * A change of network type while the phone stays online (mobile data to Wi-Fi, Wi-Fi to mobile data) is
  * treated like regaining a network: the connection is checked once and, on a home network, searched for.
  * Reports are debounced, and a switch that arrives during a check is handled once after it, so checks
@@ -108,6 +114,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
   let lastSearchStartedAtMs = 0;
   let running = false;
   let again = false;
+  let switchGeneration = 0;
 
   const run = async () => {
     quietTimer = null;
@@ -121,6 +128,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
     }
     running = true;
     const { settled, replay, recordedAtMs } = pending;
+    const generation = switchGeneration;
     try {
       if (replay && lastSearchStartedAtMs >= recordedAtMs) {
         addLog("info", "A network type change was dropped; a search started after it", { to: settled.to });
@@ -128,7 +136,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
       }
       addLog("info", "Network type changed; checking the connection", { to: settled.to, replay });
       if (!replay) settledListeners.forEach((listener) => listener(settled));
-      const outcome = await checkConnection(settled, options.mayRun);
+      const outcome = await checkConnection(settled, options.mayRun, () => generation !== switchGeneration);
       if (outcome.kind === "deferred") {
         deferred = { settled, atMs: recordedAtMs, notBeforeMs: outcome.notBeforeMs };
         if (gapTimer) clearTimeout(gapTimer);
@@ -172,8 +180,14 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
   }
 
   const unsubscribe = subscribeNetworkTransport((change) => {
-    if (!isNetworkTypeSwitch(change)) return;
+    if (!isNetworkTypeSwitch(change) && change.isOnline) return;
+    switchGeneration += 1;
     deferred = null;
+    again = false;
+    if (quietTimer) clearTimeout(quietTimer);
+    quietTimer = null;
+    latest = null;
+    if (!isNetworkTypeSwitch(change)) return;
     latest = {
       settled: { to: change.to, atHomeNetwork: HOME_TRANSPORTS.has(change.to) },
       replay: false,

@@ -403,6 +403,7 @@ describe("c64api branches", () => {
     await api.getInfo({ __c64uBypassCache: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(capacitorHttpMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).not.toMatchObject({
       Connection: "close",
     });
@@ -418,6 +419,7 @@ describe("c64api branches", () => {
         method: "GET",
         connectTimeout: expect.any(Number),
         readTimeout: expect.any(Number),
+        disableRedirects: true,
       }),
     );
 
@@ -686,6 +688,30 @@ describe("c64api branches", () => {
 
     const api = new C64API("http://c64u");
     await expect(api.getInfo({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("leaves no unhandled rejection when the signal was aborted before the request and the transport fails afterwards", async () => {
+    const fetchMock = getFetchMock();
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      if (reason instanceof TypeError) unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const api = new C64API("http://c64u");
+
+      await expect(api.getInfo({ signal: controller.signal, __c64uBypassCache: true })).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("marks expected abort responses and suppresses diagnostics side effects", async () => {

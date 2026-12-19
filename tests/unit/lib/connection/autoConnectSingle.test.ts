@@ -172,75 +172,74 @@ describe("connecting to the only C64 that was found", () => {
   });
 
   describe("taking the C64 back", () => {
-    it("removes the entry that was added, selects the earlier device again and leaves no entry behind on a fresh install", async () => {
+    it("names the earlier device to switch back to while the connection's entry is still the selected one", async () => {
       const { auto, store } = await load();
-      const before = auto.captureSavedDevices();
-      auto.beginAutoConnect(candidate());
+      const earlierId = store.getSavedDevicesSnapshot().selectedDeviceId;
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
-      store.updateSavedDevice("found", { lastSuccessfulConnectionAt: "2026-12-17T10:00:00Z" });
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
       store.selectSavedDevice("found");
 
-      auto.takeBackAutoConnected();
-
-      const after = store.getSavedDevicesSnapshot();
-      expect(after.devices.map((device) => device.id)).toEqual(before.devices.map((device) => device.id));
-      expect(after.selectedDeviceId).toBe(before.selectedDeviceId);
-      expect(after.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt))).toBe(false);
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: earlierId, removeDeviceId: null });
       expect(auto.getAutoConnect().phase).toBe("idle");
     });
 
-    it("gives a changed entry its earlier values back, including the address it had", async () => {
+    it("names no device when the user selected another one since, so that choice is not undone", async () => {
       const { auto, store } = await load();
-      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.50" });
-      store.selectSavedDevice("mine");
-      const before = auto.captureSavedDevices();
-      auto.beginAutoConnect(candidate());
-      store.updateSavedDevice("mine", { host: "192.0.2.10", lastKnownUniqueId: "AAAAAA" });
       store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.77" });
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
+      store.selectSavedDevice("mine");
+
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: null, removeDeviceId: null });
+    });
+
+    it("names no device when the connection never reached an entry, and still declines the C64", async () => {
+      const { auto } = await load();
+      const found = candidate();
+      auto.beginAutoConnect(found);
+
+      expect(auto.takeBackAutoConnected()).toEqual({ switchBackTo: null, removeDeviceId: null });
+      expect(auto.soleCandidateToAutoConnect([found], "complete")).toBeNull();
+    });
+
+    it("names the entry the connection added for removal, and no entry that existed before", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: true });
       store.selectSavedDevice("found");
 
-      auto.takeBackAutoConnected();
+      expect(auto.takeBackAutoConnected()).toMatchObject({ removeDeviceId: "found" });
 
-      const after = store.getSavedDevicesSnapshot();
-      expect(after.devices.map((device) => device.id)).toEqual(before.devices.map((device) => device.id));
-      expect(after.selectedDeviceId).toBe("mine");
-      expect(after.devices.find((device) => device.id === "mine")).toMatchObject({ host: "192.0.2.50" });
-      expect(after.devices.find((device) => device.id === "mine")?.lastKnownUniqueId ?? null).toBeNull();
-    });
-  });
-
-  describe("taking back an entry that the connection verified", () => {
-    it("keeps the entry's firmware, verification summary and identity, and does not recreate the entry", async () => {
-      const { auto, store } = await load();
-      store.addSavedDevice({ ...draft, id: "mine", host: "192.0.2.50" });
-      store.selectSavedDevice("mine");
-      store.completeSavedDeviceVerification(
-        "mine",
-        { product: "C64 Ultimate", hostname: "c64u-mine", unique_id: "MINE01", firmware_version: "1.1.0" },
-        "192.0.2.50",
-      );
-      const before = auto.captureSavedDevices();
       auto.beginAutoConnect(candidate());
-      store.updateSavedDevice("mine", { host: "192.0.2.10" });
-      store.completeSavedDeviceVerification(
-        "mine",
-        { product: "C64 Ultimate", hostname: "c64u-aaaaaa", unique_id: "AAAAAA", firmware_version: "1.2.0" },
-        "192.0.2.10",
-      );
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
+      expect(auto.takeBackAutoConnected()).toMatchObject({ removeDeviceId: null });
+    });
+
+    it("changes no saved entry", async () => {
+      const { auto, store } = await load();
+      store.addSavedDevice({ ...draft, id: "found", host: "192.0.2.10" });
+      auto.beginAutoConnect(candidate());
+      auto.recordAutoConnectedDevice({ deviceId: "found", created: false });
+      store.selectSavedDevice("found");
+      const before = JSON.stringify(store.getSavedDevicesSnapshot().devices);
 
       auto.takeBackAutoConnected();
 
-      const after = store.getSavedDevicesSnapshot();
-      expect(after.devices.find((device) => device.id === "mine")).toEqual(
-        before.devices.find((device) => device.id === "mine"),
-      );
-      expect(after.devices.find((device) => device.id === "mine")).toMatchObject({
-        host: "192.0.2.50",
-        lastKnownFirmware: "1.1.0",
-        lastKnownUniqueId: "MINE01",
-      });
-      expect(after.summaries.mine).toEqual(before.summaries.mine);
-      expect(after.summaries.mine).toMatchObject({ lastVerifiedFirmware: "1.1.0", lastVerifiedUniqueId: "MINE01" });
+      expect(JSON.stringify(store.getSavedDevicesSnapshot().devices)).toBe(before);
+    });
+
+    it("keeps no decline when the screen that started the connection was left", async () => {
+      const { auto } = await load();
+      const found = candidate();
+      auto.beginAutoConnect(found);
+
+      auto.abandonAutoConnect();
+
+      expect(auto.getAutoConnect().phase).toBe("idle");
+      expect(auto.soleCandidateToAutoConnect([found], "complete")).toBe(found);
     });
   });
 
@@ -279,5 +278,39 @@ describe("connecting to the only C64 that was found", () => {
 
       expect(listener).toHaveBeenCalledTimes(3);
     });
+  });
+});
+
+describe("isAutomaticResultFresh", () => {
+  const completedAgo = (ms: number, nowMs: number) => new Date(nowMs - ms).toISOString();
+  const NOW = 1_800_000_000_000;
+
+  it.each(["startup", "resume"])("accepts a %s search that ended a moment ago", async (trigger) => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(
+      auto.isAutomaticResultFresh({ trigger, phase: "complete", completedAt: completedAgo(5_000, NOW) }, NOW),
+    ).toBe(true);
+  });
+
+  it("accepts a search that is still running", async () => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "scanning", completedAt: null }, NOW)).toBe(true);
+  });
+
+  it.each(["settings", "manual", "background", null])("refuses a search started by %s", async (trigger) => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    expect(
+      auto.isAutomaticResultFresh(
+        { trigger: trigger as never, phase: "complete", completedAt: completedAgo(1_000, NOW) },
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a result that ended more than a minute ago, and one without an end time", async () => {
+    const auto = await import("@/lib/connection/autoConnectSingle");
+    const old = completedAgo(auto.AUTO_CONNECT_RESULT_MAX_AGE_MS + 1, NOW);
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "complete", completedAt: old }, NOW)).toBe(false);
+    expect(auto.isAutomaticResultFresh({ trigger: "startup", phase: "complete", completedAt: null }, NOW)).toBe(false);
   });
 });

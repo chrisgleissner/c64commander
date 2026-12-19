@@ -7,9 +7,10 @@
  */
 
 import { DeviceDiscovery } from "@/lib/native/deviceDiscovery";
+import { boundedStep } from "@/lib/connection/boundedStep";
 import { getPlatform } from "@/lib/native/platform";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { C64API } from "@/lib/c64api";
+import { C64API, type DeviceInfo } from "@/lib/c64api";
 import { assertDeviceTrafficAllowed } from "@/lib/appMode/deviceTrafficGate";
 import {
   buildBaseUrlFromDeviceHost,
@@ -21,6 +22,7 @@ import { stripSavedDeviceHttpPort } from "@/lib/savedDevices/host";
 import {
   deviceInfoMachineIdentity,
   isSameMachine,
+  machineIdentityKey,
   savedEntryMachineIdentity,
 } from "@/lib/savedDevices/machineIdentity";
 import {
@@ -59,6 +61,8 @@ import {
 export { rankDiscoveredCandidates };
 
 const DEFAULT_TIMEOUT_MS = 8000;
+const NATIVE_SCAN_GRACE_MS = 5000;
+const NATIVE_SWEEP_LIMIT_MS = 30_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 650;
 const DEFAULT_MAX_CONCURRENCY = 8;
 const SWEEP_TIMEOUT_MS = 10_000;
@@ -113,16 +117,22 @@ let savedAutomatic: {
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
+let heldBackForOffer = false;
+
 const shownCandidates = () => {
   const cards = keepPinnedCards(shownState.candidates, state.candidates, pinnedCandidateIds());
   const order = new Map(shownState.candidates.map((card, index) => [card.id, index]));
   return [...cards].sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
 };
 const setState = (patch: Partial<DeviceDiscoveryState>, preserveCards = true) => {
+  if (patch.acknowledged === false) heldBackForOffer = false;
   state = Object.freeze({ ...state, ...patch });
   shownState = Object.freeze({ ...state, candidates: preserveCards ? shownCandidates() : state.candidates });
   emit();
 };
+
+/** A search is running, started by someone: a caller starting another one joins it. */
+export const isDeviceDiscoveryRunning = () => activeDiscovery !== null || silentScan !== null;
 
 subscribeCandidateInteraction(() => {
   const candidates = shownCandidates();
@@ -200,6 +210,7 @@ export const resetDeviceDiscoveryStateForTests = () => {
   dismissal = null;
   carriedDismissalIds = null;
   silentScan = null;
+  heldBackForOffer = false;
   state = shownState = IDLE;
   emit();
 };
@@ -214,6 +225,7 @@ export const resetDeviceDiscoveryStateForTests = () => {
  * the picker.
  */
 export const acknowledgeDeviceDiscoveryResults = () => {
+  heldBackForOffer = false;
   if (state.phase !== "complete" && state.phase !== "scanning") return;
   if (state.acknowledged) return;
   if (currentSequence !== null) {
@@ -221,6 +233,19 @@ export const acknowledgeDeviceDiscoveryResults = () => {
   }
   carriedDismissalIds = null;
   setState({ acknowledged: true });
+};
+
+/** Keeps a result from the picker while an offer about the selected C64 is shown; the user has not dismissed it. */
+export const holdBackDeviceDiscoveryResults = () => {
+  if (state.phase !== "complete" && state.phase !== "scanning") return;
+  if (state.acknowledged) return;
+  setState({ acknowledged: true });
+  heldBackForOffer = true;
+};
+
+/** Shows a held back result again. A result the user dismissed stays dismissed. */
+export const reopenDeviceDiscoveryResults = () => {
+  if (heldBackForOffer && state.phase === "complete" && state.acknowledged) setState({ acknowledged: false });
 };
 
 /** A dismissal holds while later scans of the same sequence show nothing the user has not already dismissed. */
@@ -298,6 +323,17 @@ const listenForFoundCandidates = async (
   }
 };
 
+/** Not awaited by the search: a listener that cannot be removed must not hold the result back. */
+const stopListening = async (listening: ReturnType<typeof listenForFoundCandidates>): Promise<void> => {
+  try {
+    await (await listening)?.remove();
+  } catch (error) {
+    addLog("warn", "Could not stop listening for devices found during the search", {
+      ...buildErrorLogDetails(error as Error),
+    });
+  }
+};
+
 const scanAndResolveCandidates = async (
   options: DiscoveryScanOptions & ScanReporting,
 ): Promise<{ resolved: DeviceDiscoveryResult; lastSeenAt: string }> => {
@@ -314,21 +350,22 @@ const scanAndResolveCandidates = async (
   const listening = listenForFoundCandidates(scanId, options.onCandidates);
   let result: Awaited<ReturnType<typeof DeviceDiscovery.discover>>;
   try {
-    result = await DeviceDiscovery.discover({
-      knownHosts: buildKnownHosts(),
-      builtInHosts: PRODUCT_HOST_CANDIDATES,
-      includeLanScan: options.includeLanScan ?? false,
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
-      maxConcurrency: DEFAULT_MAX_CONCURRENCY,
-      scanId,
-    });
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    result = await boundedStep(
+      "Searching the network",
+      DeviceDiscovery.discover({
+        knownHosts: buildKnownHosts(),
+        builtInHosts: PRODUCT_HOST_CANDIDATES,
+        includeLanScan: options.includeLanScan ?? false,
+        timeoutMs,
+        connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS,
+        maxConcurrency: DEFAULT_MAX_CONCURRENCY,
+        scanId,
+      }),
+      (options.includeLanScan ? Math.max(timeoutMs, NATIVE_SWEEP_LIMIT_MS) : timeoutMs) + NATIVE_SCAN_GRACE_MS,
+    );
   } finally {
-    await (await listening)?.remove().catch((error: unknown) => {
-      addLog("warn", "Could not stop listening for devices found during the search", {
-        ...buildErrorLogDetails(error as Error),
-      });
-    });
+    void stopListening(listening);
   }
   const lastSeenAt = new Date().toISOString();
   const deduped = new Map<string, DeviceDiscoveryCandidate>();
@@ -708,6 +745,29 @@ const withAddressesOfFinishedSearch = (candidate: DeviceDiscoveryCandidate): Dev
     : candidate;
 };
 
+/**
+ * The candidate as the C64 that answered the follow-up check reports itself. A search result can be out of date: another
+ * C64 may now hold the address, or the result may lack the identity a password-protected C64 hides. Where the answer
+ * names a C64 other than the one found, the entry is saved and its password decided for the one that answered.
+ */
+export const candidateAsAnswered = (
+  candidate: DeviceDiscoveryCandidate,
+  info: DeviceInfo | null,
+): DeviceDiscoveryCandidate => {
+  const reported = deviceInfoMachineIdentity(info);
+  if (!info || !machineIdentityKey(reported) || isSameMachine(reported, candidate)) return candidate;
+  const identityWasHidden = !machineIdentityKey(candidate);
+  const answered = {
+    ...candidate,
+    uniqueId: reported.uniqueId ?? null,
+    hostname: reported.hostname ?? null,
+    product: info.product?.trim() || candidate.product,
+    firmwareVersion: info.firmware_version?.trim() || candidate.firmwareVersion,
+    addresses: identityWasHidden ? candidate.addresses : [candidate.address],
+  };
+  return { ...answered, id: candidateKey(answered), alreadySavedDeviceId: findSavedDeviceId(answered) };
+};
+
 const isIpAddressLiteral = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[");
 
 const lastContactSucceeded = (summary: DeviceSwitchSummary | null) =>
@@ -814,6 +874,7 @@ export const persistDiscoveredDevice = (
 
   return {
     deviceId,
+    created: existingDevice === null,
     host,
     httpPort,
     deviceHost: buildDeviceHostWithHttpPort(host, httpPort),

@@ -24,6 +24,8 @@ vi.mock("@/lib/c64api", () => ({
   getDeviceHostHttpPort: () => 80,
   buildDeviceHostWithHttpPort: (host: string) => host,
   applyC64APIConfigFromStorage: vi.fn(),
+  resolveStoredC64APITarget: () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
+  readC64APIConfigFromStorage: async () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
   applyC64APIRuntimeConfig: vi.fn(),
   getDeviceHostFromBaseUrl: (url: string) => url.replace(/^https?:\/\//, ""),
 }));

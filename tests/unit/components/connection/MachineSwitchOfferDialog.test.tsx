@@ -65,7 +65,7 @@ import {
 
 const offerAttic = () =>
   act(() => {
-    offerMachineSwitch({ deviceId: "attic", fromDeviceId: "desk", uniqueId: "attic1" });
+    offerMachineSwitch({ deviceId: "attic", fromDeviceId: "desk", machineKey: "attic1" });
   });
 
 describe("MachineSwitchOfferDialog", () => {
@@ -185,11 +185,11 @@ describe("MachineSwitchOfferDialog", () => {
     await waitFor(() => expect(getMachineSwitchOffer()).toBeNull());
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem("c64u_machine_switch_declined_by_device") ?? "{}")).toEqual({
-      desk: ["attic1"],
+      desk: [{ from: "", machine: "attic1" }],
     });
   });
 
-  it("treats Escape as Stay", async () => {
+  it("closes on Escape without remembering Stay, and does not ask again until the app restarts", async () => {
     render(<MachineSwitchOfferDialog />);
     offerAttic();
     await screen.findByTestId("machine-switch-offer-dialog");
@@ -198,6 +198,9 @@ describe("MachineSwitchOfferDialog", () => {
 
     await waitFor(() => expect(getMachineSwitchOffer()).toBeNull());
     expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
+    expect(localStorage.getItem("c64u_machine_switch_declined_by_device")).toBeNull();
+    offerAttic();
+    expect(getMachineSwitchOffer()).toBeNull();
   });
 
   it("opens with focus on Stay, the choice that changes nothing", async () => {

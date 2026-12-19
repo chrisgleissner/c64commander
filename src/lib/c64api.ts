@@ -14,7 +14,7 @@ import {
   hasStoredPasswordFlag,
   setPassword as storePassword,
 } from "@/lib/secureStorage";
-import { updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
+import { getSelectedSavedDevice, updateSelectedSavedDeviceConnection } from "@/lib/savedDevices/store";
 import { notifyAuthRequired, notifyAuthSatisfied } from "@/lib/auth/authChallenge";
 import {
   isAuthRequiredHttpStatus,
@@ -415,11 +415,12 @@ const fetchWithSignalCompatibility = async (
   try {
     return await fetch(input, {
       ...initWithoutSignal,
+      redirect: "error",
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
     if (!signal?.aborted && isUnsupportedSignalError(error)) {
-      return fetch(input, initWithoutSignal);
+      return fetch(input, { ...initWithoutSignal, redirect: "error" });
     }
     throw error;
   }
@@ -462,6 +463,7 @@ const capacitorHttpDeviceFetch = async (
       ...(init.body != null ? { data: init.body } : {}),
       connectTimeout: timeoutMs,
       readTimeout: timeoutMs,
+      disableRedirects: true,
       responseType,
     });
   } catch (error) {
@@ -892,6 +894,8 @@ type C64ReadRequestOptions = RequestInit & {
   __c64uTraceSuppressed?: boolean;
   __c64uIntent?: InteractionIntent;
   __c64uAllowDuringDiscovery?: boolean;
+  /** The answer is only returned to the caller: it is not reported as the reachability or identity of a device. */
+  __c64uPrivateAnswer?: boolean;
   __c64uAllowDuringError?: boolean;
   __c64uBypassCache?: boolean;
   __c64uBypassCooldown?: boolean;
@@ -1519,6 +1523,7 @@ export class C64API {
     const timeoutMs = options.timeoutMs;
     const intent = options.__c64uIntent ?? "user";
     const allowDuringDiscovery = Boolean(options.__c64uAllowDuringDiscovery);
+    const privateAnswer = Boolean(options.__c64uPrivateAnswer);
     const allowDuringError = Boolean(options.__c64uAllowDuringError);
     // A user-forced probe must reach the wire past EVERY governor: it implies
     // all four bypasses here, and additionally overrides the device-state gate
@@ -1548,6 +1553,7 @@ export class C64API {
     requestOptions.__c64uTraceSuppressed = true;
     delete (requestOptions as { __c64uIntent?: InteractionIntent }).__c64uIntent;
     delete (requestOptions as { __c64uAllowDuringDiscovery?: boolean }).__c64uAllowDuringDiscovery;
+    delete (requestOptions as { __c64uPrivateAnswer?: boolean }).__c64uPrivateAnswer;
     delete (requestOptions as { __c64uAllowDuringError?: boolean }).__c64uAllowDuringError;
     delete (requestOptions as { __c64uBypassCache?: boolean }).__c64uBypassCache;
     delete (requestOptions as { __c64uBypassCooldown?: boolean }).__c64uBypassCooldown;
@@ -1707,6 +1713,7 @@ export class C64API {
                   // capacitorHttpDeviceFetch). Web/proxy transports keep the standard fetch path.
                   const useNativeDeviceTransport =
                     isNativePlatform() && !baseUrl.includes(WEB_PROXY_PATH) && !isLocalProxy(baseUrl);
+                  if (useNativeDeviceTransport && timedSignal.signal?.aborted) throw createAbortError();
                   const nativeCall = useNativeDeviceTransport
                     ? capacitorHttpDeviceFetch(url, { method, headers, body: requestOptions.body }, requestTimeoutMs)
                     : null;
@@ -1773,7 +1780,7 @@ export class C64API {
                       inspectSkippedSuccessBody && responseContentType.includes("application/json")
                         ? await this.parseResponseJson<T>(response, path)
                         : null;
-                    noteRestReachable(url, requestDeviceHost);
+                    if (!privateAnswer) noteRestReachable(url, requestDeviceHost);
                     this.clearAuthChallengeOnSuccess();
                     recordRestResponse(action, {
                       method,
@@ -1795,7 +1802,9 @@ export class C64API {
 
                   const parsedBody = await this.parseResponseJson<T>(response, path);
                   throwIfSuperseded();
-                  noteRestReachable(url, requestDeviceHost, path === "/v1/info" ? (parsedBody as DeviceInfo) : null);
+                  if (!privateAnswer) {
+                    noteRestReachable(url, requestDeviceHost, path === "/v1/info" ? (parsedBody as DeviceInfo) : null);
+                  }
                   this.clearAuthChallengeOnSuccess();
                   recordRestResponse(action, {
                     method,
@@ -3277,11 +3286,23 @@ export function getC64API(): C64API {
   return apiProxy;
 }
 
+const persistPassword = (password: string | undefined) => {
+  if (password) {
+    storePassword(password).catch((error) => {
+      addErrorLog("Failed to persist password to secure storage", { error: (error as Error).message });
+    });
+  } else {
+    clearStoredPassword().catch((error) => {
+      addErrorLog("Failed to clear password from secure storage", { error: (error as Error).message });
+    });
+  }
+};
+
 export function updateC64APIConfig(
   baseUrl: string,
   password?: string,
   deviceHost?: string,
-  options?: { reason?: string },
+  options?: { reason?: string; keepStoredPassword?: boolean },
 ) {
   const api = getC64API();
   const resolvedDeviceHost = resolvePreferredDeviceHost(baseUrl, deviceHost, {
@@ -3299,18 +3320,10 @@ export function updateC64APIConfig(
   localStorage.removeItem("c64u_password");
   updateSelectedSavedDeviceConnection({
     deviceHost: resolvedDeviceHost,
-    passwordPresent: Boolean(password),
+    passwordPresent: options?.keepStoredPassword ? Boolean(getSelectedSavedDevice()?.hasPassword) : Boolean(password),
     httpPort: getDeviceHostHttpPort(resolvedDeviceHost, resolvedBaseUrl),
   });
-  if (password) {
-    storePassword(password).catch((error) => {
-      addErrorLog("Failed to persist password to secure storage", { error: (error as Error).message });
-    });
-  } else {
-    clearStoredPassword().catch((error) => {
-      addErrorLog("Failed to clear password from secure storage", { error: (error as Error).message });
-    });
-  }
+  if (!options?.keepStoredPassword) persistPassword(password);
 
   addLog("info", "API routing updated (persisted)", {
     baseUrl: resolvedBaseUrl,
@@ -3418,11 +3431,23 @@ export function applyC64APIRuntimeConfig(
   );
 }
 
-export async function applyC64APIConfigFromStorage() {
+export type StoredC64APIConfig = { baseUrl: string; deviceHost: string; password?: string };
+
+export const resolveStoredC64APITarget = (): Omit<StoredC64APIConfig, "password"> => {
+  const deviceHost = resolveDeviceHostFromStorage();
+  const baseUrl = resolvePlatformApiBaseUrl(deviceHost, buildBaseUrlFromDeviceHost(deviceHost));
+  return { baseUrl, deviceHost };
+};
+
+/** Reads the stored target and password without applying them, so a caller can apply them in one synchronous step. */
+export async function readC64APIConfigFromStorage(): Promise<StoredC64APIConfig> {
   const savedPassword = await loadStoredPassword();
-  const resolvedDeviceHost = resolveDeviceHostFromStorage();
-  const resolvedBaseUrl = resolvePlatformApiBaseUrl(resolvedDeviceHost, buildBaseUrlFromDeviceHost(resolvedDeviceHost));
-  applyC64APIRuntimeConfig(resolvedBaseUrl, savedPassword ?? undefined, resolvedDeviceHost);
+  return { ...resolveStoredC64APITarget(), password: savedPassword ?? undefined };
+}
+
+export async function applyC64APIConfigFromStorage() {
+  const config = await readC64APIConfigFromStorage();
+  applyC64APIRuntimeConfig(config.baseUrl, config.password, config.deviceHost);
 }
 
 export const C64_DEFAULTS = {

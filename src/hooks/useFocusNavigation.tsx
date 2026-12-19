@@ -64,6 +64,8 @@ import { isDeviceBackKey } from "@/lib/input/keyEvent";
 import { holdsRingOnLoadingPage } from "@/lib/input/pageLoadingStop";
 import { DefaultStopFollower } from "@/lib/input/defaultStopFollower";
 import { claimKeyForSearchOverlay } from "@/lib/input/searchOverlayOwnership";
+import { isRingTraversalAction, ringStepOf } from "@/lib/input/ringTraversalActions";
+import { swallowRepeatOfBackThatClosedOverlay } from "@/lib/input/heldBackGuard";
 import { useDefaultStopReveal } from "@/hooks/useDefaultStopReveal";
 import {
   dispatchDeviceBackKey,
@@ -433,7 +435,12 @@ export const FocusNavigationProvider = ({
       const isDeviceBackButton = isDeviceBackKey(event);
       const action = normalized.action ?? (isDeviceBackButton ? (isAnyOverlayOpen() ? "escape" : "back") : null);
       const isBack = action === "back" || action === "escape" || action === "softLeft" || isDeviceBackButton;
-      if (claimKeyForSearchOverlay(event, isBack)) return;
+      if (swallowRepeatOfBackThatClosedOverlay(event, isBack, isAnyOverlayOpen())) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (claimKeyForSearchOverlay(event, isBack, normalized.action)) return;
       // The left soft key is the keypad's Back. With an overlay open, Back is the Escape the overlay
       // closes on and the handler below stands aside, so the key sends that Escape, as device Back
       // does. Once per press: a held key must not close a select, then its dialog, then walk on.
@@ -458,17 +465,7 @@ export const FocusNavigationProvider = ({
       // being left delayed tab jumps and overlays for content that could not be seen.
       if (action !== null && !isGlobalCommand) {
         startEngine();
-        const traversesRing = [
-          "dpadUp",
-          "dpadDown",
-          "dpadLeft",
-          "dpadRight",
-          "center",
-          "enter",
-          "activate",
-          "nextField",
-          "previousField",
-        ].includes(action);
+        const traversesRing = isRingTraversalAction(action);
         const engine = engineRef.current;
         engine?.flushPendingRefresh({ allowStaleRing: traversesRing });
         if (traversesRing) {
@@ -479,11 +476,7 @@ export const FocusNavigationProvider = ({
           } else {
             // A pointer-focused control can differ from the ring's last selection.
             // Predict sibling movement from that control, including Up/Down leaving a field.
-            const delta = ["dpadDown", "dpadRight", "nextField"].includes(action)
-              ? 1
-              : ["dpadUp", "dpadLeft", "previousField"].includes(action)
-                ? -1
-                : 0;
+            const delta = ringStepOf(action);
             if (delta && getInputModality() === "pointer") adoptActiveElement();
             const mountCardFor = (id: string | undefined) => {
               const card = id ? engine?.elementForId(id)?.closest(SECTION_SCOPE_SELECTOR) : null;

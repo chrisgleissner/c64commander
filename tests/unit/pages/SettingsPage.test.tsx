@@ -301,6 +301,7 @@ vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
   searchNetworkAddresses: (trigger: string) =>
     mockStartDeviceDiscovery({ trigger, includeLanScan: true, timeoutMs: 10_000 }),
   persistDiscoveredDevice: mockPersistDiscoveredDevice,
+  candidateAsAnswered: (candidate: unknown) => candidate,
   resolveDiscoveredCandidateIdentity: mockResolveDiscoveredCandidateIdentity,
 }));
 
@@ -543,11 +544,16 @@ vi.mock("@/lib/native/safUtils", () => ({
   redactTreeUri: (value: string) => value,
 }));
 
+vi.mock("@/lib/connection/routedProbe", () => ({
+  onRoutedNetwork: (_host: string, task: () => Promise<unknown>) => task(),
+}));
+
 vi.mock("@/lib/connection/connectionManager", () => ({
   discoverConnection: vi.fn(),
   dismissDemoInterstitial: vi.fn(),
   getConnectionSnapshot: mockGetConnectionSnapshot,
   isDemoModePinnedByUser: () => demoModePinnedRef.current,
+  probeDeviceReachability: vi.fn(async () => ({ ok: true, deviceInfo: null, error: null })),
 }));
 
 vi.mock("@/lib/connection/addDeviceReachability", () => ({
@@ -1225,30 +1231,34 @@ describe("SettingsPage", () => {
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
   }, 15000);
 
-  it("neither reports success nor failure when the switch was superseded by another one", async () => {
-    const { SAVED_DEVICE_SWITCH_SUPERSEDED } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
-    mockSwitchSavedDevice.mockResolvedValueOnce(SAVED_DEVICE_SWITCH_SUPERSEDED as never);
-    mockEvaluateNewDeviceReachability.mockResolvedValueOnce({
-      status: "unreachable",
-      suggestedAddress: null,
-      suggestedHostname: null,
-    });
-    renderSettingsPage();
-    changeField("settings-device-host", "192.0.2.50");
-    fireEvent.click(saveConnectButton());
-    await waitFor(() => expectRefusalReported(/couldn’t reach/i));
-    vi.mocked(clearToastForSuccessfulOperation).mockClear();
-    fireEvent.click(saveConnectButton());
+  it.each(["SAVED_DEVICE_SWITCH_SUPERSEDED", "SAVED_DEVICE_SWITCH_CANCELED"] as const)(
+    "neither reports success nor failure when the switch ended as %s",
+    async (outcomeName) => {
+      const outcomes = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      mockSwitchSavedDevice.mockResolvedValueOnce(outcomes[outcomeName] as never);
+      mockEvaluateNewDeviceReachability.mockResolvedValueOnce({
+        status: "unreachable",
+        suggestedAddress: null,
+        suggestedHostname: null,
+      });
+      renderSettingsPage();
+      changeField("settings-device-host", "192.0.2.50");
+      fireEvent.click(saveConnectButton());
+      await waitFor(() => expectRefusalReported(/couldn’t reach/i));
+      vi.mocked(clearToastForSuccessfulOperation).mockClear();
+      fireEvent.click(saveConnectButton());
 
-    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalled());
-    await act(async () => {
-      await Promise.resolve();
-    });
+      await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalled());
+      await act(async () => {
+        await Promise.resolve();
+      });
 
-    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
-    expect(reportUserError).not.toHaveBeenCalledWith(expect.objectContaining({ operation: "CONNECTION_SAVE" }));
-    expect(clearToastForSuccessfulOperation).toHaveBeenCalledWith("CONNECTION_SAVE_REFUSED", "c64u");
-  }, 15000);
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
+      expect(reportUserError).not.toHaveBeenCalledWith(expect.objectContaining({ operation: "CONNECTION_SAVE" }));
+      expect(clearToastForSuccessfulOperation).toHaveBeenCalledWith("CONNECTION_SAVE_REFUSED", "c64u");
+    },
+    15000,
+  );
 
   it("disables the device rows from the moment Save & Connect is pressed, including while the stored password is read", async () => {
     addSecondSavedDevice();
@@ -1566,8 +1576,8 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("settings-use-discovered-device-id:38c1ba"));
 
     await waitFor(() => {
-      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: true, passwordPresent: false });
-      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device");
+      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: false });
+      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device", expect.anything());
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Discovered device selected" }));
     });
   });
@@ -1604,7 +1614,7 @@ describe("SettingsPage", () => {
     renderSettingsPage();
     fireEvent.click(screen.getByTestId("settings-use-discovered-device-id:38c1ba"));
 
-    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device"));
+    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device", expect.anything()));
     // Query by test id: a role + accessible-name lookup walks the whole (large) Settings tree and
     // takes seconds on a loaded machine, which alone can exhaust waitFor's 1 s budget.
     await waitFor(() => {
@@ -1756,10 +1766,50 @@ describe("SettingsPage", () => {
 
     await waitFor(() => {
       expect(mockResolveDiscoveredCandidateIdentity).toHaveBeenCalledWith(candidate, "secret");
-      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: true, passwordPresent: true });
+      expect(mockPersistDiscoveredDevice).toHaveBeenCalledWith(candidate, { select: false });
       expect(vi.mocked(setPasswordForDevice)).toHaveBeenCalledWith("discovered-device", "secret");
-      expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device");
+      expect(mockSwitchSavedDevice).toHaveBeenCalledWith(
+        "discovered-device",
+        expect.objectContaining({ password: "secret" }),
+      );
     });
+  });
+
+  it("asks for a password in Settings when the connection with the saved one fails", async () => {
+    savedDevicesRef.current = {
+      ...savedDevicesRef.current,
+      devices: [{ ...savedDevicesRef.current.devices[0], id: "known", hasPassword: true }],
+    };
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [
+        {
+          id: "address:192.0.2.14",
+          address: "192.0.2.14",
+          host: null,
+          httpPort: 80,
+          source: ["lan-scan"],
+          product: "C64 Ultimate",
+          firmwareVersion: null,
+          fpgaVersion: null,
+          coreVersion: null,
+          hostname: null,
+          uniqueId: null,
+          requiresPassword: true,
+          alreadySavedDeviceId: "known",
+          confidence: "verified",
+          lastSeenAt: "2026-06-21T00:00:00.000Z",
+        },
+      ],
+    };
+    mockResolveDiscoveredCandidateIdentity.mockRejectedValueOnce(new Error("HTTP 403"));
+    renderSettingsPage();
+
+    fireEvent.click(screen.getByTestId("settings-use-discovered-device-address:192.0.2.14"));
+
+    expect(await screen.findByTestId("settings-device-password-input")).toHaveValue("");
+    expect(mockPersistDiscoveredDevice).not.toHaveBeenCalled();
   });
 
   it.each(["departure", "missing card"] as const)("releases a Settings password draft on %s", (reason) => {

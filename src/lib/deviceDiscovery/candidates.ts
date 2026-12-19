@@ -7,6 +7,7 @@
  */
 
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
+import { isUltimateProduct } from "@/lib/deviceDiscovery/ultimateProduct";
 import type { NativeDeviceDiscoveryCandidate } from "@/lib/native/deviceDiscovery";
 import { isSameMachine, machineIdentityKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
@@ -66,11 +67,6 @@ export const findSavedDeviceId = (candidate: SavedDeviceMatchInput) => {
     (device) => addresses.has(normalizeToken(device.host)) || Boolean(host && normalizeToken(device.host) === host),
   );
   return match?.id ?? null;
-};
-
-const isUltimateProduct = (product: string | null | undefined) => {
-  const normalized = normalizeToken(product).replace(/[^a-z0-9]+/g, "");
-  return normalized.includes("ultimate") || normalized === "c64u";
 };
 
 export const normalizeCandidate = (

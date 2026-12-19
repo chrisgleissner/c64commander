@@ -327,7 +327,7 @@ describe("what a person is typing in the connection step, whatever the search re
     mocks.found = withTwoCandidates();
     rerenderStep(view);
 
-    expect(mocks.connectCandidate).toHaveBeenCalledWith(savedByName);
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(savedByName, undefined, expect.anything());
   });
 
   it("does not connect by the saved host name while a person types the password of another C64", () => {

@@ -17,17 +17,23 @@ vi.mock("@/lib/logging", () => ({
   buildErrorLogDetails: (error: Error) => ({ error: error.message }),
 }));
 
+import { machineIdentityKey } from "@/lib/savedDevices/machineIdentity";
 import {
   clearMachineSwitchOffer,
   compareMachines,
+  offerMachineSwitch,
   declineMachineSwitchOffer,
   dropPendingMachineSwitchOffer,
   getMachineSwitchOffer,
   pickFallbackDevice,
+  dismissMachineSwitchOffer,
   publishPendingMachineSwitchOffer,
+  publishPendingMachineSwitchOfferUnlessOthersFound,
   resetMachineSwitchOfferForTests,
   subscribeMachineSwitchOffer,
 } from "@/lib/connection/machineSwitchOffer";
+
+const keyOf = (uniqueId: string, hostname: string) => machineIdentityKey({ uniqueId, hostname });
 
 const entry = (id: string, uniqueId: string | null, hostname: string | null = null) => ({
   device: { id },
@@ -45,12 +51,27 @@ describe("compareMachines", () => {
     );
   });
 
+  it("names a different machine when the unique ids are equal and both hostnames are known and differ", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "a1", hostname: "Attic" })).toBe(
+      "different",
+    );
+  });
+
+  it("does not mistake a hostname that differs only in case or spacing for a conflict", () => {
+    expect(compareMachines({ uniqueId: "A1", hostname: "desk" }, { uniqueId: "A1", hostname: " Desk " })).toBe("same");
+  });
+
   it.each([
     ["the answering device has no unique id", { uniqueId: "A1", hostname: "desk" }, { uniqueId: null }],
     ["neither has a unique id", {}, {}],
     [
-      "the ids are equal but the hostnames differ",
+      "the ids are equal and the answering machine has no hostname",
       { uniqueId: "A1", hostname: "desk" },
+      { uniqueId: "A1", hostname: null },
+    ],
+    [
+      "the ids are equal and the selected entry has no hostname",
+      { uniqueId: "A1", hostname: null },
       { uniqueId: "A1", hostname: "attic" },
     ],
   ])("cannot tell when %s", (_name, selected, answered) => {
@@ -94,6 +115,25 @@ describe("pickFallbackDevice", () => {
     expect(publishPendingMachineSwitchOffer()).toBe(true);
   });
 
+  it("asks about a machine that shares the selected machine's unique id, and Stay is remembered for it", () => {
+    snapshot.value = {
+      devices: [{ id: "selected", lastKnownUniqueId: "SHARED1", lastKnownHostname: "desk" }],
+      verifiedByDeviceId: {},
+    };
+
+    expect(pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toEqual({
+      deviceId: "attic",
+      fromDeviceId: "selected",
+      machineKey: keyOf("SHARED1", "attic"),
+    });
+    declineMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
   it("still takes any answering device when no device is selected", () => {
     const attic = entry("attic", "ATTIC1", "attic");
 
@@ -134,13 +174,26 @@ describe("pickFallbackDevice", () => {
     expect(getMachineSwitchOffer()).toBeNull();
 
     expect(publishPendingMachineSwitchOffer()).toBe(true);
-    expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+    expect(getMachineSwitchOffer()).toEqual({
+      deviceId: "attic",
+      fromDeviceId: "selected",
+      machineKey: keyOf("ATTIC1", "attic"),
+    });
     expect(publishPendingMachineSwitchOffer()).toBe(false);
   });
 
   it("forgets a held offer when asked, so an old sweep cannot be published later", () => {
     pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
     dropPendingMachineSwitchOffer();
+
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
+  it("forgets an offer held back by an earlier pick when a later pick takes a machine instead", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+
+    expect(pickFallbackDevice("selected", [entry("unknown-id", null, "other")])?.device.id).toBe("unknown-id");
 
     expect(publishPendingMachineSwitchOffer()).toBe(false);
     expect(getMachineSwitchOffer()).toBeNull();
@@ -191,5 +244,165 @@ describe("pickFallbackDevice", () => {
     const attic = entry("attic", "ATTIC1", "attic");
 
     expect(pickFallbackDevice(null, [attic])).toBe(attic);
+  });
+});
+
+describe("offers, declines and dismissals name a machine by unique id and hostname together", () => {
+  beforeEach(() => {
+    resetMachineSwitchOfferForTests();
+    localStorage.clear();
+    snapshot.value = {
+      devices: [{ id: "selected", lastKnownUniqueId: "DESK01", lastKnownHostname: "desk" }],
+      verifiedByDeviceId: {},
+    };
+  });
+
+  it("keeps offering a machine that shares the unique id of one the user turned down", () => {
+    pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    declineMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [entry("cellar", "SHARED1", "cellar")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toMatchObject({ deviceId: "cellar", machineKey: keyOf("SHARED1", "cellar") });
+  });
+
+  it("keeps offering a machine that shares the unique id of one whose question was closed", () => {
+    pickFallbackDevice("selected", [entry("attic", "SHARED1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    dismissMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", [entry("cellar", "SHARED1", "cellar")])).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+  });
+});
+
+describe("a machine the user closed the question about does not hide the others", () => {
+  beforeEach(() => {
+    resetMachineSwitchOfferForTests();
+    localStorage.clear();
+    snapshot.value = {
+      devices: [{ id: "selected", lastKnownUniqueId: "DESK01", lastKnownHostname: "desk" }],
+      verifiedByDeviceId: {},
+    };
+  });
+
+  it("offers the next machine when the first answering one was closed", () => {
+    const answers = [entry("attic", "ATTIC1", "attic"), entry("cellar", "CELLAR1", "cellar")];
+    pickFallbackDevice("selected", answers);
+    publishPendingMachineSwitchOffer();
+    dismissMachineSwitchOffer();
+
+    expect(pickFallbackDevice("selected", answers)).toBeNull();
+
+    expect(publishPendingMachineSwitchOffer()).toBe(true);
+    expect(getMachineSwitchOffer()).toMatchObject({ deviceId: "cellar" });
+  });
+
+  it("reports that nothing was asked when the question for a closed machine is raised again", () => {
+    const question = { deviceId: "attic", fromDeviceId: "selected", machineKey: keyOf("ATTIC1", "attic") };
+    expect(offerMachineSwitch(question)).toBe(true);
+    dismissMachineSwitchOffer();
+
+    expect(offerMachineSwitch(question)).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
+  it("reports no question when the only answering machine was closed", () => {
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+    publishPendingMachineSwitchOffer();
+    dismissMachineSwitchOffer();
+
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+});
+
+describe("the search results held against the selected and the held-back machine", () => {
+  const selectedEntry = {
+    id: "selected",
+    host: "198.51.100.20",
+    httpPort: 80,
+    lastKnownUniqueId: "DESK01",
+    lastKnownHostname: "desk",
+  };
+  const candidate = (address: string, httpPort: number, uniqueId: string, hostname: string) => ({
+    address,
+    httpPort,
+    source: ["lan-scan" as const],
+    uniqueId,
+    hostname,
+  });
+
+  beforeEach(() => {
+    resetMachineSwitchOfferForTests();
+    localStorage.clear();
+    snapshot.value = {
+      selectedDeviceId: "selected",
+      devices: [
+        selectedEntry,
+        { id: "attic", host: "203.0.113.40", httpPort: 80, lastKnownUniqueId: "ATTIC1", lastKnownHostname: "attic" },
+      ],
+      verifiedByDeviceId: {},
+    } as unknown as typeof snapshot.value;
+    pickFallbackDevice("selected", [entry("attic", "ATTIC1", "attic")]);
+  });
+
+  it("asks when the only candidate is the held-back machine", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("203.0.113.40", 80, "ATTIC1", "attic"),
+    ]);
+
+    expect(outcome).toBe("asked");
+  });
+
+  it("still asks when the selected machine is among the candidates but was not connected to", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("203.0.113.40", 80, "ATTIC1", "attic"),
+      candidate("198.51.100.99", 80, "DESK01", "desk"),
+    ]);
+
+    expect(outcome).toBe("asked");
+    expect(getMachineSwitchOffer()?.deviceId).toBe("attic");
+  });
+
+  it("reports other machines even when the selected machine is among the candidates", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("203.0.113.40", 80, "ATTIC1", "attic"),
+      candidate("198.51.100.99", 80, "DESK01", "desk"),
+      candidate("203.0.113.77", 80, "CELLAR1", "cellar"),
+    ]);
+
+    expect(outcome).toBe("others-found");
+    expect(getMachineSwitchOffer()).toBeNull();
+  });
+
+  it("drops the offer and reports other machines when a C64 nobody asked about answers as well", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("203.0.113.40", 80, "ATTIC1", "attic"),
+      candidate("203.0.113.77", 80, "CELLAR1", "cellar"),
+    ]);
+
+    expect(outcome).toBe("others-found");
+    expect(getMachineSwitchOffer()).toBeNull();
+    expect(publishPendingMachineSwitchOffer()).toBe(false);
+  });
+
+  it("does not take another C64 at the selected address and a different port for the selected machine", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("198.51.100.20", 8080, "ATTIC1", "attic"),
+    ]);
+
+    expect(outcome).toBe("asked");
+  });
+
+  it("does not take a machine known to be different at the selected address for the selected machine", () => {
+    const outcome = publishPendingMachineSwitchOfferUnlessOthersFound([
+      candidate("198.51.100.20", 80, "ATTIC1", "attic"),
+    ]);
+
+    expect(outcome).toBe("asked");
   });
 });

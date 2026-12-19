@@ -37,6 +37,8 @@ vi.mock("@/lib/c64api", () => ({
   resolveDeviceHostFromStorage: () => "u64",
   getDeviceHostFromBaseUrl: (url: string) => url.replace(/^https?:\/\//, ""),
   applyC64APIConfigFromStorage: vi.fn(),
+  resolveStoredC64APITarget: () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
+  readC64APIConfigFromStorage: async () => ({ baseUrl: "http://u64", deviceHost: "u64" }),
   applyC64APIRuntimeConfig: (...args: unknown[]) => applyC64APIRuntimeConfigMock(...args),
 }));
 
@@ -137,13 +139,21 @@ vi.mock("@/lib/savedDevices/store", () => ({
   updateSavedDevice: (...args: unknown[]) => updateSavedDeviceMock(...args),
 }));
 
-const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>) => false);
+const relocateSelectedDeviceMock = vi.fn(async (_find: () => Promise<unknown[]>, _isCurrent: () => boolean) => false);
 vi.mock("@/lib/connection/relocateSavedDevice", () => ({
-  relocateSelectedDevice: (find: () => Promise<unknown[]>) => relocateSelectedDeviceMock(find),
+  relocateSelectedDevice: (find: () => Promise<unknown[]>, isCurrent: () => boolean) =>
+    relocateSelectedDeviceMock(find, isCurrent),
 }));
 
+const acknowledgeDeviceDiscoveryResultsMock = vi.fn();
+const reopenDeviceDiscoveryResultsMock = vi.fn();
+const discardDeviceDiscoveryMock = vi.fn();
 vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  isDeviceDiscoveryRunning: () => false,
   startDeviceDiscovery: (...args: unknown[]) => startDeviceDiscoveryMock(...args),
+  discardDeviceDiscovery: () => discardDeviceDiscoveryMock(),
+  holdBackDeviceDiscoveryResults: () => acknowledgeDeviceDiscoveryResultsMock(),
+  reopenDeviceDiscoveryResults: () => reopenDeviceDiscoveryResultsMock(),
 }));
 
 vi.mock("@/lib/connection/deviceRetarget", () => ({
@@ -167,6 +177,7 @@ import {
   verifyCurrentConnectionTarget,
 } from "@/lib/connection/connectionManager";
 import { startMockServer } from "@/lib/mock/mockServer";
+import { machineIdentityKey } from "@/lib/savedDevices/machineIdentity";
 import { getProbeRecord } from "@/lib/connection/connectionHelpState";
 import {
   declineMachineSwitchOffer,
@@ -177,7 +188,9 @@ import {
 } from "@/lib/connection/machineSwitchOffer";
 
 const machineSwitchOfferFor = (deviceId: string) =>
-  offerMachineSwitch({ deviceId, fromDeviceId: "selected", uniqueId: "attic1" });
+  offerMachineSwitch({ deviceId, fromDeviceId: "selected", machineKey: "attic1" });
+
+const atticKey = (uniqueId: string) => machineIdentityKey({ uniqueId, hostname: "ultimate-attic" });
 
 const HEALTHY = { product: "Ultimate-64" };
 const UNHEALTHY = {};
@@ -287,6 +300,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(selectSavedDeviceMock).toHaveBeenCalledWith("other");
     expect(completeSavedDeviceVerificationMock).toHaveBeenCalledWith("other", HEALTHY);
     expect(startDeviceDiscoveryMock).not.toHaveBeenCalled();
+    expect(getInfoMock.mock.calls[0][0]).toMatchObject({ __c64uPrivateAnswer: true });
+    expect(getInfoMock.mock.calls[1][0].__c64uPrivateAnswer).toBeFalsy();
     // HARD19-012: the fallback runs the shared cross-device hygiene BEFORE
     // re-selecting, so it cannot silently miss remote-input release / health
     // clear / machine-execution reset / background stop / query invalidation.
@@ -320,9 +335,9 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
   });
 
   // The unique id is user-configurable, so a different Ultimate can report the selected device's id.
-  it("switches to a different device that shares the selected device's custom unique id but not its hostname as a different device", async () => {
+  it("asks before it switches to a device that shares the selected device's custom unique id but not its hostname", async () => {
     const attic = { product: "Ultimate-64", hostname: "ultimate-attic", unique_id: "DUAL01" };
-    getInfoMock.mockResolvedValueOnce(attic).mockResolvedValueOnce(attic);
+    getInfoMock.mockResolvedValueOnce(attic);
     getSavedDevicesSnapshotMock.mockReturnValue(
       snapshotWith([
         {
@@ -340,8 +355,12 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     await discoverConnection("startup");
     await flushAsync();
 
-    expect(selectSavedDeviceMock).toHaveBeenCalledWith("attic");
-    expect(prepareForDeviceRetargetMock).toHaveBeenCalledWith("selected", "attic", { sameDevice: false });
+    expect(selectSavedDeviceMock).not.toHaveBeenCalled();
+    expect(getMachineSwitchOffer()).toEqual({
+      deviceId: "attic",
+      fromDeviceId: "selected",
+      machineKey: atticKey("DUAL01"),
+    });
   });
 
   it("asks the saved addresses and the hostname only, never every address of the network, on a startup search", async () => {
@@ -377,7 +396,99 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
       expect(prepareForDeviceRetargetMock).not.toHaveBeenCalled();
       expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("asks when the search finds the held-back machine itself, and keeps the picker closed", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
+      expect(acknowledgeDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("still asks when the search lists the selected machine but the connection to it did not succeed", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "198.51.100.77", host: "198.51.100.77", uniqueId: "DESK01", hostname: "ultimate-desk" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
+      expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    });
+
+    it("shows the picker with every C64 when the search lists the selected machine, the held-back one and a new one but the selected one cannot be connected", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "198.51.100.77", host: "198.51.100.77", uniqueId: "DESK01", hostname: "ultimate-desk" },
+          { address: "203.0.113.77", host: "203.0.113.77", uniqueId: "CELLAR1", hostname: "ultimate-cellar" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(reopenDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the search results, and no offer, when the search finds a C64 nobody asked about besides the held-back one", async () => {
+      getInfoMock.mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [
+          { address: "203.0.113.40", host: "203.0.113.40", uniqueId: "ATTIC1", hostname: "ultimate-attic" },
+          { address: "203.0.113.77", host: "203.0.113.77", uniqueId: "CELLAR1", hostname: "ultimate-cellar" },
+        ],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(reopenDeviceDiscoveryResultsMock).toHaveBeenCalledTimes(1);
       expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
     });
 
@@ -402,6 +513,73 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
     });
 
+    it("connects to the selected device, and offers no other, when the search finds it at its saved address", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ address: desk.host, host: desk.host, uniqueId: "DESK01", hostname: "ultimate-desk" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
+    it("publishes no offer and leaves the new connection alone when the run was replaced while it looked for the selected machine", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValue({
+        candidates: [{ host: "203.0.113.99" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockImplementationOnce(async () => {
+        await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+        return false;
+      });
+
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(relocateSelectedDeviceMock).toHaveBeenCalledTimes(1);
+      expect(getMachineSwitchOffer()).toBeNull();
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+    });
+
+    it("does not ask later about a machine an earlier sweep held back and did not need to ask about", async () => {
+      getInfoMock.mockResolvedValue(HEALTHY).mockResolvedValueOnce(atticAnswer);
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
+      startDeviceDiscoveryMock.mockResolvedValueOnce({
+        candidates: [{ host: "198.51.100.77" }],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      relocateSelectedDeviceMock.mockResolvedValueOnce(true);
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getConnectionSnapshot().state).toBe("REAL_CONNECTED");
+      getInfoMock.mockReset().mockRejectedValue(new Error("not answering"));
+      getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk]));
+      startDeviceDiscoveryMock.mockResolvedValueOnce({
+        candidates: [],
+        scannedHosts: 254,
+        elapsedMs: 100,
+        unsupported: false,
+      });
+      await discoverConnection("startup");
+      await flushAsync();
+
+      expect(getMachineSwitchOffer()).toBeNull();
+    });
+
     it("searches on every sweep while the offer is pending, without announcing it twice", async () => {
       getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([desk, attic]));
       const announced = vi.fn();
@@ -415,7 +593,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       stop();
 
       expect(startDeviceDiscoveryMock).toHaveBeenCalledTimes(3);
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
       expect(announced).toHaveBeenCalledTimes(1);
     });
 
@@ -470,7 +652,11 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
       await flushAsync();
 
       expect(selectSavedDeviceMock).not.toHaveBeenCalled();
-      expect(getMachineSwitchOffer()).toEqual({ deviceId: "attic", fromDeviceId: "selected", uniqueId: "attic1" });
+      expect(getMachineSwitchOffer()).toEqual({
+        deviceId: "attic",
+        fromDeviceId: "selected",
+        machineKey: atticKey("ATTIC1"),
+      });
     });
   });
 
@@ -561,9 +747,8 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     // unverified rather than rolled back.
     expect(selectSavedDeviceMock).toHaveBeenCalledWith("flaky");
     expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
-    // A failed verification never promotes to REAL_CONNECTED, so the runtime
-    // API is not retargeted via transitionToRealConnected.
-    expect(applyC64APIRuntimeConfigMock).not.toHaveBeenCalled();
+    // A failed verification never promotes to REAL_CONNECTED, so the runtime API is never pointed at the candidate.
+    expect(applyC64APIRuntimeConfigMock.mock.calls.map(([baseUrl]) => baseUrl)).not.toContain("http://192.0.2.80");
   });
 
   it("stamps only the reachable device's identity, never the still-selected powered-off device (HARD16-001)", async () => {
@@ -812,6 +997,61 @@ describe("a user choice made while a discovery is still running", () => {
 
     expect(selectSavedDeviceMock).not.toHaveBeenCalled();
     expect(applyC64APIRuntimeConfigMock).toHaveBeenLastCalledWith("http://192.0.2.70", undefined, "192.0.2.70");
+  });
+
+  it("neither completes the verification nor restarts the mirror when the user chose another device while the sweep verified", async () => {
+    prepareForDeviceRetargetMock.mockResolvedValueOnce({ videoWasLive: true, audioWasLive: true });
+    getInfoMock.mockResolvedValueOnce(HEALTHY);
+    const sweepVerification = deferred<typeof HEALTHY>();
+    getInfoMock.mockReturnValueOnce(sweepVerification.promise);
+    getSavedDevicesSnapshotMock.mockReturnValue(
+      snapshotWith([
+        { id: "selected", host: "u64", httpPort: 80, hasPassword: false },
+        { id: "other", host: "192.0.2.60", httpPort: 80, hasPassword: false },
+      ]),
+    );
+
+    const discovery = discoverConnection("startup");
+    await vi.waitFor(() => expect(selectSavedDeviceMock).toHaveBeenCalledWith("other"));
+    getInfoMock.mockResolvedValueOnce(HEALTHY);
+    await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+    sweepVerification.resolve(HEALTHY);
+    await discovery;
+    await flushAsync();
+
+    expect(completeSavedDeviceVerificationMock).not.toHaveBeenCalled();
+    expect(restartAvMirrorAfterDeviceRetargetMock).not.toHaveBeenCalled();
+  });
+
+  it("ends the search a run started when the user connects to another device while it scans", async () => {
+    getInfoMock.mockResolvedValue(UNHEALTHY);
+    const lanScan = deferred<{ candidates: never[]; scannedHosts: number; elapsedMs: number; unsupported: boolean }>();
+    startDeviceDiscoveryMock.mockReturnValueOnce(lanScan.promise);
+
+    const discovery = discoverConnection("manual");
+    await vi.waitFor(() => expect(startDeviceDiscoveryMock).toHaveBeenCalled());
+    expect(discardDeviceDiscoveryMock).not.toHaveBeenCalled();
+    getInfoMock.mockResolvedValue(HEALTHY);
+    await verifyCurrentConnectionTarget({ deviceHost: "192.0.2.70" });
+
+    expect(discardDeviceDiscoveryMock).toHaveBeenCalledTimes(1);
+    lanScan.resolve({ candidates: [], scannedHosts: 12, elapsedMs: 8000, unsupported: false });
+    await discovery;
+  });
+
+  it("keeps the results of a search that finished, even though the run then goes offline", async () => {
+    getInfoMock.mockResolvedValue(UNHEALTHY);
+    startDeviceDiscoveryMock.mockResolvedValueOnce({
+      candidates: [{ address: "192.0.2.90", httpPort: 80, source: ["lan-scan"], product: "Ultimate 64" }],
+      scannedHosts: 12,
+      elapsedMs: 8000,
+      unsupported: false,
+    });
+
+    await discoverConnection("manual");
+
+    expect(getConnectionSnapshot().state).toBe("OFFLINE_NO_DEMO");
+    expect(discardDeviceDiscoveryMock).not.toHaveBeenCalled();
   });
 
   it("does not enter Demo Mode over a device the user switched to while the simulated device was starting", async () => {

@@ -10,6 +10,7 @@ import type { ProbeRequestOptions, SelectedProbeResult } from "@/lib/connection/
 import {
   type DeviceInfo,
   applyC64APIConfigFromStorage,
+  type StoredC64APIConfig,
   applyC64APIRuntimeConfig,
   buildBaseUrlFromDeviceHost,
   getC64API,
@@ -19,15 +20,7 @@ import {
 } from "@/lib/c64api";
 import { buildDeviceHostWithHttpPort, hasPersistedDeviceHostConfig } from "@/lib/c64api/hostConfig";
 import { getPassword as loadStoredPassword, getPasswordForDevice } from "@/lib/secureStorage";
-import {
-  clearRuntimeFtpPasswordOverride,
-  clearRuntimeFtpPortOverride,
-  setRuntimeFtpPasswordOverride,
-  setRuntimeFtpPortOverride,
-  setStoredFtpPort,
-} from "@/lib/ftp/ftpConfig";
-import { clearRuntimeArchiveOverride, setRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
-import { clearRuntimeHvscBaseUrl, setRuntimeHvscBaseUrl } from "@/lib/hvsc/hvscReleaseService";
+import { setRuntimeFtpPortOverride, setStoredFtpPort } from "@/lib/ftp/ftpConfig";
 import { setStoredTelnetPort } from "@/lib/telnet/telnetConfig";
 import {
   getActiveMockBaseUrl,
@@ -35,7 +28,6 @@ import {
   getActiveMockToken,
   isSimulatedDeviceAvailable,
   startMockServer,
-  stopMockServer,
 } from "@/lib/mock/mockServer";
 import {
   loadAutomaticDemoModeEnabled,
@@ -45,7 +37,13 @@ import {
 import { featureFlagManager } from "@/lib/config/featureFlags";
 import { loadDeviceSafetyConfig } from "@/lib/config/deviceSafetySettings";
 import { applyFuzzModeDefaults, getFuzzMockBaseUrl, isFuzzModeEnabled } from "@/lib/fuzz/fuzzMode";
-import { addLog } from "@/lib/logging";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import {
+  isRuntimeUsingTestTarget,
+  isTestProbeEnabled,
+  normalizeUrl,
+  resolveTestBaseUrl,
+} from "@/lib/connection/testProbeTarget";
 import { isSidPlayerActive } from "@/lib/appMode/appModeStore";
 import {
   isProbePayloadHealthy,
@@ -71,6 +69,12 @@ import { notifyAuthRequired } from "@/lib/auth/authChallenge";
 import { clearConnectivityErrorToastsForHost } from "@/lib/uiErrors";
 import { registerReachabilityListener, type ReachabilitySource } from "@/lib/connection/reachabilityEvents";
 import {
+  rememberSelectedSavedDeviceIdentity,
+  setSavedDeviceSwitchProbeWindow,
+} from "@/lib/connection/selectedDeviceIdentity";
+
+export { setSavedDeviceSwitchProbeWindow } from "@/lib/connection/selectedDeviceIdentity";
+import {
   getActiveReachabilityHosts,
   isActiveMockHost,
   normalizeReachabilityHost,
@@ -79,11 +83,35 @@ import {
   completeSavedDeviceVerification,
   getSavedDevicesSnapshot,
   getSelectedSavedDevice,
-  resolveCanonicalProductFamilyCode,
   selectSavedDevice,
 } from "@/lib/savedDevices/store";
-import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  holdBackDeviceDiscoveryResults,
+  isDeviceDiscoveryRunning,
+  reopenDeviceDiscoveryResults,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import type { DeviceDiscoveryTrigger } from "@/lib/deviceDiscovery/types";
+import { boundedStep } from "@/lib/connection/boundedStep";
+import {
+  PASSWORD_UNREADABLE_MESSAGE,
+  pointServicesAtMock,
+  clearDemoRouting,
+  isDemoServerStarted,
+  markDemoServerStarted,
+  readStoredConfigForTransition,
+  stopDemoServer,
+  waitForDemoServerStop,
+} from "@/lib/connection/transitionSteps";
+import {
+  awaitSearchOwnedByRun,
+  beginNewDiscoveryRun,
+  joinCurrentDiscoveryRun,
+  runWithTerminalOutcome,
+  supersedeDiscoveryRuns,
+  type RunClaim,
+} from "@/lib/connection/discoveryRun";
+import { claimConnection } from "@/lib/connection/connectionClaim";
 import {
   isDeviceConfirmedOffline,
   readNativeNetworkStatus,
@@ -93,6 +121,7 @@ import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
 import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
 import { isNativePlatform } from "@/lib/native/platform";
+import { onRoutedNetwork, probeOnRoutedNetwork } from "@/lib/connection/routedProbe";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
 import { setConnectedDeviceIdentity } from "@/lib/connection/connectedDeviceIdentity";
 import * as machineSwitch from "@/lib/connection/machineSwitchOffer";
@@ -129,43 +158,7 @@ const STARTUP_PROBE_INTERVAL_MS = 700;
 const PROBE_REQUEST_TIMEOUT_MS = 2500;
 export const AUTH_REQUIRED_PROBE_ERROR = "Password required";
 export const NO_NETWORK_PROBE_ERROR = "No network connection on this device.";
-
-const isTestProbeEnabled = () => {
-  const env = import.meta.env as { VITE_ENABLE_TEST_PROBES?: string } | undefined;
-  if (env?.VITE_ENABLE_TEST_PROBES === "1") return true;
-  if (typeof window !== "undefined") {
-    const win = window as Window & { __c64uTestProbeEnabled?: boolean };
-    if (win.__c64uTestProbeEnabled) return true;
-  }
-  return false;
-};
-
-const normalizeUrl = (value?: string | null) => {
-  if (!value) return "";
-  try {
-    return new URL(value).toString();
-  } catch (error) {
-    addLog("warn", "Invalid URL encountered while normalizing", {
-      value,
-      error: (error as Error).message,
-    });
-    return value;
-  }
-};
-
-const resolveTestBaseUrl = () => {
-  if (typeof window === "undefined" || !isTestProbeEnabled()) return null;
-  const win = window as Window & {
-    __c64uExpectedBaseUrl?: string;
-    __c64uMockServerBaseUrl?: string;
-  };
-  return normalizeUrl(win.__c64uExpectedBaseUrl ?? win.__c64uMockServerBaseUrl ?? null) || null;
-};
-
-const isRuntimeUsingTestTarget = (runtimeBaseUrl: string) => {
-  const testBaseUrl = resolveTestBaseUrl();
-  return Boolean(testBaseUrl && runtimeBaseUrl.startsWith(testBaseUrl));
-};
+export const DEMO_MODE_COULD_NOT_START_MESSAGE = "Demo Mode could not start, so the app stays offline.";
 
 const isDemoModeAvailable = () => featureFlagManager.getSnapshot().flags.demo_mode_enabled;
 
@@ -196,6 +189,13 @@ const applyDemoFallback = async (trigger: DiscoveryTrigger, reason: DemoFallback
   });
 };
 
+/** Resolves the reason first and checks the run afterwards, so a choice made while it resolved is not overwritten. */
+const applyDemoFallbackWhileCurrent = async (trigger: DiscoveryTrigger, isCurrentRun: () => boolean) => {
+  const reason = await resolveDemoFallbackReason();
+  if (!isCurrentRun()) return;
+  await applyDemoFallback(trigger, reason);
+};
+
 const shouldAutoStartOfflineDemoMode = async () =>
   shouldStartDemoModeForOfflineDevice({
     networkStatus: await readNativeNetworkStatus(),
@@ -219,12 +219,16 @@ const shouldAttemptAutomaticDeviceDiscovery = (trigger: DiscoveryTrigger) =>
 // The app performs no custom name resolution; DHCP-aware routers may make the
 // firmware hostname reachable through normal LAN DNS.
 const loadPersistedConnectionConfig = async () => {
-  const password = await loadStoredPassword();
+  const selectedId = getSelectedSavedDevice()?.id;
   const deviceHost = resolveDeviceHostFromStorage();
+  const password = await boundedStep("Reading the saved password", loadStoredPassword());
+  const unchanged = getSelectedSavedDevice()?.id === selectedId && resolveDeviceHostFromStorage() === deviceHost;
   return {
     baseUrl: buildBaseUrlFromDeviceHost(deviceHost),
-    password: password ?? undefined,
+    password: unchanged ? (password ?? undefined) : undefined,
     deviceHost,
+    selectedId,
+    unchanged,
   };
 };
 
@@ -242,6 +246,7 @@ let lastProbedDeviceInfo: DeviceInfo | null = null;
 export async function probeSelectedDevice(options: ProbeRequestOptions = {}): Promise<SelectedProbeResult> {
   const selectedBefore = getSelectedSavedDevice()?.id;
   const config = await loadPersistedConnectionConfig();
+  if (!config.unchanged || getSelectedSavedDevice()?.id !== selectedBefore) return "selection-changed";
   const outcome = await runProbeInfo(config, options);
   if (getSelectedSavedDevice()?.id !== selectedBefore) return "selection-changed";
   lastProbedDeviceInfo = outcome.result.deviceInfo;
@@ -269,12 +274,15 @@ export async function probeDeviceReachability(options: {
   timeoutMs?: number;
   recordOutcome?: boolean;
   signal?: AbortSignal;
+  /** The answer is returned only: it is not reported as the reachability or identity of the connected device. */
+  privateAnswer?: boolean;
 }): Promise<ProbeInfoResult> {
   const config = loadSwitchConnectionConfig({ deviceHost: options.deviceHost, password: options.password ?? null });
   return probeInfoWithConnectionConfig(config, {
     signal: options.signal,
     skipRecordWhenAborted: true,
     recordOutcome: options.recordOutcome,
+    privateAnswer: options.privateAnswer,
     timeoutMs: options.timeoutMs ?? Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
   });
 }
@@ -282,13 +290,16 @@ export async function probeDeviceReachability(options: {
 export async function probeInfoOnce(
   options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<ProbeInfoResult> {
-  return probeInfoWithConnectionConfig(await loadPersistedConnectionConfig(), options);
+  const config = await loadPersistedConnectionConfig();
+  return probeInfoWithConnectionConfig(config.unchanged ? config : { ...config, password: undefined }, options);
 }
 
-export async function verifyCurrentConnectionTarget(options?: {
-  deviceHost?: string;
-  password?: string | null;
-}): Promise<ProbeInfoResult> {
+/** The answer of a verification; `superseded` is set when something else claimed the connection while it ran. */
+export type TargetVerification = ProbeInfoResult & { superseded?: true };
+
+type VerifyTargetOptions = { deviceHost?: string; password?: string | null };
+
+export async function verifyCurrentConnectionTarget(options?: VerifyTargetOptions): Promise<TargetVerification> {
   clearPinnedDemoMode();
   const discoveryRun = beginDiscoveryRun("switch");
   cancelActiveDiscovery();
@@ -307,16 +318,16 @@ export async function verifyCurrentConnectionTarget(options?: {
         })
       : null;
   const result = switchConfig
-    ? await probeInfoWithConnectionConfig(switchConfig, {
-        timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
-      })
+    ? await onRoutedNetwork(switchConfig.deviceHost, () =>
+        probeInfoWithConnectionConfig(switchConfig, {
+          timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
+        }),
+      )
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
-  if (!discoveryRun.isCurrent()) {
-    return result;
-  }
+  if (!discoveryRun.isCurrent()) return { ...result, superseded: true };
   if (result.ok) {
     setSnapshot({ lastProbeSucceededAtMs: Date.now(), lastProbeError: null, deviceInfo: result.deviceInfo });
-    await transitionToRealConnected(
+    const stillOwnsConnection = await transitionToRealConnected(
       "switch",
       switchConfig
         ? {
@@ -326,7 +337,7 @@ export async function verifyCurrentConnectionTarget(options?: {
           }
         : undefined,
     );
-    return result;
+    return stillOwnsConnection() ? result : { ...result, superseded: true };
   }
   setSnapshot({
     lastProbeFailedAtMs: Date.now(),
@@ -357,15 +368,13 @@ let snapshot: ConnectionSnapshot = {
 const listeners = new Set<() => void>();
 let activeDiscovery: { abort: AbortController; cancel: () => void } | null = null;
 let demoInterstitialShownThisSession = false;
-let demoServerStartedThisSession = false;
 let stickyRealDeviceLock = false;
-let discoveryRunToken = 0;
 let demoModePinnedByUser = false;
 let demoModePinnedWithoutNetwork = false;
 /** Demo Mode the user chose stays until they leave it; nothing probes for a real device meanwhile. */
 export const isDemoModePinnedByUser = () => demoModePinnedByUser;
 let demoModeDeclinedByUser = false;
-let activeManualDiscovery: { trigger: DiscoveryTrigger; promise: Promise<void> } | null = null;
+let activeManualDiscovery: { trigger: DiscoveryTrigger; promise: Promise<void>; run: RunClaim } | null = null;
 // HARD18-007: rate-limits the manual sweep+LAN-scan escalation (activeManualDiscovery only
 // coalesces overlapping taps, not repeated taps once each has finished failing).
 let lastManualDiscoveryFallbackAtMs = 0;
@@ -373,62 +382,6 @@ const MANUAL_DISCOVERY_FALLBACK_COOLDOWN_MS = 15_000;
 
 const emit = () => {
   listeners.forEach((listener) => listener());
-};
-
-const rememberSelectedSavedDeviceIdentity = (deviceInfo: DeviceInfo | null | undefined) => {
-  const product = resolveCanonicalProductFamilyCode(deviceInfo?.product ?? null);
-  if (!product) return;
-
-  const selectedDevice = getSelectedSavedDevice();
-  if (!selectedDevice) return;
-
-  const hostname = deviceInfo?.hostname?.trim() || null;
-  const uniqueId = deviceInfo?.unique_id?.trim() || null;
-
-  // HARD12-011: while a switch is flipping the selection, an in-flight /v1/info from the previous device must
-  // not restamp the new selection's identity, so deviceInfo whose unique id differs from the selected one is
-  // rejected inside that window only.
-  if (
-    savedDeviceSwitchProbeWindow &&
-    uniqueId &&
-    selectedDevice.lastKnownUniqueId &&
-    uniqueId !== selectedDevice.lastKnownUniqueId
-  ) {
-    addLog("debug", "Ignoring device identity from a different device during a saved-device switch", {
-      arrivingUniqueId: uniqueId,
-      selectedUniqueId: selectedDevice.lastKnownUniqueId,
-    });
-    return;
-  }
-
-  const savedDevices = getSavedDevicesSnapshot();
-  const summary = savedDevices.summaries[selectedDevice.id];
-  const runtimeVerified = savedDevices.verifiedByDeviceId[selectedDevice.id] ?? null;
-
-  if (
-    selectedDevice.lastKnownProduct === product &&
-    selectedDevice.lastKnownHostname === hostname &&
-    selectedDevice.lastKnownUniqueId === uniqueId &&
-    summary?.lastVerifiedProduct === product &&
-    runtimeVerified?.product === product
-  ) {
-    return;
-  }
-
-  completeSavedDeviceVerification(selectedDevice.id, {
-    product: deviceInfo?.product ?? product,
-    hostname,
-    unique_id: uniqueId,
-    firmware_version: deviceInfo?.firmware_version ?? null,
-  });
-};
-
-// HARD12-011: true only between selectSavedDevice and applyC64APIRuntimeConfig
-// during executeSavedDeviceSwitch — the window in which a late /v1/info from the
-// previous device could otherwise restamp the newly selected device.
-let savedDeviceSwitchProbeWindow = false;
-export const setSavedDeviceSwitchProbeWindow = (open: boolean) => {
-  savedDeviceSwitchProbeWindow = open;
 };
 
 const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
@@ -442,13 +395,8 @@ const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
   emit();
 };
 
-const beginDiscoveryRun = (trigger: DiscoveryTrigger) => {
-  const token = trigger === "background" ? discoveryRunToken : ++discoveryRunToken;
-  return {
-    id: token,
-    isCurrent: () => token === discoveryRunToken,
-  };
-};
+const beginDiscoveryRun = (trigger: DiscoveryTrigger) =>
+  trigger === "background" ? joinCurrentDiscoveryRun() : beginNewDiscoveryRun({ keepSearch: trigger === "switch" });
 
 export function getConnectionSnapshot(): ConnectionSnapshot {
   return snapshot;
@@ -509,9 +457,10 @@ export const noteReachable = (host: string, source: ReachabilitySource, deviceIn
     previousState: snapshot.state,
     trigger,
   });
-  // transitionToRealConnected sets REAL_CONNECTED before its throwing awaits (stopDemoServer, config apply), so
-  // this fire-and-forget path is guarded against an unhandled rejection and a half-promoted connection.
-  void transitionToRealConnected(trigger).catch((error) => {
+  // Fire-and-forget: guarded against an unhandled rejection.
+  const runtime = getC64APIConfigSnapshot();
+  const runtimeIsThisHost = normalizeReachabilityHost(runtime.baseUrl) === normalizedHost;
+  void transitionToRealConnected(trigger, runtimeIsThisHost ? runtime : undefined).catch((error) => {
     addLog("warn", "Reachability-triggered connection promotion failed", {
       host: normalizedHost,
       source,
@@ -558,8 +507,9 @@ export async function pinDemoModeByUserChoice() {
     addLog("warn", "Demo Mode cannot be pinned while SID Player is active");
     return;
   }
+  claimConnection();
   // A discovery still running would otherwise finish by going offline and clear this choice.
-  discoveryRunToken += 1;
+  supersedeDiscoveryRuns();
   demoModePinnedByUser = true;
   demoModePinnedWithoutNetwork = isNetworkKnownOffline();
   persistDemoModeSessionFlag(DEMO_MODE_PINNED_SESSION_KEY, true);
@@ -605,21 +555,6 @@ const cancelActiveDiscovery = () => {
   }
   activeDiscovery.cancel();
   activeDiscovery = null;
-};
-
-const stopDemoServer = async () => {
-  try {
-    await stopMockServer();
-  } finally {
-    demoServerStartedThisSession = false;
-    clearRuntimeFtpPortOverride();
-    clearRuntimeFtpPasswordOverride();
-    clearRuntimeArchiveOverride();
-    clearRuntimeHvscBaseUrl();
-    // applyC64APIConfigFromStorage() re-routes to the real device and clears the
-    // mock token via applyC64APIRuntimeConfig.
-    await applyC64APIConfigFromStorage();
-  }
 };
 
 let connectionTransitionCount = 0;
@@ -705,14 +640,24 @@ const transitionToRealConnected = async (
   trigger: DiscoveryTrigger,
   runtimeConfig?: { baseUrl: string; deviceHost: string; password?: string },
   probedDeviceInfo: DeviceInfo | null = null,
-) => {
-  if (isSidPlayerActive()) return;
+): Promise<() => boolean> => {
+  if (isSidPlayerActive()) return () => true;
+  const owner = beginNewDiscoveryRun();
+  cancelActiveDiscovery();
+  const read = runtimeConfig
+    ? { config: runtimeConfig, passwordUnreadable: false }
+    : await readStoredConfigForTransition(trigger);
+  if (!owner.isCurrent()) return owner.isCurrent;
+  if (read.passwordUnreadable) {
+    commitOffline(trigger, read.config);
+    setSnapshot({ lastProbeError: PASSWORD_UNREADABLE_MESSAGE });
+    await stopDemoServer();
+    return owner.isCurrent;
+  }
   machineSwitch.clearMachineSwitchOffer();
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
   const leavingDemoMode = snapshot.state === "DEMO_ACTIVE";
   clearPinnedDemoMode();
-  discoveryRunToken += 1;
-  cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-real-connected");
   // HARD19-004 (D1): REST just answered, contradicting a pinned Unhealthy/Unavailable verdict that would keep the
@@ -721,25 +666,26 @@ const transitionToRealConnected = async (
   if (pinnedHealth && (pinnedHealth.overallHealth === "Unhealthy" || pinnedHealth.overallHealth === "Unavailable")) {
     setHealthCheckStateSnapshot({ latestResult: null });
   }
+  clearDemoRouting();
+  applyC64APIRuntimeConfig(read.config.baseUrl, read.config.password, read.config.deviceHost);
   transitionTo("REAL_CONNECTED", trigger);
   logDiscoveryDecision("REAL_CONNECTED", trigger, { mode: "real" });
-  await stopDemoServer();
-  if (runtimeConfig) {
-    applyC64APIRuntimeConfig(runtimeConfig.baseUrl, runtimeConfig.password, runtimeConfig.deviceHost);
-  } else {
-    await applyC64APIConfigFromStorage();
-  }
   const runtimeBaseUrl = normalizeUrl(getC64APIConfigSnapshot().baseUrl);
-  const activeMockUrl = normalizeUrl(getActiveMockBaseUrl());
-  if (!activeMockUrl && runtimeBaseUrl && !isRuntimeUsingTestTarget(runtimeBaseUrl)) {
+  if (
+    runtimeBaseUrl &&
+    runtimeBaseUrl !== normalizeUrl(getActiveMockBaseUrl()) &&
+    !isRuntimeUsingTestTarget(runtimeBaseUrl)
+  ) {
     stickyRealDeviceLock = true;
   }
   addLog("info", "Connection switched to real device", { trigger });
   if (!isSimulatedDeviceTarget()) stampSelectedSavedDeviceConnected();
   if (leavingDemoMode) setSnapshot({ deviceInfo: probedDeviceInfo });
+  await stopDemoServer();
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();
   }
+  return owner.isCurrent;
 };
 
 // Bounded per-device timeout for the startup saved-device reachability sweep.
@@ -768,7 +714,7 @@ const tryReachableSavedDeviceFallback = async (
       const deviceHost = buildDeviceHostWithHttpPort(device.host, device.httpPort);
       let password: string | null = null;
       if (device.hasPassword) {
-        password = await getPasswordForDevice(device.id).catch((error) => {
+        password = await boundedStep("Reading a saved password", getPasswordForDevice(device.id)).catch((error) => {
           addLog("warn", "Failed to read saved-device password during startup sweep; probing without auth", {
             deviceId: device.id,
             error: error instanceof Error ? error.message : String(error ?? "Unknown secure-storage failure"),
@@ -778,6 +724,7 @@ const tryReachableSavedDeviceFallback = async (
       }
       const probe = await probeInfoWithConnectionConfig(loadSwitchConnectionConfig({ deviceHost, password }), {
         timeoutMs: SAVED_DEVICE_SWEEP_TIMEOUT_MS,
+        privateAnswer: true,
       });
       return probe.ok ? { device, deviceHost, password, identity: deviceInfoMachineIdentity(probe.deviceInfo) } : null;
     }),
@@ -814,6 +761,7 @@ const tryReachableSavedDeviceFallback = async (
   } finally {
     setSavedDeviceSwitchProbeWindow(false);
   }
+  if (verification.superseded) return true;
   if (verification.ok && verification.deviceInfo) {
     completeSavedDeviceVerification(reachable.device.id, verification.deviceInfo);
     // HARD27-010: follow Live View to the device that just verified, as the canonical switch does.
@@ -837,32 +785,37 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   setSnapshot({ lastProbeAtMs: Date.now(), lastProbeError: thisAppConnectionSurfaceCopy().notices.searching });
   addLog("info", "Automatic device discovery fallback started", { trigger });
 
-  const result = await startDeviceDiscovery({
+  const joined = isDeviceDiscoveryRunning();
+  const search = startDeviceDiscovery({
     trigger: toDeviceDiscoveryTrigger(trigger),
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
     sequence: discoveryRun.id,
   });
+  if (machineSwitch.hasPendingMachineSwitchOffer()) holdBackDeviceDiscoveryResults();
+  const result = await awaitSearchOwnedByRun(search, { joined });
 
   if (!discoveryRun.isCurrent()) return false;
 
   if (result.candidates.length === 0) {
-    addLog("info", "Automatic device discovery fallback found no devices", {
-      trigger,
-      scannedHosts: result.scannedHosts,
-      unsupported: result.unsupported,
-    });
+    const { scannedHosts, unsupported } = result;
+    addLog("info", "Automatic device discovery fallback found no devices", { trigger, scannedHosts, unsupported });
     return machineSwitch.publishPendingMachineSwitchOffer() && transitionToOfflineNoDemo(trigger).then(() => true);
   }
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
-  if (await relocateSelectedDevice(async () => result.candidates)) {
-    const verdict = discoveryRun.isCurrent() ? await probeSelectedDevice() : "unreachable";
+  const relocated = await relocateSelectedDevice(async () => result.candidates, discoveryRun.isCurrent);
+  if (!discoveryRun.isCurrent()) return false;
+  if (relocated || machineSwitch.isSelectedDeviceAmong(result.candidates)) {
+    const verdict = await probeSelectedDevice();
     if (!discoveryRun.isCurrent() || verdict === "selection-changed") return true;
     if (verdict === "reachable") {
       await transitionToRealConnected(trigger);
       return true;
     }
   }
+  const offerOutcome = machineSwitch.publishPendingMachineSwitchOfferUnlessOthersFound(result.candidates);
+  if (offerOutcome === "asked") return transitionToOfflineNoDemo(trigger).then(() => true);
+  if (offerOutcome === "others-found") reopenDeviceDiscoveryResults();
   setSnapshot({
     lastProbeSucceededAtMs: Date.now(),
     lastProbeError: null,
@@ -878,18 +831,26 @@ const tryAutomaticDeviceDiscoveryFallback = async (
   return true;
 };
 
-export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
-  const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
+const commitOffline = (trigger: DiscoveryTrigger, config: StoredC64APIConfig) => {
   clearPinnedDemoMode();
-  discoveryRunToken += 1;
-  cancelActiveDiscovery();
   dismissDemoInterstitial();
   resetInteractionState("transition-offline");
+  clearDemoRouting();
+  applyC64APIRuntimeConfig(config.baseUrl, config.password, config.deviceHost);
   transitionTo("OFFLINE_NO_DEMO", trigger);
   logDiscoveryDecision("OFFLINE_NO_DEMO", trigger, { mode: "offline" });
-  await stopDemoServer();
-  await applyC64APIConfigFromStorage();
+};
+
+export const transitionToOfflineNoDemo = async (trigger: DiscoveryTrigger) => {
+  const alreadyOffline = settledConnectionState === "OFFLINE_NO_DEMO";
+  const owner = beginNewDiscoveryRun({ keepSearch: trigger === "switch" });
+  cancelActiveDiscovery();
+  const read = await readStoredConfigForTransition(trigger);
+  if (!owner.isCurrent()) return;
+  commitOffline(trigger, read.config);
+  if (read.passwordUnreadable) setSnapshot({ lastProbeError: PASSWORD_UNREADABLE_MESSAGE });
   if (!alreadyOffline) addLog("info", "Connection switched to offline", { trigger });
+  await stopDemoServer();
 };
 
 /** The network went away or the device stopped answering: show it offline until a probe finds it again. */
@@ -901,22 +862,6 @@ export async function noteDeviceUnreachable(reason: "network-lost" | "not-answer
 
 const shouldShowDemoInterstitial = (trigger: DiscoveryTrigger) =>
   trigger !== "background" && !demoInterstitialShownThisSession;
-
-/*
- * Point every service that has to follow the mock (FTP, the online archive, HVSC) at it, in one
- * place so no caller that makes the mock the active target can miss one. All of it is session
- * state: the user's own archive host and HVSC base URL stay untouched as settings.
- */
-const pointServicesAtMock = (baseUrl: string, ftpPort: number | null | undefined, token: string | null) => {
-  if (ftpPort) setRuntimeFtpPortOverride(ftpPort);
-  getC64API().setMockToken(token ?? undefined);
-  setRuntimeFtpPasswordOverride(token);
-  setRuntimeArchiveOverride({ host: getDeviceHostFromBaseUrl(baseUrl), token });
-  // The archive is fetched by the native downloader, which cannot send the mock token, so the
-  // demo release lives behind a per-boot secret path instead of a header. Without a token there
-  // is no reachable release and HVSC keeps its ordinary "nothing installed" state.
-  setRuntimeHvscBaseUrl(token ? `${baseUrl.replace(/\/+$/, "")}/hvsc/${token}/` : null);
-};
 
 const transitionToDemoActive = async (
   trigger: DiscoveryTrigger,
@@ -951,8 +896,6 @@ const transitionToDemoActive = async (
   cancelActiveDiscovery();
   resetInteractionState("transition-demo-active");
 
-  // Show the interstitial early so the UI responds immediately while the mock
-  // server is still starting up.
   if (shouldShowDemoInterstitial(trigger)) {
     demoInterstitialShownThisSession = true;
     persistDemoModeSessionFlag(DEMO_INTERSTITIAL_SESSION_KEY, true);
@@ -963,17 +906,10 @@ const transitionToDemoActive = async (
     });
   }
 
-  // Configure the API base URL BEFORE transitioning state so that queries
-  // triggered by the DEMO_ACTIVE re-render already target the mock server
-  // instead of the unreachable real-device hostname.
-
   if (fuzzBaseUrl) {
     const mockHost = getDeviceHostFromBaseUrl(fuzzBaseUrl);
     applyC64APIRuntimeConfig(fuzzBaseUrl, undefined, mockHost);
-    addLog("info", "Fuzz mode using forced mock base URL", {
-      trigger,
-      baseUrl: fuzzBaseUrl,
-    });
+    addLog("info", "Fuzz mode using forced mock base URL", { trigger, baseUrl: fuzzBaseUrl });
     transitionTo("DEMO_ACTIVE", trigger);
     logDiscoveryDecision("DEMO_ACTIVE", trigger, { mode: "demo" });
     return;
@@ -982,19 +918,15 @@ const transitionToDemoActive = async (
   const hasMockServerOverride =
     typeof window !== "undefined" &&
     Boolean((window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl);
-  const shouldStartDemoServer = !demoServerStartedThisSession && (!isTestProbeEnabled() || hasMockServerOverride);
-
   const transitionsAtEntry = connectionTransitionCount;
+  await waitForDemoServerStop();
+  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {
-      startedMock = await startMockServer();
+      startedMock = await boundedStep("Starting the simulated device", startMockServer());
     } catch (error) {
-      // A simulated device that fails to start still enters DEMO_ACTIVE for deterministic UI/state behavior.
-      setSnapshot({ lastProbeError: (error as Error).message });
-      addLog("info", "Demo mode mock server unavailable", {
-        error: (error as Error).message,
-      });
+      addLog("warn", "Demo mode mock server unavailable", buildErrorLogDetails(error as Error));
     }
   }
   // A switch or reconnect that completed while the simulated device was starting owns the connection now.
@@ -1002,45 +934,35 @@ const transitionToDemoActive = async (
     addLog("info", "Demo Mode entry abandoned: the connection changed while it started", { trigger });
     return;
   }
+  if (shouldStartDemoServer && !startedMock && !getActiveMockBaseUrl()) {
+    await transitionToOfflineNoDemo(trigger);
+    setSnapshot({ lastProbeError: DEMO_MODE_COULD_NOT_START_MESSAGE });
+    return;
+  }
   if (startedMock) {
-    demoServerStartedThisSession = true;
+    markDemoServerStarted();
     applyC64APIRuntimeConfig(startedMock.baseUrl, undefined, getDeviceHostFromBaseUrl(startedMock.baseUrl), {
       mockToken: startedMock.token,
     });
     if (startedMock.ftpPort) setRuntimeFtpPortOverride(startedMock.ftpPort);
-    // The token is applied below, once the active server is known.
   }
 
   const activeMockUrl = getActiveMockBaseUrl();
   if (activeMockUrl) {
     const mockHost = getDeviceHostFromBaseUrl(activeMockUrl);
     applyC64APIRuntimeConfig(activeMockUrl, undefined, mockHost, { mockToken: getActiveMockToken() ?? undefined });
-    // Redirect every other service that has to follow the mock, authenticated with the same token.
     pointServicesAtMock(activeMockUrl, getActiveMockFtpPort(), getActiveMockToken() ?? null);
-    addLog("info", "Demo mode using mock C64U", {
-      trigger,
-      baseUrl: activeMockUrl,
-    });
+    addLog("info", "Demo mode using mock C64U", { trigger, baseUrl: activeMockUrl });
   } else {
     const fallbackHost = resolveDeviceHostFromStorage();
     const fallbackBaseUrl = buildBaseUrlFromDeviceHost(fallbackHost);
     applyC64APIRuntimeConfig(fallbackBaseUrl, undefined, fallbackHost);
-    addLog("info", "Demo mode using stored device host", {
-      trigger,
-      baseUrl: fallbackBaseUrl,
-    });
+    addLog("info", "Demo mode using stored device host", { trigger, baseUrl: fallbackBaseUrl });
   }
 
-  // Transition state AFTER the URL is configured so that React queries
-  // triggered by the DEMO_ACTIVE re-render hit the correct endpoint. The previous device's
-  // identity is dropped in the same step: keeping it would let the simulated device advertise
-  // the capabilities of hardware that is no longer being talked to.
   setSnapshot({ deviceInfo: null });
   transitionTo("DEMO_ACTIVE", trigger);
   logDiscoveryDecision("DEMO_ACTIVE", trigger, { mode: "demo" });
-  // The simulated device has an identity of its own; read it, so capability-gated features are offered
-  // in Demo Mode exactly as against real hardware. Only when the API points at the mock server: without
-  // one the request would go to the stored real host, which the no-network path must never do.
   if (activeMockUrl) {
     void ensureDeviceIdentityAfterConnect({ useRuntimeTarget: true });
   }
@@ -1050,7 +972,7 @@ const transitionToSmokeMockConnected = async (trigger: DiscoveryTrigger) => {
   cancelActiveDiscovery();
   dismissDemoInterstitial();
   const { baseUrl, ftpPort, token } = await startMockServer();
-  demoServerStartedThisSession = true;
+  markDemoServerStarted();
   const mockHost = getDeviceHostFromBaseUrl(baseUrl);
   applyC64APIRuntimeConfig(baseUrl, undefined, mockHost, { mockToken: token });
   pointServicesAtMock(baseUrl, ftpPort, token ?? null);
@@ -1109,7 +1031,23 @@ const noteBackgroundProbeSuppressedWhileOffline = (suppressed: boolean) => {
 };
 
 /** Centralized discovery entry point: startup, manual (badge), background and settings triggers. */
-async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
+const settleFailedRun = async (trigger: DiscoveryTrigger, isCurrent: () => boolean) => {
+  if (trigger === "background" || !isCurrent()) return;
+  try {
+    await transitionToOfflineNoDemo(trigger);
+  } catch (error) {
+    addLog("warn", "Could not settle a failed connection run", { trigger, error: String(error) });
+  }
+};
+
+const runDiscoverConnection = (trigger: DiscoveryTrigger): Promise<void> =>
+  runWithTerminalOutcome(
+    trigger,
+    (claim) => runDiscoverConnectionSteps(trigger, claim),
+    (isCurrent) => settleFailedRun(trigger, isCurrent),
+  );
+
+async function runDiscoverConnectionSteps(trigger: DiscoveryTrigger, claim: RunClaim): Promise<void> {
   if (isSidPlayerActive()) {
     if (trigger !== "background") await transitionToOfflineNoDemo(trigger);
     return;
@@ -1118,6 +1056,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     clearPinnedDemoMode();
   }
   const discoveryRun = beginDiscoveryRun(trigger);
+  claim.isCurrent = discoveryRun.isCurrent;
 
   if (trigger === "background") {
     if (activeDiscovery) {
@@ -1173,12 +1112,12 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   if (trigger === "manual") {
     const manualProbeTimeoutMs = Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000;
     setSnapshot({ lastProbeAtMs: Date.now() });
-    const verdict = await Promise.race<SelectedProbeResult>([
-      probeSelectedDevice({ timeoutMs: manualProbeTimeoutMs }),
-      new Promise<SelectedProbeResult>((resolve) => {
-        setTimeout(() => resolve("unreachable"), manualProbeTimeoutMs);
-      }),
-    ]);
+    const routedHost = resolveDeviceHostFromStorage();
+    const verdict = await probeOnRoutedNetwork(routedHost, manualProbeTimeoutMs, async () =>
+      discoveryRun.isCurrent() && resolveDeviceHostFromStorage() === routedHost
+        ? probeSelectedDevice({ timeoutMs: manualProbeTimeoutMs })
+        : "selection-changed",
+    );
     if (verdict === "selection-changed") {
       if (discoveryRun.isCurrent()) transitionTo(settledConnectionState, null);
       return;
@@ -1212,6 +1151,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
         return;
       }
       noteBackgroundProbeSuppressedWhileOffline(false);
+      if (!discoveryRun.isCurrent()) return;
       setSnapshot({ lastDiscoveryTrigger: trigger });
       const verdict = await probeSelectedDevice({ signal: abort.signal });
       if (verdict === "selection-changed") return;
@@ -1257,25 +1197,38 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   let probeInFlight = false;
   const windowMs = loadStartupDiscoveryWindowMs();
   let windowExpired = false;
-  const handleWindowExpiry = async () => {
-    if (cancelled) return;
-    cancelled = true;
-    globalThis.clearInterval(probeTimer);
-    cancelActiveDiscovery();
+  const fallBackAfterWindow = async () => {
     if (!isAuthRequiredProbeFailure()) {
       const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun);
       if (discovered) return;
     }
     if (!discoveryRun.isCurrent()) return;
     setSnapshot({ lastProbeFailedAtMs: Date.now() });
-    await applyDemoFallback(trigger, await resolveDemoFallbackReason());
+    await applyDemoFallbackWhileCurrent(trigger, discoveryRun.isCurrent);
+  };
+  // The run that armed the window has returned, so its time limit no longer covers this fallback.
+  const handleWindowExpiry = async () => {
+    if (cancelled) return;
+    cancelled = true;
+    globalThis.clearInterval(probeTimer);
+    cancelActiveDiscovery();
+    await runWithTerminalOutcome(
+      `${trigger} window expiry`,
+      async (claim) => {
+        claim.isCurrent = discoveryRun.isCurrent;
+        await fallBackAfterWindow();
+      },
+      (isCurrent) => settleFailedRun(trigger, isCurrent),
+    );
   };
   // Runs outside any try/catch, so a failed fallback transition is logged rather than left unhandled.
   const expireWindow = () =>
     void handleWindowExpiry().catch((error) => {
       addLog("warn", "Discovery window-expiry transition failed", {
         error: error instanceof Error ? error.message : String(error ?? "unknown error"),
+        stack: error instanceof Error ? error.stack : undefined,
       });
+      return settleFailedRun(trigger, discoveryRun.isCurrent);
     });
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const windowTimer = globalThis.setTimeout(() => {
@@ -1351,7 +1304,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
 }
 
 export async function discoverConnection(trigger: DiscoveryTrigger): Promise<void> {
-  if (isManualDiscoveryTrigger(trigger) && activeManualDiscovery) {
+  if (isManualDiscoveryTrigger(trigger) && activeManualDiscovery?.run.isCurrent()) {
     addLog("info", "Manual discovery request coalesced while another discovery is in flight", {
       activeTrigger: activeManualDiscovery.trigger,
       requestedTrigger: trigger,
@@ -1364,7 +1317,7 @@ export async function discoverConnection(trigger: DiscoveryTrigger): Promise<voi
     return promise;
   }
 
-  activeManualDiscovery = { trigger, promise };
+  activeManualDiscovery = { trigger, promise, run: joinCurrentDiscoveryRun() };
   try {
     await promise;
   } finally {
