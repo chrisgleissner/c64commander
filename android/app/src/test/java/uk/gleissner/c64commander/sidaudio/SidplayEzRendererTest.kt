@@ -161,7 +161,7 @@ class SidplayEzRendererTest {
   }
 
   @Test
-  fun `cancelling a pre-render reports how far it got`() {
+  fun `canceling a pre-render reports how far it got`() {
     val r = renderer(background = true)
     val outcome = CompletableFuture<Long>()
     r.prerender(

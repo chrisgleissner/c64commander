@@ -44,26 +44,26 @@ class C64AddressesTest {
   private fun answering(ip: String) = { _: String -> listOf(InetAddress.getByName(ip)) }
 
   @Test
-  fun aDottedAddressIsReadWithoutAnyLookup() {
+  fun `a dotted address is read without any lookup`() {
     assertEquals("192.168.1.146", C64Addresses.literal("192.168.1.146")?.hostAddress)
   }
 
   @Test
-  fun textThatLooksLikeAnAddressButIsNotOneIsNotALiteral() {
+  fun `text that looks like an address but is not one is not a literal`() {
     for (host in listOf("999.1.1.1", "1.2.3", "1.2.3.4.5", "1..2.3", "1.2.3.-4", "a.b.c.d", "c64u", "")) {
       assertNull(host, C64Addresses.literal(host))
     }
   }
 
   @Test
-  fun aNameIsLookedUpOnEveryLocalNetworkAndTheFirstIpv4AnswerIsUsed() {
+  fun `a name is looked up on every local network and the first IPv4 answer is used`() {
     val none = { _: String -> emptyList<InetAddress>() }
 
     assertEquals("192.168.1.146", resolve("c64u", 2000, none, answering("192.168.1.146"))?.address?.hostAddress)
   }
 
   @Test
-  fun theResolutionNamesTheNetworkWhoseDnsGaveTheAddress() {
+  fun `the resolution names the network whose DNS gave the address`() {
     val none = { _: String -> emptyList<InetAddress>() }
     val first = Any()
     val second = Any()
@@ -79,7 +79,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun anIpv6AnswerIsNotUsed() {
+  fun `an IPv6 answer is not used`() {
     val ipv6 = { _: String -> listOf(InetAddress.getByName("fe80::1")) }
 
     assertNull(resolve("c64u", 2000, ipv6).address)
@@ -88,7 +88,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun aFailedLookupIsReportedAsAProblemAndTheOthersStillCount() {
+  fun `a failed lookup is reported as a problem and the others still count`() {
     val failing = { name: String -> throw UnknownHostException(name) }
 
     val failedAlone = resolve("c64u", 2000, failing)
@@ -101,7 +101,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun aFailureThatFinishedAfterTheAnswerButBeforeItWasReadIsStillReported() {
+  fun `a failure that finished after the answer but before it was read is still reported`() {
     val failing = { name: String -> throw UnknownHostException(name) }
     val lookups = listOf(network("answers", lookup = answering("10.0.0.7")), network("fails", lookup = failing))
 
@@ -113,7 +113,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun aLookupThatDoesNotAnswerInTimeEndsTheWaitAndIsReported() {
+  fun `a lookup that does not answer in time ends the wait and is reported`() {
     val release = CountDownLatch(1)
     val stuck = { _: String -> release.await(); emptyList<InetAddress>() }
     val started = System.nanoTime()
@@ -127,7 +127,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun aStuckLookupDoesNotKeepAFasterNetworkFromAnswering() {
+  fun `a stuck lookup does not keep a faster network from answering`() {
     val release = CountDownLatch(1)
     val stuck = { _: String -> release.await(); emptyList<InetAddress>() }
 
@@ -138,7 +138,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun aLookupThatCannotBeStartedIsReportedAsAProblem() {
+  fun `a lookup that cannot be started is reported as a problem`() {
     executor.shutdown()
 
     val resolution = resolve("c64u", 100, answering("10.0.0.7"))
@@ -149,14 +149,14 @@ class C64AddressesTest {
   }
 
   @Test
-  fun anIpv4AnswerIsUsedEvenWhenTheSameLookupListsAnIpv6AddressFirst() {
+  fun `an IPv4 answer is used even when the same lookup lists an IPv6 address first`() {
     val mixed = { _: String -> listOf(InetAddress.getByName("fe80::1"), InetAddress.getByName("10.0.0.7")) }
 
     assertEquals("10.0.0.7", resolve("c64u", 2000, mixed).address?.hostAddress)
   }
 
   @Test
-  fun aLookupThatIsStillRunningWhenTheWaitEndsIsInterrupted() {
+  fun `a lookup that is still running when the wait ends is interrupted`() {
     val interrupted = CountDownLatch(1)
     val started = CountDownLatch(1)
     val stuck = { _: String ->
@@ -176,7 +176,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun lookupsThatAreStillRunningAfterAnAnswerAreInterrupted() {
+  fun `lookups that are still running after an answer are interrupted`() {
     val interrupted = CountDownLatch(1)
     val started = CountDownLatch(1)
     val slow = { _: String ->
@@ -198,7 +198,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun anAnswerOutsideTheNetworkThatGaveItIsSkippedForALaterOneOnTheSameNetwork() {
+  fun `an answer outside the network that gave it is skipped for a later one on the same network`() {
     val onHome = { address: Inet4Address -> address.hostAddress!!.startsWith("192.168.1.") }
     val twoAnswers = { _: String -> listOf(InetAddress.getByName("10.9.9.9"), InetAddress.getByName("192.168.1.146")) }
 
@@ -208,7 +208,7 @@ class C64AddressesTest {
   }
 
   @Test
-  fun anAnswerOutsideEveryNetworkIsNoAddressAndIsReportedWithTheNetworkThatGaveIt() {
+  fun `an answer outside every network is no address and is reported with the network that gave it`() {
     val onHome = { address: Inet4Address -> address.hostAddress!!.startsWith("192.168.1.") }
 
     val resolution = C64Addresses.resolve("c64u", listOf(network("wifi", onHome, answering("10.9.9.9"))), executor, 2000)

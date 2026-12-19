@@ -50,7 +50,7 @@ class WebViewLocalServerFileCloseTest {
   }
 
   @Test
-  fun closingAServedFileResponseClosesTheFileItWasReadFrom() {
+  fun `closing a served file response closes the file it was read from`() {
     assumeTrue("needs /proc/self/fd to see open descriptors", File("/proc/self/fd").isDirectory)
     val context = ApplicationProvider.getApplicationContext<Context>()
     val file = File(context.filesDir, "Songlengths.md5").apply { writeText("[Database]\n") }

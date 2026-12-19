@@ -39,7 +39,7 @@ class UltimateIdentTest {
   }
 
   @Test
-  fun readsTheUniqueIdWhenTheReplyComesFromAnotherAddressThanTheRequestWentTo() {
+  fun `reads the unique ID when the reply comes from another address than the request went to`() {
     val port = fakeDevice(requestAddress = "127.0.0.1", replyAddress = "127.0.0.2")
 
     val identity = UltimateIdent.query("127.0.0.1", timeoutMs = 2000, port = port)
@@ -56,13 +56,13 @@ class UltimateIdentTest {
   }
 
   @Test
-  fun treatsAMissingOrBlankUniqueIdAsUnknown() {
+  fun `treats a missing or blank unique ID as unknown`() {
     assertNull(UltimateIdent.parseUniqueId("""{ "product" : "Ultimate II+L" }"""))
     assertNull(UltimateIdent.parseUniqueId("""{ "unique_id" : "  " }"""))
   }
 
   @Test
-  fun rejectsTheLegacyCommaSeparatedReplyWithItsContent() {
+  fun `rejects the legacy comma-separated reply with its content`() {
     val error = assertThrows(IllegalArgumentException::class.java) {
       UltimateIdent.parseUniqueId("ident,u64,*** Ultimate 64 Elite ***")
     }

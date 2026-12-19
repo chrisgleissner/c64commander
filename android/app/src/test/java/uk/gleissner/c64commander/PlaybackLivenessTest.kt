@@ -35,7 +35,7 @@ import org.robolectric.shadows.ShadowLooper
 
 class PlaybackLivenessTest {
     @Test
-    fun aHeartbeatKeepsTheSessionLiveUntilTheTimeoutAfterIt() {
+    fun `a heartbeat keeps the session live until the timeout after it`() {
         val liveness = PlaybackLiveness(heartbeatTimeoutMs = 15_000L)
         liveness.onHeartbeat(1_000L)
 
@@ -44,7 +44,7 @@ class PlaybackLivenessTest {
     }
 
     @Test
-    fun aLaterHeartbeatMovesTheDeadline() {
+    fun `a later heartbeat moves the deadline`() {
         val liveness = PlaybackLiveness(heartbeatTimeoutMs = 15_000L)
         liveness.onHeartbeat(0L)
         liveness.onHeartbeat(10_000L)
@@ -54,7 +54,7 @@ class PlaybackLivenessTest {
     }
 
     @Test
-    fun aDestroyedActivityShortensTheDeadlineToTheGracePeriod() {
+    fun `a destroyed activity shortens the deadline to the grace period`() {
         val liveness = PlaybackLiveness(heartbeatTimeoutMs = 15_000L, activityGoneGraceMs = 3_000L)
         liveness.onHeartbeat(0L)
         liveness.onActivityGone(5_000L)
@@ -64,7 +64,7 @@ class PlaybackLivenessTest {
     }
 
     @Test
-    fun aHeartbeatFromARecreatedActivityCancelsTheGracePeriod() {
+    fun `a heartbeat from a recreated activity cancels the grace period`() {
         val liveness = PlaybackLiveness(heartbeatTimeoutMs = 15_000L, activityGoneGraceMs = 3_000L)
         liveness.onHeartbeat(0L)
         liveness.onActivityGone(5_000L)
@@ -75,7 +75,7 @@ class PlaybackLivenessTest {
     }
 
     @Test
-    fun theGracePeriodNeverExtendsTheHeartbeatTimeout() {
+    fun `the grace period never extends the heartbeat timeout`() {
         val liveness = PlaybackLiveness(heartbeatTimeoutMs = 15_000L, activityGoneGraceMs = 3_000L)
         liveness.onHeartbeat(0L)
         liveness.onActivityGone(14_000L)
@@ -105,7 +105,7 @@ class ResumeRequestGateTest {
     }
 
     @Test
-    fun aResumeRequestIsAcceptedOnce() {
+    fun `a resume request is accepted once`() {
         val gate = ResumeRequestGate(MemoryStore())
         val intent = intentWith("play", 42L)
 
@@ -114,7 +114,7 @@ class ResumeRequestGateTest {
     }
 
     @Test
-    fun aNewerRequestIsAcceptedAfterAnOlderOne() {
+    fun `a newer request is accepted after an older one`() {
         val gate = ResumeRequestGate(MemoryStore())
         gate.accept(intentWith("play", 1L))
 
@@ -122,7 +122,7 @@ class ResumeRequestGateTest {
     }
 
     @Test
-    fun anIntentWithoutARequestIsIgnored() {
+    fun `an intent without a request is ignored`() {
         val gate = ResumeRequestGate(MemoryStore())
 
         assertNull(gate.accept(null))
@@ -132,7 +132,7 @@ class ResumeRequestGateTest {
     }
 
     @Test
-    fun theAcceptedNonceSurvivesAGateRecreatedAfterProcessDeath() {
+    fun `the accepted nonce survives a gate recreated after process death`() {
         val store = MemoryStore()
         ResumeRequestGate(store).accept(intentWith("play", 9L))
 
@@ -140,7 +140,7 @@ class ResumeRequestGateTest {
     }
 
     @Test
-    fun aPendingCommandIsTakenOnce() {
+    fun `a pending command is taken once`() {
         PendingResumeCommand.take()
         PendingResumeCommand.offer("play")
 
@@ -210,7 +210,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aSessionWhoseWebLayerStopsReportingShowsPausedAfterTheTimeout() {
+    fun `a session whose web layer stops reporting shows paused after the timeout`() {
         assertEquals(PlaybackState.STATE_PLAYING, sessionState())
 
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS - 1_000L)
@@ -221,7 +221,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun heartbeatsKeepAPlayingSessionPlayingPastTheTimeout() {
+    fun `heartbeats keep a playing session playing past the timeout`() {
         repeat(6) {
             idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS / 3)
             heartbeat()
@@ -231,7 +231,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aDestroyedActivityShowsPausedWithinTheGracePeriodWithoutWaitingForTheTimeout() {
+    fun `a destroyed activity shows paused within the grace period without waiting for the timeout`() {
         BackgroundExecutionService.noteActivityGone()
         idle(PlaybackLiveness.ACTIVITY_GONE_GRACE_MS + 500L)
 
@@ -239,7 +239,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aRecreatedActivityThatReportsInsideTheGracePeriodStaysPlaying() {
+    fun `a recreated activity that reports inside the grace period stays playing`() {
         BackgroundExecutionService.noteActivityGone()
         idle(1_000L)
         heartbeat()
@@ -249,7 +249,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aHeartbeatAfterGoingStaleRestoresPlaying() {
+    fun `a heartbeat after going stale restores playing`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
         assertEquals(PlaybackState.STATE_PAUSED, sessionState())
 
@@ -259,7 +259,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aSessionTheWebLayerPausedIsNotMadeStaleOrRevivedByTheWatchdog() {
+    fun `a session the web layer paused is not made stale or revived by the watchdog`() {
         val pause = Intent(BackgroundExecutionService.ACTION_SET_PLAYBACK_STATE)
         pause.putExtra(BackgroundExecutionService.EXTRA_PAUSED, true)
         service.onStartCommand(pause, 0, 2)
@@ -271,7 +271,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun theStaleNotificationOffersPlayThatStartsTheActivityWithAResumeRequest() {
+    fun `the stale notification offers play that starts the activity with a resume request`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
 
         val actions = notification().actions
@@ -288,7 +288,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun tappingTheStaleNotificationAlsoRequestsAResume() {
+    fun `tapping the stale notification also requests a resume`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
 
         val shadow = Shadows.shadowOf(notification().contentIntent)
@@ -299,7 +299,7 @@ class BackgroundExecutionLivenessTest {
     private fun sessionActions(): Long = publishedPlaybackState().actions
 
     @Test
-    fun aStaleSessionAdvertisesNoPlayThatTheSystemWouldNotLetItAnswer() {
+    fun `a stale session advertises no play that the system would not let it answer`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
 
         assertEquals(PlaybackState.ACTION_STOP, sessionActions())
@@ -310,14 +310,14 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aLiveNotificationStillBroadcastsItsTransportCommands() {
+    fun `a live notification still broadcasts its transport commands`() {
         val shadow = Shadows.shadowOf(notification().actions[0].actionIntent)
 
         assertTrue(shadow.isBroadcastIntent)
     }
 
     @Test
-    fun aMediaButtonPlayWhileStaleStartsTheResumeActivityInsteadOfBroadcasting() {
+    fun `a media button play while stale starts the resume activity instead of broadcasting`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
         val context = ApplicationProvider.getApplicationContext<Context>()
         Shadows.shadowOf(context as android.app.Application).clearBroadcastIntents()
@@ -338,7 +338,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun aMediaButtonPlayWhileLiveStillGoesToTheWebLayer() {
+    fun `a media button play while live still goes to the web layer`() {
         service.mediaSessionCallback.onPlay()
 
         assertNull(Shadows.shadowOf(service).nextStartedActivity)
@@ -347,7 +347,7 @@ class BackgroundExecutionLivenessTest {
     }
 
     @Test
-    fun theStaleStopActionEndsTheSession() {
+    fun `the stale stop action ends the session`() {
         idle(PlaybackLiveness.HEARTBEAT_TIMEOUT_MS + 500L)
 
         val stop = Intent(BackgroundExecutionService.ACTION_STOP_SESSION)

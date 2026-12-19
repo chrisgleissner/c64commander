@@ -71,33 +71,33 @@ class DeviceDiscoveryBoundsTest {
   }
 
   @Test
-  fun aBuiltInNameThatResolvesToAPublicAddressIsNeverAsked() {
+  fun `a built-in name that resolves to a public address is never asked`() {
     val asked = namesAsked(mapOf("c64u" to "93.184.216.34"), listOf("c64u"))
 
     assertEquals(emptyList<String>(), asked)
   }
 
   @Test
-  fun aBuiltInNameThatResolvesInsideAPrivateOrLinkLocalNetworkIsAsked() {
+  fun `a built-in name that resolves inside a private or link-local network is asked`() {
     val asked = namesAsked(mapOf("c64u" to "192.168.1.64", "u64" to "169.254.7.8", "Ultimate" to "10.1.2.3"), listOf("c64u", "u64", "Ultimate"))
 
     assertEquals(setOf("c64u", "u64", "Ultimate"), asked.toSet())
   }
 
   @Test
-  fun aBuiltInNameThatDoesNotResolveIsNotAsked() {
+  fun `a built-in name that does not resolve is not asked`() {
     assertEquals(emptyList<String>(), namesAsked(emptyMap(), listOf("c64u")))
   }
 
   @Test
-  fun aNameThatAPersonSavedOrTypedIsAskedWhereverItResolves() {
+  fun `a name that a person saved or typed is asked wherever it resolves`() {
     val asked = namesAsked(mapOf("my-c64.example.org" to "93.184.216.34"), emptyList(), known = listOf("my-c64.example.org"))
 
     assertEquals(listOf("my-c64.example.org"), asked)
   }
 
   @Test
-  fun aSavedNameIsNotRestrictedWhenTheBuiltInListHoldsTheSameName() {
+  fun `a saved name is not restricted when the built-in list holds the same name`() {
     val asked = namesAsked(mapOf("c64u" to "93.184.216.34"), listOf("c64u"), known = listOf("c64u"))
 
     assertEquals(listOf("c64u"), asked)
@@ -106,7 +106,7 @@ class DeviceDiscoveryBoundsTest {
   // ---- no sweep unless the caller asks ---------------------------------------------------------------------
 
   @Test
-  fun aSearchThatDoesNotSayWhetherToSweepAsksNoAddressOfTheNetwork() {
+  fun `a search that does not say whether to sweep asks no address of the network`() {
     val enumerated = AtomicInteger()
     plugin.lanHostEnumerator = { enumerated.incrementAndGet(); listOf("192.168.1.9") }
     plugin.httpConnectionFactory = { url -> AnsweringConnection(url, infoAnswer) }
@@ -131,7 +131,7 @@ class DeviceDiscoveryBoundsTest {
   // ---- probe permits are given back ------------------------------------------------------------------------
 
   @Test
-  fun moreProbesThanThePermitsAllowAreAllAnsweredBecauseEveryPermitIsGivenBack() {
+  fun `more probes than the permits allow are all answered because every permit is given back`() {
     val asked = AtomicInteger()
     plugin.httpConnectionFactory = { url -> AnsweringConnection(url, infoAnswer, onConnect = { asked.incrementAndGet() }) }
     val hosts = (1..DeviceDiscoveryPlugin.MAX_PROBE_CONCURRENCY * 2 + 10).map { "192.0.2.$it" }
@@ -143,7 +143,7 @@ class DeviceDiscoveryBoundsTest {
   }
 
   @Test
-  fun aProbeThatFailsGivesItsPermitBackToo() {
+  fun `a probe that fails gives its permit back too`() {
     val asked = AtomicInteger()
     plugin.httpConnectionFactory = { url ->
       AnsweringConnection(url, infoAnswer, onConnect = { asked.incrementAndGet(); throw IOException("refused") })
@@ -161,7 +161,7 @@ class DeviceDiscoveryBoundsTest {
   private fun lanInterface(prefix: Int) = LanInterface("wlan0", ip("192.168.1.20"), prefix, LanLinkKind.WIFI)
 
   @Test
-  fun identNetworksCoverPrefixesFromEightToThirty() {
+  fun `identNetworks cover prefixes from eight to thirty`() {
     val inventory = NetworkInventory(null) { _, _ -> }
 
     assertEquals(listOf(30), inventory.identNetworks(listOf(lanInterface(30))).map { it.prefixLength })
@@ -172,7 +172,7 @@ class DeviceDiscoveryBoundsTest {
   }
 
   @Test
-  fun aSlash30NetworkHasTwoUsableHostsAndTheBroadcastOfItsOwnBlock() {
+  fun `a slash 30 network has two usable hosts and the broadcast of its own block`() {
     val network = IdentNetwork("wlan0", ip("192.168.1.21"), 30)
 
     assertEquals(ip("192.168.1.23"), network.broadcast)
@@ -184,7 +184,7 @@ class DeviceDiscoveryBoundsTest {
   // ---- a canceled scan closes the connection it is handed ---------------------------------------------------
 
   @Test
-  fun aConnectionTrackedByAnAlreadyCanceledScanIsClosedAndRefused() {
+  fun `a connection tracked by an already canceled scan is closed and refused`() {
     val disconnected = AtomicInteger()
     val connection =
       object : HttpURLConnection(URL("http://192.0.2.1/v1/info")) {
@@ -230,7 +230,7 @@ class DeviceDiscoveryBoundsTest {
   }
 
   @Test
-  fun anIdentAnswerThatComesInAfterTheSearchHasEndedIsNotAnErrorOfTheIdentThread() {
+  fun `an ident answer that comes in after the search has ended is not an error of the ident thread`() {
     ShadowLog.clear()
     val release = CountDownLatch(1)
     val token = "t".repeat(32)

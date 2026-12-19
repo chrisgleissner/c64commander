@@ -22,7 +22,7 @@ class StreamSenderFilterTest {
   private val ethernetAddress = InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 47))
 
   @Test
-  fun aSlowLookupForAnEarlierTargetDoesNotReplaceTheSenderAdoptedSince() {
+  fun `a slow lookup for an earlier target does not replace the sender adopted since`() {
     val slowLookupMayFinish = CountDownLatch(1)
     val finished = CountDownLatch(2)
     val filter =
@@ -51,7 +51,7 @@ class StreamSenderFilterTest {
   }
 
   @Test
-  fun clearingTheTargetAcceptsEverySenderAndIgnoresALookupStillRunning() {
+  fun `clearing the target accepts every sender and ignores a lookup still running`() {
     val lookupMayFinish = CountDownLatch(1)
     val finished = CountDownLatch(1)
     val filter =
@@ -71,7 +71,7 @@ class StreamSenderFilterTest {
   }
 
   @Test
-  fun countsAndNamesTheRefusedSenderUntilRetargeted() {
+  fun `counts and names the refused sender until retargeted`() {
     val filter = StreamSenderFilter(resolve = { wifiAddress }, runInBackground = { it.run() }, logEvery = 1000)
     filter.retarget("audio", "192.0.2.46")
 

@@ -40,7 +40,7 @@ class ToneResponseParityTest {
   }
 
   @Test
-  fun theFilterResponseMatchesTheSharedFixtureWithinATenthOfADecibel() {
+  fun `the filter response matches the shared fixture within a tenth of a decibel`() {
     val fixture = JSONObject(File("../../tests/fixtures/toneResponseVectors.json").readText())
     assertEquals(Equalizer.BAND_Q, fixture.getDouble("q"), 0.0)
     val rate = fixture.getInt("sampleRate")

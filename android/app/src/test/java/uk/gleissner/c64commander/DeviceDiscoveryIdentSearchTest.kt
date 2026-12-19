@@ -99,7 +99,7 @@ class DeviceDiscoveryIdentSearchTest {
   // ---- answers that name no product are not answers --------------------------------------------------------
 
   @Test
-  fun anAnswerThatNamesNoProductIsNotAHint() {
+  fun `an answer that names no product is not a hint`() {
     val broadcast = IdentBroadcast({ listOf(network) }, { throw AssertionError() }, { token }, { _, _ -> })
     val datagram = IdentDatagram(ip("192.168.1.77"), identBody(null).toByteArray(), false)
 
@@ -107,7 +107,7 @@ class DeviceDiscoveryIdentSearchTest {
   }
 
   @Test
-  fun aProductThatIsNotANonBlankStringIsNotAHint() {
+  fun `a product that is not a non-blank string is not a hint`() {
     val broadcast = IdentBroadcast({ listOf(network) }, { throw AssertionError() }, { token }, { _, _ -> })
     listOf("null", "123", "true", """{"name":"C64"}""", "[]", "\"\"", "\"   \"").forEach { product ->
       val body = """{"product":$product,"your_string":"$token"}"""
@@ -118,7 +118,7 @@ class DeviceDiscoveryIdentSearchTest {
   }
 
   @Test
-  fun answersThatNameNoProductDoNotUseUpTheAllowanceThatLaterGenuineAnswersNeed() {
+  fun `answers that name no product do not use up the allowance that later genuine answers need`() {
     val junk = (1..IdentBroadcast.MAX_ANSWERS + 8).map { "192.168.1.${it + 100}" to identBody(null) }
     val genuine = "192.168.1.50" to identBody()
     val hints = Collections.synchronizedList(mutableListOf<IdentHint>())
@@ -131,7 +131,7 @@ class DeviceDiscoveryIdentSearchTest {
   // ---- the confirmation of an answer is owned by the ident search -------------------------------------------
 
   @Test
-  fun anAnswerIsStillConfirmedWhenTheOrdinaryProbesHaveEndedBeforeItsConnectionAnswers() {
+  fun `an answer is still confirmed when the ordinary probes have ended before its connection answers`() {
     plugin.identSocketFactory = { AnsweringSocket(listOf("192.168.1.77" to identBody())) }
     plugin.httpConnectionFactory = { url ->
       if (url.host == "192.168.1.77") Connection(url, 400, infoAnswer, {}) else Connection(url, 0, "", {}, failsToConnect = true)
@@ -143,7 +143,7 @@ class DeviceDiscoveryIdentSearchTest {
   }
 
   @Test
-  fun anAddressThatAProbeOfTheSearchHasAnsweredIsNotAskedAgainOnThePortItAnswered() {
+  fun `an address that a probe of the search has answered is not asked again on the port it answered`() {
     val asked = Collections.synchronizedList(mutableListOf<String>())
     plugin.identSocketFactory = { AnsweringSocket(listOf("192.168.1.77" to identBody()), delayMs = 500) }
     plugin.httpConnectionFactory = { url ->
@@ -161,7 +161,7 @@ class DeviceDiscoveryIdentSearchTest {
   private fun liveThreads(name: String) = Thread.getAllStackTraces().keys.count { it.name == name && it.isAlive }
 
   @Test
-  fun destroyingThePluginWhileTheSearchWaitsForAnAnswerLeavesNoWorkerAndClosesTheConnection() {
+  fun `destroying the plugin while a search awaits an answer leaves no worker and closes the connection`() {
     val connecting = CountDownLatch(1)
     val disconnected = CountDownLatch(1)
     plugin.identSocketFactory = { AnsweringSocket(listOf("192.168.1.77" to identBody())) }
@@ -204,7 +204,7 @@ class DeviceDiscoveryIdentSearchTest {
   }
 
   @Test
-  fun cancellingTheSearchEndsTheWaitForAConfirmationThatIgnoresInterruptsAndClosedConnections() {
+  fun `canceling the search ends the wait for a confirmation that ignores interrupts and closed connections`() {
     val connecting = CountDownLatch(1)
     val release = CountDownLatch(1)
     plugin.identSocketFactory = { AnsweringSocket(listOf("192.168.1.77" to identBody())) }
@@ -248,7 +248,7 @@ class DeviceDiscoveryIdentSearchTest {
   // ---- the probe limit is shared by every instance of the plugin ---------------------------------------------
 
   @Test
-  fun aPluginCreatedWhileTheProbesOfAnotherAreStillBlockedDoesNotAddAPoolOnTopOfThem() {
+  fun `a plugin created while the probes of another are still blocked does not add a pool on top of them`() {
     val blocking = CountDownLatch(DeviceDiscoveryPlugin.MAX_PROBE_CONCURRENCY)
     val release = CountDownLatch(1)
     plugin.httpConnectionFactory = { url ->

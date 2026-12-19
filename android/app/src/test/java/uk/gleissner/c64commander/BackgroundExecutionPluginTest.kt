@@ -68,7 +68,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun aDurationThatFitsInAnIntegerStillReachesTheService() {
+    fun `a duration that fits in an integer still reaches the service`() {
         // Capacitor's PluginCall.getLong returns null unless the JSON parser already made the value
         // a Long, so every tune shorter than about 24 days arrives as an Integer and its length was
         // silently dropped — the lock screen showed a media control with no duration at all.
@@ -132,7 +132,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun setDueAtMsNullDoesNotRestartStoppedService() {
+    fun `setDueAtMs null does not restart a stopped service`() {
         val call = mock(PluginCall::class.java)
         `when`(call.getLong("dueAtMs")).thenReturn(null)
 
@@ -145,7 +145,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun setPlaybackStatePausedResolvesAndDoesNotStartAStoppedService() {
+    fun `setPlaybackState paused resolves and does not start a stopped service`() {
         val call = mock(PluginCall::class.java)
         `when`(call.getBoolean("paused")).thenReturn(true)
 
@@ -158,7 +158,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun setPlaybackStateResumeBringsTheServiceBackAfterThePausedGracePeriod() {
+    fun `setPlaybackState resume brings the service back after the paused grace period`() {
         val call = mock(PluginCall::class.java)
         `when`(call.getBoolean("paused")).thenReturn(false)
 
@@ -197,7 +197,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun traceContextIsExtractedFromCall() {
+    fun `the trace context is extracted from the call`() {
         val call = mock(PluginCall::class.java)
         val traceContext = JSObject()
         traceContext.put("correlationId", "test-123")
@@ -211,7 +211,7 @@ class BackgroundExecutionPluginTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun loadRegistersAutoSkipReceiverOnAndroid13PlusWithoutReceiverExportErrors() {
+    fun `load registers the auto-skip receiver on Android 13 plus without receiver export errors`() {
         plugin.load()
         val shadowApp = Shadows.shadowOf(context as android.app.Application)
         val hasReceiver =
@@ -223,7 +223,7 @@ class BackgroundExecutionPluginTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun loadDoesNotRegisterAutoSkipReceiverTwice() {
+    fun `load does not register the auto-skip receiver twice`() {
         plugin.load()
         plugin.load()
 
@@ -237,7 +237,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun transportCommandReceiverForwardsTheCommand() {
+    fun `the transport command receiver forwards the command`() {
         plugin.load()
         val receiverField =
                 BackgroundExecutionPlugin::class.java.getDeclaredField("transportCommandReceiver")
@@ -264,7 +264,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun transportCommandReceiverIgnoresAnEmptyCommand() {
+    fun `the transport command receiver ignores an empty command`() {
         plugin.load()
         val receiverField =
                 BackgroundExecutionPlugin::class.java.getDeclaredField("transportCommandReceiver")
@@ -281,7 +281,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun autoSkipReceiverIgnoresWrongAction() {
+    fun `the auto-skip receiver ignores a wrong action`() {
         plugin.load()
         val receiverField =
                 BackgroundExecutionPlugin::class.java.getDeclaredField("autoSkipReceiver")
@@ -298,7 +298,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun autoSkipReceiverIgnoresInvalidDueValues() {
+    fun `the auto-skip receiver ignores invalid due values`() {
         plugin.load()
         val receiverField =
                 BackgroundExecutionPlugin::class.java.getDeclaredField("autoSkipReceiver")
@@ -320,7 +320,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun autoSkipReceiverAcceptsValidPayload() {
+    fun `the auto-skip receiver accepts a valid payload`() {
         plugin.load()
         val receiverField =
                 BackgroundExecutionPlugin::class.java.getDeclaredField("autoSkipReceiver")
@@ -345,7 +345,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun stopRejectsWhenPluginContextIsUnavailable() {
+    fun `stop rejects when the plugin context is unavailable`() {
         val pluginWithoutBridge = BackgroundExecutionPlugin()
         val call = mock(PluginCall::class.java)
 
@@ -355,7 +355,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun startRejectsWhenPluginContextGetterThrows() {
+    fun `start rejects when the plugin context getter throws`() {
         val throwingBridge = mock(Bridge::class.java)
         `when`(throwingBridge.context).thenThrow(RuntimeException("bridge context unavailable"))
         val target = BackgroundExecutionPlugin()
@@ -379,7 +379,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun setDueAtMsRejectsWhenPluginContextGetterThrows() {
+    fun `setDueAtMs rejects when the plugin context getter throws`() {
         val throwingBridge = mock(Bridge::class.java)
         `when`(throwingBridge.context).thenThrow(RuntimeException("bridge context unavailable"))
         val target = BackgroundExecutionPlugin()
@@ -454,7 +454,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun seekRequestReceiverForwardsThePositionWithoutLatchingIt() {
+    fun `the seek request receiver forwards the position without latching it`() {
         val receiver = seekReceiver()
         plugin.notifyListenersCalls.clear()
 
@@ -475,7 +475,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun seekRequestReceiverIgnoresAnIntentWithoutAPosition() {
+    fun `the seek request receiver ignores an intent without a position`() {
         val receiver = seekReceiver()
         plugin.notifyListenersCalls.clear()
 
@@ -487,7 +487,7 @@ class BackgroundExecutionPluginTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun loadRegistersTheSeekReceiverOnce() {
+    fun `load registers the seek receiver once`() {
         plugin.load()
         plugin.load()
 
@@ -498,7 +498,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun aPositionThatFitsInAnIntegerStillReachesTheService() {
+    fun `a position that fits in an integer still reaches the service`() {
         val shadowApp = Shadows.shadowOf(context as android.app.Application)
         plugin.start(mock(PluginCall::class.java))
         shadowApp.nextStartedService
@@ -521,7 +521,7 @@ class BackgroundExecutionPluginTest {
     }
 
     @Test
-    fun aPositionCallWithoutAPositionIsRejected() {
+    fun `a position call without a position is rejected`() {
         val call = spy(PluginCall(null, "BackgroundExecution", "callback-4", "setPlaybackPosition", JSObject()))
         doNothing().`when`(call).reject(anyString())
 

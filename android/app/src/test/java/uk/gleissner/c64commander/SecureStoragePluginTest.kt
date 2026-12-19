@@ -119,7 +119,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun encryptedPrefsFactoryIsSynchronizedAndCachedAcrossOperations() {
+  fun `the encrypted prefs factory is synchronized and cached across operations`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     val prefs = memoryPrefs(context, "secure-storage-plugin-cache-test")
@@ -151,7 +151,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun concurrentPasswordReadsShareOneEncryptedPrefsCreation() {
+  fun `concurrent password reads share one encrypted prefs creation`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     val prefs = memoryPrefs(context, "secure-storage-plugin-concurrent-cache-test")
@@ -184,7 +184,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun setPasswordRetriesOnceWithoutWipingWhenTheFirstAttemptFails() {
+  fun `setPassword retries once without wiping when the first attempt fails`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     val prefs = memoryPrefs(context, "secure-storage-plugin-recovery-test")
@@ -220,7 +220,7 @@ class SecureStoragePluginTest {
   // rejects, so the TypeScript layer leaves passwordLoaded false and never
   // persists an empty envelope over the user's saved passwords.
   @Test
-  fun getPasswordRejectsAndNeverWipesWhenEncryptedPrefsKeepFailing() {
+  fun `getPassword rejects and never wipes when encrypted prefs keep failing`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -238,7 +238,7 @@ class SecureStoragePluginTest {
   // daemon restarts. One such failure must not cost the user every password.
   // The retry, not the exception class, is what tells the two cases apart.
   @Test
-  fun getPasswordReturnsTheRealValueAfterOneFailedRead() {
+  fun `getPassword returns the real value after one failed read`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -268,7 +268,7 @@ class SecureStoragePluginTest {
   // HARD27-004: the write path retries before it wipes, so a password the user
   // just typed survives a single failure instead of costing the whole store.
   @Test
-  fun setPasswordRetriesAFailedWriteWithoutWiping() {
+  fun `setPassword retries a failed write without wiping`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -293,7 +293,7 @@ class SecureStoragePluginTest {
   // HARD27-004: genuine corruption still has a way out. Recovery runs only
   // after the retry also fails, and then exactly once.
   @Test
-  fun setPasswordRecoversOnlyAfterTheRetryAlsoFails() {
+  fun `setPassword recovers only after the retry also fails`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -318,7 +318,7 @@ class SecureStoragePluginTest {
   // HARD27-004: recovery renames the unreadable file rather than unlinking it,
   // so a support report can still show what was there.
   @Test
-  fun recoveryQuarantinesTheCorruptPrefsFileInsteadOfDeletingIt() {
+  fun `recovery quarantines the corrupt prefs file instead of deleting it`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -370,7 +370,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun setPasswordRejectsWhenPrefsProviderFails() {
+  fun `setPassword rejects when the prefs provider fails`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -386,7 +386,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun getPasswordRejectsWhenPrefsProviderFails() {
+  fun `getPassword rejects when the prefs provider fails`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L
@@ -400,7 +400,7 @@ class SecureStoragePluginTest {
   }
 
   @Test
-  fun clearPasswordRejectsWhenPrefsProviderFails() {
+  fun `clearPassword rejects when the prefs provider fails`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     setPluginBridge(plugin, context)
     plugin.recoveryRetryDelayMs = 0L

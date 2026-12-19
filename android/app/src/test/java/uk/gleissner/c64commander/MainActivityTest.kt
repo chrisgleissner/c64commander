@@ -50,7 +50,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun prewarmMimeMapRunsLookupViaProvidedLauncher() {
+  fun `prewarmMimeMap runs the lookup via the provided launcher`() {
     val activity = MainActivity()
     var launched = false
     var lookedUpExtension: String? = null
@@ -71,7 +71,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun prewarmMimeMapLogsAndSwallowsLookupFailures() {
+  fun `prewarmMimeMap logs and swallows lookup failures`() {
     val activity = MainActivity()
     ShadowLog.clear()
 
@@ -88,7 +88,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun ensureCapacitorPluginAssetPathIsANoOpWhenAlreadyAValidFile() {
+  fun `ensureCapacitorPluginAssetPath is a no-op when already a valid file`() {
     val activity = MainActivity()
     val filesDirectory = tempFolder.newFolder("files1")
     val pluginsDir = File(filesDirectory, "public").apply { mkdirs() }
@@ -102,7 +102,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun ensureCapacitorPluginAssetPathCreatesFileWhenEntirelyMissing() {
+  fun `ensureCapacitorPluginAssetPath creates the file when entirely missing`() {
     val activity = MainActivity()
     val filesDirectory = tempFolder.newFolder("files2")
     val pluginsPath = File(File(filesDirectory, "public"), "plugins")
@@ -114,7 +114,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun ensureCapacitorPluginAssetPathRepairsStrayDirectorySynchronouslyViaRename() {
+  fun `ensureCapacitorPluginAssetPath repairs a stray directory synchronously via rename`() {
     // The path being a valid FILE must be true as soon as ensureCapacitorPluginAssetPath
     // returns (HARD9-077) - it must not depend on the background cleanup task ever
     // running. Deliberately never run the captured cleanup task here.
@@ -138,7 +138,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun ensureCapacitorPluginAssetPathCleansUpOrphanedDirectoryWhenCleanupTaskRuns() {
+  fun `ensureCapacitorPluginAssetPath cleans up an orphaned directory when the cleanup task runs`() {
     val activity = MainActivity()
     val filesDirectory = tempFolder.newFolder("files4")
     val strayDir = File(File(filesDirectory, "public"), "plugins").apply { mkdirs() }
@@ -159,7 +159,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun ensureCapacitorPluginAssetPathLogsAndContinuesWithoutThrowingWhenParentCannotBeCreated() {
+  fun `ensureCapacitorPluginAssetPath logs and continues without throwing when the parent cannot be created`() {
     val activity = MainActivity()
     ShadowLog.clear()
     val filesDirectory = tempFolder.newFolder("files5")
@@ -183,7 +183,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun clearUnpersistableShareActivityCallClearsOnlyShareShareCalls() {
+  fun `clearUnpersistableShareActivityCall clears only Share plugin share calls`() {
     val activity = MainActivity()
     val shareCall = PluginCall(null, "Share", "callback-1", "share", JSObject())
     var cleared = false
@@ -199,7 +199,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun clearUnpersistableShareActivityCallLeavesOtherActivityCallsIntact() {
+  fun `clearUnpersistableShareActivityCall leaves other activity calls intact`() {
     val activity = MainActivity()
     val browserCall = PluginCall(null, "Browser", "callback-2", "open", JSObject())
     var cleared = false
@@ -215,7 +215,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun clearUnpersistableShareActivityCallReflectiveWrapperReturnsFalseWhenFieldMissing() {
+  fun `clearUnpersistableShareActivityCall reflective wrapper returns false when the field is missing`() {
     ShadowLog.clear()
     val activity =
       object : MainActivity() {
@@ -236,7 +236,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun clearUnpersistableShareActivityCallReflectiveWrapperReturnsFalseWhenFieldInaccessible() {
+  fun `clearUnpersistableShareActivityCall reflective wrapper returns false when the field is inaccessible`() {
     ShadowLog.clear()
     val inaccessibleField = mock(Field::class.java)
     `when`<Any>(inaccessibleField.get(org.mockito.ArgumentMatchers.any())).thenThrow(
@@ -259,7 +259,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun clearUnpersistableShareActivityCallReflectiveWrapperClearsShareCallThroughResolvedField() {
+  fun `clearUnpersistableShareActivityCall reflective wrapper clears share call through resolved field`() {
     val shareCall = PluginCall(null, "Share", "callback-3", "share", JSObject())
     val resolvedField = mock(Field::class.java)
     `when`<Any>(resolvedField.get(org.mockito.ArgumentMatchers.any())).thenReturn(shareCall)
@@ -302,7 +302,7 @@ class MainActivityTest {
   }
 
   @Test
-  fun keepWebViewPlaybackAliveDuringBackgroundExecutionLogsAndSwallowsResumeFailures() {
+  fun `keepWebViewPlaybackAliveDuringBackgroundExecution logs and swallows resume failures`() {
     val activity = MainActivity()
     ShadowLog.clear()
     setBackgroundExecutionRunning(true)
@@ -327,7 +327,7 @@ class MainActivityTest {
 
   @Test
   @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-  fun onCreateHandsRenderProcessGoneRecoveryToTheBridgeBuilderBeforeTheBridgeIsBuilt() {
+  fun `onCreate hands render process gone recovery to the bridge builder before the bridge is built`() {
     val controller = Robolectric.buildActivity(BridgeBuilderProbeActivity::class.java)
 
     val stopped = runCatching { controller.create() }.exceptionOrNull()
@@ -342,7 +342,7 @@ class MainActivityTest {
 
   @Test
   @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-  fun onCreateAsksForThemeTaskSnapshotsSoClosingTheTaskNeedsNoLayerCapture() {
+  fun `onCreate asks for theme task snapshots so closing the task needs no layer capture`() {
     val controller = Robolectric.buildActivity(BridgeBuilderProbeActivity::class.java)
 
     runCatching { controller.create() }
@@ -352,7 +352,7 @@ class MainActivityTest {
 
   @Test
   @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-  fun aDeadRendererDetachesTheWebViewAndStopsBackgroundPlaybackFromResumingIt() {
+  fun `a dead renderer detaches the web view and stops background playback from resuming it`() {
     RenderProcessGoneRecovery.processHistory.lastRecreateAtMs = null
     val activity = Robolectric.buildActivity(MainActivity::class.java).get()
     val deadWebView = WebView(activity)

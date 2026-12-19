@@ -112,7 +112,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun withEverythingOffTheOutputIsBitIdenticalToTheRingContent() {
+  fun `with everything off the output is bit-identical to the ring content`() {
     val tune = noise(4 * rate)
     val run = start(AudioFxHub(), tune)
     try {
@@ -130,7 +130,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun withEverythingOffTheSpectrumTapCostsNothing() {
+  fun `with everything off the spectrum tap costs nothing`() {
     val hub = AudioFxHub()
     val run = start(hub, TestSignals.sine(3 * rate, rate, 1000.0, 0.5))
     try {
@@ -143,7 +143,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun theSpectrumTapSeesTheFinalOutputIncludingTheMasterGain() {
+  fun `the spectrum tap sees the final output including the master gain`() {
     val hub = AudioFxHub()
     hub.spectrumEnabled = true
     val run = start(hub, TestSignals.sine(4 * rate, rate, 1000.0, 0.5))
@@ -161,7 +161,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun levellingBringsAQuietTuneToTheTargetOnTheWayToTheSpeaker() {
+  fun `leveling brings a quiet tune to the target on the way to the speaker`() {
     val hub = AudioFxHub()
     hub.setParams(true, 0.0, 0.0, 0.0, 0.0, 0.0)
     val run = start(hub, TestSignals.sine(6 * rate, rate, 1000.0, TestSignals.dbToLinear(-26.0)))
@@ -176,7 +176,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun theMasterGainScalesTheProcessingChainsOutputAfterItsHeadroomLowering() {
+  fun `the master gain scales the processing chain's output after its headroom lowering`() {
     val hub = AudioFxHub()
     hub.setParams(false, doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0.0), 0.0, 0.0)
     val run = start(hub, TestSignals.sine(5 * rate, rate, 1000.0, 0.4))
@@ -192,7 +192,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun aFlushRelevelsTheNextTuneFromItsFirstSecond() {
+  fun `a flush relevels the next tune from its first second`() {
     val hub = AudioFxHub()
     hub.setParams(true, 0.0, 0.0, 0.0, 0.0, 0.0)
     val loud = TestSignals.sine(3 * rate, rate, 1000.0, TestSignals.dbToLinear(-6.0))
@@ -218,7 +218,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun aLiveStreamFeedsTheSpectrumAsPacketsArriveBeforeAnyIsPlayed() {
+  fun `a live stream feeds the spectrum as packets arrive before any is played`() {
     val hub = AudioFxHub().also { it.spectrumEnabled = true }
     val speaker = RecordingTrack()
     val pipeline =
@@ -240,7 +240,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun onDevicePlaybackAnalysesTheSampleTheTrackReportsAtTheSpeaker() {
+  fun `on-device playback analyzes the sample the track reports at the speaker`() {
     val clock = VirtualClock()
     val hub = AudioFxHub { clock.now }.also { it.spectrumEnabled = true }
     val speaker = RecordingTrack()
@@ -280,7 +280,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun aLiveStreamAtTheOutputRateFeedsTheSpectrumOnArrivalOnly() {
+  fun `a live stream at the output rate feeds the spectrum on arrival only`() {
     val hub = AudioFxHub().also { it.spectrumEnabled = true }
     val speaker = RecordingTrack()
     val pipeline =
@@ -315,7 +315,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun closeWaitsForAPacketThatIsStillBeingAnalysed() {
+  fun `close waits for a packet that is still being analyzed`() {
     val inFeed = CountDownLatch(1)
     val release = CountDownLatch(1)
     val feeder = AtomicReference<Thread>()
@@ -347,7 +347,7 @@ class AudioPipelineFxTest {
   }
 
   @Test
-  fun aPacketWaitingForTheRingWhileThePipelineClosesIsNotAnalysed() {
+  fun `a packet waiting for the ring while the pipeline closes is not analyzed`() {
     lateinit var pipeline: AudioPipeline
     val stepFrames = rate / SpectrumAnalyzer.LIVE_STEPS_PER_SECOND
     val packet = TestSignals.sine(stepFrames, rate, 1000.0, 0.5)

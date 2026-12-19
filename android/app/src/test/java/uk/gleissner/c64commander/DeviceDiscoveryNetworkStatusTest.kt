@@ -60,7 +60,7 @@ class DeviceDiscoveryNetworkStatusTest {
   }
 
   @Test
-  fun theStatusNamesTheWifiThatHoldsTheC64WhenAWiredNetworkWithoutInternetIsListedFirst() {
+  fun `the status names the Wi-Fi that holds the C64 when a wired network without internet is listed first`() {
     val answer = status("192.168.1.146")
 
     assertEquals(true, answer.getBoolean("wifiWithoutInternet"))
@@ -68,12 +68,12 @@ class DeviceDiscoveryNetworkStatusTest {
   }
 
   @Test
-  fun theStatusNamesTheWiredNetworkThatHoldsTheC64() {
+  fun `the status names the wired network that holds the C64`() {
     assertEquals("ethernet", status("172.16.9.9").getString("linkWithoutInternet"))
   }
 
   @Test
-  fun theStatusReportsNoNetworkWithoutInternetWhenNoneHoldsTheC64() {
+  fun `the status reports no network without internet when none holds the C64`() {
     val answer = status("10.9.8.7")
 
     assertEquals(false, answer.getBoolean("wifiWithoutInternet"))
@@ -81,7 +81,7 @@ class DeviceDiscoveryNetworkStatusTest {
   }
 
   @Test
-  fun theStatusNamesTheFirstNetworkWithoutInternetWhileTheAddressOfTheC64IsNotKnown() {
+  fun `the status names the first network without internet while the address of the C64 is not known`() {
     val answer = status(null)
 
     assertEquals(true, answer.getBoolean("wifiWithoutInternet"))

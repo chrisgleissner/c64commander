@@ -28,14 +28,14 @@ class CancellableDnsTest {
   private val address = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 7))
 
   @Test
-  fun returnsTheAddressesOfAnAnswer() {
+  fun `returns the addresses of an answer`() {
     val answer = CancellableDns.Query { _, _, _, callback -> callback(listOf(address), null) }
 
     assertEquals(listOf(address), CancellableDns.lookup(network, "c64u", answer))
   }
 
   @Test
-  fun throwsTheFailureOfTheQuery() {
+  fun `throws the failure of the query`() {
     val failing = CancellableDns.Query { _, name, _, callback -> callback(null, IOException("no answer for $name")) }
 
     try {
@@ -47,7 +47,7 @@ class CancellableDnsTest {
   }
 
   @Test
-  fun cancelsTheQueryAndFreesTheThreadWhenTheLookupIsInterrupted() {
+  fun `cancels the query and frees the thread when the lookup is interrupted`() {
     val started = CountDownLatch(1)
     var signalOfQuery: CancellationSignal? = null
     val silent = CancellableDns.Query { _, _, signal, _ ->

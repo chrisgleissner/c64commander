@@ -58,7 +58,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun setAudioProcessingStoresClampedValuesAndResolvesEmpty() {
+  fun `setAudioProcessing stores clamped values and resolves empty`() {
     val (c, resolved) =
         call {
           `when`(it.getBoolean("levelling", false)).thenReturn(true)
@@ -80,7 +80,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun setAudioProcessingAcceptsTenBandGainsAndPrefersThemOverTheLegacyFields() {
+  fun `setAudioProcessing accepts ten band gains and prefers them over the legacy fields`() {
     val (c, _) =
         call {
           `when`(it.data).thenReturn(JSObject("{\"bandsDb\":[1,2,3,4,5,6,7,8,9,20]}"))
@@ -91,7 +91,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun missingFieldsFallBackToTheOffDefaults() {
+  fun `missing fields fall back to the off defaults`() {
     plugin.setAudioProcessing(call().first)
     assertTrue(hub.params.isNeutral)
   }
@@ -134,7 +134,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun readSpectrumWhileDisabledIsAFlatFloor() {
+  fun `readSpectrum while disabled is a flat floor`() {
     val (c, resolved) = call()
     plugin.readSpectrum(c)
     val result = resolved()!!
@@ -144,7 +144,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun readSpectrumReturnsFramesAheadWhenTheSpeakerPositionIsKnown() {
+  fun `readSpectrum returns frames ahead when the speaker position is known`() {
     val clock = 5_000_000_000L
     val aligned = AudioFxHub { clock }.also { plugin.fxHub = it }
     aligned.spectrumEnabled = true
@@ -169,7 +169,7 @@ class StreamUdpPluginAudioFxTest {
   }
 
   @Test
-  fun readSpectrumReturnsOneFrameWhenNoSpeakerPositionIsKnown() {
+  fun `readSpectrum returns one frame when no speaker position is known`() {
     hub.spectrumEnabled = true
     hub.analyzer.prepareFor(live = true, sourceRate = 48000, outputRate = 48000)
     val tone = TestSignals.sine(24000, 48000, 1000.0, 0.5)

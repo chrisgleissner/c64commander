@@ -111,7 +111,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun cancellingARunningScanClosesItsConnectionsAndEndsItWithoutWaitingForTheDeadline() {
+  fun `canceling a running scan closes its connections and ends it without waiting for the deadline`() {
     val connecting = CountDownLatch(1)
     val disconnected = AtomicInteger()
     plugin.httpConnectionFactory = { url ->
@@ -133,7 +133,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun aScanCancelledWhileQueuedBehindAnotherNeverProbesAnything() {
+  fun `a scan canceled while queued behind another never probes anything`() {
     val connecting = CountDownLatch(1)
     val probedHosts = java.util.Collections.synchronizedList(mutableListOf<String>())
     plugin.httpConnectionFactory = { url ->
@@ -155,7 +155,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun cancellingAScanThatAlreadyEndedOrIsUnknownDoesNothing() {
+  fun `canceling a scan that already ended or is unknown does nothing`() {
     val call = cancelCall("never-started")
 
     plugin.cancelDiscovery(call)
@@ -164,7 +164,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun aCancelWithoutAScanIdIsRejectedWithItsReason() {
+  fun `a cancel without a scan ID is rejected with its reason`() {
     val call = cancelCall(null)
 
     plugin.cancelDiscovery(call)
@@ -173,7 +173,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun aSearchStartedAfterACancelledOneNeverRunsMoreProbesThanTheAggregateCap() {
+  fun `a search started after a canceled one never runs more probes than the aggregate cap`() {
     val inFlight = AtomicInteger()
     val peak = AtomicInteger()
     val firstScanRunning = CountDownLatch(DeviceDiscoveryPlugin.MAX_PROBE_CONCURRENCY)
@@ -219,7 +219,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun anAnswerThatNeverEndsIsReadOnlyUpToTheSizeCapAndIsNotAC64() {
+  fun `an answer that never ends is read only up to the size cap and is not a C64`() {
     val stream = EndlessStream()
     plugin.httpConnectionFactory = { url ->
       object : HttpURLConnection(url) {
@@ -242,7 +242,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun aHostThatSendsItsAnswerBlockedInsideEverySocketTimeoutIsAbandonedWhenTheProbeBudgetEnds() {
+  fun `a host that blocks inside every socket timeout is abandoned when the probe budget ends`() {
     val closed = CountDownLatch(1)
     plugin.httpConnectionFactory = { url ->
       object : HttpURLConnection(url) {
@@ -275,7 +275,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun aProbeReportsNothingAfterItsScanWasCancelled() {
+  fun `a probe reports nothing after its scan was canceled`() {
     val scan = ScanHandle()
     scan.cancel()
     plugin.httpConnectionFactory = { url -> HangingConnection(url, started = {}, holdMs = 0) }
@@ -287,7 +287,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun scannedHostsCountsTheAddressesThatWereAnsweredNotTheOnesThatWerePlanned() {
+  fun `scanned hosts counts the addresses that were answered not the ones that were planned`() {
     plugin.httpConnectionFactory = { url ->
       HangingConnection(url, started = {}, ignoresDisconnect = true, holdMs = 1_300)
     }
@@ -300,7 +300,7 @@ class DeviceDiscoveryCancellationTest {
   }
 
   @Test
-  fun scannedHostsCountsEveryAddressThatAnsweredWithinTheDeadline() {
+  fun `scanned hosts counts every address that answered within the deadline`() {
     plugin.httpConnectionFactory = { url -> HangingConnection(url, started = {}, holdMs = 0) }
 
     val run = plugin.runProbesReport(hostTargets(12), 5_000, 1_000, 4, ScanHandle())

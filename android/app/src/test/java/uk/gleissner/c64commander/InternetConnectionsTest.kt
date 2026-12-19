@@ -30,30 +30,30 @@ class InternetConnectionsTest {
   private fun local(url: String) = InternetConnections.isLocalDestination(URL(url))
 
   @Test
-  fun loopbackPrivateAndLinkLocalAddressesAreLocal() {
+  fun `loopback, private and link-local addresses are local`() {
     listOf("http://127.0.0.1:8080/a", "http://localhost/a", "http://[::1]/a", "http://192.168.1.5/a", "http://10.1.2.3/a",
       "http://172.16.0.9/a", "http://169.254.1.1/a").forEach { assertTrue(it, local(it)) }
   }
 
   @Test
-  fun namesThatNoPublicDnsKnowsAreLocal() {
+  fun `names that no public DNS knows are local`() {
     listOf("http://c64u/a", "http://mirror.local/a", "http://nas.lan/a", "http://nas.home.arpa/a", "http://x.internal/a")
       .forEach { assertTrue(it, local(it)) }
   }
 
   @Test
-  fun homeNetworkLiteralsAndTrailingDotNamesAreLocal() {
+  fun `home network literals and trailing dot names are local`() {
     listOf("http://[fd00::1]/a", "http://[fe80::1]/a", "http://100.64.0.1/a", "http://localhost./a", "http://c64u./a", "http://100.127.255.254/a")
       .forEach { assertTrue(it, local(it)) }
   }
 
   @Test
-  fun theAddressesAroundTheSharedAddressSpaceAreNotLocal() {
+  fun `the addresses around the shared address space are not local`() {
     listOf("http://100.63.255.255/a", "http://100.128.0.1/a").forEach { assertFalse(it, local(it)) }
   }
 
   @Test
-  fun aNameThatMobileDataDoesNotKnowIsOpenedOnTheLocalNetworkWhoseDnsResolvesIt() {
+  fun `a name that mobile data does not know is opened on the local network whose DNS resolves it`() {
     val mobile = mobile()
     `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     val wifi = lan("192.168.178.20", names = mapOf("nas.fritz.box" to "192.168.178.5"))
@@ -66,7 +66,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun theTargetOfARedirectIsNeverLookedUpOnTheLocalNetworks() {
+  fun `the target of a redirect is never looked up on the local networks`() {
     val mobile = mobile()
     `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     val wifi = lan("192.168.178.20", names = mapOf("nas.fritz.box" to "192.168.178.5"))
@@ -80,7 +80,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameThatNoNetworkKnowsFailsWithTheLookupErrorsOfTheLocalNetworksAttached() {
+  fun `a name that no network knows fails with the lookup errors of the local networks attached`() {
     val mobile = mobile()
     `when`(mobile.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
     val wifi = lan("192.168.178.20")
@@ -97,7 +97,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aLocalNameThatNoLocalNetworkResolvesCarriesTheLookupErrorsAsSuppressed() {
+  fun `a local name that no local network resolves carries the lookup errors as suppressed`() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20")
     `when`(wifi.getAllByName("nas.local")).thenThrow(java.net.UnknownHostException("no nas.local"))
@@ -112,7 +112,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aRequestThatIsCancelledWhileItsLocalNameIsLookedUpNeverConnects() {
+  fun `a request that is canceled while its local name is looked up never connects`() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20")
     networks(mobile, mobile, wifi)
@@ -146,7 +146,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun publicNamesAndAddressesAreNotLocal() {
+  fun `public names and addresses are not local`() {
     listOf("https://hvsc.example/a", "https://8.8.8.8/a", "http://172.32.0.1/a", "https://commoserve.files.commodore.net/a")
       .forEach { assertFalse(it, local(it)) }
   }
@@ -159,7 +159,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun anInternetConnectionIsOpenedOnTheDefaultNetworkEvenWhileTheProcessIsNotBound() {
+  fun `an internet connection is opened on the default network even while the process is not bound`() {
     val default = mock(Network::class.java)
     val url = URL("https://hvsc.example/a")
     val connection = mock(HttpURLConnection::class.java)
@@ -172,7 +172,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun whileTheAppIsBoundTheConnectionIsStillOpenedOnTheDefaultNetwork() {
+  fun `while the app is bound the connection is still opened on the default network`() {
     val bound = mock(Network::class.java)
     val default = mock(Network::class.java)
     val url = URL("http://hvsc.example.invalid/archive")
@@ -184,7 +184,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aLocalDestinationNeverGoesThroughTheDefaultNetwork() {
+  fun `a local destination never goes through the default network`() {
     val default = mock(Network::class.java)
     val url = URL("http://127.0.0.1:1/a")
 
@@ -195,7 +195,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun withoutADefaultNetworkOrAManagerTheConnectionIsThePlainOne() {
+  fun `without a default network or a manager the connection is the plain one`() {
     val manager = mock(ConnectivityManager::class.java)
     val url = URL("http://127.0.0.1:1/a")
 
@@ -216,7 +216,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aPrivateAddressIsOpenedOnTheLocalNetworkThatHoldsItWhileMobileDataIsTheDefault() {
+  fun `a private address is opened on the local network that holds it while mobile data is the default`() {
     val mobile = mobile()
     val other = lan("10.0.0.7", 8)
     val wifi = lan("192.168.1.20")
@@ -230,7 +230,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aPrivateAddressThatNoLocalNetworkHoldsFailsWhileMobileDataIsTheDefault() {
+  fun `a private address that no local network holds fails while mobile data is the default`() {
     val mobile = mobile()
     networks(mobile, mobile, lan("192.168.1.20"))
     val url = URL("http://172.16.4.4/hvsc")
@@ -245,7 +245,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aPrivateAddressThatNoLocalNetworkHoldsUsesTheProcessRouteWhenTheWifiIsTheDefault() {
+  fun `a private address that no local network holds uses the process route when the Wi-Fi is the default`() {
     val wifi = lan("192.168.1.20")
     networks(wifi, wifi)
     val url = URL("http://172.16.4.4:1/hvsc")
@@ -255,7 +255,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameThatALocalNetworksDnsResolvesToAnAddressOnThatNetworkIsOpenedThere() {
+  fun `a name that a local network's DNS resolves to an address on that network is opened there`() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20", names = mapOf("nas.local" to "192.168.1.5"))
     networks(mobile, mobile, wifi)
@@ -267,7 +267,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameThatNoLocalNetworkResolvesFailsWhileMobileDataIsTheDefault() {
+  fun `a name that no local network resolves fails while mobile data is the default`() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20")
     `when`(wifi.getAllByName("nas.local")).thenThrow(java.net.UnknownHostException("nas.local"))
@@ -282,7 +282,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameWithATrailingDotAndPrivateIpv6LiteralsAreLocalDestinations() {
+  fun `a name with a trailing dot and private IPv6 literals are local destinations`() {
     listOf("http://nas.local./a", "http://c64u./a", "http://[fd12:3456::1]/a", "http://[fe80::1]/a", "http://[::1]/a")
       .forEach { assertTrue(it, local(it)) }
     assertFalse(local("http://[2001:db8::1]/a"))
@@ -290,7 +290,7 @@ class InternetConnectionsTest {
   }
 
   @Test
-  fun aNameThatALocalNetworkAnswersWithAnAddressOutsideItsPrefixIsNotOpenedThereAndFailsAsUnknown() {
+  fun `an address outside the prefix of the answering network is not opened and the name fails as unknown`() {
     val mobile = mobile()
     val wifi = lan("192.168.1.20", names = mapOf("nas.example.com" to "93.184.216.34"))
     `when`(mobile.getAllByName("nas.example.com")).thenThrow(java.net.UnknownHostException("nas.example.com"))

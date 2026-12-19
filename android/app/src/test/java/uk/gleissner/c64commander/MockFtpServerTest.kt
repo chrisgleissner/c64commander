@@ -24,7 +24,7 @@ class MockFtpServerTest {
   val tempFolder = TemporaryFolder()
 
   @Test
-  fun serverCanBeInstantiatedWithValidRoot() {
+  fun `the server can be instantiated with a valid root`() {
     val rootDir = tempFolder.newFolder("ftp-root")
     val server = MockFtpServer(rootDir, null)
     assertNotNull("Server should not be null", server)
@@ -38,7 +38,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun ftpLoginAndPwdFlowResponds() {
+  fun `FTP login and PWD flow responds`() {
     val rootDir = tempFolder.newFolder("ftp-root3")
     java.io.File(rootDir, "demo.sid").writeText("data")
     val server = MockFtpServer(rootDir, "secret")
@@ -64,7 +64,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun ftpListUsesPassiveDataConnection() {
+  fun `FTP list uses a passive data connection`() {
     val rootDir = tempFolder.newFolder("ftp-root4")
     java.io.File(rootDir, "demo.sid").writeText("data")
     val server = MockFtpServer(rootDir, null)
@@ -105,7 +105,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun ftpClientCommandsExerciseSessionBranches() {
+  fun `FTP client commands exercise session branches`() {
     val rootDir = tempFolder.newFolder("ftp-root5")
     val subDir = java.io.File(rootDir, "sub")
     subDir.mkdirs()
@@ -139,7 +139,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun mkdCreatesDirectoryAndStorUploadsIntoIt() {
+  fun `MKD creates directory and STOR uploads into it`() {
     val rootDir = tempFolder.newFolder("ftp-root-mkd")
     val server = MockFtpServer(rootDir, "secret")
     val port = server.start()
@@ -185,7 +185,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun mkdFailsWhenPathIsAnExistingFile() {
+  fun `MKD fails when the path is an existing file`() {
     val rootDir = tempFolder.newFolder("ftp-root-mkd-file")
     java.io.File(rootDir, "palettes").writeText("not a directory")
     val server = MockFtpServer(rootDir, null)
@@ -206,7 +206,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun pathContainmentRejectsSiblingDirectorySharingRootPrefix() {
+  fun `path containment rejects sibling directory sharing root prefix`() {
     val root = tempFolder.newFolder("mock-ftp-root")
     // A sibling directory whose name merely starts with the root's name -
     // "mock-ftp-rootX" - must NOT be treated as contained within "mock-ftp-root".
@@ -219,7 +219,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun pathContainmentAcceptsRootItselfAndGenuineChildren() {
+  fun `path containment accepts root itself and genuine children`() {
     val root = tempFolder.newFolder("mock-ftp-root2")
     val child = java.io.File(root, "sub/demo.sid")
     child.parentFile?.mkdirs()
@@ -230,7 +230,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun passiveDataConnectionTimesOutInsteadOfHangingForeverOnAnUnusedPasv() {
+  fun `a passive data connection times out instead of hanging forever on an unused PASV`() {
     val rootDir = tempFolder.newFolder("ftp-root6")
     java.io.File(rootDir, "demo.sid").writeText("data")
     val server = MockFtpServer(rootDir, null)
@@ -276,7 +276,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun ftpRejectsWrongPasswordWhenTokenConfigured() {
+  fun `FTP rejects a wrong password when a token is configured`() {
     val rootDir = tempFolder.newFolder("ftp-root-token")
     // A non-blank password (the per-boot token, HARD10-005) requires an exact
     // match — the isNullOrBlank() bypass only applies to the unauthenticated
@@ -305,7 +305,7 @@ class MockFtpServerTest {
   }
 
   @Test
-  fun idleCommandConnectionIsReleasedBySocketReadTimeout() {
+  fun `an idle command connection is released by the socket read timeout`() {
     val rootDir = tempFolder.newFolder("ftp-root7")
     val server = MockFtpServer(rootDir, null)
     // Without a command-socket read timeout, a client that connects and then

@@ -45,19 +45,19 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun safeAreaLayoutConvertsBarInsetsToCssPixelsRoundedUp() {
+  fun `safeAreaLayout converts bar insets to CSS pixels rounded up`() {
     // A 63 px status bar at density 2.625 is exactly 24 CSS px; a 64 px one must not round down to 24.
     assertEquals(SafeAreaLayout(24, 0, 48, 0, 0), safeAreaLayout(63, 0, 126, 0, 0, false, 2.625f))
     assertEquals(25, safeAreaLayout(64, 0, 0, 0, 0, false, 2.625f).top)
   }
 
   @Test
-  fun safeAreaLayoutMovesTheBottomInsetToHostPaddingWhileTheKeyboardIsUp() {
+  fun `safeAreaLayout moves the bottom inset to host padding while the keyboard is up`() {
     assertEquals(SafeAreaLayout(24, 0, 0, 0, 840), safeAreaLayout(63, 0, 126, 0, 840, true, 2.625f))
   }
 
   @Test
-  fun safeAreaScriptWritesAllFourInsetPropertiesAndToleratesAPageWithoutADocumentYet() {
+  fun `safeAreaScript writes all four inset properties and tolerates a page without a document yet`() {
     assertEquals(
             "document.documentElement?.style.setProperty(\"--safe-area-inset-top\", \"24px\");" +
                     "document.documentElement?.style.setProperty(\"--safe-area-inset-right\", \"1px\");" +
@@ -68,7 +68,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun getInsetsRejectsWhenActivityIsUnavailable() {
+  fun `getInsets rejects when the activity is unavailable`() {
     setPluginBridge(plugin, null)
     val call = mock(PluginCall::class.java)
 
@@ -78,7 +78,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun getInsetsRejectsWhenDecorViewIsUnavailable() {
+  fun `getInsets rejects when the decor view is unavailable`() {
     val activity = mock(AppCompatActivity::class.java)
     val window = mock(Window::class.java)
     doReturn(window).`when`(activity).window
@@ -92,7 +92,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun getInsetsResolvesZeroInsetsWhenRootInsetsAreUnavailable() {
+  fun `getInsets resolves zero insets when the root insets are unavailable`() {
     val activity = mock(AppCompatActivity::class.java)
     val window = mock(Window::class.java)
     val decorView = mock(View::class.java)
@@ -118,7 +118,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsVisibilityRejectsWhenActivityIsUnavailable() {
+  fun `setSystemBarsVisibility rejects when the activity is unavailable`() {
     setPluginBridge(plugin, null)
     val call = mock(PluginCall::class.java)
 
@@ -128,7 +128,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsVisibilityRejectsWhenWindowIsUnavailable() {
+  fun `setSystemBarsVisibility rejects when the window is unavailable`() {
     val activity = mock(AppCompatActivity::class.java)
     doReturn(null as Window?).`when`(activity).window
     setPluginBridge(plugin, activity)
@@ -140,7 +140,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsVisibilityHidesStatusShowsNavigationAndResolves() {
+  fun `setSystemBarsVisibility hides status, shows navigation and resolves`() {
     val activity = mock(AppCompatActivity::class.java)
     val window = mock(Window::class.java)
     val decorView = mock(View::class.java)
@@ -174,7 +174,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsAppearanceRejectsWhenActivityIsUnavailable() {
+  fun `setSystemBarsAppearance rejects when the activity is unavailable`() {
     setPluginBridge(plugin, null)
     val call = mock(PluginCall::class.java)
 
@@ -184,7 +184,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsAppearanceRejectsWhenWindowIsUnavailable() {
+  fun `setSystemBarsAppearance rejects when the window is unavailable`() {
     val activity = mock(AppCompatActivity::class.java)
     doReturn(null as Window?).`when`(activity).window
     setPluginBridge(plugin, activity)
@@ -196,7 +196,7 @@ class SafeAreaPluginTest {
   }
 
   @Test
-  fun setSystemBarsAppearanceRequestsDarkIconsForLightThemeAndResolves() {
+  fun `setSystemBarsAppearance requests dark icons for the light theme and resolves`() {
     val activity = mock(AppCompatActivity::class.java)
     val window = mock(Window::class.java)
     val decorView = mock(View::class.java)

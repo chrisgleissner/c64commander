@@ -21,7 +21,7 @@ class OutputCaptureTest {
   }
 
   @Test
-  fun keepsOnlyTheBytesTheTrackAcceptedInOrder() {
+  fun `keeps only the bytes the track accepted in order`() {
     val capture = OutputCapture()
     capture.arm(1, 48000)
     capture.record(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), 4)
@@ -32,7 +32,7 @@ class OutputCaptureTest {
   }
 
   @Test
-  fun stopsAtTheLengthItWasArmedFor() {
+  fun `stops at the length it was armed for`() {
     val capture = OutputCapture()
     capture.arm(1, 100)
     repeat(3) { capture.record(ByteArray(300) { 7 }, 300) }

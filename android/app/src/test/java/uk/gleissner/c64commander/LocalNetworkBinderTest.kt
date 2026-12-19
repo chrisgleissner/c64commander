@@ -150,7 +150,7 @@ class LocalNetworkBinderTest {
   private fun harness(setup: FakeSystem.() -> Unit = {}) = Harness().also { it.system.setup() }
 
   @Test
-  fun mobileDataAsDefaultWithAnUnvalidatedWifiBindsToTheWifiWhileAC64IsWanted() {
+  fun `mobile data as the default with an unvalidated Wi-Fi binds to the Wi-Fi while a C64 is wanted`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -160,7 +160,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aWifiAsTheDefaultNetworkMakesNoBindCallAtAll() {
+  fun `a Wi-Fi as the default network makes no bind call at all`() {
     val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -172,7 +172,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anUnvalidatedWifiThatIsTheDefaultNetworkIsNotBoundEither() {
+  fun `an unvalidated Wi-Fi that is the default network is not bound either`() {
     val h = harness { set(wifiWithoutInternet, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -181,7 +181,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun nothingIsBoundWhileNoC64IsWanted() {
+  fun `nothing is bound while no C64 is wanted`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(null)
@@ -191,7 +191,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun noLongerWantingAC64ReleasesTheBinding() {
+  fun `no longer wanting a C64 releases the binding`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
 
@@ -202,7 +202,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theWifiGettingInternetAndBecomingTheDefaultReleasesTheBinding() {
+  fun `the Wi-Fi getting internet and becoming the default releases the binding`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
 
@@ -214,7 +214,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theBoundNetworkBeingLostReleasesTheBindingAtOnce() {
+  fun `the bound network being lost releases the binding at once`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
 
@@ -225,7 +225,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aVpnAsTheDefaultNetworkNeverBindsAndReleasesAnExistingBinding() {
+  fun `a VPN as the default network never binds and releases an existing binding`() {
     val vpn = facts(3, vpn = true, wifi = true)
     val unbound = harness { set(vpn, mobile, vpn, wifiWithoutInternet) }
     unbound.binder.setC64Host(c64Host)
@@ -239,7 +239,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aVpnOverMobileDataAsTheDefaultNeverBinds() {
+  fun `a VPN over mobile data as the default never binds`() {
     val vpnOverMobile = facts(5, vpn = true, cellular = true, siteLocalIpv4 = false)
     val h = harness { set(vpnOverMobile, vpnOverMobile, wifiWithoutInternet) }
 
@@ -249,7 +249,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aWifiWithoutAPrivateIpv4AddressIsNotBoundTo() {
+  fun `a Wi-Fi without a private IPv4 address is not bound to`() {
     val h = harness { set(mobile, mobile, facts(2, wifi = true, validated = false, siteLocalIpv4 = false)) }
 
     h.binder.setC64Host(c64Host)
@@ -258,7 +258,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aCaptiveWifiThatDoesNotContainTheC64IsNotBoundTo() {
+  fun `a captive Wi-Fi that does not contain the C64 is not bound to`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host("10.0.0.5")
@@ -267,7 +267,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aC64InsideThePrefixOfTheWifiBindsToTheWifi() {
+  fun `a C64 inside the prefix of the Wi-Fi binds to the Wi-Fi`() {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.4.20"), 22)))
     val h = harness { set(mobile, mobile, wifi) }
 
@@ -277,7 +277,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aC64JustOutsideThePrefixOfTheWifiDoesNotBind() {
+  fun `a C64 just outside the prefix of the Wi-Fi does not bind`() {
     val wifi = facts(2, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.4.20"), 22)))
     val h = harness { set(mobile, mobile, wifi) }
 
@@ -287,7 +287,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anEthernetThatDoesNotContainTheC64LosesToTheWifiThatDoes() {
+  fun `an Ethernet that does not contain the C64 loses to the Wi-Fi that does`() {
     val ethernet =
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, ethernet, wifiWithoutInternet) }
@@ -298,7 +298,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aC64OnTheEthernetBindsToTheEthernetEvenWhenAWifiIsListedFirst() {
+  fun `a C64 on the Ethernet binds to the Ethernet even when a Wi-Fi is listed first`() {
     val ethernet =
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernet) }
@@ -309,7 +309,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun changingTheAddressOfTheC64MovesOrReleasesTheBinding() {
+  fun `changing the address of the C64 moves or releases the binding`() {
     val ethernet =
       facts(4, ethernet = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("172.16.0.2"), 16)))
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernet) }
@@ -322,7 +322,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aPrefixOfLengthThirtyTwoContainsOnlyItsOwnAddress() {
+  fun `a prefix of length thirty-two contains only its own address`() {
     val subnet = Ipv4Subnet(ipv4("192.168.1.20"), 32)
 
     assertEquals(true, subnet.contains(ipv4("192.168.1.20")))
@@ -331,7 +331,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun twoNetworksOnWhichNoC64AnswersBindNothingAndAreAskedAgainOnTheRetrySchedule() {
+  fun `two networks on which no C64 answers bind nothing and are asked again on the retry schedule`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host)
 
@@ -349,7 +349,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aSecondNetworkThatHoldsTheAddressAndHasNoC64KeepsTheBindingInPlace() {
+  fun `a second network that holds the address and has no C64 keeps the binding in place`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     h.identifier = { network, _, _, deliver -> deliver(if (network == 2) C64Identity(true, "ID-WIFI") else C64Identity.NOT_ANSWERING) }
@@ -362,7 +362,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anUnchangedSnapshotBindsOnceHoweverOftenItIsReconciled() {
+  fun `an unchanged snapshot binds once however often it is reconciled`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     repeat(5) { h.binder.setC64Host(c64Host) }
@@ -372,7 +372,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun everyOrderOfTheCallbacksOfOneChangeEndsInTheSameBinding() {
+  fun `every order of the callbacks of one change ends in the same binding`() {
     val states =
       listOf<Pair<NetworkFacts<Int>?, List<NetworkFacts<Int>>>>(
         mobile to listOf(mobile),
@@ -396,7 +396,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aBindingThatIsNotTheDesiredOneIsRepairedOnResume() {
+  fun `a binding that is not the desired one is repaired on resume`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     h.system.bound = 99
@@ -407,7 +407,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aBindingLeftBehindWhileNothingIsWantedIsReleasedOnResume() {
+  fun `a binding left behind while nothing is wanted is released on resume`() {
     val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
     h.system.bound = 2
 
@@ -417,7 +417,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedBindIsNotRetriedUntilTheNextResume() {
+  fun `a refused bind is not retried until the next resume`() {
     val h = harness {
       set(mobile, mobile, wifiWithoutInternet)
       refuseBinding = true
@@ -436,7 +436,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aBindThatThrowsIsLoggedAndTreatedAsRefused() {
+  fun `a bind that throws is logged and treated as refused`() {
     val h = harness {
       set(mobile, mobile, wifiWithoutInternet)
       throwOnBinding = true
@@ -448,7 +448,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aSnapshotThatCannotBeReadLeavesTheBindingAlone() {
+  fun `a snapshot that cannot be read leaves the binding alone`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     h.system.throwOnSnapshot = true
@@ -460,7 +460,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aReleaseThatIsRefusedKeepsTheBinding() {
+  fun `a release that is refused keeps the binding`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     h.system.refuseBinding = true
@@ -471,7 +471,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun releasingOnDestroyUnbindsAndStopsWantingAC64() {
+  fun `releasing on destroy unbinds and stops wanting a C64`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
 
@@ -483,7 +483,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun everyChangeOfTheBindingTellsTheStatusReader() {
+  fun `every change of the binding tells the status reader`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -493,7 +493,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aNameIsLookedUpOnceALocalNetworkAppearsAndThenBindsToTheNetworkThatHoldsItsAddress() {
+  fun `a name is looked up once a local network appears and binds to the network that holds its address`() {
     val h = harness { set(mobile, mobile) }
 
     h.binder.setC64Host("c64u")
@@ -512,7 +512,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAddressThatWasFoundIsKeptUntilTheSetOfLocalNetworksChanges() {
+  fun `an address that was found is kept until the set of local networks changes`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups.single().answer("192.168.1.146")
@@ -529,7 +529,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupThatIsStillRunningIsNotStartedASecondTime() {
+  fun `a lookup that is still running is not started a second time`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host("c64u")
@@ -539,7 +539,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsNotRepeatedOnTheNextCallbacks() {
+  fun `a lookup without an address is not repeated on the next callbacks`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
@@ -554,7 +554,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsRepeatedAfterFiveSecondsAndThenBinds() {
+  fun `a lookup without an address is repeated after five seconds and then binds`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null, "no answer within 3000 ms")
@@ -569,7 +569,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theDelayBetweenRepeatedLookupsGrowsToOneMinuteAndStaysThere() {
+  fun `the delay between repeated lookups grows to one minute and stays there`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val delays = mutableListOf<Long>()
@@ -585,7 +585,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aFailureAfterAnAnswerStartsTheDelaysAgainAtFiveSeconds() {
+  fun `a failure after an answer starts the delays again at five seconds`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -600,7 +600,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun noRepeatIsScheduledWhileALookupIsStillRunning() {
+  fun `no repeat is scheduled while a lookup is still running`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
@@ -611,7 +611,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theRepeatIsCancelledWhenTheHostChangesOrTheC64IsNoLongerWanted() {
+  fun `the repeat is canceled when the host changes or the C64 is no longer wanted`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -628,7 +628,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theRepeatIsCancelledAndStartedAgainWhenTheSetOfNetworksChanges() {
+  fun `the repeat is canceled and started again when the set of networks changes`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -644,7 +644,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRepeatThatIsDueWhileTheWifiIsTheDefaultNetworkStartsNoLookup() {
+  fun `a repeat that is due while the Wi-Fi is the default network starts no lookup`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -656,7 +656,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun resumingRepeatsTheLookupAtOnceAndStartsTheDelaysAgain() {
+  fun `resuming repeats the lookup at once and starts the delays again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -672,7 +672,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsRepeatedWhenTheAppResumes() {
+  fun `a lookup without an address is repeated when the app resumes`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null, "no answer within 3000 ms")
@@ -685,7 +685,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsRepeatedWhenTheSetOfNetworksChanges() {
+  fun `a lookup without an address is repeated when the set of networks changes`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -698,7 +698,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupWithoutAnAddressIsRepeatedForAnotherHost() {
+  fun `a lookup without an address is repeated for another host`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null)
@@ -710,7 +710,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupFailureIsLoggedOncePerHostHoweverOftenItIsRepeated() {
+  fun `a lookup failure is logged once per host however often it is repeated`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
@@ -729,7 +729,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aDifferentFailureOfALaterLookupIsLoggedWithItsStackTraceAndTheSameOneIsNot() {
+  fun `a different failure of a later lookup is logged with its stack trace and the same one is not`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups.last().answer(null, "no answer within 3000 ms")
@@ -744,7 +744,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aCleanAnswerLetsTheSameFailureBeLoggedAgainWhenItComesBack() {
+  fun `a clean answer lets the same failure be logged again when it comes back`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups.last().answer(null, "no answer within 3000 ms")
@@ -757,7 +757,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerForAnotherHostIsIgnored() {
+  fun `an answer for another host is ignored`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val first = h.lookups.single()
@@ -768,7 +768,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerAfterTheC64WasNoLongerWantedIsIgnoredAndNotLogged() {
+  fun `an answer after the C64 was no longer wanted is ignored and not logged`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val first = h.lookups.single()
@@ -780,7 +780,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerForAnOlderSetOfNetworksIsIgnoredAndDoesNotStartAnotherLookup() {
+  fun `an answer for an older set of networks is ignored and does not start another lookup`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val older = h.lookups[0]
@@ -798,7 +798,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun noNameIsLookedUpWhileTheWifiIsTheDefaultNetwork() {
+  fun `no name is looked up while the Wi-Fi is the default network`() {
     val h = harness { set(wifiWithInternet, mobile, wifiWithInternet) }
 
     h.binder.setC64Host("c64u")
@@ -808,7 +808,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aDottedAddressIsNeverLookedUpAndIsPublishedAsTheTarget() {
+  fun `a dotted address is never looked up and is published as the target`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -819,7 +819,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedBindIsTriedAgainAfterTheBackoffAndNotOnEveryCallback() {
+  fun `a refused bind is tried again after the backoff and not on every callback`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.system.refuseBinding = true
     h.binder.setC64Host(c64Host)
@@ -836,7 +836,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theDelaysBetweenRefusedBindsGrowAndAResumeStartsThemAgain() {
+  fun `the delays between refused binds grow and a resume starts them again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.system.refuseBinding = true
     h.binder.setC64Host(c64Host)
@@ -853,7 +853,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedHandoffReleasesTheOldBindingInsteadOfKeepingTrafficOnTheWrongNetwork() {
+  fun `a refused handoff releases the old binding instead of keeping traffic on the wrong network`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
     h.system.bound = 4
     h.system.refuseBindingTo = 2
@@ -869,7 +869,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLocalNetworkIsUsedWhenAndroidHasNoDefaultNetworkAtAll() {
+  fun `a local network is used when Android has no default network at all`() {
     val h = harness { set(null, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -878,7 +878,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aNameIsLookedUpWhenAndroidHasNoDefaultNetworkAtAll() {
+  fun `a name is looked up when Android has no default network at all`() {
     val h = harness { set(null, wifiWithoutInternet) }
 
     h.binder.setC64Host("c64u")
@@ -899,7 +899,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun twoLocalNetworksWithTheAddressBindNothingUntilTheC64sOnThemHaveSaidWhoTheyAre() {
+  fun `two local networks with the address bind nothing until the C64s on them have said who they are`() {
     val (h, asked) = twoNetworksAnswering()
 
     h.binder.setC64Host(c64Host, "ID-1")
@@ -911,7 +911,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aBindingStaysWhileASecondNetworkThatHoldsTheAddressIsStillBeingAsked() {
+  fun `a binding stays while a second network that holds the address is still being asked`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host, "ID-WIFI")
     val asked = mutableListOf<Asked>()
@@ -929,7 +929,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theNetworkWhoseC64HasTheSavedIdentityIsBoundWhateverTheOrderOfTheNetworks() {
+  fun `the network whose C64 has the saved identity is bound whatever the order of the networks`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
 
@@ -941,7 +941,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theOnlyNetworkWhereAC64AnswersIsBoundWhenNoIdentityIsSaved() {
+  fun `the only network where a C64 answers is bound when no identity is saved`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host)
 
@@ -952,7 +952,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKnownIdentityThatNoNetworkConfirmsBindsNothingEvenWhenOtherC64sAnswer() {
+  fun `a known identity that no network confirms binds nothing even when other C64s answer`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-OTHER")
 
@@ -964,7 +964,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKnownIdentityIsServedByTheFirstNetworkWhoseC64HidesItsIdBecauseItAsksForAPassword() {
+  fun `a known identity is served by the first network whose C64 hides its ID behind a password`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
 
@@ -975,7 +975,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKnownIdentityPrefersTheMatchingNetworkToOneThatHidesItsId() {
+  fun `a known identity prefers the matching network to one that hides its ID`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
 
@@ -986,7 +986,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKnownIdentityBindsNoNetworkWhereADifferentC64AnswersEvenWhenTheOtherNetworkIsSilent() {
+  fun `a known identity binds no network where a different C64 answers, even if the other is silent`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
 
@@ -997,7 +997,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aPasswordProtectedC64ReachedOverBothNetworksIsBoundToTheFirstWithoutASavedIdentity() {
+  fun `a password-protected C64 reached over both networks is bound to the first without a saved identity`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host)
 
@@ -1007,7 +1007,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theHttpPortOfTheSavedC64IsUsedToAskWhoAnswers() {
+  fun `the HTTP port of the saved C64 is used to ask who answers`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
     h.identifier = { _, _, port, _ -> ports.add(port) }
 
@@ -1017,7 +1017,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aChangedHttpPortAsksTheNetworksAgain() {
+  fun `a changed HTTP port asks the networks again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
     h.identifier = { _, _, port, _ -> ports.add(port) }
     h.binder.setC64Host(c64Host, "ID-1", 80)
@@ -1028,7 +1028,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theRefreshOfAnAnswerThatIsDueWhileTheAppIsPausedStartsOnlyAtTheResume() {
+  fun `the refresh of an answer that is due while the app is paused starts only at the resume`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1042,7 +1042,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anUnknownIdentityBindsOnlyWhenOneNetworkAnswersAndNothingWhenTwoDo() {
+  fun `an unknown identity binds only when one network answers and nothing when two do`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host)
 
@@ -1054,7 +1054,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theSameC64ReachedOnBothNetworksIsBoundToTheFirstOfThem() {
+  fun `the same C64 reached on both networks is bound to the first of them`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host)
 
@@ -1064,7 +1064,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKnownIdentityThatNoNetworkConfirmsIsAskedAgainAndBoundOnceTheC64Answers() {
+  fun `a known identity that no network confirms is asked again and bound once the C64 answers`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
     asked.forEach { it.deliver(C64Identity.NOT_ANSWERING) }
@@ -1077,7 +1077,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theNetworksAreAskedOnlyOnceHoweverOftenTheBinderReconciles() {
+  fun `the networks are asked only once however often the binder reconciles`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
     asked.forEach { it.deliver(C64Identity(true, if (it.network == 2) "ID-WIFI" else "ID-ETHERNET")) }
@@ -1088,7 +1088,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aSingleNetworkThatHoldsTheAddressIsNeverAsked() {
+  fun `a single network that holds the address is never asked`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     var asked = 0
     h.identifier = { _, _, _, _ -> asked++ }
@@ -1100,7 +1100,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theDnsAnswerOfOneNetworkDoesNotOverrideTheSavedIdentity() {
+  fun `the DNS answer of one network does not override the saved identity`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host("c64u", "ID-ETHERNET")
 
@@ -1112,7 +1112,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerThatArrivesAfterTheHostChangedIsIgnored() {
+  fun `an answer that arrives after the host changed is ignored`() {
     val (h, asked) = twoNetworksAnswering()
     h.binder.setC64Host(c64Host, "ID-WIFI")
     h.binder.setC64Host(null)
@@ -1123,7 +1123,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aSingleMatchingNetworkIsBoundWithoutAnAmbiguityWarning() {
+  fun `a single matching network is bound without an ambiguity warning`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
 
     h.binder.setC64Host(c64Host)
@@ -1132,7 +1132,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerIsConfirmedAgainWhenItsTimeIsUpAndTheBindingStaysWhileItIs() {
+  fun `an answer is confirmed again when its time is up and the binding stays while it is`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1147,7 +1147,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerThatChangedWhenItIsConfirmedAgainMovesTheBindingToTheNetworkThatHoldsTheNewOne() {
+  fun `a changed answer on confirmation moves the binding to the network that holds the new one`() {
     val elsewhere = facts(5, wifi = true, validated = false, subnets = listOf(Ipv4Subnet(ipv4("10.0.0.5"), 24)))
     val h = harness { set(mobile, mobile, wifiWithoutInternet, elsewhere) }
     h.binder.setC64Host("c64u")
@@ -1160,7 +1160,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefreshThatFailsKeepsTheBindingAndIsRepeatedOnTheRetrySchedule() {
+  fun `a refresh that fails keeps the binding and is repeated on the retry schedule`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1182,7 +1182,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefreshThatFailsAfterALinkChangeOfTheAnsweringNetworkDropsTheAnswer() {
+  fun `a refresh that fails after a link change of the answering network drops the answer`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].deliver(C64Addresses.Resolution(ipv4(c64Host), emptyList(), 2))
@@ -1194,7 +1194,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aFailedRefreshDoesNotStartALookupOnEveryCallbackWhileTheAnswerIsKept() {
+  fun `a failed refresh does not start a lookup on every callback while the answer is kept`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1207,7 +1207,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerIsDroppedWhenALinkChangeLeavesNoLocalNetworkThatContainsIt() {
+  fun `an answer is dropped when a link change leaves no local network that contains it`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1223,7 +1223,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerThatNoLocalNetworkContainsIsAFailureThatIsRetried() {
+  fun `an answer that no local network contains is a failure that is retried`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
@@ -1238,7 +1238,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun everyProblemOfALookupIsLoggedWithItsStackTrace() {
+  fun `every problem of a lookup is logged with its stack trace`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val failure = java.net.UnknownHostException("c64u")
@@ -1250,7 +1250,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aProblemOnOneNetworkIsLoggedEvenWhenAnotherNetworkAnswered() {
+  fun `a problem on one network is logged even when another network answered`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     val failure = java.net.UnknownHostException("c64u")
@@ -1262,7 +1262,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aDisposedBinderReleasesTheBindingAndIgnoresEveryLaterCallAndAnswer() {
+  fun `a disposed binder releases the binding and ignores every later call and answer`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1280,7 +1280,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAnswerThatArrivesAfterDisposeBindsNothing() {
+  fun `an answer that arrives after dispose binds nothing`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.binder.dispose()
@@ -1292,7 +1292,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun theLookupStateTellsWhetherTheLookupIsRunningFoundFailedOrNotNeeded() {
+  fun `the lookup state tells whether the lookup is running, found, failed or not needed`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     assertEquals(LocalNetworkBinder.LookupState.NOT_NEEDED, h.binder.lookupState())
 
@@ -1309,7 +1309,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aNameIsNotLookedUpWhileTheWifiIsTheDefaultNetworkSoNoLookupIsNeeded() {
+  fun `a name is not looked up while the Wi-Fi is the default network so no lookup is needed`() {
     val h = harness { set(wifiWithInternet, wifiWithInternet) }
 
     h.binder.setC64Host("c64u")
@@ -1318,7 +1318,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun everyEndOfALookupIsReported() {
+  fun `every end of a lookup is reported`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     var ended = 0
     h.binder.onLookupEnded = { ended++ }
@@ -1332,7 +1332,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedReleaseIsRepeatedWithGrowingDelaysUntilAndroidAcceptsIt() {
+  fun `a refused release is repeated with growing delays until Android accepts it`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     assertEquals(2, h.system.bound)
@@ -1351,7 +1351,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aRefusedReleaseIsNotRepeatedAfterTheBinderIsDisposed() {
+  fun `a refused release is not repeated after the binder is disposed`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     h.system.refuseBinding = true
@@ -1366,7 +1366,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aChangeOfTheAnsweringNetworksLinkPropertiesAsksTheNameAgainWhileTheBindingStays() {
+  fun `a change of the answering network's link properties asks the name again while the binding stays`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].deliver(C64Addresses.Resolution(ipv4(c64Host), emptyList(), 2))
@@ -1380,7 +1380,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aChangeOfLinkPropertiesBeforeAnyAnswerOrForAnAddressedHostAsksNothing() {
+  fun `a change of link properties before any answer or for an addressed host asks nothing`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
 
@@ -1390,7 +1390,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun inTheBackgroundNoRetryRunsAndAResumeStartsTheLookupAgain() {
+  fun `in the background no retry runs and a resume starts the lookup again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(null, "no answer within 3000 ms")
@@ -1407,7 +1407,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun inTheBackgroundARefusedBindIsNotRetriedAndAResumeTriesAgain() {
+  fun `in the background a refused bind is not retried and a resume tries again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.system.refuseBinding = true
     h.binder.setC64Host(c64Host)
@@ -1423,7 +1423,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aFailedRefreshThatWasPausedIsRefreshedWhenTheAppResumes() {
+  fun `a failed refresh that was paused is refreshed when the app resumes`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.lookups[0].answer(c64Host)
@@ -1438,7 +1438,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun disposeStopsTheRetryOfARefusedRelease() {
+  fun `dispose stops the retry of a refused release`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host(c64Host)
     assertEquals(2, h.system.bound)
@@ -1450,7 +1450,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aFailedAnswerThatArrivesAfterDisposeSchedulesNothingAndLogsNothing() {
+  fun `a failed answer that arrives after dispose schedules nothing and logs nothing`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.binder.dispose()
@@ -1463,7 +1463,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLookupThatFailsAfterThePauseSchedulesNoRetry() {
+  fun `a lookup that fails after the pause schedules no retry`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
     h.binder.onPause()
@@ -1474,7 +1474,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aBindThatIsRefusedAfterThePauseSchedulesNoRetryAndAResumeTriesAgain() {
+  fun `a bind that is refused after the pause schedules no retry and a resume tries again`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.onPause()
     h.system.refuseBinding = true
@@ -1488,7 +1488,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aLinkChangeWhileTheNameIsLookedUpReplacesThatLookupAndIgnoresItsAnswer() {
+  fun `a link change while the name is looked up replaces that lookup and ignores its answer`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.binder.setC64Host("c64u")
 
@@ -1502,7 +1502,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun aKeptAnswerIsDroppedWhenTheNetworkThatGaveItNoLongerContainsItEvenIfAnotherNetworkDoes() {
+  fun `a kept answer is dropped when its network no longer contains it, even if another network does`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet, ethernetWithoutInternet) }
     h.identifier = { network, _, _, deliver -> deliver(if (network == 2) C64Identity(true, "ID-WIFI") else C64Identity.NOT_ANSWERING) }
     h.binder.setC64Host("c64u", "ID-WIFI")
@@ -1516,7 +1516,7 @@ class LocalNetworkBinderTest {
   }
 
   @Test
-  fun anAmbiguityThatBindsNothingAndARefusedBindAreReportedAsFailedNotFound() {
+  fun `an ambiguity that binds nothing and a refused bind are reported as failed, not found`() {
     val h = harness { set(mobile, mobile, wifiWithoutInternet) }
     h.system.refuseBinding = true
 

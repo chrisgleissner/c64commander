@@ -138,7 +138,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun prepareUnicastReportsThisPhonesAddressTowardTheHostAndWhetherItAnswered() {
+  fun `prepareUnicast reports this phone's address toward the host and whether it answered`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("host")).thenReturn("127.0.0.1")
     val done = CountDownLatch(1)
@@ -159,7 +159,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun prepareUnicastIgnoresAPortSuffixOnTheHost() {
+  fun `prepareUnicast ignores a port suffix on the host`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("host")).thenReturn("127.0.0.1:80")
     val done = CountDownLatch(1)
@@ -179,7 +179,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun prepareUnicastRejectsAHostThatCannotBeResolved() {
+  fun `prepareUnicast rejects a host that cannot be resolved`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("host")).thenReturn("no-such-host.invalid")
 
@@ -211,7 +211,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun bindBindsAPortAndForwardsAReceivedDatagram() {
+  fun `bind binds a port and forwards a received datagram`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("name")).thenReturn("video")
     `when`(call.getInt("port")).thenReturn(0) // ephemeral
@@ -251,7 +251,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun assembleBindReassemblesDatagramsIntoOneVideoFrame() {
+  fun `assemble bind reassembles datagrams into one video frame`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("name")).thenReturn("video")
     `when`(call.getInt("port")).thenReturn(0) // ephemeral
@@ -297,7 +297,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun assembleBindDeliversEveryFrameOfASyntheticStreamWithoutLoss() {
+  fun `assemble bind delivers every frame of a synthetic stream without loss`() {
     // Synthetic reproducible stream (the c64stream "test pattern + measure every frame arrives"
     // approach): send N consecutive frames and assert the native assembler emits exactly N frames,
     // in order, with ZERO frame loss.
@@ -328,7 +328,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun assembleBindDetectsALostFrameFromAFrameNumberGap() {
+  fun `assemble bind detects a lost frame from a frame number gap`() {
     // Send frames 0,1,2, then SKIP frame 3 entirely (simulating all its packets dropped), then 4.
     // The native assembler must detect the frame-number gap 2→4 as exactly one lost frame.
     latch = CountDownLatch(4) // frames 0,1,2,4 complete
@@ -356,7 +356,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun assembleBindDoesNotOvercountLostFramesOnCrossFrameReorder() {
+  fun `assemble bind does not overcount lost frames on cross-frame reorder`() {
     // Regression: a benign UDP reorder must not inflate the user-visible frame-loss count. Send
     // frames 0,1, then frame 3 BEFORE frame 2 (a reorder — nothing was actually lost), then 2, then 4.
     // Advancing the loss baseline backward on the late frame 2 would make the next forward frame (4)
@@ -388,7 +388,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun setKeepFractionDecimatesNativelyAndSkipsBase64ForUnpresentedFrames() {
+  fun `setKeepFraction decimates natively and skips Base64 for unpresented frames`() {
     val port = bindAssemble()
     // Keep 50%: present every 2nd assembled frame; the others emit an event with NO base64 payload.
     val setCall = mock(PluginCall::class.java)
@@ -428,7 +428,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun aPresentedFrameCarriesOnlyTheLinesThatChangedSinceThePreviousPresentedFrame() {
+  fun `a presented frame carries only the lines that changed since the previous presented frame`() {
     val port = bindAssemble()
     latch = CountDownLatch(3)
     DatagramSocket().use { sender ->
@@ -468,7 +468,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun bindClosesTheSocketWhenJoiningTheMulticastGroupFails() {
+  fun `bind closes the socket when joining the multicast group fails`() {
     val socket = mock(java.net.MulticastSocket::class.java)
     doAnswer { throw java.io.IOException("join refused") }.`when`(socket).joinGroup(any(), any())
     plugin.multicastSocketFactory = { socket }
@@ -484,7 +484,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun bindClosesTheSocketWhenSchedulingTheReceiveLoopFails() {
+  fun `bind closes the socket when scheduling the receive loop fails`() {
     val socket = mock(java.net.MulticastSocket::class.java)
     plugin.multicastSocketFactory = { socket }
     val executorField = StreamUdpPlugin::class.java.getDeclaredField("executor").apply { isAccessible = true }
@@ -533,7 +533,7 @@ class StreamUdpPluginTest {
    * the driver filter multicast again, so the stream would come back silent and black.
    */
   @Test
-  fun pauseReleasesTheWifiLocksAndResumeReacquiresThemWhileASocketIsStillBound() {
+  fun `pause releases the Wi-Fi locks and resume reacquires them while a socket is still bound`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("name")).thenReturn("video")
     `when`(call.getInt("port")).thenReturn(0)
@@ -555,7 +555,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun resumeWithOnlyUnicastSocketsDoesNotTakeTheMulticastLock() {
+  fun `resume with only unicast sockets does not take the multicast lock`() {
     val call = mock(PluginCall::class.java)
     `when`(call.getString("name")).thenReturn("video")
     `when`(call.getInt("port")).thenReturn(0)
@@ -573,7 +573,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun aFailingSocketCloseIsLoggedAsAWarning() {
+  fun `a failing socket close is logged as a warning`() {
     val socket =
       object : java.net.MulticastSocket(null as java.net.SocketAddress?) {
         @Volatile private var closeRequested = false
@@ -612,7 +612,7 @@ class StreamUdpPluginTest {
 
   /** With no stream bound there is nothing to receive, so returning must not take a lock back. */
   @Test
-  fun resumeDoesNotAcquireLocksWhenNoStreamIsBound() {
+  fun `resume does not acquire locks when no stream is bound`() {
     plugin.handleOnPause()
     plugin.handleOnResume()
 
@@ -648,7 +648,7 @@ class StreamUdpPluginTest {
 
   /** Resolve a PluginCall, capturing the resolved JSObject. */
   @Test
-  fun openAudioTrackTakesAudioFocusAndClosingGivesItBack() {
+  fun `openAudioTrack takes audio focus and closing gives it back`() {
     // HARD27-006: neither audio source asked for focus. The A/V mirror never went near the
     // background service that did ask, so the C64's audio played on top of whatever the user had
     // started elsewhere. Focus belongs to the sink because the sink is what actually makes sound.
@@ -666,7 +666,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun audioFocusChangesReachTheWebLayer() {
+  fun `audio focus changes reach the web layer`() {
     // The web layer is where the two sources are told apart, so every change is forwarded there
     // rather than acted on natively. Ducking is the exception: it is an attenuation of the samples
     // this pipeline is about to play, and it is applied in the pipeline (see AudioPipelineTest).
@@ -687,7 +687,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun aResumeAfterAPermanentLossTakesAudioFocusBackForTheStillOpenTrack() {
+  fun `a resume after a permanent loss takes audio focus back for the still open track`() {
     // HARD27-006, second cause. A pause does not close the sink, so the resume has no
     // openAudioTrack to take focus on. The plugin also kept audioFocusHeld true after the system
     // had taken focus away, which made any later request a no-op: the tune played on with no focus
@@ -728,7 +728,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun openAudioTrackReportsSampleRateAndBufferCapacity() {
+  fun `openAudioTrack reports sample rate and buffer capacity`() {
     val (call, resolved) = resolvingCall { `when`(it.getInt("sampleRate")).thenReturn(47983) }
     plugin.openAudioTrack(call)
     verify(call).resolve(any())
@@ -740,14 +740,14 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun closeAudioTrackIsSafeWhenNoneOpen() {
+  fun `closeAudioTrack is safe when none is open`() {
     val (call, _) = resolvingCall {}
     plugin.closeAudioTrack(call)
     verify(call).resolve(any())
   }
 
   @Test
-  fun readAudioStatsReturnsZeroWhenNoTrackOpen() {
+  fun `readAudioStats returns zero when no track is open`() {
     val (call, resolved) = resolvingCall {}
     plugin.readAudioStats(call)
     verify(call).resolve(any())
@@ -756,7 +756,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun audioReceiveLoopFeedsTheOpenAudioTrackNatively() {
+  fun `the audio receive loop feeds the open audio track natively`() {
     // With the native sink playing, the AUDIO receive thread feeds the AudioTrack directly and the
     // per-packet bridge hop is SKIPPED — ~250 base64 encodes + JSObject boxes + WebView crossings a
     // second that nobody was reading. So the packet must NOT surface as a datagram, while the feed
@@ -785,7 +785,7 @@ class StreamUdpPluginTest {
   }
 
   @Test
-  fun audioPacketsReachJsAgainWhileAnalysisIsEnabled() {
+  fun `audio packets reach JS again while analysis is enabled`() {
     // The in-app diagnostics (A/V sync, the tone & colour ladder) measure the received stream in JS,
     // so they need the packets back. Without this the app would grade silence on Android and report
     // a fault that is really a missing feed. AvMirrorSession enables it while an audio subscriber
@@ -814,7 +814,7 @@ class StreamUdpPluginTest {
    * `rejectedPackets` was counted and written to logcat, and nothing reached JS at all.
    */
   @Test
-  fun readStreamDiagnosticsNamesTheAddressWhosePacketsTheFilterRefused() {
+  fun `readStreamDiagnostics names the address whose packets the filter refused`() {
     val (bindCall, bindResolved) =
         resolvingCall {
           `when`(it.getString("name")).thenReturn("video")

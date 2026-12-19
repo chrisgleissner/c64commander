@@ -31,7 +31,7 @@ class HostAddressConnectorTest {
           )
 
   @Test
-  fun anAddressThatTimesOutUsesOnlyItsShareSoTheNextAddressFitsInTheSameBudget() {
+  fun `an address that times out uses only its share so the next address fits in the same budget`() {
     var clockMs = 10_000L
     val attempts = mutableListOf<Pair<InetAddress, Int>>()
 
@@ -57,7 +57,7 @@ class HostAddressConnectorTest {
   }
 
   @Test
-  fun everyAttemptFailingRethrowsTheLastFailureWithTheEarlierOnesSuppressed() {
+  fun `every attempt failing rethrows the last failure with the earlier ones suppressed`() {
     val failures = mutableListOf<ConnectAttemptFailure>()
     val first = SocketTimeoutException("first")
     val last = ConnectException("last")
@@ -79,7 +79,7 @@ class HostAddressConnectorTest {
   }
 
   @Test
-  fun anExhaustedBudgetStopsBeforeTheRemainingAddresses() {
+  fun `an exhausted budget stops before the remaining addresses`() {
     var clockMs = 0L
     val attempted = mutableListOf<InetAddress>()
 
@@ -104,14 +104,14 @@ class HostAddressConnectorTest {
   }
 
   @Test
-  fun resolvedAddressesAreOrderedIpv4FirstWithoutDuplicates() {
+  fun `resolved addresses are ordered IPv4 first without duplicates`() {
     val resolver = HostAddressResolver { listOf(ipv6, wifi, ethernet, wifi) }
 
     assertEquals(listOf(wifi, ethernet, ipv6), HostAddressConnector.resolveIpv4First(resolver, "ultimate.example"))
   }
 
   @Test
-  fun literalAddressesAreRecognizedAndHostNamesAreNot() {
+  fun `literal addresses are recognized and host names are not`() {
     assertTrue(HostAddressConnector.isIpLiteral("192.0.2.10"))
     assertTrue(HostAddressConnector.isIpLiteral("2001:db8::1"))
     assertFalse(HostAddressConnector.isIpLiteral("ultimate.example"))

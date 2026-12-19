@@ -55,7 +55,7 @@ class MediaSessionPublisherTest {
                     PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
 
     @Test
-    fun liveSessionOffersTheFullTransport() {
+    fun `live session offers the full transport`() {
         val state = publisher.buildPlaybackState(PlaybackStateCompat.STATE_PLAYING, stale = false)
 
         assertEquals(PlaybackStateCompat.STATE_PLAYING, state.state)
@@ -73,7 +73,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun callbackRelaysEachTransportCommandInTheWebLayersVocabulary() {
+    fun `the callback relays each transport command in the web layer's vocabulary`() {
         publisher.callback.onPlay()
         publisher.callback.onPause()
         publisher.callback.onStop()
@@ -93,7 +93,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun nowPlayingIsNormalisedAndARepeatReportsNoChange() {
+    fun `now-playing is normalized and a repeat reports no change`() {
         assertTrue(publisher.updateNowPlaying(null, "  Commando ", "", 0L))
         assertEquals(
                 NowPlayingMetadata(title = "Commando", artist = null, durationMs = null, album = null),
@@ -104,7 +104,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun albumIsPartOfTheNowPlayingIdentity() {
+    fun `the album is part of the now-playing identity`() {
         assertTrue(publisher.updateNowPlaying(null, "Commando", null, null, "Tune 3 of 19"))
         assertFalse(publisher.updateNowPlaying(null, "Commando", null, null, " Tune 3 of 19 "))
         assertTrue(publisher.updateNowPlaying(null, "Commando", null, null, "Tune 4 of 19"))
@@ -113,7 +113,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun metadataCarriesTheAlbumOnlyWhenThereIsOne() {
+    fun `metadata carries the album only when there is one`() {
         val session = MediaSessionCompat(context, "test")
 
         publisher.updateNowPlaying(session, "Commando", null, null, "Tune 3 of 19")
@@ -124,14 +124,14 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun theLockScreenHasNoPositionUntilTheWebLayerReportsOne() {
+    fun `the lock screen has no position until the web layer reports one`() {
         val state = publisher.buildPlaybackState(PlaybackStateCompat.STATE_PLAYING, stale = false)
 
         assertEquals(PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, state.position)
     }
 
     @Test
-    fun aReportedPositionAdvancesAtSpeedOneWhilePlaying() {
+    fun `a reported position advances at speed one while playing`() {
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PLAYING, false, 61_000L, playing = true, seekable = false)
 
         nowMs += 2_000L
@@ -143,7 +143,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun aReportedPausedPositionHasSpeedZeroAndStandsStill() {
+    fun `a reported paused position has speed zero and stands still`() {
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PLAYING, false, 61_000L, playing = false, seekable = false)
 
         nowMs += 30_000L
@@ -154,7 +154,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun theServicePausingFreezesThePositionWhereItWasAndResumingContinuesFromThere() {
+    fun `the service pausing freezes the position where it was and resuming continues from there`() {
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PLAYING, false, 10_000L, playing = true, seekable = false)
 
         nowMs += 3_000L
@@ -174,7 +174,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun aStaleSessionFreezesThePositionAndContinuesWhenTheWebLayerReturns() {
+    fun `a stale session freezes the position and continues when the web layer returns`() {
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PLAYING, false, 10_000L, playing = true, seekable = true)
 
         nowMs += 4_000L
@@ -188,7 +188,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun aPositionReportedWhileFrozenRestartsFromTheReportedValue() {
+    fun `a position reported while frozen restarts from the reported value`() {
         publisher.buildPlaybackState(PlaybackStateCompat.STATE_PAUSED, stale = false)
         nowMs += 5_000L
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PAUSED, false, 70_000L, playing = true, seekable = true)
@@ -200,7 +200,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun seekToIsOfferedOnlyToASeekableLiveSession() {
+    fun `seekTo is offered only to a seekable live session`() {
         publisher.updatePosition(null, PlaybackStateCompat.STATE_PLAYING, false, 0L, playing = true, seekable = false)
         assertEquals(
                 0L,
@@ -217,7 +217,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun callbackRelaysASeekWithItsPosition() {
+    fun `callback relays a seek with its position`() {
         publisher.callback.onSeekTo(93_000L)
 
         assertEquals(listOf(93_000L), seeks)
@@ -225,7 +225,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun metadataCarriesTitleArtistAndDuration() {
+    fun `metadata carries title, artist and duration`() {
         val session = MediaSessionCompat(context, "test")
         publisher.updateNowPlaying(session, "Commando", "Rob Hubbard", 195_000L)
 
@@ -237,7 +237,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun metadataFallsBackToTheAppNameAndOmitsUnknownFields() {
+    fun `metadata falls back to the app name and omits unknown fields`() {
         publisher.publishNowPlayingMetadata(MediaSessionCompat(context, "test"))
 
         val metadata = RecordingMediaSessionShadow.lastMetadata
@@ -247,7 +247,7 @@ class MediaSessionPublisherTest {
     }
 
     @Test
-    fun createdSessionIsActiveWithACallbackAndTheGivenState() {
+    fun `a created session is active with a callback and the given state`() {
         val session = publisher.createSession(PlaybackStateCompat.STATE_PAUSED, stale = false)
 
         assertNotNull(session)

@@ -105,7 +105,7 @@ describe("VIC synthetic test pattern — no frame is lost", () => {
   });
 
   it("does not over-count lost frames on a benign cross-frame reorder", () => {
-    // Regression (mirrors StreamUdpPluginTest.assembleBindDoesNotOvercountLostFramesOnCrossFrameReorder):
+    // Regression (mirrors StreamUdpPluginTest `assemble bind does not overcount lost frames on cross-frame reorder`):
     // completed-frame order 0,1,3,2,4 — frame 3 finishes before the late frame 2, but nothing was lost.
     // Advancing the loss baseline backward onto frame 2 would make frame 4 recompute an inflated gap
     // and double-count. The forward-only baseline settles the count at 1 (the transient 2→3 gap), not 2.

@@ -62,7 +62,7 @@ class DiagnosticsBridgePluginTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun loadRegistersReceiverOnAndroid13PlusWithoutReceiverExportErrors() {
+    fun `load registers the receiver on Android 13 plus without receiver export errors`() {
         plugin.load()
         val shadowApp = Shadows.shadowOf(context as android.app.Application)
         val receivers = shadowApp.registeredReceivers
@@ -132,7 +132,7 @@ class DiagnosticsBridgePluginTest {
     }
 
     @Test
-    fun receiverProcessesDetailedPayloadViaDirectInvocation() {
+    fun `the receiver processes a detailed payload via direct invocation`() {
         val receiverField =
                 DiagnosticsBridgePlugin::class.java.getDeclaredField("diagnosticsReceiver")
         receiverField.isAccessible = true
@@ -175,7 +175,7 @@ class DiagnosticsBridgePluginTest {
     }
 
     @Test
-    fun receiverIgnoresNullIntentViaDirectInvocation() {
+    fun `the receiver ignores a null intent via direct invocation`() {
         val receiverField =
                 DiagnosticsBridgePlugin::class.java.getDeclaredField("diagnosticsReceiver")
         receiverField.isAccessible = true
@@ -230,7 +230,7 @@ class DiagnosticsBridgePluginTest {
     }
 
     @Test
-    fun getDeviceIdentityResolvesBuildManufacturerModelAndDevice() {
+    fun `getDeviceIdentity resolves build manufacturer, model and device`() {
         val call = mock(PluginCall::class.java)
         val captor = org.mockito.ArgumentCaptor.forClass(JSObject::class.java)
 
@@ -243,7 +243,7 @@ class DiagnosticsBridgePluginTest {
     }
 
     @Test
-    fun emitLogWritesSwitchResultToLogcatAndBroadcastsDiagnosticsIntent() {
+    fun `emitLog writes the switch result to logcat and broadcasts the diagnostics intent`() {
         ShadowLog.clear()
         val call = mock(PluginCall::class.java)
         `when`(call.getString("level")).thenReturn("info")

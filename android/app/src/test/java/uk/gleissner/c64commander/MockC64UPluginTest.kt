@@ -41,7 +41,7 @@ class MockC64UPluginTest {
   }
 
   @Test
-  fun startAndStopServerResolvePayload() {
+  fun `startServer and stopServer resolve the payload`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val plugin = MockC64UPlugin()
     setPluginBridge(plugin, context)
@@ -96,7 +96,7 @@ class MockC64UPluginTest {
   }
 
   @Test
-  fun startServerRejectsWhenConfigIsMissing() {
+  fun `startServer rejects when the config is missing`() {
     val plugin = MockC64UPlugin()
     val call = mock(PluginCall::class.java)
     `when`(call.getObject("config")).thenReturn(null)

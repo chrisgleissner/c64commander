@@ -46,7 +46,7 @@ class SpectrumSpeakerAnchorTest {
   }
 
   @Test
-  fun readsEveryTimestampIntoTheSameObject() {
+  fun `reads every timestamp into the same object`() {
     val seen = mutableListOf<AudioTimestamp>()
     `when`(track.getTimestamp(any(AudioTimestamp::class.java))).thenAnswer { call ->
       seen += call.getArgument<AudioTimestamp>(0)
@@ -58,7 +58,7 @@ class SpectrumSpeakerAnchorTest {
   }
 
   @Test
-  fun logsAnUnavailableTimestampWhenItStartsAndWhenItEnds() {
+  fun `logs an unavailable timestamp when it starts and when it ends`() {
     `when`(track.getTimestamp(any(AudioTimestamp::class.java)))
         .thenThrow(IllegalStateException("not playing"))
         .thenThrow(IllegalStateException("not playing"))
@@ -72,7 +72,7 @@ class SpectrumSpeakerAnchorTest {
   }
 
   @Test
-  fun logsASpeakerBeyondTheSpectrumHistoryWhenItStartsAndWhenItEnds() {
+  fun `logs a speaker beyond the spectrum history when it starts and when it ends`() {
     var lag = 3L * rate
     speakerBehindBy { lag }
     repeat(3) { anchor.update(track, 10L * rate) }

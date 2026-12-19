@@ -45,7 +45,7 @@ class FtpClientPluginTest {
   @get:Rule val tempFolder = TemporaryFolder()
 
   @Test
-  fun nativeExecutorMatchesMaximumJsFtpConcurrency() {
+  fun `the native executor matches the maximum JS FTP concurrency`() {
     val plugin = FtpClientPlugin()
     val field = FtpClientPlugin::class.java.getDeclaredField("executor")
     field.isAccessible = true
@@ -60,7 +60,7 @@ class FtpClientPluginTest {
   // with no bridge attached (as every test in this file constructs it) is exactly
   // the case where accessing `context` throws.
   @Test
-  fun pluginContextOrNullLogsWhenContextIsUnavailable() {
+  fun `pluginContextOrNull logs when the context is unavailable`() {
     val plugin = FtpClientPlugin()
     val method = FtpClientPlugin::class.java.getDeclaredMethod("pluginContextOrNull")
     method.isAccessible = true
@@ -168,7 +168,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileHitByAnErrorStillRejectsTheCall() {
+  fun `readFile hit by an error still rejects the call`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -185,7 +185,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileHitByAnErrorStillRejectsTheCall() {
+  fun `writeFile hit by an error still rejects the call`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -203,7 +203,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileRejectsPayloadAboveTheCapBeforeConnecting() {
+  fun `writeFile rejects a payload above the cap before connecting`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     plugin.maxWriteFileBytes = 100L
@@ -221,7 +221,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileAcceptsAPaddedPayloadThatDecodesToExactlyTheCap() {
+  fun `writeFile accepts a padded payload that decodes to exactly the cap`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     plugin.maxWriteFileBytes = 100L
@@ -279,7 +279,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRejectsOnExceptionAndCoversDefaults() {
+  fun `listDirectory rejects on an exception and covers defaults`() {
     val plugin = FtpClientPlugin()
     val call = mock(PluginCall::class.java)
 
@@ -390,7 +390,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryLogsTheRefusalAReadabilityCheckExpectsAsInformationNotAnError() {
+  fun `listDirectory logs the refusal a readability check expects as information not an error`() {
     val logs = refusedListingLogs(refusalExpected = true)
 
     assertTrue(logs.none { it.msg?.contains("FTP listDirectory failed") == true })
@@ -398,14 +398,14 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryStillLogsAnUnexpectedRefusalAsAnError() {
+  fun `listDirectory still logs an unexpected refusal as an error`() {
     val logs = refusedListingLogs(refusalExpected = false)
 
     assertTrue(logs.any { it.type == android.util.Log.ERROR && it.msg?.contains("FTP listDirectory failed") == true })
   }
 
   @Test
-  fun listDirectoryDoesNotCascadeToMlsdOrNlstOnTimeout() {
+  fun `listDirectory does not cascade to MLSD or NLST on timeout`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -442,7 +442,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveWalksTreeOnOneConnection() {
+  fun `listDirectoryRecursive walks a tree on one connection`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -493,7 +493,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveReportsCapsAsPartialFailures() {
+  fun `listDirectoryRecursive reports caps as partial failures`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -540,7 +540,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveReportsTimedOutOnDataChannelTimeout() {
+  fun `listDirectoryRecursive reports timed out on a data channel timeout`() {
     // Regression (HARD9-078): the response field was "timed_out" (snake_case)
     // while the JS side reads/declares nothing but camelCase fields, so this
     // "the walk aborted early" signal was never actually surfaced anywhere.
@@ -579,7 +579,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveReportsFolderAsFailedWhenListMlsdAndNlstAllFail() {
+  fun `listDirectoryRecursive reports a folder as failed when LIST, MLSD and NLST all fail`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -623,7 +623,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveStopsAtTheFirstLostConnection() {
+  fun `listDirectoryRecursive stops at the first lost connection`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -715,7 +715,7 @@ class FtpClientPluginTest {
   private fun refused() = java.net.ConnectException("Connection refused")
 
   @Test
-  fun listDirectoryRecursiveKeepsWalkingAfterOneRefusedConnection() {
+  fun `listDirectoryRecursive keeps walking after one refused connection`() {
     val (resolved, ftpClient) = recursiveListingWhere(listOf("one", "two"), mapOf("one" to refused()))
 
     assertEquals(false, resolved?.getBoolean("timedOut"))
@@ -724,7 +724,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveStopsAfterTwoRefusedFoldersInARow() {
+  fun `listDirectoryRecursive stops after two refused folders in a row`() {
     val (resolved, ftpClient) =
             recursiveListingWhere(
                     listOf("one", "two", "three"),
@@ -737,7 +737,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveDoesNotTakeAFolderNamedTimeoutForATimeout() {
+  fun `listDirectoryRecursive does not take a folder named timeout for a timeout`() {
     val (resolved, ftpClient) =
             recursiveListingWhere(
                     listOf("Timeout", "two"),
@@ -749,7 +749,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveCountsOnlyRefusalsThatFollowEachOther() {
+  fun `listDirectoryRecursive counts only refusals that follow each other`() {
     val (resolved, ftpClient) =
             recursiveListingWhere(
                     listOf("one", "two", "three"),
@@ -761,7 +761,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveStopsWhenTheControlConnectionIsClosed() {
+  fun `listDirectoryRecursive stops when the control connection is closed`() {
     val (resolved, ftpClient) =
             recursiveListingWhere(
                     listOf("one", "two"),
@@ -774,7 +774,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryRecursiveStopsOnAnIoErrorThatOnlySaysTimedOut() {
+  fun `listDirectoryRecursive stops on an IO error that only says timed out`() {
     val (resolved, ftpClient) =
             recursiveListingWhere(listOf("one", "two"), mapOf("one" to java.io.IOException("Read timed out")))
 
@@ -866,7 +866,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileRejectsDeclaredOversizeBeforeConnecting() {
+  fun `readFile rejects a declared oversize before connecting`() {
     // HARD9-044: a caller-declared totalBytes above the cap is rejected before
     // ever opening a connection, avoiding a wasted connect+login round trip.
     val plugin = FtpClientPlugin()
@@ -896,7 +896,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileRejectsWhenActualTransferExceedsSizeCapWithoutDeclaredTotalBytes() {
+  fun `readFile rejects when actual transfer exceeds size cap without declared total bytes`() {
     // HARD9-044: the incremental guard must catch an oversized transfer even
     // when totalBytes was never supplied (or under-declared) by the caller -
     // it can't rely solely on a possibly-absent/wrong upfront size hint.
@@ -934,7 +934,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun cancelReadAfterCompletionDoesNotSpuriouslyAbortAReusedRequestId() {
+  fun `cancelRead after completion does not spuriously abort a reused request ID`() {
     // Regression (HARD9-073): a cancelRead() arriving after readFile()
     // already finished (routine when it races natural completion on
     // navigate-away) used to re-add the requestId to cancelledReads with
@@ -1011,7 +1011,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryUsesTraceContextOnException() {
+  fun `listDirectory uses the trace context on an exception`() {
     val plugin = FtpClientPlugin()
     val context = ApplicationProvider.getApplicationContext<Context>()
     val bridge = mock(Bridge::class.java)
@@ -1045,7 +1045,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryHandlesNullNameAndDisconnectFailure() {
+  fun `listDirectory handles a null name and a disconnect failure`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1094,7 +1094,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileUsesDefaultsAndRejectsWhenReadFails() {
+  fun `readFile uses defaults and rejects when the read fails`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1120,7 +1120,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileStoresPayloadAndReturnsSize() {
+  fun `writeFile stores the payload and returns the size`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1185,7 +1185,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileUsesDefaultsAndRejectsWhenStoreFails() {
+  fun `writeFile uses defaults and rejects when the store fails`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1212,7 +1212,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun writeFileRejectsWithNormalizedTimeoutMessage() {
+  fun `writeFile rejects with a normalized timeout message`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1287,7 +1287,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun makeDirectoryResolvesCreatedWhenTheServerCreatesIt() {
+  fun `makeDirectory resolves created when the server creates it`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1323,7 +1323,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun makeDirectoryResolvesNotCreatedWhenDirectoryAlreadyExists() {
+  fun `makeDirectory resolves not created when the directory already exists`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1364,7 +1364,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun makeDirectoryRejectsWithServerReplyWhenPathIsAnExistingFile() {
+  fun `makeDirectory rejects with the server reply when the path is an existing file`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1414,7 +1414,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun makeDirectoryRejectsWithNormalizedTimeoutMessage() {
+  fun `makeDirectory rejects with a normalized timeout message`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1451,7 +1451,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileCoversTraceAndDisconnectWarningOnException() {
+  fun `readFile covers the trace and disconnect warning on an exception`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1517,7 +1517,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryEnablesUtf8AutodetectionBeforeConnecting() {
+  fun `listDirectory enables UTF-8 autodetection before connecting`() {
     // Regression (HARD9-070): commons-net defaults to ISO-8859-1 on the
     // control channel with no UTF-8 autodetection - a USB stick with
     // non-ASCII filenames lists as mojibake and a subsequent RETR of the
@@ -1546,7 +1546,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryAppliesConfiguredConnectTimeoutSeparatelyFromTransferTimeout() {
+  fun `listDirectory applies configured connect timeout separately from transfer timeout`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1575,7 +1575,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun listDirectoryDoesNotMislabelSocketSetupFailureAsTimeout() {
+  fun `listDirectory does not mislabel socket setup failure as timeout`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1606,7 +1606,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileRejectsWithNormalizedTimeoutMessage() {
+  fun `readFile rejects with a normalized timeout message`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
 
@@ -1654,7 +1654,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun cancelReadResolvesForKnownRequestId() {
+  fun `cancelRead resolves for a known request ID`() {
     val plugin = FtpClientPlugin()
     val call = mock(PluginCall::class.java)
     `when`(call.getString("requestId")).thenReturn("ftp-read-7")
@@ -1665,7 +1665,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun readFileWithZeroTimeoutDisablesIdleSocketTimeout() {
+  fun `readFile with zero timeout disables the idle socket timeout`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -1743,7 +1743,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingReturnsEmptyArrayDirectlyWhenListFilesReturnsEmptyArray() {
+  fun `resolveListing returns an empty array directly when listFiles returns an empty array`() {
     // Regression: empty array from listFiles means directory is empty — must NOT fall through to MLSD
     val plugin = FtpClientPlugin()
     val method =
@@ -1765,7 +1765,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingRejectsAFolderTheServerRefusesToListInsteadOfReportingItEmpty() {
+  fun `resolveListing rejects a folder the server refuses to list instead of reporting it empty`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1795,7 +1795,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingFallsBackToMlistWhenListReturnsNull() {
+  fun `resolveListing falls back to mlistDir when listFiles returns null`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1818,7 +1818,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingFallsBackToMlistOnListException() {
+  fun `resolveListing falls back to mlistDir on a listFiles exception`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1841,7 +1841,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingFallsBackToNlstWhenListAndMlistAreEmpty() {
+  fun `resolveListing falls back to NLST when listFiles and mlistDir are empty`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1898,7 +1898,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingRethrowsTheListErrorWhenMlsdAndNlstFindNothing() {
+  fun `resolveListing rethrows the listFiles error when MLSD and NLST find nothing`() {
     val ftpClient = mock(FTPClient::class.java)
     `when`(ftpClient.listFiles("/folder")).thenThrow(java.io.IOException("Network is unreachable"))
     `when`(ftpClient.mlistDir("/folder")).thenReturn(emptyArray())
@@ -1911,7 +1911,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingDoesNotRepeatMlsdWhenNlstFailsAfterAnEmptyMlsd() {
+  fun `resolveListing does not repeat MLSD when NLST fails after an empty MLSD`() {
     val ftpClient = mock(FTPClient::class.java)
     `when`(ftpClient.listFiles("/folder")).thenReturn(null)
     `when`(ftpClient.mlistDir("/folder")).thenReturn(emptyArray())
@@ -1925,7 +1925,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun resolveListingSynthesizesFilesWithoutCwdProbeWhenNlstMetadataMissing() {
+  fun `resolveListing synthesizes files without a cwd probe when NLST metadata is missing`() {
     val plugin = FtpClientPlugin()
     val method =
             FtpClientPlugin::class.java.getDeclaredMethod(
@@ -1998,7 +1998,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun pingFtpSucceedsWithoutOpeningDataChannel() {
+  fun `pingFtp succeeds without opening a data channel`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -2057,7 +2057,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun pingFtpUsesDefaultSettingsAndWarnsWhenDisconnectFails() {
+  fun `pingFtp uses default settings and warns when the disconnect fails`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)
@@ -2093,7 +2093,7 @@ class FtpClientPluginTest {
   }
 
   @Test
-  fun pingFtpRejectsWithConfiguredTimeoutMessage() {
+  fun `pingFtp rejects with a configured timeout message`() {
     val plugin = FtpClientPlugin()
     plugin.runTask = { runnable -> runnable.run() }
     val ftpClient = mock(FTPClient::class.java)

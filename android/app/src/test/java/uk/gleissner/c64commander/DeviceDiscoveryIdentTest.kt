@@ -93,7 +93,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun theRequestIsJsonFollowedByTheTokenAndGoesOnlyToTheBroadcastAddressOfTheNetworkOnPort64ThreeTimes() {
+  fun `the request is JSON plus the token, sent three times to the network's broadcast address on port 64`() {
     val socket = FakeSocket(emptyList())
 
     hintsFrom(socket, windowMs = 300)
@@ -109,56 +109,56 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun theBroadcastAddressFollowsThePrefixOfTheNetwork() {
+  fun `the broadcast address follows the prefix of the network`() {
     assertEquals("10.0.7.255", IdentNetwork("eth0", ip("10.0.5.9"), 22).broadcast.hostAddress)
     assertEquals("172.16.255.255", IdentNetwork("eth0", ip("172.16.40.7"), 16).broadcast.hostAddress)
     assertEquals("192.168.1.127", IdentNetwork("wlan0", ip("192.168.1.20"), 25).broadcast.hostAddress)
   }
 
   @Test
-  fun anAnswerWithTheTokenFromAHostOfTheNetworkBecomesAHint() {
+  fun `an answer with the token from a host of the network becomes a hint`() {
     val hints = hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token)))))
 
     assertEquals(listOf(IdentHint("192.168.1.77", "c64u", "C64 Ultimate", null)), hints)
   }
 
   @Test
-  fun anAnswerWithAnotherTokenIsIgnored() {
+  fun `an answer with another token is ignored`() {
     assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json("someone-elses-token"))))))
   }
 
   @Test
-  fun anAnswerFromAnAddressOutsideThePrefixOfTheNetworkIsIgnored() {
+  fun `an answer from an address outside the prefix of the network is ignored`() {
     assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.2.77", json(token))))))
   }
 
   @Test
-  fun anAnswerFromAPublicAddressIsIgnoredEvenWhenTheNetworkClaimsToContainIt() {
+  fun `an answer from a public address is ignored even when the network claims to contain it`() {
     val strange = IdentNetwork("wlan0", ip("192.168.1.20"), 0)
 
     assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("203.0.113.9", json(token)))), networks = listOf(strange)))
   }
 
   @Test
-  fun anAnswerThatIsNotJsonIsIgnoredAndLogged() {
+  fun `an answer that is not JSON is ignored and logged`() {
     assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", "not json at all")))))
     assertTrue(warnings.any { it.contains("192.168.1.77") })
   }
 
   @Test
-  fun anAnswerThatFilledTheReceiveBufferIsIgnored() {
+  fun `an answer that filled the receive buffer is ignored`() {
     assertEquals(emptyList<IdentHint>(), hintsFrom(FakeSocket(listOf(answer("192.168.1.77", json(token), truncated = true)))))
   }
 
   @Test
-  fun aHostThatAnswersSeveralTimesIsOneHint() {
+  fun `a host that answers several times is one hint`() {
     val same = answer("192.168.1.77", json(token))
 
     assertEquals(1, hintsFrom(FakeSocket(listOf(same, same, same))).size)
   }
 
   @Test
-  fun noMoreThanTheLimitOfAnswersIsAccepted() {
+  fun `no more than the limit of answers is accepted`() {
     val answers = (1..60).map { answer("192.168.1.${it + 100}", json(token)) }
 
     val hints = hintsFrom(FakeSocket(answers), windowMs = 600)
@@ -167,7 +167,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aNetworkWhoseBroadcastFailsIsLoggedAndSkippedWhileTheOthersAreAsked() {
+  fun `a network whose broadcast fails is logged and skipped while the others are asked`() {
     val failing = FakeSocket(emptyList(), failSend = true)
     val working = FakeSocket(listOf(answer("10.0.0.50", json(token))))
     val second = IdentNetwork("eth0", ip("10.0.0.9"), 24)
@@ -187,7 +187,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aSocketThatCannotBeOpenedSkipsTheNetworkAndIsLogged() {
+  fun `a socket that cannot be opened skips the network and is logged`() {
     IdentBroadcast(
       networks = { listOf(wifi) },
       openSocket = { throw java.net.SocketException("Permission denied") },
@@ -199,7 +199,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aCancelledSearchStopsSendingAndReturnsPromptly() {
+  fun `a canceled search stops sending and returns promptly`() {
     val socket = FakeSocket(emptyList())
     val startedAt = System.nanoTime()
 
@@ -210,7 +210,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun theRandomTokenFitsWhatTheFirmwareReadsAndDiffersEveryTime() {
+  fun `the random token fits what the firmware reads and differs every time`() {
     val tokens = (1..20).map { IdentBroadcast.randomToken() }.toSet()
 
     assertEquals(20, tokens.size)
@@ -247,7 +247,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aSearchWithoutASweepAsksOnlyTheKnownHostsAndTheAddressesThatAnsweredTheBroadcast() {
+  fun `a search without a sweep asks only the known hosts and the addresses that answered the broadcast`() {
     plugin.lanHostEnumerator = { throw AssertionError("an automatic search must not enumerate the address block") }
     val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
 
@@ -259,7 +259,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aSearchWithoutASweepAndWithoutAnAnswerSendsNoRequestToAnyOtherAddress() {
+  fun `a search without a sweep and without an answer sends no request to any other address`() {
     plugin.lanHostEnumerator = { throw AssertionError("an automatic search must not enumerate the address block") }
 
     val (run, requested) = searchWith(FakeSocket(emptyList()), includeLanScan = false)
@@ -269,7 +269,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun anAddressThatAnsweredTheBroadcastButIsNoUltimateIsNotACandidate() {
+  fun `an address that answered the broadcast but is no Ultimate is not a candidate`() {
     val socket = FakeSocket(listOf(answer("192.168.1.99", json(token))))
 
     val (run, requested) = searchWith(socket, includeLanScan = false)
@@ -279,7 +279,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aSweepAsksTheAddressesOfTheOwnBlockAndTheBroadcastAddressAnswerIsNotProbedTwice() {
+  fun `a sweep asks its own block and does not probe an address that answered the broadcast twice`() {
     plugin.lanHostEnumerator = { listOf("192.168.1.76", "192.168.1.77", "192.168.1.78") }
     val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
 
@@ -290,7 +290,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aBroadcastIsSentOncePerNetworkWhetherOrNotTheSearchSweeps() {
+  fun `a broadcast is sent once per network whether or not the search sweeps`() {
     val second = IdentNetwork("eth0", ip("10.0.0.9"), 24)
     val sockets = mapOf(wifi to FakeSocket(emptyList()), second to FakeSocket(emptyList()))
     plugin.httpConnectionFactory = { throw java.net.ConnectException("refused") }
@@ -310,7 +310,7 @@ class DeviceDiscoveryIdentTest {
   private val loopback = ip("127.0.0.1")
 
   @Test
-  fun theSocketIsBoundToTheAndroidNetworkItWasOpenedFor() {
+  fun `the socket is bound to the Android network it was opened for`() {
     val androidNetwork = mock(Network::class.java)
 
     UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, androidNetwork)).close()
@@ -319,12 +319,12 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aNetworkWithoutAnAndroidNetworkIsStillOpenedBySourceAddress() {
+  fun `a network without an Android network is still opened by source address`() {
     UdpIdentSocket(IdentNetwork("wlan0", loopback, 8, null)).close()
   }
 
   @Test
-  fun aSocketThatCannotBeBoundToItsNetworkIsNotOpenedAndTheErrorNamesTheNetwork() {
+  fun `a socket that cannot be bound to its network is not opened and the error names the network`() {
     val androidNetwork = mock(Network::class.java)
     doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
 
@@ -344,7 +344,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aSocketWhoseBindFailsWithAnythingButAnIoErrorIsClosedToo() {
+  fun `a socket whose bind fails with anything but an IO error is closed too`() {
     val androidNetwork = mock(Network::class.java)
     doThrow(SecurityException("not allowed")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
     val allocated = java.util.concurrent.atomic.AtomicReference<java.net.DatagramSocket>()
@@ -362,7 +362,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aNetworkWhoseSocketCannotBeBoundIsSkippedAndLoggedWhileTheOthersAreAsked() {
+  fun `a network whose socket cannot be bound is skipped and logged while the others are asked`() {
     val androidNetwork = mock(Network::class.java)
     doThrow(java.io.IOException("network gone")).`when`(androidNetwork).bindSocket(any(java.net.DatagramSocket::class.java))
     val unbindable = IdentNetwork("rmnet0", loopback, 8, androidNetwork)
@@ -380,7 +380,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun manyAnswersThatAreNotJsonLogTheFirstOneAndTheCountAtTheEnd() {
+  fun `many answers that are not JSON log the first one and the count at the end`() {
     val answers = (1..5).map { answer("192.168.1.${70 + it}", "not json $it") }
 
     hintsFrom(FakeSocket(answers))
@@ -434,7 +434,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aProbeOfAnAnswerThatFinishesAfterTheDeadlineReportsNothingAndIsNotInTheResult() {
+  fun `a probe of an answer that finishes after the deadline reports nothing and is not in the result`() {
     plugin.httpConnectionFactory = { url -> StubbornConnection(url, holdMs = 900, body = infoAnswer) }
     plugin.identNetworks = { listOf(wifi) }
     plugin.identSocketFactory = { LateSocket("192.168.1.77", json(token), answerAfterMs = 700) }
@@ -476,7 +476,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aReceiveThatFailsWhenTheNetworkDropsIsLoggedAndNeverLeavesItsThreadWhileTheOtherNetworkStillAnswers() {
+  fun `a receive that fails when the network drops is logged and never leaves its thread`() {
     val dropped = IdentNetwork("wlan0", ip("192.168.1.20"), 24)
     val working = IdentNetwork("eth0", ip("10.0.0.9"), 24)
     val failing = FailingReceiveSocket()
@@ -501,7 +501,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aHintHandlerThatThrowsIsLoggedAndNeverLeavesTheIdentThread() {
+  fun `a hint handler that throws is logged and never leaves the ident thread`() {
     val socket = FakeSocket(listOf(answer("192.168.1.77", json(token))))
 
     val uncaught =
@@ -517,7 +517,7 @@ class DeviceDiscoveryIdentTest {
   // ---- junk must not displace a real answer ------------------------------------------------------------
 
   @Test
-  fun aFloodOfStaleAndDuplicateDatagramsDoesNotHideTheRealAnswerThatFollows() {
+  fun `a flood of stale and duplicate datagrams does not hide the real answer that follows`() {
     val stale = (1..300).map { answer("192.168.1.${1 + it % 50}", json("00000000000000000000000000000000")) }
     val duplicates = (1..100).map { answer("192.168.1.9", json(token)) }
     val real = answer("192.168.1.77", json(token, hostname = "real-c64u"))
@@ -549,7 +549,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun cancellingTheBroadcastClosesASocketThatWaitsForAnAnswerAndEndsTheSearchAtOnceWithoutALogLine() {
+  fun `canceling the broadcast closes the waiting socket and ends the search at once without a log line`() {
     val socket = BlockingSocket()
     val broadcast = IdentBroadcast({ listOf(wifi) }, { socket }, { token }, { message, _ -> warnings.add(message) })
     val ended = java.util.concurrent.CountDownLatch(1)
@@ -564,7 +564,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun cancellingTheBroadcastEndsTheLoopOfASocketThatStaysOpenAndKeepsPolling() {
+  fun `canceling the broadcast ends the loop of a socket that stays open and keeps polling`() {
     val socket = FakeSocket(emptyList())
     val broadcast = IdentBroadcast({ listOf(wifi) }, { socket }, { token }, { message, _ -> warnings.add(message) })
     val ended = java.util.concurrent.CountDownLatch(1)
@@ -577,7 +577,7 @@ class DeviceDiscoveryIdentTest {
   }
 
   @Test
-  fun aHintCarriesTheAndroidNetworkItsAnswerCameFrom() {
+  fun `a hint carries the Android network its answer came from`() {
     val androidNetwork = mock(Network::class.java)
     val network = IdentNetwork("wlan0", ip("192.168.1.20"), 24, androidNetwork)
 

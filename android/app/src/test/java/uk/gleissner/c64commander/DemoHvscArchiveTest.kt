@@ -65,7 +65,7 @@ class DemoHvscArchiveTest {
   private fun u16(bytes: ByteArray, at: Int) = ((bytes[at].toInt() and 0xff) shl 8) or (bytes[at + 1].toInt() and 0xff)
 
   @Test
-  fun everyTuneReusesADeviceTunePlayerUnderItsOwnHeaderText() {
+  fun `every tune reuses a device tune player under its own header text`() {
     val layout = DemoHvscArchive(temp.root, null, sourceAssets).layout()
     val players = players()
     val offset = DemoHvscArchive.PSID_DATA_OFFSET
@@ -93,7 +93,7 @@ class DemoHvscArchiveTest {
   }
 
   @Test
-  fun songlengthsListEveryTuneUnderItsCorpusIdentityPaddedToAFullMd5() {
+  fun `songlengths list every tune under its corpus identity padded to a full MD5`() {
     val layout = DemoHvscArchive(temp.root, null, sourceAssets).layout()
     val lines = layout.songlengths.lines().filter { it.isNotEmpty() }
 
@@ -108,7 +108,7 @@ class DemoHvscArchiveTest {
   }
 
   @Test
-  fun stilDescribesTwoTunesInThreeUsingStilFieldSyntax() {
+  fun `STIL describes two tunes in three using STIL field syntax`() {
     val layout = DemoHvscArchive(temp.root, null, sourceAssets).layout()
     val paths = layout.tunes.map { it.path }.toSet()
     val headings = layout.stil.lines().filter { it.startsWith("/") }
@@ -122,7 +122,7 @@ class DemoHvscArchiveTest {
   }
 
   @Test
-  fun aCachedArchiveFromEarlierGeneratedContentIsReplaced() {
+  fun `a cached archive from earlier generated content is replaced`() {
     val stale = File(temp.root, "demo-hvsc/${DemoHvscArchive.ARCHIVE_NAME}").apply {
       parentFile?.mkdirs()
       writeText("archive with the previous generator's tunes")
@@ -159,7 +159,7 @@ class DemoHvscArchiveTest {
           (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = method }
 
   @Test
-  fun headIsAnsweredWithTheStatusAndLengthOfGetAndNoBody() {
+  fun `HEAD is answered with the status and length of GET and no body`() {
     val token = "demo-token"
     val base = "${startServer(token).baseUrl}/hvsc/$token/"
 
@@ -176,7 +176,7 @@ class DemoHvscArchiveTest {
   }
 
   @Test
-  fun headOnTheArchiveSendsNoBodyBytes() {
+  fun `HEAD on the archive sends no body bytes`() {
     val token = "demo-token"
     val port = startServer(token).port
 
@@ -189,7 +189,7 @@ class DemoHvscArchiveTest {
   }
 
   @Test
-  fun stilIsServedAtTheVersionedAndUnversionedPathsStilServiceTries() {
+  fun `STIL is served at the versioned and unversioned paths the STIL service tries`() {
     val token = "demo-token"
     val started = startServer(token)
     val generated = DemoHvscArchive(temp.root, null, sourceAssets).layout().stil.toByteArray(Charsets.ISO_8859_1)
