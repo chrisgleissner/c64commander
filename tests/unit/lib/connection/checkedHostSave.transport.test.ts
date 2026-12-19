@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const secure = vi.hoisted(() => ({
   byDevice: {} as Record<string, string>,
+  gate: null as Promise<void> | null,
   clearPassword: vi.fn(async () => undefined),
   setPassword: vi.fn(async () => undefined),
 }));
@@ -50,7 +51,10 @@ vi.mock("@/lib/mock/mockServer", () => ({
 }));
 vi.mock("@/lib/secureStorage", () => ({
   getPassword: vi.fn(async () => null),
-  getPasswordForDevice: vi.fn(async (deviceId: string) => secure.byDevice[deviceId] ?? null),
+  getPasswordForDevice: vi.fn(async (deviceId: string) => {
+    await secure.gate;
+    return secure.byDevice[deviceId] ?? null;
+  }),
   setPassword: (...args: unknown[]) => (secure.setPassword as (...a: unknown[]) => unknown)(...args),
   clearPassword: (...args: unknown[]) => (secure.clearPassword as (...a: unknown[]) => unknown)(...args),
   hasStoredPasswordFlag: vi.fn(() => true),
@@ -103,6 +107,7 @@ describe("which password a typed address receives, seen at the transport", () =>
   beforeEach(() => {
     localStorage.clear();
     secure.byDevice = {};
+    secure.gate = null;
     secure.clearPassword.mockClear();
     secure.setPassword.mockClear();
   });
@@ -134,6 +139,100 @@ describe("which password a typed address receives, seen at the transport", () =>
     await save.checkAndSaveHost("192.0.2.10", "192.0.2.10", { trigger: "manual", asNewDevice: true });
 
     expect(sent).toEqual([{ host: "192.0.2.10", password: null }]);
+  });
+
+  it("keeps the selected entry as the machine it was when another C64 answers at its address", async () => {
+    servers({ "192.0.2.10": { password: "secret", info: { ...MINE, hostname: "c64u-bbbbbb", unique_id: "BBBBBB" } } });
+    const { save, store, id } = await load();
+
+    const outcome = await save.checkAndSaveHost("192.0.2.10", "192.0.2.10", { trigger: "manual" });
+
+    expect(outcome).toMatchObject({ status: "saved", switchRequired: true });
+    expect(outcome).not.toMatchObject({ deviceId: id });
+    expect(store.getSavedDeviceById(id)).toMatchObject({
+      lastKnownUniqueId: "AAAAAA",
+      lastKnownHostname: MINE.hostname,
+    });
+  });
+
+  it("sends no password to a recognized hostname on another HTTP port", async () => {
+    const sent = servers({ "c64u-aaaaaa:8080": { password: "other", plain: true } });
+    const { save } = await load();
+
+    await save.checkAndSaveHost("c64u-aaaaaa:8080", "192.0.2.10", { trigger: "manual" });
+
+    expect(sent).toEqual([{ host: "c64u-aaaaaa:8080", password: null }]);
+  });
+
+  it("sends no password to an address that two saved C64s share, whichever of them is selected", async () => {
+    const sent = servers({ "192.0.2.10": { password: "secret", info: MINE } });
+    const { save, store } = await load();
+    store.addSavedDevice({
+      id: "other-c64",
+      name: "Other",
+      host: "192.0.2.10",
+      httpPort: 80,
+      ftpPort: 21,
+      telnetPort: 23,
+      hasPassword: true,
+      lastKnownProduct: "C64U",
+      lastKnownHostname: "c64u-cccccc",
+      lastKnownUniqueId: "CCCCCC",
+    });
+
+    await save.checkAndSaveHost("192.0.2.10", "192.0.2.10", { trigger: "manual" });
+
+    expect(sent).toEqual([{ host: "192.0.2.10", password: null }]);
+  });
+
+  it("keeps a saved entry that never connected, and its password, when an unrelated address asks for a password", async () => {
+    servers({ "192.0.2.99": { password: "other", plain: true } });
+    const { save, store, id } = await load();
+    store.updateSavedDevice(id, { lastSuccessfulConnectionAt: null });
+
+    const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
+
+    expect(outcome).toMatchObject({ status: "needs-password", switchRequired: true });
+    expect(store.getSavedDeviceById(id)).toMatchObject({ host: "192.0.2.10", hasPassword: true });
+  });
+
+  it("sends nothing when the selected entry's address was edited while its password was being read", async () => {
+    const sent = servers({ "192.0.2.10": { password: "secret", info: MINE } });
+    const { save, store, id } = await load();
+    let release: () => void = () => undefined;
+    secure.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const checking = save.checkAndSaveHost("192.0.2.10", "192.0.2.10", { trigger: "manual" });
+    await vi.waitFor(() => expect(secure.gate).not.toBeNull());
+    store.updateSavedDevice(id, { host: "192.0.2.50" });
+    release();
+
+    await expect(checking).resolves.toEqual({ status: "cancelled", host: "192.0.2.10" });
+    expect(sent).toEqual([]);
+  });
+
+  it("sends nothing when the password of the selected entry is only read after the check ran out of time", async () => {
+    vi.useFakeTimers();
+    try {
+      const sent = servers({ "192.0.2.10": { password: "secret", info: MINE } });
+      const { save } = await load();
+      let release: () => void = () => undefined;
+      secure.gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      const checking = save.checkAndSaveHost("192.0.2.10", "192.0.2.10", { trigger: "manual" });
+      await vi.advanceTimersByTimeAsync(7_000);
+      await expect(checking).resolves.toMatchObject({ status: "no-answer" });
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not clear the stored password when the address changes while the password cache is cold", async () => {

@@ -78,6 +78,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
           deviceHost: buildDeviceHostWithHttpPort(identity.address, identity.httpPort),
           password,
           recordOutcome: false,
+          privateAnswer: true,
         });
         if (!isCurrent()) return "canceled";
         if (!answer.ok) {

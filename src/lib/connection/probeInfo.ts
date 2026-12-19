@@ -137,6 +137,8 @@ export const runProbeInfo = async (
     recordOutcome?: boolean;
     /** For a check the user can cancel: its failure says nothing about the host, so it is not recorded. */
     skipRecordWhenAborted?: boolean;
+    /** The answer is returned only: it is not reported as the reachability or identity of the connected device. */
+    privateAnswer?: boolean;
   } = {},
 ): Promise<ProbeOutcome> => {
   const outcome = await probeInfoOutcome(config, options);
@@ -149,7 +151,7 @@ export const runProbeInfo = async (
 
 const probeInfoOutcome = async (
   config: ProbeConnectionConfig,
-  options: { signal?: AbortSignal; timeoutMs?: number },
+  options: { signal?: AbortSignal; timeoutMs?: number; privateAnswer?: boolean },
 ): Promise<ProbeOutcome> => {
   try {
     const api = new C64API(config.baseUrl, config.password, config.deviceHost);
@@ -157,6 +159,7 @@ const probeInfoOutcome = async (
       timeoutMs: options.timeoutMs ?? loadDiscoveryProbeTimeoutMs(),
       signal: options.signal,
       ...PROBE_REQUEST_OPTIONS,
+      __c64uPrivateAnswer: options.privateAnswer,
     });
     noteProbeAnswered(config.deviceHost);
     const healthy = isProbePayloadHealthy(response);
@@ -176,7 +179,13 @@ const probeInfoOutcome = async (
 
 export const probeInfoWithConnectionConfig = async (
   config: ProbeConnectionConfig,
-  options: { signal?: AbortSignal; timeoutMs?: number; recordOutcome?: boolean; skipRecordWhenAborted?: boolean } = {},
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    recordOutcome?: boolean;
+    skipRecordWhenAborted?: boolean;
+    privateAnswer?: boolean;
+  } = {},
 ): Promise<ProbeInfoResult> => (await runProbeInfo(config, options)).result;
 
 export const isProbePayloadHealthy = (payload: unknown) => {

@@ -892,6 +892,8 @@ type C64ReadRequestOptions = RequestInit & {
   __c64uTraceSuppressed?: boolean;
   __c64uIntent?: InteractionIntent;
   __c64uAllowDuringDiscovery?: boolean;
+  /** The answer is only returned to the caller: it is not reported as the reachability or identity of a device. */
+  __c64uPrivateAnswer?: boolean;
   __c64uAllowDuringError?: boolean;
   __c64uBypassCache?: boolean;
   __c64uBypassCooldown?: boolean;
@@ -1519,6 +1521,7 @@ export class C64API {
     const timeoutMs = options.timeoutMs;
     const intent = options.__c64uIntent ?? "user";
     const allowDuringDiscovery = Boolean(options.__c64uAllowDuringDiscovery);
+    const privateAnswer = Boolean(options.__c64uPrivateAnswer);
     const allowDuringError = Boolean(options.__c64uAllowDuringError);
     // A user-forced probe must reach the wire past EVERY governor: it implies
     // all four bypasses here, and additionally overrides the device-state gate
@@ -1548,6 +1551,7 @@ export class C64API {
     requestOptions.__c64uTraceSuppressed = true;
     delete (requestOptions as { __c64uIntent?: InteractionIntent }).__c64uIntent;
     delete (requestOptions as { __c64uAllowDuringDiscovery?: boolean }).__c64uAllowDuringDiscovery;
+    delete (requestOptions as { __c64uPrivateAnswer?: boolean }).__c64uPrivateAnswer;
     delete (requestOptions as { __c64uAllowDuringError?: boolean }).__c64uAllowDuringError;
     delete (requestOptions as { __c64uBypassCache?: boolean }).__c64uBypassCache;
     delete (requestOptions as { __c64uBypassCooldown?: boolean }).__c64uBypassCooldown;
@@ -1773,7 +1777,7 @@ export class C64API {
                       inspectSkippedSuccessBody && responseContentType.includes("application/json")
                         ? await this.parseResponseJson<T>(response, path)
                         : null;
-                    noteRestReachable(url, requestDeviceHost);
+                    if (!privateAnswer) noteRestReachable(url, requestDeviceHost);
                     this.clearAuthChallengeOnSuccess();
                     recordRestResponse(action, {
                       method,
@@ -1795,7 +1799,9 @@ export class C64API {
 
                   const parsedBody = await this.parseResponseJson<T>(response, path);
                   throwIfSuperseded();
-                  noteRestReachable(url, requestDeviceHost, path === "/v1/info" ? (parsedBody as DeviceInfo) : null);
+                  if (!privateAnswer) {
+                    noteRestReachable(url, requestDeviceHost, path === "/v1/info" ? (parsedBody as DeviceInfo) : null);
+                  }
                   this.clearAuthChallengeOnSuccess();
                   recordRestResponse(action, {
                     method,

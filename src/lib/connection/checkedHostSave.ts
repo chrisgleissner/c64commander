@@ -26,6 +26,7 @@ import {
   isSameMachine,
   machineIdentityKey,
   savedEntryMachineIdentity,
+  type MachineIdentity,
 } from "@/lib/savedDevices/machineIdentity";
 import {
   addSavedDevice,
@@ -75,23 +76,38 @@ const verdictOf = (
 const probeWithinDeadline = async (
   deviceHost: string,
   readPassword: () => Promise<string | null>,
+  isStale: () => boolean,
   signal?: AbortSignal,
 ): Promise<ProbeInfoResult | null> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
+  let over = false;
   const ended = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), HOST_CHECK_DEADLINE_MS);
-    onAbort = () => resolve(null);
+    const end = () => {
+      over = true;
+      resolve(null);
+    };
+    timer = setTimeout(end, HOST_CHECK_DEADLINE_MS);
+    onAbort = end;
     signal?.addEventListener("abort", onAbort, { once: true });
   });
   try {
     return await Promise.race([
       readPassword().then((password) =>
-        probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
+        over || isStale()
+          ? null
+          : probeDeviceReachability({
+              deviceHost,
+              password,
+              timeoutMs: HOST_CHECK_TIMEOUT_MS,
+              signal,
+              privateAnswer: true,
+            }),
       ),
       ended,
     ]);
   } finally {
+    over = true;
     clearTimeout(timer);
     if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
@@ -109,17 +125,27 @@ const bareName = (value: string) =>
  */
 const isTiedToSelected = (selected: SavedDevice, host: string): boolean => {
   const wanted = splitSavedDeviceHostAndHttpPort(host);
-  if (addressOf(selected.host, selected.httpPort) === addressOf(wanted.host, wanted.httpPort)) return true;
-  const identity = savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id);
+  const snapshot = getSavedDevicesSnapshot();
+  const identity = savedEntryMachineIdentity(snapshot, selected.id);
+  if (addressOf(selected.host, selected.httpPort) === addressOf(wanted.host, wanted.httpPort)) {
+    return !findDevicesAt(host).some((other) =>
+      isOtherKnownMachine(identity, savedEntryMachineIdentity(snapshot, other.id)),
+    );
+  }
+  if (wanted.httpPort !== selected.httpPort) return false;
   if (identity.hostname && bareName(identity.hostname) === bareName(host)) return true;
   return getDeviceDiscoveryState().candidates.some(
     (candidate) =>
+      candidate.httpPort === wanted.httpPort &&
       isSameMachine(candidate, identity) &&
       [candidate.address, candidate.host, ...(candidate.addresses ?? [])].some(
         (address) => address && bareName(address) === bareName(host),
       ),
   );
 };
+
+const isOtherKnownMachine = (first: MachineIdentity, second: MachineIdentity): boolean =>
+  Boolean(machineIdentityKey(first) && machineIdentityKey(second) && !isSameMachine(first, second));
 
 const identityOf = (answer: DeviceInfo) => ({
   lastKnownProduct: resolveCanonicalProductFamilyCode(answer.product),
@@ -170,13 +196,12 @@ const reuseSavedDevice = (host: string, answer: DeviceInfo | null): string | nul
   return null;
 };
 
-const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean => {
-  if (!answer) return false;
-  const snapshot = getSavedDevicesSnapshot();
-  const answering = deviceInfoMachineIdentity(answer);
-  const saved = savedEntryMachineIdentity(snapshot, selected.id);
-  return Boolean(machineIdentityKey(answering) && machineIdentityKey(saved) && !isSameMachine(answering, saved));
-};
+const isDifferentKnownMachine = (selected: SavedDevice, answer: DeviceInfo | null): boolean =>
+  answer !== null &&
+  isOtherKnownMachine(
+    deviceInfoMachineIdentity(answer),
+    savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id),
+  );
 
 const addAsNewDevice = (host: string, answer: DeviceInfo | null): string => {
   const { host: bareHost, httpPort } = splitSavedDeviceHostAndHttpPort(host);
@@ -229,10 +254,11 @@ export const saveAnsweredHost = (
     answer !== null &&
     isSameMachine(deviceInfoMachineIdentity(answer), savedEntryMachineIdentity(getSavedDevicesSnapshot(), selected.id));
   const identityConflict = isDifferentKnownMachine(selected, answer);
-  const keepsConnectedDevice = Boolean(selected.lastSuccessfulConnectionAt) && (answer === null || identityConflict);
+  const keepsConfiguredDevice =
+    Boolean(selected.lastSuccessfulConnectionAt || selected.hasPassword) && (answer === null || identityConflict);
 
   if (
-    ((selectedIsAtHost && identityConflict) || ((options.asNewDevice || keepsConnectedDevice) && !selectedIsAtHost)) &&
+    ((selectedIsAtHost && identityConflict) || ((options.asNewDevice || keepsConfiguredDevice) && !selectedIsAtHost)) &&
     !sameMachineAsSelected &&
     !isUntouchedBootstrapDefault(selected)
   ) {
@@ -266,15 +292,18 @@ export const checkAndSaveHost = (
   options: HostSaveOptions = {},
 ): Promise<HostSaveOutcome> => {
   const submittedFor = getSelectedSavedDevice();
+  const revisionOf = (device: SavedDevice | null) =>
+    device ? [device.id, device.host, device.httpPort].join("|") : null;
+  const submittedRevision = revisionOf(submittedFor);
   return runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
-    const selectionChanged = () => getSelectedSavedDevice()?.id !== submittedFor?.id;
+    const selectionChanged = () => revisionOf(getSelectedSavedDevice()) !== submittedRevision;
     if (options.signal?.aborted || selectionChanged()) return { status: "cancelled" as const, host };
     const readPassword = async () =>
       submittedFor && !options.asNewDevice && isTiedToSelected(submittedFor, host)
         ? getPasswordForDevice(submittedFor.id)
         : null;
-    const probe = await probeWithinDeadline(host, readPassword, options.signal);
+    const probe = await probeWithinDeadline(host, readPassword, selectionChanged, options.signal);
     if (options.signal?.aborted || selectionChanged()) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });

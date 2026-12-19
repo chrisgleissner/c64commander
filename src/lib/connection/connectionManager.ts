@@ -266,12 +266,15 @@ export async function probeDeviceReachability(options: {
   timeoutMs?: number;
   recordOutcome?: boolean;
   signal?: AbortSignal;
+  /** The answer is returned only: it is not reported as the reachability or identity of the connected device. */
+  privateAnswer?: boolean;
 }): Promise<ProbeInfoResult> {
   const config = loadSwitchConnectionConfig({ deviceHost: options.deviceHost, password: options.password ?? null });
   return probeInfoWithConnectionConfig(config, {
     signal: options.signal,
     skipRecordWhenAborted: true,
     recordOutcome: options.recordOutcome,
+    privateAnswer: options.privateAnswer,
     timeoutMs: options.timeoutMs ?? Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
   });
 }

@@ -278,10 +278,10 @@ describe("checking a typed address before saving it", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
-  it("saves the address of a C64 that asks for a password in place when the selected device never connected", async () => {
+  it("saves the address of a C64 that asks for a password in place when the selected device never connected and has no password", async () => {
     const { save, store } = await load();
     const id = store.getSelectedSavedDevice()!.id;
-    store.updateSavedDevice(id, { host: OLD.host, hasPassword: true });
+    store.updateSavedDevice(id, { host: OLD.host, hasPassword: false });
     mocks.probe.mockResolvedValue(failed("auth", true));
 
     const outcome = await save.checkAndSaveHost("192.0.2.99", "192.0.2.10", { trigger: "manual" });
@@ -349,7 +349,7 @@ describe("checking a typed address before saving it", () => {
 
       await save.checkAndSaveHost("c64u-aaaaaa.local", OLD.host, {});
       mocks.discovery.candidates = [
-        { address: "192.0.2.77", host: null, uniqueId: "AAAAAA", hostname: "c64u-aaaaaa", addresses: [] },
+        { address: "192.0.2.77", host: null, httpPort: 80, uniqueId: "AAAAAA", hostname: "c64u-aaaaaa", addresses: [] },
       ];
       await save.checkAndSaveHost("192.0.2.77", OLD.host, {});
 
