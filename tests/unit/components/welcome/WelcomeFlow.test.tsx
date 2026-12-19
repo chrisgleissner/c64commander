@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     searching: boolean;
     phase?: string;
     incomplete?: boolean;
+    sweeping?: boolean;
   },
   check: {
     phase: "idle",
@@ -1092,19 +1093,33 @@ describe("WelcomeFlow", () => {
 
     it("says nothing was found when the search ends empty, and while it runs says it is looking", () => {
       mocks.connection = CONNECTED;
-      mocks.found = { devices: [], searching: true };
+      mocks.found = { devices: [], searching: true, sweeping: true };
       const view = renderFlow();
       next();
       expect(screen.getByTestId("welcome-searching")).toHaveTextContent("Looking for another C64…");
       const button = screen.getByTestId("welcome-search-network");
       expect(button).toHaveAttribute("aria-busy", "true");
 
-      mocks.found = { devices: [], searching: false };
+      mocks.found = { devices: [], searching: false, sweeping: false };
       rerender(view);
       expect(screen.getByTestId("welcome-another-none")).toBeInTheDocument();
       expect(screen.getByTestId("welcome-search-network")).toBe(button);
       expect(button).toHaveTextContent("Search this network");
       expect(button).not.toHaveAttribute("aria-busy");
+    });
+
+    it("keeps the search of every address available while the light search of the other C64 still runs, and asks for it", () => {
+      mocks.connection = CONNECTED;
+      mocks.found = { devices: [], searching: true, sweeping: false };
+      renderFlow();
+      next();
+      const button = screen.getByTestId("welcome-search-network");
+
+      expect(button).not.toHaveAttribute("aria-busy");
+      expect(button).toHaveTextContent("Search this network");
+      fireEvent.click(button);
+
+      expect(mocks.startDiscovery).toHaveBeenCalledWith(expect.objectContaining({ includeLanScan: true }));
     });
 
     it("does not say nothing was found when the search ended before it had asked every address", () => {

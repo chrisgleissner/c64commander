@@ -295,4 +295,85 @@ describe("what a person is typing in the connection step, whatever the search re
       });
     }
   }
+
+  const renderConnectStep = () => {
+    const view = render(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId("welcome-next"));
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+    return view;
+  };
+  const rerenderStep = (view: ReturnType<typeof render>) =>
+    view.rerender(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+  const savedByName = candidateOf("id:cc33@c64u", { hostname: "c64u", uniqueId: "CC33" });
+  const withTwoCandidates = () => ({
+    devices: [deviceOf(savedByName), deviceOf(protectedCard)],
+    searching: false,
+    phase: "complete",
+  });
+
+  it("connects the found C64 that carries the saved host name when nobody works in the step", () => {
+    mocks.found = { devices: [], searching: true, phase: "scanning" };
+    const view = renderConnectStep();
+
+    mocks.found = withTwoCandidates();
+    rerenderStep(view);
+
+    expect(mocks.connectCandidate).toHaveBeenCalledWith(savedByName);
+  });
+
+  it("does not connect by the saved host name while a person types the password of another C64", () => {
+    mocks.found = { devices: [deviceOf(protectedCard)], searching: false, phase: "scanning" };
+    const view = renderConnectStep();
+    fireEvent.click(screen.getByTestId("welcome-use-discovered-device-address:1"));
+    fireEvent.change(cardPassword(), { target: { value: "secret" } });
+    mocks.connectCandidate.mockClear();
+
+    mocks.found = withTwoCandidates();
+    rerenderStep(view);
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
+    expect(cardPassword().value).toBe("secret");
+  });
+
+  it("does not count a check that ended without an answer as work, so the only C64 is connected", () => {
+    mocks.found = { devices: [], searching: true, phase: "scanning" };
+    mocks.check.phase = "no-answer";
+    const view = renderConnectStep();
+
+    mocks.found = EVENTS["the automatic connection becoming due"](null);
+    rerenderStep(view);
+
+    expect(isCandidateInteractionActive()).toBe(false);
+    expect(mocks.autoConnect).toHaveBeenCalledWith(soleOpen);
+  });
+
+  it("counts a check that is running as work", () => {
+    mocks.found = { devices: [], searching: true, phase: "scanning" };
+    mocks.check.phase = "checking";
+    const view = renderConnectStep();
+
+    mocks.found = EVENTS["the automatic connection becoming due"](null);
+    rerenderStep(view);
+
+    expect(isCandidateInteractionActive()).toBe(true);
+    expect(mocks.autoConnect).not.toHaveBeenCalled();
+  });
+
+  it("ends the check of a typed address when its form is closed with Escape", () => {
+    renderConnectStep();
+    fireEvent.click(screen.getByTestId("welcome-enter-address"));
+    mocks.check.cancel.mockClear();
+
+    fireEvent.keyDown(addressField(), { key: "Escape" });
+
+    expect(mocks.check.cancel).toHaveBeenCalled();
+    expect(screen.queryByTestId("welcome-address-form")).toBeNull();
+  });
 });

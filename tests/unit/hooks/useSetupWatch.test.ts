@@ -39,6 +39,7 @@ import {
   useSetupWatch,
   useWelcomeConnectWatch,
 } from "@/hooks/useSetupWatch";
+import { resetCandidateInteractionForTests, setCandidateInteraction } from "@/lib/deviceDiscovery/candidateInteraction";
 import { closeConnectionHelp, openConnectionHelp } from "@/lib/connection/connectionHelpSheet";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 import {
@@ -97,6 +98,18 @@ describe("useSetupWatch", () => {
     });
     rerender({ situation: "all-good" });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not connect while a person works in a field of the picker or the wizard, and watches again afterwards", async () => {
+    probeMock.mockResolvedValue({ ok: true, deviceInfo: { product: "C64 Ultimate" }, error: null, restOutcome: "ok" });
+    setCandidateInteraction("wizard-address", true);
+    renderHook(() => useWelcomeConnectWatch(true, "c64u"));
+
+    await act(() => vi.advanceTimersByTimeAsync(SETUP_WATCH_PROBE_INTERVAL_MS));
+
+    expect(probeMock).toHaveBeenCalled();
+    expect(discoverConnectionMock).not.toHaveBeenCalled();
+    resetCandidateInteractionForTests();
   });
 
   it("connects through the normal path when the C64 answers", async () => {

@@ -21,6 +21,7 @@ import {
 } from "@/lib/connection/connectionManager";
 import { startSetupWatch, type SetupWatchDeps } from "@/lib/connection/setupWatch";
 import { relocateSelectedDevice } from "@/lib/connection/relocateSavedDevice";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
@@ -91,6 +92,10 @@ const connectFoundDevice = async ({ connectWith, connectFromDemoMode }: WatchMod
   const { state } = getConnectionSnapshot();
   if (state === "REAL_CONNECTED" || state === "DISCOVERING") return;
   if (state === "DEMO_ACTIVE" && !connectFromDemoMode) return;
+  if (isCandidateInteractionActive()) {
+    logSetupJourney("info", "Connection setup", { step: "setup-watch-found-while-user-works" });
+    return;
+  }
   logSetupJourney("info", "Connection setup", { step: "setup-watch-found" });
   await discoverConnection(connectWith);
 };

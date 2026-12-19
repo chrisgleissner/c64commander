@@ -18,6 +18,7 @@ export type WelcomeAnotherStepProps = {
   foundCopy: WelcomeCopy["choose"]["found"];
   found: WelcomeFoundDevice[];
   searching: boolean;
+  sweeping: boolean;
   /** False where the app cannot ask the network, so the action that would do nothing is not shown. */
   searchSupported: boolean;
   /** The search that found nothing ended before it had asked every address. */
@@ -38,6 +39,7 @@ export function WelcomeAnotherStep({
   foundCopy,
   found,
   searching,
+  sweeping,
   searchSupported,
   incomplete,
   busyDeviceId,
@@ -73,7 +75,7 @@ export function WelcomeAnotherStep({
         </p>
       ) : null}
       {searchSupported ? (
-        <SearchNetworkAction onSearch={onSearchAgain} running={searching} testIdPrefix="welcome" />
+        <SearchNetworkAction onSearch={onSearchAgain} running={sweeping} testIdPrefix="welcome" />
       ) : null}
       {addressOpen ? (
         <WelcomeAddressForm

@@ -15,7 +15,8 @@ import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep"
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
 import { useAutoConnect } from "@/hooks/useAutoConnect";
-import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
+import { useCandidateInteraction, useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -108,10 +109,11 @@ export default function WelcomeFlow() {
     searching,
     phase: discoveryPhase,
     incomplete: searchIncomplete,
+    sweeping,
   } = useWelcomeFoundDevices();
   const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
   const check = useWelcomeConnectCheck();
-  const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
+  const userIsEnteringAnAddress = addressOpen || check.phase === "checking";
   useCandidateInteraction("welcome-address", userIsEnteringAnAddress);
   const autoConnecting =
     useAutoConnectPending(foundCandidates, discoveryPhase) &&
@@ -199,13 +201,24 @@ export default function WelcomeFlow() {
     });
   };
 
+  const interactionVersion = useCandidateInteractionVersion();
   useEffect(() => {
     if (!choosingDevice || addressOpen || busyCandidateId !== null || discoveryPhase !== "complete") return;
+    if (isCandidateInteractionActive()) return;
     const match = findWelcomeDeviceForHost(devices, configuredHost);
     if (!match || triedByName.current.has(match.id)) return;
     triedByName.current.add(match.id);
     void connectCandidate(match);
-  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices, discoveryPhase]);
+  }, [
+    addressOpen,
+    busyCandidateId,
+    choosingDevice,
+    configuredHost,
+    connectCandidate,
+    devices,
+    discoveryPhase,
+    interactionVersion,
+  ]);
 
   const useFoundDevice = (device: WelcomeFoundDevice, password?: string) => {
     if (device.candidate === null) {
@@ -308,6 +321,10 @@ export default function WelcomeFlow() {
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
+  const closeAddress = () => {
+    check.cancel();
+    setAddressOpen(false);
+  };
   const leaveSidPlayerAndConnect = async () => {
     if (applying.current) return;
     applying.current = true;
@@ -438,7 +455,7 @@ export default function WelcomeFlow() {
           addressOpen={addressOpen}
           addressInitialValue={getConfiguredHost()}
           onOpenAddress={openAddress}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
           networkSearch={{
@@ -455,13 +472,14 @@ export default function WelcomeFlow() {
           foundCopy={copy.choose.found}
           found={devices}
           searching={searching}
+          sweeping={sweeping}
           searchSupported={networkSearchAvailable()}
           incomplete={searchIncomplete}
           busyDeviceId={busyCandidateId}
           addressOpen={addressOpen}
           addressInitialValue=""
           onSearchAgain={searchAgain}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={(input) => connectAddress(input, true)}
           onUseFound={useFoundDevice}
         />
