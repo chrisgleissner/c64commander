@@ -100,6 +100,12 @@ test.describe("Removing a playlist row can be undone, with the keypad only @layo
     await expect(toast).toBeVisible();
     await expect.poll(async () => (await readPlaylistRepositoryOrder(page)).length).toBe(TUNES.length - 1);
 
+    const titleBox = (await toast.getByTestId("app-toast-title").boundingBox())!;
+    const undoBox = (await toast.getByRole("button", { name: "Undo" }).boundingBox())!;
+    const titleCenterY = titleBox.y + titleBox.height / 2;
+    expect(titleCenterY, "Undo shares the title's line").toBeGreaterThan(undoBox.y);
+    expect(titleCenterY, "Undo shares the title's line").toBeLessThan(undoBox.y + undoBox.height);
+
     const blocked = await page.getByTestId("playlist-item").evaluateAll((rows) =>
       rows.flatMap((row) => {
         const button = row.querySelector<HTMLElement>('button[aria-label="Item actions"]');

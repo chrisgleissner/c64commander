@@ -122,6 +122,25 @@ describe("Toaster", () => {
     expect(screen.getByTestId("app-toast-action")).toContainElement(screen.getByTestId("retry-button"));
   });
 
+  it("puts the action on the title's line unless a description needs the width", () => {
+    const action = <button type="button">Retry</button>;
+    const show = (description?: string) => {
+      mockToasts.value = [
+        { id: "a", title: "Mount failed", description, action } as unknown as (typeof mockToasts.value)[number],
+      ];
+      return render(<Toaster />);
+    };
+    const sharesTitleLine = () =>
+      screen.getByTestId("app-toast-close").parentElement!.contains(screen.getByTestId("app-toast-action"));
+
+    const withoutDescription = show();
+    expect(sharesTitleLine()).toBe(true);
+    withoutDescription.unmount();
+    show("The drive is busy.");
+    expect(sharesTitleLine()).toBe(false);
+    expect(screen.getAllByTestId("app-toast-action")).toHaveLength(1);
+  });
+
   // `alwaysVisible` only steers the errors-only filter; spread onto the Radix root it would reach the DOM.
   it("does not hand the always-visible marker to the toast element", async () => {
     mockToasts.value = [{ id: "offline", title: "Offline", alwaysVisible: true } as (typeof mockToasts.value)[number]];

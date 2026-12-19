@@ -140,6 +140,12 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
     requestDiagnosticsOpen("error-logs");
   };
 
+  const actionSlot = action ? (
+    <div className="flex justify-end" data-testid="app-toast-action">
+      {action}
+    </div>
+  ) : null;
+
   return (
     <Toast
       data-testid="app-toast"
@@ -160,6 +166,7 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
             </ToastTitle>
           )}
         </div>
+        {description ? null : actionSlot}
         {needsDetails ? (
           <button
             type="button"
@@ -187,11 +194,7 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
           {description}
         </ToastDescription>
       )}
-      {action ? (
-        <div className="flex justify-end" data-testid="app-toast-action">
-          {action}
-        </div>
-      ) : null}
+      {description ? actionSlot : null}
     </Toast>
   );
 }
