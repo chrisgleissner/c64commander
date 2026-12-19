@@ -215,7 +215,7 @@ class DeviceDiscoveryPlugin : Plugin() {
         windowMs = minOf(IdentBroadcast.IDENT_WINDOW_MS, budgetMs),
         ports = listOf(DEFAULT_HTTP_PORT) + savedCustomPorts(knownHosts),
         scan = scan,
-        isCovered = { address, port -> "$address:$port" in sweptKeys || collector.hasAnsweredToAnOrdinaryProbe(address, port) },
+        isCovered = { address, port -> "$address:$port" in sweptKeys || collector.hasAnswered(address, port) },
         confirm = { target, owner -> guardedProbe(target, connectTimeoutMs, owner) },
         report = collector::add,
         warn = { message, error -> AppLogger.warn(context, logTag, message, "DeviceDiscoveryPlugin", error) },
@@ -591,8 +591,8 @@ class DeviceDiscoveryPlugin : Plugin() {
     }
 
     @Synchronized
-    fun hasAnsweredToAnOrdinaryProbe(address: String, port: Int): Boolean =
-      byKey.values.flatten().any { IdentSearch.SOURCE !in it.sources && it.httpPort == port && address in it.addresses }
+    fun hasAnswered(address: String, port: Int): Boolean =
+      byKey.values.flatten().any { it.httpPort == port && address in it.addresses }
 
     @Synchronized
     fun merged(): List<DiscoveryCandidate> = byKey.values.map { group -> mergeCandidateGroup(group) }

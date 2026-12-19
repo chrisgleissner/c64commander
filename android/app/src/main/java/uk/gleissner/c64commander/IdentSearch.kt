@@ -86,7 +86,7 @@ internal class IdentSearch(
 
   private fun confirmAnswer(hint: IdentHint) {
     val open = ports.filter { port -> !isCovered(hint.address, port) }
-    if (open.isEmpty() || pool.isShutdown) return
+    if (open.isEmpty()) return
     confirmations.add(
       pool.submit {
         confirmFirstPort(hint, open)?.let(report)
