@@ -268,6 +268,7 @@ describe("what a person is typing in the picker, whatever the search reports", (
         expect(interaction.field()).toBe(field);
         expect(field.value).toBe(interaction.value);
         expect(document.activeElement, "the field keeps the focus").toBe(field);
+        expect(field, "a disabled field loses the focus in a browser").not.toBeDisabled();
       });
     }
   }

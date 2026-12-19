@@ -9,7 +9,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetCandidateInteractionForTests } from "@/lib/deviceDiscovery/candidateInteraction";
+import {
+  isCandidateInteractionActive,
+  pinnedCandidateIds,
+  resetCandidateInteractionForTests,
+} from "@/lib/deviceDiscovery/candidateInteraction";
 
 const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null as Record<string, string> | null },
@@ -237,6 +241,26 @@ describe("what a person is typing in the connection step, whatever the search re
     resetConnectionHelpStateForTests();
   });
 
+  it("connects to the only C64 when the automatic connection is due and nobody works in the step", () => {
+    mocks.found = { devices: [], searching: true, phase: "scanning" };
+    const view = render(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId("welcome-next"));
+    fireEvent.click(screen.getByTestId("welcome-choice-c64"));
+
+    mocks.found = EVENTS["the automatic connection becoming due"](null);
+    view.rerender(
+      <MemoryRouter>
+        <WelcomeFlow />
+      </MemoryRouter>,
+    );
+
+    expect(mocks.autoConnect).toHaveBeenCalledWith(soleOpen);
+  });
+
   for (const [interactionName, interaction] of Object.entries(INTERACTIONS)) {
     for (const [eventName, makeEvent] of Object.entries(EVENTS)) {
       it(`keeps ${interactionName}, with its text and its focus, when ${eventName}`, () => {
@@ -266,6 +290,8 @@ describe("what a person is typing in the connection step, whatever the search re
         expect(field.value).toBe(interaction.value);
         expect(document.activeElement, "the field keeps the focus").toBe(field);
         expect(mocks.autoConnect, "no automatic connection while a person works here").not.toHaveBeenCalled();
+        expect(isCandidateInteractionActive(), "other screens are told that a person works here").toBe(true);
+        expect([...pinnedCandidateIds()]).toEqual(interaction.kept ? [interaction.kept.id] : []);
       });
     }
   }
