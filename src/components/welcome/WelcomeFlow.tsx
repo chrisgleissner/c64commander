@@ -15,6 +15,7 @@ import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep"
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
 import { useAutoConnect } from "@/hooks/useAutoConnect";
+import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -102,10 +103,16 @@ export default function WelcomeFlow() {
   const shown = resolveStep(step, connected, mode, searchingForAnother);
   const sidPlayerOn = useAppMode() === "sid-player";
   const sidPlayerGate = shown === "connect" && mode === "manual" && sidPlayerOn;
-  const { devices: foundDevices, searching, phase: discoveryPhase } = useWelcomeFoundDevices();
+  const {
+    devices: foundDevices,
+    searching,
+    phase: discoveryPhase,
+    incomplete: searchIncomplete,
+  } = useWelcomeFoundDevices();
   const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
   const check = useWelcomeConnectCheck();
   const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
+  useCandidateInteraction("welcome-address", userIsEnteringAnAddress);
   const autoConnecting =
     useAutoConnectPending(foundCandidates, discoveryPhase) &&
     shown === "connect" &&
@@ -449,6 +456,7 @@ export default function WelcomeFlow() {
           found={devices}
           searching={searching}
           searchSupported={networkSearchAvailable()}
+          incomplete={searchIncomplete}
           busyDeviceId={busyCandidateId}
           addressOpen={addressOpen}
           addressInitialValue=""

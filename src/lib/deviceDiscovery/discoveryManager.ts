@@ -35,14 +35,17 @@ import {
 import {
   addDiscoveredCandidate,
   candidateAddresses,
+  conflictingIdentity,
   candidateKey,
   findSavedDeviceId,
+  keepPinnedCards,
   keepShownOrder,
   normalizeCandidate,
   normalizeToken,
   rankDiscoveredCandidates,
   unionOfCandidates,
 } from "@/lib/deviceDiscovery/candidates";
+import { pinnedCandidateIds } from "@/lib/deviceDiscovery/candidateInteraction";
 import {
   type DeviceDiscoveryCandidate,
   type DeviceDiscoveryResult,
@@ -89,9 +92,14 @@ let state: DeviceDiscoveryState = Object.freeze({
 /** A search that asks only the saved addresses, the usual names and the ident broadcast is light; one that also asks every address is a sweep. */
 type ScanScope = "light" | "sweep";
 
+/**
+ * What one visible search owns: its scope and the sweep that a request added to it. Only the search that holds the
+ * record reads or clears it, so a search that was abandoned cannot take a request that belongs to a later one.
+ */
+type VisibleRun = { scope: ScanScope; sweepTimeoutMs: number | null };
+
 let activeDiscovery: Promise<DeviceDiscoveryResult> | null = null;
-let activeDiscoveryScope: ScanScope = "light";
-let sweepAfterLightScan: { timeoutMs: number } | null = null;
+let activeRun: VisibleRun | null = null;
 let silentScan: OwnedScan | null = null;
 let scanEpoch = 0;
 let visibleScanId: string | null = null;
@@ -133,8 +141,7 @@ export const discardDeviceDiscovery = (): void => discardScans({ includeSilentSc
 const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): void => {
   scanEpoch += 1;
   activeDiscovery = null;
-  activeDiscoveryScope = "light";
-  sweepAfterLightScan = null;
+  activeRun = null;
   cancelNativeScan(visibleScanId);
   visibleScanId = null;
   if (silentScan) silentScan.listener = null;
@@ -148,6 +155,7 @@ const discardScans = ({ includeSilentScan }: { includeSilentScan: boolean }): vo
   carriedDismissalIds = null;
   setState({
     phase: "idle",
+    scope: undefined,
     trigger: null,
     startedAt: null,
     completedAt: null,
@@ -172,8 +180,7 @@ export const discardUserStartedDeviceDiscovery = (): void => {
 
 export const resetDeviceDiscoveryStateForTests = () => {
   activeDiscovery = null;
-  activeDiscoveryScope = "light";
-  sweepAfterLightScan = null;
+  activeRun = null;
   currentSequence = null;
   dismissal = null;
   carriedDismissalIds = null;
@@ -435,9 +442,11 @@ const joinRunningDiscovery = (options: DiscoveryScanOptions) => {
  * one request asks every address once, and the caller's result holds both. A sweep that is running, or already
  * asked for, answers any request.
  */
-const askForSweepAfterRunningLightSearch = (options: DiscoveryScanOptions) => {
-  activeDiscoveryScope = "sweep";
-  sweepAfterLightScan = { timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+const askForSweepAfterRunningLightSearch = (run: VisibleRun, options: DiscoveryScanOptions) => {
+  run.scope = "sweep";
+  run.sweepTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  setState({ scope: "sweep" });
+  cancelNativeScan(visibleScanId);
   if (isAutomaticDiscoveryTrigger(state.trigger) && !isAutomaticDiscoveryTrigger(options.trigger)) {
     setState({ trigger: options.trigger });
   }
@@ -465,13 +474,14 @@ export async function startDeviceDiscovery(
 ): Promise<DeviceDiscoveryResult> {
   if (options.silent) {
     // A silent search joins a scan already running, so the network is never scanned twice at once.
-    return activeDiscovery && (scopeOf(options) === "light" || activeDiscoveryScope === "sweep")
+    return activeDiscovery && (scopeOf(options) === "light" || activeRun?.scope === "sweep")
       ? activeDiscovery
       : runSilentDiscovery(options);
   }
 
   if (activeDiscovery) {
-    if (scopeOf(options) === "sweep" && activeDiscoveryScope === "light") askForSweepAfterRunningLightSearch(options);
+    if (scopeOf(options) === "sweep" && activeRun?.scope === "light")
+      askForSweepAfterRunningLightSearch(activeRun, options);
     else joinRunningDiscovery(options);
     return activeDiscovery;
   }
@@ -484,6 +494,7 @@ export async function startDeviceDiscovery(
   if (!continuesDismissedSequence) dismissal = null;
   setState({
     phase: "scanning",
+    scope: scopeOf(options),
     trigger: options.trigger,
     startedAt,
     completedAt: null,
@@ -500,28 +511,38 @@ export async function startDeviceDiscovery(
   });
 
   const epoch = scanEpoch;
-  activeDiscoveryScope = scopeOf(options);
+  const record: VisibleRun = { scope: scopeOf(options), sweepTimeoutMs: null };
+  activeRun = record;
   const run: Promise<DeviceDiscoveryResult> = (async () => {
     try {
       const publishFound = (found: DeviceDiscoveryCandidate[]) => {
         if (epoch === scanEpoch && state.phase === "scanning") {
-          setState({ candidates: found, acknowledged: stillDismissed(found) });
+          const shown = keepPinnedCards(state.candidates, found, pinnedCandidateIds());
+          setState({ candidates: shown, acknowledged: stillDismissed(shown) });
         }
       };
       // A visible search takes over a silent scan that is running instead of scanning the network again. A light
       // silent scan cannot answer a request for a sweep, so the sweep follows it.
       const taken = silentScan;
-      const first: ScanOutcome = await (taken !== null
-        ? followSilentScan(taken, publishFound)
-        : scanAndResolveCandidates({
-            ...options,
-            scanId: (visibleScanId = nextScanId()),
-            onCandidates: publishFound,
-          }));
-      const asked = epoch === scanEpoch ? sweepAfterLightScan : null;
-      sweepAfterLightScan = null;
       const sweepOwed = taken !== null && scopeOf(options) === "sweep" && taken.scope === "light";
-      const sweepTimeoutMs = asked?.timeoutMs ?? (sweepOwed ? (options.timeoutMs ?? DEFAULT_TIMEOUT_MS) : null);
+      let first: ScanOutcome;
+      try {
+        first = await (taken !== null
+          ? followSilentScan(taken, publishFound)
+          : scanAndResolveCandidates({
+              ...options,
+              scanId: (visibleScanId = nextScanId()),
+              onCandidates: publishFound,
+            }));
+      } catch (error) {
+        if (epoch !== scanEpoch || (record.sweepTimeoutMs === null && !sweepOwed)) throw error;
+        addLog("warn", "The light search failed; the search of the network that was asked for goes on", {
+          trigger: options.trigger,
+          ...buildErrorLogDetails(error as Error),
+        });
+        first = discardedOutcome();
+      }
+      const sweepTimeoutMs = record.sweepTimeoutMs ?? (sweepOwed ? (options.timeoutMs ?? DEFAULT_TIMEOUT_MS) : null);
       const { resolved, lastSeenAt } =
         sweepTimeoutMs === null || epoch !== scanEpoch
           ? first
@@ -543,8 +564,9 @@ export async function startDeviceDiscovery(
       }
       setState({
         phase: "complete",
+        scope: undefined,
         completedAt: lastSeenAt,
-        candidates: keepShownOrder(state.candidates, resolved.candidates),
+        candidates: keepShownOrder(state.candidates, resolved.candidates, pinnedCandidateIds()),
         acknowledged: stillDismissed(resolved.candidates),
         scannedHosts: resolved.scannedHosts,
         elapsedMs: resolved.elapsedMs,
@@ -564,6 +586,7 @@ export async function startDeviceDiscovery(
       const message = (error as Error).message || "Device discovery failed";
       setState({
         phase: "error",
+        scope: undefined,
         completedAt: new Date().toISOString(),
         error: message,
       });
@@ -575,10 +598,9 @@ export async function startDeviceDiscovery(
         unsupported: false,
       };
     } finally {
+      if (activeRun === record) activeRun = null;
       if (epoch === scanEpoch) {
         activeDiscovery = null;
-        activeDiscoveryScope = "light";
-        sweepAfterLightScan = null;
         visibleScanId = null;
       }
     }
@@ -661,7 +683,7 @@ export const resolveDiscoveredCandidateIdentity = async (
   candidate: DeviceDiscoveryCandidate,
   password?: string | null,
 ): Promise<DeviceDiscoveryCandidate> => {
-  const searchIncompleteWhenChosen = state.phase === "scanning" || state.phase === "error";
+  const searchIncompleteWhenChosen = state.phase === "scanning" || state.phase === "error" || state.incomplete;
   const identified = await identifyWithPassword(candidate, password);
   const current = withAddressesOfFinishedSearch(identified ?? candidate);
   if (identified === null && !searchIncompleteWhenChosen) return current;
@@ -674,7 +696,9 @@ const withAddressesOfFinishedSearch = (candidate: DeviceDiscoveryCandidate): Dev
   const own = new Set(candidateAddresses(candidate).map(normalizeToken));
   const finished = state.candidates.find(
     (other) =>
-      other.id === candidate.id || candidateAddresses(other).some((address) => own.has(normalizeToken(address))),
+      other.id === candidate.id ||
+      (!conflictingIdentity(other, candidate) &&
+        candidateAddresses(other).some((address) => own.has(normalizeToken(address)))),
   );
   return finished
     ? {

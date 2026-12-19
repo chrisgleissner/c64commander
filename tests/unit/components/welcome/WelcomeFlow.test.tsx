@@ -12,7 +12,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   connection: { state: "OFFLINE_NO_DEMO", deviceInfo: null as Record<string, string> | null },
-  found: { devices: [] as unknown[], searching: false, phase: "idle" as string },
+  found: { devices: [] as unknown[], searching: false, phase: "idle" } as {
+    devices: unknown[];
+    searching: boolean;
+    phase?: string;
+    incomplete?: boolean;
+  },
   check: {
     phase: "idle",
     message: null as string | null,
@@ -1100,6 +1105,15 @@ describe("WelcomeFlow", () => {
       expect(screen.getByTestId("welcome-search-network")).toBe(button);
       expect(button).toHaveTextContent("Search this network");
       expect(button).not.toHaveAttribute("aria-busy");
+    });
+
+    it("does not say nothing was found when the search ended before it had asked every address", () => {
+      mocks.connection = CONNECTED;
+      mocks.found = { devices: [], searching: false, incomplete: true };
+      renderFlow();
+      next();
+
+      expect(screen.getByTestId("welcome-another-none")).toHaveTextContent(/ended before it had asked every address/);
     });
 
     it("offers no search of the network where the app cannot ask the network, and leaves Enter address", () => {

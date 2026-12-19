@@ -252,3 +252,125 @@ describe("a C64 keeps the key it was first shown with", () => {
     expect(final[0].id).toBe(shownId);
   });
 });
+
+describe("a request for a sweep belongs to the search that was asked, and to no other", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+    discover.mockReset();
+    cancelDiscovery.mockClear();
+    listeners.clear();
+  });
+
+  it("is not taken by a search that was abandoned and ends after the request was made", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    manager.discardDeviceDiscovery();
+    void manager.startDeviceDiscovery({ trigger: "resume" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+    const sweep = manager.searchNetworkAddresses("settings");
+
+    finishers[0](result());
+    await settle();
+    finishers[1](result([ultimate("192.168.1.10")]));
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
+    finishers[2](result([ultimate("192.168.1.77")]));
+    const found = await sweep;
+
+    expect(optionsOf(2).includeLanScan).toBe(true);
+    expect(found.candidates.map((candidate) => candidate.address).sort()).toEqual(["192.168.1.10", "192.168.1.77"]);
+  });
+
+  it("still runs when the light search it was added to fails", async () => {
+    let failLight: (error: Error) => void = () => undefined;
+    discover.mockImplementationOnce(() => new Promise((_resolve, reject) => (failLight = reject)));
+    discover.mockImplementation(async () => result([ultimate("192.168.1.77")]));
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    const sweep = manager.searchNetworkAddresses("settings");
+
+    failLight(new Error("the light search failed"));
+    const found = await sweep;
+
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(optionsOf(1).includeLanScan).toBe(true);
+    expect(found.candidates.map((candidate) => candidate.address)).toEqual(["192.168.1.77"]);
+    expect(manager.getDeviceDiscoveryState().phase).toBe("complete");
+  });
+
+  it("ends the visible light search it was added to at once, so the sweep does not wait for it", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+
+    void manager.searchNetworkAddresses("settings");
+
+    expect(cancelDiscovery).toHaveBeenCalledWith({ scanId: scanIdOf(0) });
+    finishers[0](result());
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+    finishers[1](result());
+  });
+
+  it("reports what the running search asks: light first, a sweep once it was asked for, nothing at the end", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    expect(manager.getDeviceDiscoveryState().scope).toBe("light");
+
+    const sweep = manager.searchNetworkAddresses("settings");
+    expect(manager.getDeviceDiscoveryState().scope).toBe("sweep");
+    finishers[0](result());
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+    finishers[1](result());
+    await sweep;
+
+    expect(manager.getDeviceDiscoveryState().scope).toBeUndefined();
+  });
+
+  it("keeps the card a person is working in, under its id, when the search ends with the same C64 listed by name", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const interaction = await import("@/lib/deviceDiscovery/candidateInteraction");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    const protectedByAddress = { address: "192.0.2.10", httpPort: 80, source: ["lan-scan"], requiresPassword: true };
+    const named = ultimate("192.0.2.10", { hostname: "ultimate", uniqueId: "U1" });
+    emit(scanIdOf(0), protectedByAddress as NativeDeviceDiscoveryCandidate);
+    emit(scanIdOf(0), named);
+    const shown = manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id);
+    expect(shown).toHaveLength(2);
+    const addressCardId = shown.find((id) => id.startsWith("address:")) as string;
+    interaction.setCandidateInteraction("picker", true, [addressCardId]);
+
+    finishers[0](result([named]));
+    await vi.waitFor(() => expect(manager.getDeviceDiscoveryState().phase).toBe("complete"));
+
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id)).toEqual([addressCardId]);
+    interaction.resetCandidateInteractionForTests();
+  });
+
+  it("does not drop the card a person is working in when a later report of the search no longer lists it", async () => {
+    const finishers = pendingSearches();
+    const manager = await import("@/lib/deviceDiscovery/discoveryManager");
+    const interaction = await import("@/lib/deviceDiscovery/candidateInteraction");
+    void manager.startDeviceDiscovery({ trigger: "startup" });
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    emit(scanIdOf(0), ultimate("192.0.2.10", { requiresPassword: true }));
+    const cardId = manager.getDeviceDiscoveryState().candidates[0].id;
+    interaction.setCandidateInteraction("picker", true, [cardId]);
+    void manager.searchNetworkAddresses("settings");
+    finishers[0](result());
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+
+    emit(scanIdOf(1), ultimate("192.0.2.77"));
+
+    expect(manager.getDeviceDiscoveryState().candidates.map((candidate) => candidate.id)).toContain(cardId);
+    finishers[1](result());
+    interaction.resetCandidateInteractionForTests();
+  });
+});

@@ -20,6 +20,8 @@ export type WelcomeAnotherStepProps = {
   searching: boolean;
   /** False where the app cannot ask the network, so the action that would do nothing is not shown. */
   searchSupported: boolean;
+  /** The search that found nothing ended before it had asked every address. */
+  incomplete: boolean;
   busyDeviceId: string | null;
   addressOpen: boolean;
   addressInitialValue: string;
@@ -37,6 +39,7 @@ export function WelcomeAnotherStep({
   found,
   searching,
   searchSupported,
+  incomplete,
   busyDeviceId,
   addressOpen,
   addressInitialValue,
@@ -66,7 +69,7 @@ export function WelcomeAnotherStep({
         </p>
       ) : found.length === 0 ? (
         <p className="text-base" data-guided-type="body" data-testid="welcome-another-none">
-          {copy.none}
+          {incomplete ? copy.incomplete : copy.none}
         </p>
       ) : null}
       {searchSupported ? (

@@ -48,6 +48,8 @@ export type DeviceDiscoveryState = {
   unsupported: boolean;
   /** A sweep that could not ask every address in its time: its empty result does not mean no C64 is there. */
   incomplete: boolean;
+  /** What the running search asks: a sweep also asks every address of the network. Absent while no search runs. */
+  scope?: "light" | "sweep";
   // HARD19-028: the user dismissed this completed discovery result ("Not now" /
   // Open Settings). Reset to false whenever a fresh scan starts, so background
   // reconnection resumes for this result set but a *new* result re-arms the

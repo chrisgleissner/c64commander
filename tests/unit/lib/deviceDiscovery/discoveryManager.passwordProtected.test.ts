@@ -223,6 +223,51 @@ describe("saving a password-protected device found at two addresses", () => {
       expect(persistDiscoveredDevice(identified, { passwordPresent: true }).host).toBe(ETHERNET);
     });
 
+    it("asks the saved address when the search finished without covering every address it planned", async () => {
+      const { saved, resolveDiscoveredCandidateIdentity } = await saveOnEthernet();
+      discover.mockResolvedValue({
+        candidates: [],
+        scannedHosts: 10,
+        elapsedMs: 1,
+        unsupported: false,
+        incomplete: true,
+      });
+      const { startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+      await startDeviceDiscovery({ trigger: "settings", includeLanScan: true });
+      requestedHosts.length = 0;
+
+      const identified = await resolveDiscoveredCandidateIdentity(openCandidate(WIFI, saved.deviceId), "");
+
+      expect(requestedHosts.map((request) => request.host)).toEqual([ETHERNET]);
+      expect(identified.addresses).toEqual([WIFI, ETHERNET]);
+    });
+
+    it("does not take the addresses of another C64 from a finished search because one address is shared", async () => {
+      const { resolveDiscoveredCandidateIdentity } = await import("@/lib/deviceDiscovery/discoveryManager");
+      const { startDeviceDiscovery } = await import("@/lib/deviceDiscovery/discoveryManager");
+      discover.mockResolvedValue({
+        candidates: [
+          {
+            address: WIFI,
+            addresses: [WIFI, ATTIC],
+            httpPort: 80,
+            source: ["lan-scan"],
+            product: DUAL.product,
+            hostname: "attic",
+            uniqueId: "ATTIC01",
+          },
+        ],
+        scannedHosts: 1,
+        elapsedMs: 1,
+        unsupported: false,
+      });
+      await startDeviceDiscovery({ trigger: "settings" });
+
+      const identified = await resolveDiscoveredCandidateIdentity(openCandidate(WIFI, null), "");
+
+      expect(identified.addresses).toEqual([WIFI]);
+    });
+
     it("asks nothing once the search has finished with the candidate's own addresses", async () => {
       const { saved, resolveDiscoveredCandidateIdentity } = await saveOnEthernet();
       discover.mockResolvedValue({ candidates: [], scannedHosts: 0, elapsedMs: 1, unsupported: false });

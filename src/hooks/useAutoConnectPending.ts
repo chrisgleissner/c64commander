@@ -7,6 +7,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { getAutoConnect, isAutoConnectPending, subscribeAutoConnect } from "@/lib/connection/autoConnectSingle";
 import type { DeviceDiscoveryCandidate, DeviceDiscoveryPhase } from "@/lib/deviceDiscovery/types";
@@ -18,5 +19,6 @@ export function useAutoConnectPending(
 ): boolean {
   const connection = useConnectionState();
   useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
+  useCandidateInteractionVersion();
   return isAutoConnectPending(candidates, connection.state, phase);
 }

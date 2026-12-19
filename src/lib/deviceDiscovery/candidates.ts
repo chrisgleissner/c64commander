@@ -161,12 +161,52 @@ const keepShownIdentities = (shown: DeviceDiscoveryCandidate[], final: DeviceDis
   });
 };
 
+export const conflictingIdentity = (left: DeviceDiscoveryCandidate, right: DeviceDiscoveryCandidate) =>
+  conflictingToken(left.uniqueId, right.uniqueId) || conflictingToken(left.hostname, right.hostname);
+
+const conflictingToken = (left: string | null | undefined, right: string | null | undefined) => {
+  const first = normalizeToken(left);
+  const second = normalizeToken(right);
+  return first !== "" && second !== "" && first !== second;
+};
+
+/**
+ * A card a person is working in keeps its identity whatever the search reports. When the result no longer has that
+ * id, the entry for the same machine takes it over, so the card is not duplicated; a machine with another unique id
+ * or hostname is never taken for it, even when an address is shared. Without such an entry the card stays as it was.
+ */
+export const keepPinnedCards = (
+  shown: readonly DeviceDiscoveryCandidate[],
+  next: DeviceDiscoveryCandidate[],
+  pinned: ReadonlySet<string>,
+): DeviceDiscoveryCandidate[] => {
+  let result = next;
+  for (const id of pinned) {
+    const card = shown.find((candidate) => candidate.id === id);
+    if (!card || result.some((candidate) => candidate.id === id)) continue;
+    const own = new Set(candidateAddresses(card).map(normalizeToken));
+    const sameMachine = result.find(
+      (candidate) =>
+        !conflictingIdentity(candidate, card) &&
+        candidateAddresses(candidate).some((address) => own.has(normalizeToken(address))),
+    );
+    result = sameMachine
+      ? result.map((candidate) => (candidate === sameMachine ? { ...candidate, id } : candidate))
+      : [...result, card];
+  }
+  return result;
+};
+
 /**
  * The final result lists the C64s that were already on screen in the order they appeared, then any others by
  * rank. A row under the user's focus therefore never moves when the search ends.
  */
-export const keepShownOrder = (shown: DeviceDiscoveryCandidate[], finalCandidates: DeviceDiscoveryCandidate[]) => {
-  const final = keepShownIdentities(shown, finalCandidates);
+export const keepShownOrder = (
+  shown: DeviceDiscoveryCandidate[],
+  finalCandidates: DeviceDiscoveryCandidate[],
+  pinned: ReadonlySet<string> = new Set(),
+) => {
+  const final = keepPinnedCards(shown, keepShownIdentities(shown, finalCandidates), pinned);
   const position = new Map(shown.map((candidate, index) => [candidate.id, index]));
   return [...final].sort(
     (left, right) => (position.get(left.id) ?? shown.length) - (position.get(right.id) ?? shown.length),

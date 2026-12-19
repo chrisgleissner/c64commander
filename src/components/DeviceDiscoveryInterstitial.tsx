@@ -29,6 +29,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
@@ -109,7 +110,7 @@ export function DeviceDiscoveryInterstitial() {
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [manualHostInput, setManualHostInput] = useState("");
-  const [manualEntryOpen, setManualEntryOpen] = useState(false);
+  const [manualEngaged, setManualEngaged] = useState(false);
   const [manualPasswordTarget, setManualPasswordTarget] = useState<ManualPasswordTarget | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -128,43 +129,16 @@ export function DeviceDiscoveryInterstitial() {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
   const hasCandidates = candidates.length > 0;
-  // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
-  const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
-  const shouldOffer =
-    !sidPlayer &&
-    !welcomeActive &&
-    !autoConnectPending &&
-    !deviceDiscovery.acknowledged &&
-    // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
-    (deviceDiscovery.phase === "complete" ||
-      deviceDiscovery.phase === "error" ||
-      (deviceDiscovery.phase === "scanning" && (hasCandidates || searchingNetwork))) &&
-    isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
-    connection.state !== "DEMO_ACTIVE" &&
-    // A scan that found nothing must not interrupt a connected app: "No C64 found" is
-    // untrue once a probe has reached the device, and the modal scrim blocks the page
-    // the user is on. The candidate picker stays exempt so a background reconnect
-    // cannot yank away a choice the user is in the middle of making.
-    (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
-  const open = shouldOffer && dismissedKey !== discoveryKey;
-  // The dialog is centered, so a list that grows moves every row above the new one. A dialog opened while the
-  // search runs therefore keeps one list height until it closes, and later answers fill the space below.
-  const listHeightHeldFor = useRef<string | null>(null);
-  if (open && deviceDiscovery.phase === "scanning") listHeightHeldFor.current = discoveryKey;
-  const holdListHeight = listHeightHeldFor.current === discoveryKey;
-  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
-  // A typed address is only the subject of connection help while the dialog it was typed into is open.
-  useEffect(() => {
-    if (!open) recordManualHost(null);
-  }, [open]);
 
-  const searchThisNetwork = () => {
-    setSearchingNetwork(true);
-    searchNetworkAddresses(deviceDiscovery.trigger ?? "resume")
-      .catch((error: unknown) => {
-        addLog("warn", "Searching this network failed", buildErrorLogDetails(error as Error));
-      })
-      .finally(() => setSearchingNetwork(false));
+  const releaseInteraction = () => {
+    setPasswordIntent(null);
+    setPasswordInput("");
+    setPasswordError(null);
+    setManualHostInput("");
+    setManualEngaged(false);
+    setManualPasswordTarget(null);
+    setManualBusy(false);
+    setManualError(null);
   };
 
   const dismissCurrentDiscovery = () => {
@@ -176,17 +150,65 @@ export function DeviceDiscoveryInterstitial() {
     // A component-local dismissedKey alone left every background probe/resume path
     // suspended for the rest of the session.
     acknowledgeDeviceDiscoveryResults();
-    setPasswordIntent(null);
-    setPasswordInput("");
-    setPasswordError(null);
-    setManualHostInput("");
-    setManualEntryOpen(false);
-    setManualPasswordTarget(null);
-    setManualBusy(false);
-    setManualError(null);
+    releaseInteraction();
   };
 
   const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(dismissCurrentDiscovery);
+  const interacting =
+    manualEngaged ||
+    manualHostInput !== "" ||
+    manualPasswordTarget !== null ||
+    passwordIntent !== null ||
+    passwordInput !== "" ||
+    manualBusy ||
+    busyCandidateId !== null;
+  useCandidateInteraction("picker", interacting, passwordIntent ? [passwordIntent.candidate.id] : []);
+  // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
+  const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
+  // What a person is working in stays on screen whatever the search reports, until they submit, cancel or close.
+  const searchWarrantsDialog =
+    !autoConnectPending &&
+    // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
+    (deviceDiscovery.phase === "complete" ||
+      deviceDiscovery.phase === "error" ||
+      (deviceDiscovery.phase === "scanning" && (hasCandidates || searchingNetwork))) &&
+    isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
+    connection.state !== "DEMO_ACTIVE" &&
+    // A scan that found nothing must not interrupt a connected app: "No C64 found" is
+    // untrue once a probe has reached the device, and the modal scrim blocks the page
+    // the user is on. The candidate picker stays exempt so a background reconnect
+    // cannot yank away a choice the user is in the middle of making.
+    (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
+  // A connection that came up on its own leaves nothing to choose or type, unless C64s are listed.
+  const connectedWithNothingToChoose = connection.state === "REAL_CONNECTED" && !hasCandidates;
+  const shouldOffer =
+    !sidPlayer &&
+    !welcomeActive &&
+    !deviceDiscovery.acknowledged &&
+    connection.state !== "DEMO_ACTIVE" &&
+    ((interacting && !connectedWithNothingToChoose) || searchWarrantsDialog);
+  const open = shouldOffer && dismissedKey !== discoveryKey;
+  // The dialog is centered, so a list that grows moves every row above the new one. A dialog opened while the
+  // search runs therefore keeps one list height until it closes, and later answers fill the space below.
+  const listHeightHeldFor = useRef<string | null>(null);
+  if (open && deviceDiscovery.phase === "scanning") listHeightHeldFor.current = discoveryKey;
+  const holdListHeight = listHeightHeldFor.current === discoveryKey;
+  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
+  // A typed address is only the subject of connection help while the dialog it was typed into is open.
+  useEffect(() => {
+    if (open) return;
+    recordManualHost(null);
+    if (interacting) releaseInteraction();
+  }, [open, interacting]);
+
+  const searchThisNetwork = () => {
+    setSearchingNetwork(true);
+    searchNetworkAddresses(deviceDiscovery.trigger ?? "resume")
+      .catch((error: unknown) => {
+        addLog("warn", "Searching this network failed", buildErrorLogDetails(error as Error));
+      })
+      .finally(() => setSearchingNetwork(false));
+  };
 
   const hasUsableSavedPassword = (candidate: DeviceDiscoveryCandidate) => {
     const savedDeviceId = candidate.alreadySavedDeviceId;
@@ -433,7 +455,7 @@ export function DeviceDiscoveryInterstitial() {
         ? surfaceCopy.picker.incompleteDescription
         : surfaceCopy.picker.noneDescription;
   // The form a person is typing into is never taken away by an answer or an error of the search.
-  const manualFormShown = !hasCandidates || manualEntryOpen || manualHostInput !== "" || manualPasswordTarget !== null;
+  const manualFormShown = !hasCandidates || manualEngaged || manualHostInput !== "" || manualPasswordTarget !== null;
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
     ? manualPasswordTarget.host
@@ -496,9 +518,11 @@ export function DeviceDiscoveryInterstitial() {
                       setPasswordError(null);
                     }
                   }}
-                  autoFocus
+                  autoFocus={!passwordPanelOpen}
+                  onFocus={() => setManualEngaged(true)}
                   placeholder="c64u or 192.168.1.64"
-                  disabled={manualBusy}
+                  readOnly={manualBusy}
+                  aria-busy={manualBusy || undefined}
                   data-testid="startup-manual-device-host-input"
                   data-t9-mode="hostname"
                   aria-invalid={manualError ? true : undefined}
@@ -598,7 +622,7 @@ export function DeviceDiscoveryInterstitial() {
                   type="button"
                   variant="outline"
                   className="min-h-11"
-                  onClick={() => setManualEntryOpen(true)}
+                  onClick={() => setManualEngaged(true)}
                   data-testid="startup-enter-address"
                 >
                   {surfaceCopy.picker.enterAddress}
@@ -633,7 +657,7 @@ export function DeviceDiscoveryInterstitial() {
                   setPasswordError(null);
                 }}
                 placeholder={passwordPlaceholder}
-                disabled={manualBusy}
+                readOnly={manualBusy}
                 data-testid="startup-device-password-input"
                 aria-invalid={passwordError ? true : undefined}
                 aria-describedby={passwordError ? "startup-device-password-error" : "startup-device-password-help"}

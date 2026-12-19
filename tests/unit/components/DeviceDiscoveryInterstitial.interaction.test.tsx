@@ -1,0 +1,274 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushLazyConnectionHelp } from "./flushLazyConnectionHelp";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
+import { beginWelcomeIfDue, resetWelcomeSessionForTests } from "@/lib/welcome/welcomeSession";
+import { MemoryRouter } from "react-router-dom";
+import { clearLogs, getLogs } from "@/lib/logging";
+import type { DeviceDiscoveryState } from "@/lib/deviceDiscovery/types";
+
+const persistDiscoveredDevice = vi.fn(() => ({
+  deviceId: "saved-device",
+  host: "192.0.2.13",
+  httpPort: 80,
+  deviceHost: "192.0.2.13",
+}));
+const searchSupport = vi.hoisted(() => ({ available: true }));
+const resolveDiscoveredCandidateIdentity = vi.fn(async (candidate: unknown, _password?: string) => candidate);
+const setPasswordForDevice = vi.fn(async () => undefined);
+const switchSavedDevice = vi.fn(async () => ({ ok: true, deviceInfo: { product: "Ultimate 64 Elite" } }));
+const probeDeviceReachability = vi.fn(async () => ({
+  ok: true,
+  deviceInfo: { product: "Ultimate 64 Elite", hostname: "u64", unique_id: "38C1BA" },
+  error: null,
+}));
+const setSavedDeviceSwitchProbeWindow = vi.fn();
+const addSavedDevice = vi.fn();
+const updateSavedDevice = vi.fn();
+const reportUserError = vi.fn();
+const toast = vi.fn();
+const acknowledgeDeviceDiscoveryResults = vi.fn();
+const discardDeviceDiscovery = vi.fn();
+const searchNetworkAddresses = vi.fn(async (_trigger: string) => ({ candidates: [] }));
+
+let neverConnected = true;
+vi.mock("@/lib/connection/demoOfferMemory", () => ({ hasNeverConnectedDevice: () => neverConnected }));
+
+let discoveryState: DeviceDiscoveryState;
+let connectionState: { state: string };
+let savedDevices: {
+  selectedDeviceId: string;
+  devices: Array<{ id: string; host?: string; hasPassword: boolean; lastSuccessfulConnectionAt?: string | null }>;
+};
+
+let autoConnectPending = false;
+vi.mock("@/hooks/useAutoConnectPending", () => ({ useAutoConnectPending: () => autoConnectPending }));
+vi.mock("@/hooks/useDeviceDiscovery", () => ({
+  useDeviceDiscovery: () => discoveryState,
+}));
+
+const probeState = { state: "OFFLINE_NO_DEMO", deviceInfo: null };
+
+vi.mock("@/hooks/useConnectionState", () => ({
+  useConnectionState: () => connectionState,
+  useConnectionProbeState: () => probeState,
+}));
+
+vi.mock("@/hooks/useSavedDevices", () => ({
+  useSavedDevices: () => savedDevices,
+}));
+
+vi.mock("@/hooks/useSavedDeviceSwitching", () => ({
+  useSavedDeviceSwitching: () => switchSavedDevice,
+}));
+
+vi.mock("@/lib/connection/connectionManager", () => ({
+  probeDeviceReachability: (...args: unknown[]) => probeDeviceReachability(...args),
+  setSavedDeviceSwitchProbeWindow: (...args: unknown[]) => setSavedDeviceSwitchProbeWindow(...args),
+}));
+
+vi.mock("@/lib/deviceDiscovery/discoveryManager", () => ({
+  persistDiscoveredDevice: (...args: unknown[]) => persistDiscoveredDevice(...args),
+  resolveDiscoveredCandidateIdentity: (candidate: unknown, password?: string) =>
+    resolveDiscoveredCandidateIdentity(candidate, password),
+  acknowledgeDeviceDiscoveryResults: (...args: unknown[]) => acknowledgeDeviceDiscoveryResults(...args),
+  networkSearchAvailable: () => searchSupport.available,
+  discardDeviceDiscovery: (...args: unknown[]) => discardDeviceDiscovery(...args),
+  searchNetworkAddresses: (trigger: string) => searchNetworkAddresses(trigger),
+}));
+
+vi.mock("@/lib/savedDevices/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/savedDevices/store")>();
+  return {
+    ...actual,
+    addSavedDevice: (...args: unknown[]) => addSavedDevice(...args),
+    updateSavedDevice: (...args: unknown[]) => updateSavedDevice(...args),
+    resolveCanonicalProductFamilyCode: (product?: string | null) => (product?.includes("Ultimate") ? "U64E" : null),
+  };
+});
+
+vi.mock("@/lib/secureStorage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secureStorage")>()),
+  setPasswordForDevice: (...args: unknown[]) => setPasswordForDevice(...args),
+}));
+
+vi.mock("@/hooks/use-toast", () => ({
+  toast: (...args: unknown[]) => toast(...args),
+}));
+
+vi.mock("@/lib/uiErrors", () => ({
+  reportUserError: (...args: unknown[]) => reportUserError(...args),
+}));
+
+import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
+import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
+import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
+import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
+import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
+import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+
+const candidate = (requiresPassword = false) => ({
+  id: requiresPassword ? "address:192.0.2.14" : "id:38c1ba",
+  address: requiresPassword ? "192.0.2.14" : "192.0.2.13",
+  host: null,
+  httpPort: 80,
+  source: ["lan-scan" as const],
+  product: requiresPassword ? "C64 Ultimate" : "Ultimate 64 Elite",
+  firmwareVersion: requiresPassword ? null : "3.14e",
+  fpgaVersion: requiresPassword ? null : "122",
+  coreVersion: requiresPassword ? null : "1.4B",
+  hostname: requiresPassword ? null : "u64",
+  uniqueId: requiresPassword ? null : "38C1BA",
+  requiresPassword,
+  alreadySavedDeviceId: null,
+  confidence: "verified" as const,
+  lastSeenAt: "2026-06-21T00:00:00.000Z",
+});
+
+const renderDialog = () =>
+  render(
+    <MemoryRouter>
+      <DeviceDiscoveryInterstitial />
+    </MemoryRouter>,
+  );
+
+const protectedById = { ...candidate(true) };
+const namedSameMachine = {
+  ...candidate(false),
+  id: "id:aa11@u64",
+  address: "192.0.2.14",
+  hostname: "u64",
+  uniqueId: "AA11",
+  requiresPassword: false,
+};
+const open = candidate(false);
+
+type Event = {
+  phase: DeviceDiscoveryState["phase"];
+  candidates: DeviceDiscoveryState["candidates"];
+  incomplete?: boolean;
+  error?: string;
+  autoPending?: boolean;
+};
+const EVENTS: Record<string, Event> = {
+  "a first answer": { phase: "scanning", candidates: [open] },
+  "a second answer for the same C64": { phase: "scanning", candidates: [protectedById, namedSameMachine] },
+  "the search ending complete": { phase: "complete", candidates: [namedSameMachine] },
+  "the search ending incomplete": { phase: "complete", candidates: [], incomplete: true },
+  "the search ending with an error": { phase: "error", candidates: [], error: "the search failed" },
+  "the automatic connection becoming due": { phase: "complete", candidates: [open], autoPending: true },
+};
+
+const setSearch = (event: Event) => {
+  discoveryState = {
+    ...discoveryState,
+    phase: event.phase,
+    candidates: event.candidates,
+    incomplete: Boolean(event.incomplete),
+    error: event.error ?? null,
+  };
+  autoConnectPending = Boolean(event.autoPending);
+};
+
+const hostField = () => screen.getByTestId("startup-manual-device-host-input") as HTMLInputElement;
+const passwordField = () => screen.getByTestId("startup-device-password-input") as HTMLInputElement;
+
+type Interaction = { start: () => void; field: () => HTMLInputElement; value: string };
+const INTERACTIONS: Record<string, Interaction> = {
+  "a focused address field with nothing typed": {
+    start: () => {
+      hostField().focus();
+    },
+    field: hostField,
+    value: "",
+  },
+  "an address that was typed": {
+    start: () => {
+      hostField().focus();
+      fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+    },
+    field: hostField,
+    value: "192.0.2.50",
+  },
+  "a password that was typed for a found C64": {
+    start: () => {
+      fireEvent.click(screen.getByTestId(`startup-use-discovered-device-${protectedById.id}`));
+      fireEvent.change(passwordField(), { target: { value: "secret" } });
+    },
+    field: passwordField,
+    value: "secret",
+  },
+  "a check of a typed address that is running": {
+    start: () => {
+      hostField().focus();
+      fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+      fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
+    },
+    field: hostField,
+    value: "192.0.2.50",
+  },
+};
+
+describe("what a person is typing in the picker, whatever the search reports", () => {
+  beforeEach(() => {
+    probeDeviceReachability.mockReset();
+    probeDeviceReachability.mockReturnValue(new Promise(() => undefined));
+    neverConnected = true;
+    autoConnectPending = false;
+    savedDevices = { selectedDeviceId: "device-1", devices: [] };
+    connectionState = { state: "OFFLINE_NO_DEMO" };
+    searchSupport.available = true;
+    discoveryState = {
+      phase: "complete",
+      trigger: "startup",
+      startedAt: "2026-06-21T00:00:00.000Z",
+      completedAt: "2026-06-21T00:00:08.000Z",
+      candidates: [],
+      scannedHosts: 254,
+      elapsedMs: 8000,
+      error: null,
+      unsupported: false,
+      incomplete: false,
+      acknowledged: false,
+    };
+    resetConnectionHelpStateForTests();
+    resetConnectionHelpSheetForTests();
+  });
+
+  for (const [interactionName, interaction] of Object.entries(INTERACTIONS)) {
+    for (const [eventName, event] of Object.entries(EVENTS)) {
+      it(`keeps ${interactionName}, with its text and its focus, when ${eventName}`, async () => {
+        if (interactionName.includes("found C64")) {
+          discoveryState = { ...discoveryState, phase: "scanning", candidates: [protectedById] };
+        }
+        const view = renderDialog();
+        await flushLazyConnectionHelp();
+        interaction.start();
+        const field = interaction.field();
+        expect(document.activeElement).toBe(field);
+
+        setSearch(event);
+        view.rerender(
+          <MemoryRouter>
+            <DeviceDiscoveryInterstitial />
+          </MemoryRouter>,
+        );
+        await flushLazyConnectionHelp();
+
+        expect(field.isConnected, "the field is still on the page").toBe(true);
+        expect(interaction.field()).toBe(field);
+        expect(field.value).toBe(interaction.value);
+        expect(document.activeElement, "the field keeps the focus").toBe(field);
+      });
+    }
+  }
+});

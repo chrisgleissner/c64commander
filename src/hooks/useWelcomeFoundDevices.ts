@@ -19,6 +19,8 @@ export function useWelcomeFoundDevices(): {
   devices: WelcomeFoundDevice[];
   searching: boolean;
   phase: DeviceDiscoveryPhase;
+  /** The search ended before it had asked every address it planned, so finding nothing is no verdict. */
+  incomplete: boolean;
 } {
   const discovery = useDeviceDiscovery();
   const connection = useConnectionProbeState();
@@ -27,5 +29,5 @@ export function useWelcomeFoundDevices(): {
   const devices = useMemo(() => foundDevicesFor(candidates, connectedInfo), [candidates, connectedInfo]);
   const searching =
     discovery.phase === "scanning" || connection.state === "UNKNOWN" || connection.state === "DISCOVERING";
-  return { devices, searching, phase: discovery.phase };
+  return { devices, searching, phase: discovery.phase, incomplete: discovery.incomplete };
 }
