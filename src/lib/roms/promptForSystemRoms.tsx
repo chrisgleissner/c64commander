@@ -43,9 +43,7 @@ export const promptForSystemRoms = (): void => {
   };
   const handle = toast({
     title: "On-device playback needs the C64 ROMs",
-    description:
-      "Reading them from the machine you're connected to is switched off, so this is playing with " +
-      "the lighter SID emulation. Only do this with a machine you own or are permitted to use.",
+    description: "Until then you hear a lighter SID emulation. Read them only from a machine you own or may use.",
     // Cast because `ToastActionElement` is declared as `ReactElement<typeof ToastAction>`, which
     // describes the component rather than its props — so nothing that is actually rendered satisfies
     // it. Every call site has the same problem; this is the shape the type was meant to express.

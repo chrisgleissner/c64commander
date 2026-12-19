@@ -66,12 +66,15 @@ describe("promptForSystemRoms", () => {
     vi.useRealTimers();
   });
 
-  it("stays until the offer is used or closed", () => {
+  it("closes the offer by itself after the 10 s limit for a longer text", () => {
     act(() => promptForSystemRoms());
 
-    act(() => void vi.advanceTimersByTime(10 * 60_000));
-
+    act(() => void vi.advanceTimersByTime(9_900));
     expect(screen.getByText(PROMPT_TITLE)).toBeInTheDocument();
+
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.queryByText(PROMPT_TITLE)).toBeNull();
+    expect(ensureSystemRoms).not.toHaveBeenCalled();
   });
 
   it("switches reading on and reads the ROMs when the action is used", () => {
