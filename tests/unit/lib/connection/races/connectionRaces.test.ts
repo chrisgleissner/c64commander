@@ -11,6 +11,10 @@
  * native plugin. Each scenario is paused at every call into the replaced dependencies, a user action happens
  * there, and the paused call ends with success or failure. KNOWN_FAILURES lists what still fails.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gate, world } from "./world";
 
@@ -126,9 +130,11 @@ vi.mock("@/lib/streams/avMirrorSession", async () => {
       subscribe: () => () => undefined,
       stopAll: async () => {
         await gate("mirror-stop");
+        world.mirrorStops += 1;
         world.mirrorLive = false;
       },
       startVideo: async () => {
+        world.mirrorLive = true;
         world.mirrorStarts.push({ target: world.readTarget() });
       },
       startAudio: async () => undefined,
@@ -136,7 +142,7 @@ vi.mock("@/lib/streams/avMirrorSession", async () => {
   };
 });
 
-import { getC64APIConfigSnapshot } from "@/lib/c64api";
+import { getC64API, getC64APIConfigSnapshot } from "@/lib/c64api";
 import { clearLogs } from "@/lib/logging";
 import {
   discoverConnection,
@@ -161,7 +167,11 @@ import {
   getSavedDevicesSnapshot,
   resetSavedDevicesCacheForTests,
   selectSavedDevice,
+  updateSavedDevice,
 } from "@/lib/savedDevices/store";
+import { useCheckedHostSave } from "@/hooks/useCheckedHostSave";
+import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
+import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { KNOWN_FAILURES } from "./knownFailures";
 import { addMachine, fakeFetch, prepareHold, resetWorld, type Outcome } from "./world";
 
@@ -174,6 +184,35 @@ const preloadLazyModules = async () => {
   await import("@/lib/deviceCapabilities");
   await import("@/lib/mock/mockConfig");
 };
+
+/** What the person is doing through the app's own hooks: the same claims and attempt owners the screens use. */
+const user = {
+  hooks: null as null | {
+    current: {
+      switchSaved: ReturnType<typeof useSavedDeviceSwitching>;
+      connect: ReturnType<typeof useConnectDiscoveredDevice>["connectCandidate"];
+      save: ReturnType<typeof useCheckedHostSave>;
+    };
+  },
+  attempt: { started: false, givenUp: false, controller: new AbortController() },
+};
+
+const mountUserHooks = () =>
+  renderHook(
+    () => ({
+      switchSaved: useSavedDeviceSwitching(),
+      connect: useConnectDiscoveredDevice(() => undefined, { announceSelection: false }).connectCandidate,
+      save: useCheckedHostSave(),
+    }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(MemoryRouter, { initialEntries: ["/"] }, children),
+        ),
+    },
+  );
 
 const setUpWorld = async () => {
   localStorage.clear();
@@ -203,6 +242,7 @@ const setUpWorld = async () => {
   }
   selectSavedDevice("a");
   world.readTarget = () => getC64APIConfigSnapshot().deviceHost ?? null;
+  world.readSelectedHost = () => selectedHost();
   await initializeConnectionManager();
 };
 
@@ -267,6 +307,50 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "tap: the user taps a saved C64 while connected, with Live View on and a saved password",
+    setup: async () => {
+      world.machines.get(HOSTS.a)!.reachable = true;
+      updateSavedDevice("b", { hasPassword: true });
+      await discoverConnection("manual");
+    },
+    start: () => {
+      user.attempt.started = true;
+      return user.hooks!.current.switchSaved("b", { isCurrent: () => !user.attempt.givenUp });
+    },
+  },
+  {
+    name: "choose: the user uses a found C64 from the picker",
+    setup: async () => {
+      world.machines.get(HOSTS.b)!.reachable = false;
+      world.machines.get(HOSTS.c)!.reachable = false;
+      world.scanFinds = [HOSTS.d];
+      await startDeviceDiscovery({ trigger: "settings", includeLanScan: true });
+    },
+    start: () => {
+      user.attempt.started = true;
+      const found = getDeviceDiscoveryState().candidates[0]!;
+      return user.hooks!.current.connect(found, undefined, {
+        isCurrent: () => !user.attempt.givenUp,
+        failureIsNotShown: true,
+      });
+    },
+  },
+  {
+    name: "save: the user saves a typed address from the Demo Mode offer and a switch is needed",
+    setup: () => {
+      world.machines.get(HOSTS.a)!.reachable = true;
+    },
+    start: () => {
+      user.attempt.started = true;
+      return user.hooks!.current.save(HOSTS.c, HOSTS.a, {
+        asNewDevice: true,
+        dismissInterstitial: true,
+        trigger: "settings",
+        signal: user.attempt.controller.signal,
+      });
+    },
+  },
+  {
     name: "manual: another caller's search is running when the run starts",
     otherCallerFinds: [HOSTS.d],
     setup: () => {
@@ -309,6 +393,8 @@ type Interference = {
   act: () => Promise<void>;
   /** What must hold at the end, besides the rules that hold for every combination. */
   expect: (report: Report) => void;
+  /** What the person does once everything has settled, to prove the app is still usable. */
+  afterwards?: (report: Report) => Promise<void>;
 };
 
 type Report = {
@@ -322,22 +408,13 @@ const selectedHost = () => {
   return snapshot.devices.find((device) => device.id === snapshot.selectedDeviceId)?.host ?? null;
 };
 
-const connectTo = async (id: "c") => {
-  world.machines.get(HOSTS[id])!.reachable = true;
-  selectSavedDevice(id);
-  setSavedDeviceSwitchProbeWindow(true);
-  try {
-    const verification = await verifyCurrentConnectionTarget({ deviceHost: HOSTS[id] });
-    if (verification.ok && verification.deviceInfo) completeSavedDeviceVerification(id, verification.deviceInfo);
-  } finally {
-    setSavedDeviceSwitchProbeWindow(false);
-  }
-};
-
 const INTERFERENCES: Interference[] = [
   {
     name: "the user connects to another C64",
-    act: () => connectTo("c"),
+    act: async () => {
+      world.machines.get(HOSTS.c)!.reachable = true;
+      await user.hooks!.current.switchSaved("c");
+    },
     expect: (report) => {
       const state = getConnectionSnapshot().state;
       if (state !== "REAL_CONNECTED")
@@ -345,6 +422,49 @@ const INTERFERENCES: Interference[] = [
       if (selectedHost() !== HOSTS.c) report.problems.push(`selected entry is ${selectedHost()}, not ${HOSTS.c}`);
       if (getC64APIConfigSnapshot().deviceHost !== HOSTS.c) {
         report.problems.push(`API target is ${getC64APIConfigSnapshot().deviceHost}, not ${HOSTS.c}`);
+      }
+    },
+  },
+  {
+    name: "the user gives up the attempt",
+    act: async () => {
+      user.attempt.givenUp = true;
+      user.attempt.controller.abort();
+    },
+    expect: (report) => {
+      const last = world.mirrorStarts[world.mirrorStarts.length - 1];
+      if (
+        user.attempt.started &&
+        world.mirrorStops > 0 &&
+        getConnectionSnapshot().state === "REAL_CONNECTED" &&
+        !last
+      ) {
+        report.problems.push("Live View was stopped for the attempt and stayed off after it was given up");
+      }
+    },
+    afterwards: async (report) => {
+      await pinDemoModeByUserChoice();
+      await vi.advanceTimersByTimeAsync(10_000);
+      if (getConnectionSnapshot().state !== "DEMO_ACTIVE") {
+        report.problems.push(
+          `Demo Mode did not start after the attempt was given up: ${getConnectionSnapshot().state}`,
+        );
+      }
+      apiConsistentWithState(report);
+    },
+  },
+  {
+    name: "the user sends a command",
+    act: async () => {
+      await getC64API()
+        .machinePause()
+        .catch(() => undefined);
+    },
+    expect: (report) => {
+      for (const command of world.commands) {
+        if (command.host !== "127.0.0.1" && command.host !== command.selectedHost) {
+          report.problems.push(`a command reached ${command.host} while ${command.selectedHost} was selected`);
+        }
       }
     },
   },
@@ -533,6 +653,24 @@ const EXPECTED_AWAITS: Record<string, string[]> = {
     "network-status",
   ],
   "switch: the user connects to a saved C64": ["fetch:10.0.0.2", "demo-server-stop"],
+  "tap: the user taps a saved C64 while connected, with Live View on and a saved password": [
+    "password",
+    "mirror-stop",
+    "fetch:10.0.0.2",
+    "demo-server-stop",
+  ],
+  "choose: the user uses a found C64 from the picker": [
+    "fetch:10.0.0.4",
+    "mirror-stop",
+    "fetch:10.0.0.4",
+    "demo-server-stop",
+  ],
+  "save: the user saves a typed address from the Demo Mode offer and a switch is needed": [
+    "fetch:10.0.0.3",
+    "mirror-stop",
+    "fetch:10.0.0.3",
+    "demo-server-stop",
+  ],
   "manual: another caller's search is running when the run starts": [
     "scan",
     "network-status",
@@ -611,6 +749,9 @@ const play = async (
   check: (report: Report) => void,
 ): Promise<{ calls: string[]; report: Report }> => {
   await setUpWorld();
+  user.attempt = { started: false, givenUp: false, controller: new AbortController() };
+  const mounted = mountUserHooks();
+  user.hooks = mounted.result;
   await scenario.setup();
   clearLogs();
   const report: Report = { problems: [], candidatesAtInterference: [], acknowledgedAtInterference: false };
@@ -660,6 +801,8 @@ const play = async (
       ...late.map((p) => `after the step finished late: ${p}`),
     );
   }
+  if (pause?.interference.afterwards) await pause.interference.afterwards(report);
+  mounted.unmount();
   return { calls, report };
 };
 

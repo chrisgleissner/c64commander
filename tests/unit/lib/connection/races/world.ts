@@ -26,7 +26,10 @@ export const world = {
   demoServerRunning: false,
   mirrorLive: true,
   mirrorStarts: [] as { target: string | null }[],
+  mirrorStops: 0,
+  commands: [] as { host: string; selectedHost: string | null }[],
   readTarget: (): string | null => null,
+  readSelectedHost: (): string | null => null,
 };
 
 export const machineHostOf = (url: string) => new URL(url).hostname;
@@ -44,6 +47,8 @@ export const resetWorld = () => {
   world.demoServerRunning = false;
   world.mirrorLive = true;
   world.mirrorStarts = [];
+  world.mirrorStops = 0;
+  world.commands = [];
 };
 
 export const addMachine = (machine: Machine) => world.machines.set(machine.host, machine);
@@ -93,6 +98,7 @@ export const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => 
   const machine = world.machines.get(host);
   if (!machine?.reachable) throw new TypeError("Failed to fetch");
   const path = new URL(url).pathname;
+  if (!path.endsWith("/v1/info")) world.commands.push({ host, selectedHost: world.readSelectedHost() });
   const body = path.endsWith("/v1/info") ? infoOf(machine) : {};
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 };

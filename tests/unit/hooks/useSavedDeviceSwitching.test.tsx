@@ -1472,6 +1472,32 @@ describe("useSavedDeviceSwitching", () => {
       expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1);
     });
 
+    it("starts Live View again on the device that answered when the switch is given up during its verification", async () => {
+      await addTarget();
+      const verification = createDeferred<unknown>();
+      mockAvMirror.videoLive = true;
+      mockVerifyCurrentConnectionTarget.mockReturnValueOnce(verification.promise);
+      let current = true;
+      const result = await switchHook();
+
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = result.current("device-target", { isCurrent: () => current });
+      });
+      await waitFor(() => expect(mockVerifyCurrentConnectionTarget).toHaveBeenCalledTimes(1));
+      expect(mockAvMirror.stopAll).toHaveBeenCalledTimes(1);
+      current = false;
+      verification.resolve({
+        ok: true,
+        deviceInfo: { product: "U64E", core_version: "1.4A", unique_id: "UID-TARGET" },
+      });
+      await act(async () => {
+        await outcome;
+      });
+
+      await vi.waitFor(() => expect(mockAvMirror.startVideo).toHaveBeenCalledTimes(1));
+    });
+
     it("leaves nothing verifying when the verification of a switch that was given up did not answer", async () => {
       const store = await addTarget();
       const verification = createDeferred<unknown>();

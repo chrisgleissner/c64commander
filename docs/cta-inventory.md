@@ -786,7 +786,8 @@ past it to anything below.
   offers the built-in simulated device when real-device discovery fails) ;
   Preview Demo Mode — button — `settings-preview-demo-mode` — R✅ I✅ `[visible
 while not already in Demo Mode; switches to the simulated device immediately,
-even with a real C64U connected]`
+even with a real C64U connected; if the simulated device cannot start, the app
+stays offline and says Demo Mode could not start]`
 - **Open diagnostics** — button — `diagnostics-open-dialog` — R✅ I✅
 - **Feature flags** — switch — `feature-flag-*` (incl.
   `feature-flag-keypad_input_enabled`) — R✅ I✅ (`c64u-remote`: RAM snapshots

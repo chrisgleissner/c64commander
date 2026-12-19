@@ -233,7 +233,7 @@ export function useSavedDeviceSwitching() {
       });
 
       const settleUnfinishedSwitch = (
-        verification: { ok: boolean; deviceInfo?: DeviceInfo | null },
+        verification: { ok: boolean; deviceInfo?: DeviceInfo | null; superseded?: boolean },
         reason: string,
         outcome: typeof SAVED_DEVICE_SWITCH_CANCELED | typeof SAVED_DEVICE_SWITCH_SUPERSEDED,
       ) => {
@@ -242,6 +242,9 @@ export function useSavedDeviceSwitching() {
         else failSavedDeviceVerification(deviceId);
         invalidateForSavedDeviceSwitch(queryClient);
         completeSavedDeviceSwitchAttempt(attemptId, { outcome: "error", errorMessage: reason });
+        if (outcome === SAVED_DEVICE_SWITCH_CANCELED && verification.ok && !verification.superseded) {
+          restartAvMirrorAfterDeviceRetarget(mirrorState, deviceId, verification.deviceInfo ?? undefined);
+        }
         return outcome;
       };
 
