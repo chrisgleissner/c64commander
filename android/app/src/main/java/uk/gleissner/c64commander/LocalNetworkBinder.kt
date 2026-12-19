@@ -38,10 +38,10 @@ internal data class C64Identity(val answered: Boolean, val id: String?) {
  * failed lookup or a refused bind is repeated through [schedule] after 5 s, 15 s and then every 60 s; a changed
  * host, set of networks or target and a resume start afresh. [dispose] ends all of it for good.
  *
- * When several local networks contain the C64's address, the app does not guess: a name is bound to the network
- * whose DNS answered it, and a typed address is bound to the network on which [identify] finds the C64 with the
- * expected unique id, else the only one on which a C64 answers. Two different C64s that cannot be told apart bind
- * nothing, so that no command reaches the wrong machine.
+ * When several local networks contain the C64's address, the app does not guess. If the saved identity is known,
+ * only a network on which [identify] finds that C64 is bound. If it is not known, the network is bound only if a
+ * C64 answers on that one alone. In every other case nothing is bound and the check is repeated on the retry
+ * schedule, so that no command reaches the wrong machine.
  */
 internal class LocalNetworkBinder<N>(
   private val system: NetworkSystem<N>,
@@ -55,6 +55,7 @@ internal class LocalNetworkBinder<N>(
 ) {
   private var host: String? = null
   private var disposed = false
+  private var paused = false
   private var cached: Pair<Set<N>, Inet4Address>? = null
   private var cacheDue = false
   private var answerMayBeStale = false
@@ -91,6 +92,8 @@ internal class LocalNetworkBinder<N>(
     when {
       disposed || host == null -> LookupState.NOT_NEEDED
       verification?.finished == false -> LookupState.PENDING
+      verification?.finished == true && verification?.chosen == null -> LookupState.FAILED
+      bindFailedFor != null -> LookupState.FAILED
       target != null -> LookupState.FOUND
       resolvingOn != null -> LookupState.PENDING
       failedOn != null -> LookupState.FAILED
@@ -104,6 +107,8 @@ internal class LocalNetworkBinder<N>(
 
     fun later(task: () -> Unit) {
       cancel?.invoke()
+      cancel = null
+      if (paused) return
       val delay = RETRY_DELAYS_MS[minOf(failures, RETRY_DELAYS_MS.size - 1)]
       failures++
       cancel = schedule(delay) {
@@ -145,6 +150,7 @@ internal class LocalNetworkBinder<N>(
 
   /** Back in the foreground: a binding that is no longer right is repaired, and a failure is tried again. */
   fun onResume() {
+    paused = false
     if (cached != null && failedOn != null) cacheDue = true
     forgetBindFailure()
     forgetLookupFailure()
@@ -154,13 +160,21 @@ internal class LocalNetworkBinder<N>(
 
   /** In the background no retry runs; the failures stay remembered, and a resume starts over. */
   fun onPause() {
+    paused = true
     lookupRetry.stop()
     bindRetry.stop()
   }
 
-  /** The link properties of [network] changed, which can change its DNS or its addresses: its answer is asked again. */
+  /** The link properties of [network] changed, which can change its DNS or its addresses: a running lookup on it is
+   * replaced and a kept answer from it is asked again. */
   fun onLinkPropertiesChanged(network: N) {
-    if (network != answeredOn || cached == null) return
+    val lookingUp = resolvingOn?.contains(network) == true
+    if (!lookingUp && (network != answeredOn || cached == null)) return
+    if (lookingUp) {
+      request++
+      resolvingOn = null
+      failedOn = null
+    }
     answerMayBeStale = true
     cacheDue = true
     reconcile()
@@ -211,7 +225,7 @@ internal class LocalNetworkBinder<N>(
     val networks = LocalNetworks.candidates(snapshot.all).map { it.network }.toSet()
     if (failedOn != null && failedOn != networks) forgetLookupFailure()
     cached?.let { (knownOn, address) ->
-      if (knownOn == networks && lies(address, snapshot)) {
+      if (knownOn == networks && lies(address, snapshot, answeredOn)) {
         if (cacheDue && resolvingOn == null) startLookup(name, networks)
         return address
       }
@@ -228,15 +242,16 @@ internal class LocalNetworkBinder<N>(
     resolve(name, networks.toList()) { resolution -> onResolved(token, name, networks, resolution) }
   }
 
-  private fun lies(address: Inet4Address, snapshot: NetworkSnapshot<N>) =
-    LocalNetworks.candidatesContaining(snapshot.all, address).isNotEmpty()
+  private fun lies(address: Inet4Address, snapshot: NetworkSnapshot<N>, on: N? = null) =
+    LocalNetworks.candidatesContaining(snapshot.all, address).any { on == null || it.network == on }
 
   private fun onResolved(token: Int, name: String, networks: Set<N>, resolution: C64Addresses.Resolution) {
     if (token != request || name != host) return
     resolvingOn = null
     cacheDue = false
     val answer = resolution.address
-    val outside = answer != null && readSnapshot()?.let { !lies(answer, it) } == true
+    @Suppress("UNCHECKED_CAST")
+    val outside = answer != null && readSnapshot()?.let { !lies(answer, it, resolution.answeredOn as? N) } == true
     val usable =
       if (outside) C64Addresses.Resolution(null, resolution.problems + C64Addresses.Problem("all", "answered ${answer?.hostAddress}, which no local network contains"))
       else resolution
@@ -326,8 +341,10 @@ internal class LocalNetworkBinder<N>(
   private fun chooseNetwork(address: Inet4Address?, snapshot: NetworkSnapshot<N>): N? {
     if (address == null || !LocalNetworks.needsLocalBinding(snapshot.default)) return null
     val holders = LocalNetworks.candidatesContaining(snapshot.all, address).map { it.network }
-    if (holders.size < 2) return holders.firstOrNull()
-    answeredOn?.takeIf { it in holders }?.let { return it }
+    if (holders.size < 2) {
+      verification = null
+      return holders.firstOrNull()
+    }
     val current = verification?.takeIf { it.address == address && it.holders == holders && it.expected == expectedIdentity }
     val checked = current ?: startVerification(address, holders)
     return if (checked.finished) checked.chosen else snapshot.bound?.takeIf { it in holders }
@@ -349,32 +366,30 @@ internal class LocalNetworkBinder<N>(
     if (started.answers.size < started.holders.size) return
     started.finished = true
     started.chosen = decide(started)
+    if (started.chosen == null) {
+      lookupRetry.later {
+        verification = null
+        reconcile()
+      }
+    }
     if (started.starting) return
     reconcile()
     onLookupEnded?.invoke()
   }
 
   private fun decide(started: Verification<N>): N? {
-    val answering = started.answers.filterValues { it.answered }
+    val candidates = started.answers.filterValues { it.answered && (started.expected == null || it.id == started.expected) }
+    val ids = candidates.values.map { it.id }.toSet()
+    val sameMachine = candidates.size > 1 && ids.size == 1 && ids.first() != null
+    val chosen = if (candidates.size == 1 || sameMachine) candidates.keys.first() else null
     val describe = "${started.address.hostAddress} lies on ${started.holders.size} local networks"
-    started.expected?.let { expected ->
-      val matching = answering.filterValues { it.id == expected }.keys
-      if (matching.isNotEmpty()) {
-        warn("$describe; the app binds to ${matching.first()}, where the saved C64 answers", null)
-        return matching.first()
-      }
+    if (chosen == null) {
+      val known = if (started.expected == null) "no saved identity" else "the saved C64 does not answer on any of them"
+      warn("$describe and ${candidates.size} candidates remain ($known), so the app binds to none and asks again", null)
+    } else {
+      warn("$describe; the app binds to $chosen, where ${if (started.expected == null) "a C64 answers" else "the saved C64 answers"}", null)
     }
-    val identities = answering.values.map { it.id }.toSet()
-    if (answering.isEmpty()) {
-      warn("$describe and no C64 answers on any of them; the app binds to the first", null)
-      return started.holders.first()
-    }
-    if (identities.size > 1 || identities.contains(null) && answering.size > 1) {
-      warn("$describe and ${answering.size} different C64s answer, so the app binds to none of them", null)
-      return null
-    }
-    warn("$describe; the app binds to ${answering.keys.first()}, the only one where a C64 answers", null)
-    return answering.keys.first()
+    return chosen
   }
 
   private fun bindTo(network: N) {
