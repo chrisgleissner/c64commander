@@ -16,8 +16,8 @@ const waitUntil = (
   signal: AbortSignal,
 ): Promise<boolean> =>
   new Promise((resolve) => {
-    if (isDone()) return resolve(true);
     if (signal.aborted) return resolve(false);
+    if (isDone()) return resolve(true);
     const finish = (done: boolean) => {
       unsubscribers.forEach((unsubscribe) => unsubscribe());
       signal.removeEventListener("abort", onAbort);
@@ -40,7 +40,7 @@ export const isChoiceOutstanding = (): boolean => {
   const discovery = getDeviceDiscoveryState();
   return (
     getConnectionSnapshot().state !== "REAL_CONNECTED" &&
-    discovery.phase !== "scanning" &&
+    discovery.phase === "complete" &&
     discovery.candidates.length > 0 &&
     !discovery.acknowledged
   );

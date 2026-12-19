@@ -180,6 +180,7 @@ export const installNetworkTypeRecovery = (options: NetworkTypeRecoveryOptions) 
   }
 
   const unsubscribe = subscribeNetworkTransport((change) => {
+    if (!isNetworkTypeSwitch(change) && change.isOnline) return;
     switchGeneration += 1;
     deferred = null;
     again = false;

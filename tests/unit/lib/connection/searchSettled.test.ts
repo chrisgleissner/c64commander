@@ -90,6 +90,20 @@ describe("waiting for a search or a choice to end", () => {
     expect(connection.listeners.size).toBe(0);
   });
 
+  it("reports false, not true, when its signal was aborted before it was called and the search is already over", async () => {
+    const abort = new AbortController();
+    abort.abort();
+
+    await expect(waitForConnectionSearchToEnd(abort.signal)).resolves.toBe(false);
+    await expect(waitForOutstandingChoiceToEnd(abort.signal)).resolves.toBe(false);
+  });
+
+  it("does not count candidates of a search that ended with an error as a choice", async () => {
+    changeDiscovery({ phase: "error", candidates: [{}] });
+
+    await expect(waitForOutstandingChoiceToEnd(new AbortController().signal)).resolves.toBe(true);
+  });
+
   it("holds a choice outstanding until it is dismissed, connected or gone", async () => {
     changeDiscovery({ candidates: [{}] });
     const dismissed = settled(waitForOutstandingChoiceToEnd(new AbortController().signal));

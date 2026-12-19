@@ -17,6 +17,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 }));
 
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
+import { beginAutoConnect, resetAutoConnectForTests } from "@/lib/connection/autoConnectSingle";
 
 const candidate = {
   id: "id:AAAAAA",
@@ -43,6 +44,14 @@ describe("useAutoConnectPending", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetAutoConnectForTests();
+  });
+
+  it("stays pending for a result that went stale while the automatic connection to it is under way", () => {
+    const stale = discovery({ completedAt: new Date(Date.now() - 5 * 60_000).toISOString() });
+    beginAutoConnect(candidate);
+
+    expect(renderHook(() => useAutoConnectPending(stale)).result.current).toBe(true);
   });
 
   it("is pending for a recent result of the app's own search", () => {

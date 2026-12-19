@@ -293,6 +293,36 @@ describe("network type recovery", () => {
     expect(replayedChecks()).toBe(1);
   });
 
+  it("keeps a switch that is waiting for the connection when the phone then reports a network of unknown type", async () => {
+    mocks.state = "DISCOVERING";
+    report("cellular");
+    report("wifi");
+    await settle();
+    report("unknown");
+    await settle();
+
+    mocks.state = "OFFLINE_NO_DEMO";
+    retry();
+    await settle();
+
+    expect(replayedChecks()).toBe(1);
+  });
+
+  it("drops a switch that is waiting for the connection when the phone loses the network", async () => {
+    mocks.state = "DISCOVERING";
+    report("cellular");
+    report("wifi");
+    await settle();
+    report("none", false);
+    await settle();
+
+    mocks.state = "OFFLINE_NO_DEMO";
+    retry();
+    await settle();
+
+    expect(replayedChecks()).toBe(0);
+  });
+
   it("handles a kept switch only once, and does not tell the listeners about it a second time", async () => {
     const listener = vi.fn();
     const stop = subscribeNetworkTypeSettled(listener);
