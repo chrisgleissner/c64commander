@@ -403,6 +403,7 @@ describe("c64api branches", () => {
     await api.getInfo({ __c64uBypassCache: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(capacitorHttpMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).not.toMatchObject({
       Connection: "close",
     });
@@ -418,6 +419,7 @@ describe("c64api branches", () => {
         method: "GET",
         connectTimeout: expect.any(Number),
         readTimeout: expect.any(Number),
+        disableRedirects: true,
       }),
     );
 

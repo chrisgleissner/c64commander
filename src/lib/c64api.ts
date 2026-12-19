@@ -415,11 +415,12 @@ const fetchWithSignalCompatibility = async (
   try {
     return await fetch(input, {
       ...initWithoutSignal,
+      redirect: "error",
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
     if (!signal?.aborted && isUnsupportedSignalError(error)) {
-      return fetch(input, initWithoutSignal);
+      return fetch(input, { ...initWithoutSignal, redirect: "error" });
     }
     throw error;
   }
@@ -462,6 +463,7 @@ const capacitorHttpDeviceFetch = async (
       ...(init.body != null ? { data: init.body } : {}),
       connectTimeout: timeoutMs,
       readTimeout: timeoutMs,
+      disableRedirects: true,
       responseType,
     });
   } catch (error) {
