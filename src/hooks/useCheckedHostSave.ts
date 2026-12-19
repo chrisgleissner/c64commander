@@ -9,26 +9,28 @@
 import { useCallback } from "react";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { checkAndSaveHost, type HostSaveOptions, type HostSaveOutcome } from "@/lib/connection/checkedHostSave";
-import { isCanceledSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { declineDemoMode, discoverConnection } from "@/lib/connection/connectionManager";
 
 /**
  * Switches to the device a saved address belongs to when the save left the selected device alone
  * (`switchRequired`), the way every other device switch does. Saving in place needs nothing more.
+ * Resolves false when the switch was given up or taken over by another connection, so no caller reports it as done.
  */
 export function useSwitchAfterHostSave() {
   const switchSavedDevice = useSavedDeviceSwitching();
   return useCallback(
-    async (outcome: HostSaveOutcome, options: HostSaveOptions = {}): Promise<void> => {
-      if ((outcome.status !== "saved" && outcome.status !== "needs-password") || !outcome.switchRequired) return;
+    async (outcome: HostSaveOutcome, options: HostSaveOptions = {}): Promise<boolean> => {
+      if ((outcome.status !== "saved" && outcome.status !== "needs-password") || !outcome.switchRequired) return true;
       if (options.dismissInterstitial) await declineDemoMode();
       const { signal } = options;
       const result = await (signal
         ? switchSavedDevice(outcome.deviceId, { isCurrent: () => !signal.aborted })
         : switchSavedDevice(outcome.deviceId));
-      if (signal?.aborted || isCanceledSavedDeviceSwitch(result)) return;
+      if (signal?.aborted || isUnfinishedSavedDeviceSwitch(result)) return false;
       // The switch does not raise the password prompt; the normal connection attempt does.
       if (outcome.status === "needs-password") void discoverConnection(options.trigger ?? "settings");
+      return true;
     },
     [switchSavedDevice],
   );
@@ -41,8 +43,8 @@ export function useCheckedHostSave() {
     async (input: string, fallbackHost: string, options: HostSaveOptions = {}): Promise<HostSaveOutcome> => {
       const outcome = await checkAndSaveHost(input, fallbackHost, options);
       if (options.signal?.aborted) return outcome;
-      await switchAfterSave(outcome, options);
-      if (options.signal?.aborted) return { status: "cancelled", host: outcome.host };
+      const finished = await switchAfterSave(outcome, options);
+      if (!finished || options.signal?.aborted) return { status: "cancelled", host: outcome.host };
       return outcome;
     },
     [switchAfterSave],

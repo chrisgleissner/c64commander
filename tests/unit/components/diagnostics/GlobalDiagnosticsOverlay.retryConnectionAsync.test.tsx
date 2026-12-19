@@ -128,7 +128,7 @@ vi.mock("@/lib/connection/hostEdit", () => ({
 const { saveAnsweredHostMock } = vi.hoisted(() => ({ saveAnsweredHostMock: vi.fn() }));
 vi.mock("@/lib/connection/checkedHostSave", () => ({ saveAnsweredHost: saveAnsweredHostMock }));
 
-const { switchAfterHostSaveMock } = vi.hoisted(() => ({ switchAfterHostSaveMock: vi.fn(async () => undefined) }));
+const { switchAfterHostSaveMock } = vi.hoisted(() => ({ switchAfterHostSaveMock: vi.fn(async () => true) }));
 vi.mock("@/hooks/useCheckedHostSave", () => ({ useSwitchAfterHostSave: () => switchAfterHostSaveMock }));
 
 const { runHealthCheckMock } = vi.hoisted(() => ({ runHealthCheckMock: vi.fn(async () => null) }));
@@ -243,6 +243,28 @@ describe("GlobalDiagnosticsOverlay handleRetryConnectionAsync (HARD18-027)", () 
 
     expect(result.success).toBe(true);
     expect(switchAfterHostSaveMock).toHaveBeenCalledWith(outcome, { trigger: "settings" });
+
+    getInfoSpy.mockRestore();
+  });
+
+  it("does not report a switch as done when another connection took it over", async () => {
+    const info = { product: "C64 Ultimate", hostname: "c64u-bbbbbb", unique_id: "BBBBBB" };
+    saveAnsweredHostMock.mockReturnValue({
+      status: "saved",
+      host: "192.0.2.9",
+      deviceId: "second",
+      switchRequired: true,
+    });
+    switchAfterHostSaveMock.mockResolvedValueOnce(false);
+    const getInfoSpy = vi.spyOn(C64API.prototype, "getInfo").mockResolvedValue(info as never);
+
+    await renderOverlay();
+    const result = await capturedConnectionCallbacks.current!.onSwitchDevice("192.0.2.9", 80);
+
+    expect(result).toEqual({
+      success: false,
+      message: "The switch to 192.0.2.9 was replaced by another connection.",
+    });
 
     getInfoSpy.mockRestore();
   });

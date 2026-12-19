@@ -598,10 +598,11 @@ export const GlobalDiagnosticsOverlay = () => {
             throw new Error(message);
           }
           const saveOptions = { trigger: "settings" } as const;
-          await switchAfterHostSave(
+          const switched = await switchAfterHostSave(
             saveAnsweredHost(buildDeviceHostWithHttpPort(result.normalizedHost, port), result.body, saveOptions),
             saveOptions,
           );
+          if (!switched) throw new Error(`The switch to ${result.normalizedHost} was replaced by another connection.`);
           recordRecentTarget(result.normalizedHost);
           recordRecoveryEvidence({
             kind: "switch-device",
