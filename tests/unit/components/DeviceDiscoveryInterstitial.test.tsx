@@ -108,7 +108,10 @@ import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen
 import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
 import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
 import { getConnectionHelpSheet, resetConnectionHelpSheetForTests } from "@/lib/connection/connectionHelpSheet";
-import { SAVED_DEVICE_SWITCH_SUPERSEDED } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import {
+  SAVED_DEVICE_SWITCH_CANCELED,
+  SAVED_DEVICE_SWITCH_SUPERSEDED,
+} from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 
 const candidate = (requiresPassword = false) => ({
   id: requiresPassword ? "address:192.0.2.14" : "id:38c1ba",
@@ -464,9 +467,12 @@ describe("DeviceDiscoveryInterstitial", () => {
     );
   });
 
-  it("does not announce a manual host as selected when a newer device switch superseded it", async () => {
+  it.each([
+    ["superseded", SAVED_DEVICE_SWITCH_SUPERSEDED],
+    ["canceled", SAVED_DEVICE_SWITCH_CANCELED],
+  ])("does not announce a manual host as selected when its device switch was %s", async (_name, outcome) => {
     discoveryState = { ...discoveryState, candidates: [] };
-    switchSavedDevice.mockResolvedValueOnce(SAVED_DEVICE_SWITCH_SUPERSEDED as never);
+    switchSavedDevice.mockResolvedValueOnce(outcome as never);
     renderDialog();
 
     fireEvent.change(screen.getByTestId("startup-manual-device-host-input"), { target: { value: "c64u" } });

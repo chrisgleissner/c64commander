@@ -35,3 +35,9 @@ export const describeSwitchFailure = (
   verification.authRequired
     ? "The device rejected the password. Check the password and try again."
     : (verification.error ?? fallbackMessage);
+
+/** The switch ended without connecting and without a failure to report: a newer choice or the caller took over. */
+export const isUnfinishedSavedDeviceSwitch = (
+  value: unknown,
+): value is SupersededSavedDeviceSwitch | CanceledSavedDeviceSwitch =>
+  isSupersededSavedDeviceSwitch(value) || isCanceledSavedDeviceSwitch(value);

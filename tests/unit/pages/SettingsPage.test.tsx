@@ -1219,30 +1219,34 @@ describe("SettingsPage", () => {
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
   }, 15000);
 
-  it("neither reports success nor failure when the switch was superseded by another one", async () => {
-    const { SAVED_DEVICE_SWITCH_SUPERSEDED } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
-    mockSwitchSavedDevice.mockResolvedValueOnce(SAVED_DEVICE_SWITCH_SUPERSEDED as never);
-    mockEvaluateNewDeviceReachability.mockResolvedValueOnce({
-      status: "unreachable",
-      suggestedAddress: null,
-      suggestedHostname: null,
-    });
-    renderSettingsPage();
-    changeField("settings-device-host", "192.0.2.50");
-    fireEvent.click(saveConnectButton());
-    await waitFor(() => expectRefusalReported(/couldn’t reach/i));
-    vi.mocked(clearToastForSuccessfulOperation).mockClear();
-    fireEvent.click(saveConnectButton());
+  it.each(["SAVED_DEVICE_SWITCH_SUPERSEDED", "SAVED_DEVICE_SWITCH_CANCELED"] as const)(
+    "neither reports success nor failure when the switch ended as %s",
+    async (outcomeName) => {
+      const outcomes = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      mockSwitchSavedDevice.mockResolvedValueOnce(outcomes[outcomeName] as never);
+      mockEvaluateNewDeviceReachability.mockResolvedValueOnce({
+        status: "unreachable",
+        suggestedAddress: null,
+        suggestedHostname: null,
+      });
+      renderSettingsPage();
+      changeField("settings-device-host", "192.0.2.50");
+      fireEvent.click(saveConnectButton());
+      await waitFor(() => expectRefusalReported(/couldn’t reach/i));
+      vi.mocked(clearToastForSuccessfulOperation).mockClear();
+      fireEvent.click(saveConnectButton());
 
-    await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalled());
-    await act(async () => {
-      await Promise.resolve();
-    });
+      await waitFor(() => expect(mockSwitchSavedDevice).toHaveBeenCalled());
+      await act(async () => {
+        await Promise.resolve();
+      });
 
-    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
-    expect(reportUserError).not.toHaveBeenCalledWith(expect.objectContaining({ operation: "CONNECTION_SAVE" }));
-    expect(clearToastForSuccessfulOperation).toHaveBeenCalledWith("CONNECTION_SAVE_REFUSED", "c64u");
-  }, 15000);
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Connection settings saved" }));
+      expect(reportUserError).not.toHaveBeenCalledWith(expect.objectContaining({ operation: "CONNECTION_SAVE" }));
+      expect(clearToastForSuccessfulOperation).toHaveBeenCalledWith("CONNECTION_SAVE_REFUSED", "c64u");
+    },
+    15000,
+  );
 
   it("disables the device rows from the moment Save & Connect is pressed, including while the stored password is read", async () => {
     addSecondSavedDevice();

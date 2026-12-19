@@ -20,7 +20,7 @@ import {
   validateSavedDevicePorts,
   type SavedDeviceEditorDraft,
 } from "@/lib/savedDevices/deviceEditor";
-import { isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import {
   getSavedDevicesSnapshot,
   updateSavedDevice,
@@ -231,7 +231,7 @@ export const saveConnection = async (context: SaveConnectionContext): Promise<vo
     // HARD27-037 removed.
     if (!isLocalOnlyEdit || context.isConnected) {
       const verification = await deadline.guard(context.switchSavedDevice(device.id));
-      if (isSupersededSavedDeviceSwitch(verification)) {
+      if (isUnfinishedSavedDeviceSwitch(verification)) {
         report.dismiss();
         return;
       }

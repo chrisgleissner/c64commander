@@ -208,13 +208,17 @@ export function useSavedDeviceSwitching() {
         routePath: currentPath(),
       });
 
-      const settleGivenUpSwitch = (verification: { ok: boolean; deviceInfo: DeviceInfo | null }, reason: string) => {
+      const settleUnfinishedSwitch = (
+        verification: { ok: boolean; deviceInfo?: DeviceInfo | null },
+        reason: string,
+        outcome: typeof SAVED_DEVICE_SWITCH_CANCELED | typeof SAVED_DEVICE_SWITCH_SUPERSEDED,
+      ) => {
         if (verification.ok && verification.deviceInfo)
           completeSavedDeviceVerification(deviceId, verification.deviceInfo);
         else failSavedDeviceVerification(deviceId);
         invalidateForSavedDeviceSwitch(queryClient);
         completeSavedDeviceSwitchAttempt(attemptId, { outcome: "error", errorMessage: reason });
-        return SAVED_DEVICE_SWITCH_CANCELED;
+        return outcome;
       };
 
       setTraceDeviceAttributionContext(buildSavedDeviceDiagnosticsAttribution(device, null));
@@ -270,11 +274,20 @@ export function useSavedDeviceSwitching() {
           password,
           isCurrent,
         });
-        if (!isCurrent())
-          return settleGivenUpSwitch(
+        if (!isCurrent()) {
+          return settleUnfinishedSwitch(
             verification,
             "The connection attempt was given up before its verification finished",
+            SAVED_DEVICE_SWITCH_CANCELED,
           );
+        }
+        if (verification.superseded) {
+          return settleUnfinishedSwitch(
+            verification,
+            "Another connection took over before the verification finished",
+            SAVED_DEVICE_SWITCH_SUPERSEDED,
+          );
+        }
         if (verification.ok && verification.deviceInfo) {
           completeSavedDeviceVerification(deviceId, verification.deviceInfo);
           invalidateForSavedDeviceSwitch(queryClient);
@@ -299,9 +312,10 @@ export function useSavedDeviceSwitching() {
             error: error instanceof Error ? error.message : String(error),
             stack: error instanceof Error ? error.stack : undefined,
           });
-          return settleGivenUpSwitch(
-            { ok: false, deviceInfo: null },
+          return settleUnfinishedSwitch(
+            { ok: false },
             "The connection attempt was given up and its verification failed",
+            SAVED_DEVICE_SWITCH_CANCELED,
           );
         }
         invalidateForSavedDeviceSwitch(queryClient);

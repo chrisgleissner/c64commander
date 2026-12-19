@@ -1439,6 +1439,28 @@ describe("useSavedDeviceSwitching", () => {
       expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"]).not.toBe("verifying");
     });
 
+    it("reports a switch as superseded, and does not restart Live View, when another connection took over during its verification", async () => {
+      const store = await addTarget();
+      const { isSupersededSavedDeviceSwitch } = await import("@/lib/savedDevices/savedDeviceSwitchOutcome");
+      mockAvMirror.videoLive = true;
+      mockAvMirror.audioLive = true;
+      mockVerifyCurrentConnectionTarget.mockResolvedValueOnce({
+        ok: true,
+        deviceInfo: { product: "C64 Ultimate", unique_id: "UID-TARGET" },
+        superseded: true,
+      });
+      const result = await switchHook();
+
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current("device-target");
+      });
+
+      expect(isSupersededSavedDeviceSwitch(outcome)).toBe(true);
+      expect(store.getSavedDevicesSnapshot().runtimeStatuses["device-target"]).not.toBe("verifying");
+      expect(mockAvMirror.startVideo).not.toHaveBeenCalled();
+    });
+
     it("leaves a newer selection alone when it is given up after the user chose another device", async () => {
       const store = await addTarget();
       await addTarget("device-newer", "192.0.2.60");

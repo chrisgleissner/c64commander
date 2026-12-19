@@ -35,7 +35,7 @@ import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { useOwnedAttempt } from "@/hooks/useOwnedAttempt";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
-import { isOfflineSwitchResult, isSupersededSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
+import { isOfflineSwitchResult, isUnfinishedSavedDeviceSwitch } from "@/lib/savedDevices/savedDeviceSwitchOutcome";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { isAuthRequiredError } from "@/lib/c64api/transportErrors";
 import { probeDeviceReachability, type ProbeInfoResult } from "@/lib/connection/connectionManager";
@@ -312,7 +312,7 @@ export function DeviceDiscoveryInterstitial() {
 
   const switchToManualDevice = async (deviceId: string, host: string) => {
     const verification = await switchSavedDevice(deviceId);
-    if (isSupersededSavedDeviceSwitch(verification)) return;
+    if (isUnfinishedSavedDeviceSwitch(verification)) return;
     if (isOfflineSwitchResult(verification)) {
       throw new Error(verification.error ?? `Saved ${host}, but it did not answer the connection check.`);
     }
