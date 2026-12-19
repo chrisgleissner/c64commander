@@ -9,14 +9,6 @@
 import type { SelectedProbeResult } from "@/lib/connection/selectedProbeResult";
 import { getPlatform } from "@/lib/native/platform";
 
-const probeWithinTimeout = (timeoutMs: number, probe: () => Promise<SelectedProbeResult>) =>
-  Promise.race<SelectedProbeResult>([
-    probe(),
-    new Promise<SelectedProbeResult>((resolve) => {
-      setTimeout(() => resolve("unreachable"), timeoutMs);
-    }),
-  ]);
-
 /**
  * Runs the recovery probe of the saved C64 once the app is routed to the network that holds its address or name.
  * The routing wait has its own limit, so it does not use up the time of the probe. Loaded lazily because the routing
@@ -27,7 +19,12 @@ export const probeOnRoutedNetwork = async (
   timeoutMs: number,
   probe: () => Promise<SelectedProbeResult>,
 ): Promise<SelectedProbeResult> => {
-  if (getPlatform() !== "android") return probeWithinTimeout(timeoutMs, probe);
+  const timed = () =>
+    Promise.race<SelectedProbeResult>([
+      probe(),
+      new Promise<SelectedProbeResult>((resolve) => setTimeout(resolve, timeoutMs, "unreachable")),
+    ]);
+  if (getPlatform() !== "android") return timed();
   const { withProbeRouting } = await import("@/lib/connection/c64Routing");
-  return (await withProbeRouting(host, () => probeWithinTimeout(timeoutMs, probe))) ?? "unreachable";
+  return withProbeRouting(host, timed) as Promise<SelectedProbeResult>;
 };

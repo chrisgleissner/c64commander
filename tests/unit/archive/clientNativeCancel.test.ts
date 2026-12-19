@@ -76,11 +76,14 @@ describe("archive client on a native platform", () => {
 
       const client = createArchiveClient(buildDefaultArchiveClientConfig());
       const download = client.downloadBinary("id", 1, 0, "file.d64");
+      let ended = false;
       const outcome = download.then(
         () => "answered",
         (error: Error) => error.message,
       );
+      void outcome.then(() => (ended = true));
       await vi.advanceTimersByTimeAsync(119_000);
+      expect(ended).toBe(false);
       expect(internetRequest).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(2_000);
 

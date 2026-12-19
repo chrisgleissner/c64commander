@@ -70,25 +70,15 @@ const verdictOf = (
   return "no-answer";
 };
 
-const probeUntilAborted = async (
+const probeUntilAborted = (
   deviceHost: string,
   password: string | null,
   signal: AbortSignal,
-): Promise<ProbeInfoResult | null> => {
-  let onAbort: (() => void) | undefined;
-  const ended = new Promise<null>((resolve) => {
-    onAbort = () => resolve(null);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([
-      probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
-      ended,
-    ]);
-  } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
-  }
-};
+): Promise<ProbeInfoResult | null> =>
+  Promise.race([
+    probeDeviceReachability({ deviceHost, password, timeoutMs: HOST_CHECK_TIMEOUT_MS, signal }),
+    new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null))),
+  ]);
 
 /** One signal that ends when the caller cancels or the whole check, routing included, has run for the deadline. */
 const withCheckDeadline = async <T>(
@@ -96,14 +86,14 @@ const withCheckDeadline = async <T>(
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> => {
   const check = new AbortController();
-  const onCallerAbort = () => check.abort();
-  callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
-  const timer = setTimeout(() => check.abort(), HOST_CHECK_DEADLINE_MS);
+  const abort = () => check.abort();
+  callerSignal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, HOST_CHECK_DEADLINE_MS);
   try {
     return await run(check.signal);
   } finally {
     clearTimeout(timer);
-    callerSignal?.removeEventListener("abort", onCallerAbort);
+    callerSignal?.removeEventListener("abort", abort);
   }
 };
 

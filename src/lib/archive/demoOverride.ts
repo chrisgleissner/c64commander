@@ -37,7 +37,7 @@ export const clearRuntimeArchiveOverride = () => {
 
 export const getRuntimeArchiveOverride = (): ArchiveRuntimeOverride | null => runtimeOverride;
 
-const LOOPBACK_URL = /\b([a-z][a-z0-9+.-]*:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?)\/[^\s"'<>]*/gi;
+const LOOPBACK_URL = /\b([a-z][a-z\d+.-]*:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?)\/\S*/gi;
 
 /**
  * [text] with every loopback URL cut to scheme, host and port. Demo Mode's simulated device lives on loopback and its
