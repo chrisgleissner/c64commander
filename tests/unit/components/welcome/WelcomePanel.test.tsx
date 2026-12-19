@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useDisplayProfile", () => ({ useDisplayProfile: () => ({ profile: "medium" }) }));
 
+import { InterstitialStateProvider, useRegisterInterstitial } from "@/components/ui/interstitial-state";
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 
 const panel = (backAction: "none" | "back" | "close", onEscape: () => void = vi.fn()) => (
@@ -121,6 +122,24 @@ describe("WelcomePanel", () => {
       );
 
       fireEvent.keyDown(screen.getByTestId("above"), { key: "Escape" });
+
+      expect(onEscape).not.toHaveBeenCalled();
+    });
+
+    it("leaves an Escape at the page to a dialog opened above it, which the page's interstitial stack lists", () => {
+      const onEscape = vi.fn();
+      function UpperDialog() {
+        useRegisterInterstitial("modal");
+        return null;
+      }
+      render(
+        <InterstitialStateProvider>
+          {panel("close", onEscape)}
+          <UpperDialog />
+        </InterstitialStateProvider>,
+      );
+
+      fireEvent.keyDown(document.body, { key: "Escape" });
 
       expect(onEscape).not.toHaveBeenCalled();
     });

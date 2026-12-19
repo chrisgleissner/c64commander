@@ -8,6 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useInterstitialActive } from "@/components/ui/interstitial-state";
 import { GuidedPanelFooter, type GuidedPanelFooterProps } from "@/components/guided/GuidedPanelFooter";
 import { GuidedPanelHeader } from "@/components/guided/GuidedPanelHeader";
 import { isolateApp } from "@/components/guided/isolateApp";
@@ -73,16 +74,19 @@ export function WelcomePanel({
   };
 
   // While focus has not yet moved into the dialog, or after a tap on its text left it on the page,
-  // Escape never reaches the dialog's own handler. Outside every dialog it still closes this one.
+  // Escape never reaches the dialog's own handler. Outside every dialog, and with no dialog above this one, it
+  // still closes this one.
   // A layout effect, so the listener exists as soon as the dialog is on the page and not a frame later.
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
+  const upperDialogOpenRef = useRef(false);
+  upperDialogOpenRef.current = useInterstitialActive();
   useLayoutEffect(() => {
     const closeFromOutside = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
       const dialogOfTarget = target?.closest('[role="dialog"], [role="alertdialog"]') ?? null;
-      if (dialogOfTarget !== null) return;
+      if (dialogOfTarget !== null || upperDialogOpenRef.current) return;
       event.preventDefault();
       onEscapeRef.current();
     };
