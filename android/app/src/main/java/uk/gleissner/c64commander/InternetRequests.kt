@@ -240,6 +240,9 @@ internal object InternetRequests {
       throw IOException("Refused a redirect to ${next.protocol}")
     }
     if (from.protocol == "https" && next.protocol == "http") throw IOException("Refused a redirect from https to http")
+    if (!InternetConnections.isLocalDestination(from) && InternetConnections.isLocalDestination(next)) {
+      throw IOException("Refused a redirect from ${LogRedaction.url(from.toString())} to an address on the local network")
+    }
     return next
   }
 

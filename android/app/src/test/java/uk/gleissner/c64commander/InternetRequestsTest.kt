@@ -503,6 +503,17 @@ class InternetRequestsTest {
   }
 
   @Test
+  fun aSeeOtherRedirectOfAPostTurnsTheNextRequestIntoAGet() {
+    lateinit var origin: RawServer
+    origin = RawServer { head -> if (head.first().contains("/start")) redirect(303, "/next") else ok() }
+
+    InternetRequests.execute(null, call(method = "POST"), origin.url)
+
+    assertTrue(origin.heads[0].first().startsWith("POST /start"))
+    assertTrue(origin.heads[1].first().startsWith("GET /next"))
+  }
+
+  @Test
   fun aSeeOtherRedirectOfAHeadRequestStaysAHeadRequest() {
     lateinit var origin: RawServer
     origin = RawServer { head -> if (head.first().contains("/start")) redirect(303, "/next") else ok() }
@@ -559,6 +570,25 @@ class InternetRequestsTest {
     InternetRequests.execute(null, call(), origin.url, onOpened = { seen.add(it) })
 
     assertEquals(2, seen.size)
+  }
+
+  @Test
+  fun aRedirectFromAPublicServerToTheLocalNetworkIsRefused() {
+    listOf("http://192.168.1.5/x", "http://c64u/x", "http://[fd00::1]/x", "http://localhost/x", "http://nas.local/x").forEach { target ->
+      try {
+        InternetRequests.redirectTarget(URL("http://hvsc.example/a"), target)
+        throw AssertionError("a redirect to $target must be refused")
+      } catch (expected: java.io.IOException) {
+        assertEquals("Refused a redirect from http://hvsc.example/... to an address on the local network", expected.message)
+      }
+    }
+  }
+
+  @Test
+  fun aRedirectFromTheLocalNetworkToAnywhereAndFromAPublicServerToAPublicOneIsFollowed() {
+    assertEquals("http://192.168.1.6/x", InternetRequests.redirectTarget(URL("http://192.168.1.5/a"), "http://192.168.1.6/x").toString())
+    assertEquals("http://hvsc.example/x", InternetRequests.redirectTarget(URL("http://192.168.1.5/a"), "http://hvsc.example/x").toString())
+    assertEquals("http://mirror.example/x", InternetRequests.redirectTarget(URL("http://hvsc.example/a"), "http://mirror.example/x").toString())
   }
 
   @Test

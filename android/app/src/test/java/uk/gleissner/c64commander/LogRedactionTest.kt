@@ -36,6 +36,14 @@ class LogRedactionTest {
   }
 
   @Test
+  fun textWithoutASchemeLosesItsQueryStringUserInfoAndHostPaths() {
+    assertEquals("GET /v1?... HTTP/1.1", LogRedaction.text("GET /v1?key=SECRET HTTP/1.1"))
+    assertEquals("no protocol: a.b/...", LogRedaction.text("no protocol: a.b/c?token=SECRET"))
+    assertEquals("failed for ...@host.example", LogRedaction.text("failed for user:SECRET@host.example"))
+    assertEquals("refused by hvsc.example:8443/...", LogRedaction.text("refused by hvsc.example:8443/secret/file.7z"))
+  }
+
+  @Test
   fun aMissingMessageStaysMissing() {
     assertEquals(null, LogRedaction.text(null))
   }

@@ -83,9 +83,12 @@ internal object InternetConnections {
     val host = hostOf(url)
     if (isLoopback(host) || !host.contains('.') && !host.contains(':')) return true
     if (LOCAL_SUFFIXES.any { host.endsWith(it) }) return true
-    C64Addresses.literal(host)?.let { return it.isSiteLocalAddress || it.isLinkLocalAddress }
+    C64Addresses.literal(host)?.let { return it.isSiteLocalAddress || it.isLinkLocalAddress || isCarrierGradeNat(it.address) }
     return host.contains(':') && isLocalIpv6(host)
   }
+
+  /** The shared address space of 100.64.0.0/10, which some home routers use inside their network. */
+  private fun isCarrierGradeNat(address: ByteArray) = (address[0].toInt() and 0xff) == 100 && (address[1].toInt() and 0xc0) == 64
 
   /** Unique local (fc00::/7) and link-local (fe80::/10) IPv6 literals. */
   private fun isLocalIpv6(host: String): Boolean {

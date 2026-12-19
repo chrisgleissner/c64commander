@@ -10,6 +10,7 @@ package uk.gleissner.c64commander
 
 import android.net.ConnectivityManager
 import android.net.Network
+import com.getcapacitor.PluginCall
 import java.net.HttpURLConnection
 import java.net.URL
 import org.junit.Assert.assertEquals
@@ -38,6 +39,56 @@ class InternetConnectionsTest {
   fun namesThatNoPublicDnsKnowsAreLocal() {
     listOf("http://c64u/a", "http://mirror.local/a", "http://nas.lan/a", "http://nas.home.arpa/a", "http://x.internal/a")
       .forEach { assertTrue(it, local(it)) }
+  }
+
+  @Test
+  fun homeNetworkLiteralsAndTrailingDotNamesAreLocal() {
+    listOf("http://[fd00::1]/a", "http://[fe80::1]/a", "http://100.64.0.1/a", "http://localhost./a", "http://c64u./a", "http://100.127.255.254/a")
+      .forEach { assertTrue(it, local(it)) }
+  }
+
+  @Test
+  fun theAddressesAroundTheSharedAddressSpaceAreNotLocal() {
+    listOf("http://100.63.255.255/a", "http://100.128.0.1/a").forEach { assertFalse(it, local(it)) }
+  }
+
+  @Test
+  fun aNameThatPublicDnsDoesNotKnowIsLookedUpOnTheLocalNetworkAndReachedThere() {
+    val mobile = mobile()
+    val wifi = lan("192.168.178.20", names = mapOf("nas.fritz.box" to "192.168.178.5"))
+    networks(mobile, mobile, wifi)
+    val url = URL("http://nas.fritz.box/hvsc")
+    val viaMobile = mock(HttpURLConnection::class.java)
+    `when`(viaMobile.connect()).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
+    `when`(mobile.openConnection(url)).thenReturn(viaMobile)
+    val viaWifi = mock(HttpURLConnection::class.java)
+    `when`(viaWifi.responseCode).thenReturn(204)
+    `when`(viaWifi.inputStream).thenReturn(ByteArray(0).inputStream())
+    `when`(wifi.openConnection(url)).thenReturn(viaWifi)
+
+    InternetRequests.execute(connectivity.manager, mock(PluginCall::class.java), url)
+
+    verify(viaMobile).disconnect()
+    verify(viaWifi).connect()
+  }
+
+  @Test
+  fun aNameThatNoNetworkKnowsFailsWithTheOriginalLookupError() {
+    val mobile = mobile()
+    val wifi = lan("192.168.178.20")
+    `when`(wifi.getAllByName("nas.fritz.box")).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
+    networks(mobile, mobile, wifi)
+    val url = URL("http://nas.fritz.box/hvsc")
+    val viaMobile = mock(HttpURLConnection::class.java)
+    `when`(viaMobile.connect()).thenThrow(java.net.UnknownHostException("nas.fritz.box"))
+    `when`(mobile.openConnection(url)).thenReturn(viaMobile)
+
+    try {
+      InternetRequests.execute(connectivity.manager, mock(PluginCall::class.java), url)
+      throw AssertionError("an unknown name must fail")
+    } catch (expected: java.net.UnknownHostException) {
+      assertEquals("nas.fritz.box", expected.message)
+    }
   }
 
   @Test

@@ -12,6 +12,9 @@ import java.net.URI
 
 /** Keeps credentials, query strings and secret path parts of URLs out of log lines and error messages. */
 internal object LogRedaction {
+  private val QUERY_IN_TEXT = Regex("""\?[^\s"'<>]*""")
+  private val USER_INFO_IN_TEXT = Regex("""[^\s/@"'<>]+:[^\s/@"'<>]+@""")
+  private val HOST_PATH_IN_TEXT = Regex("""\b([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]+(?::\d+)?)/(?!\.\.\.)[^\s"'<>]*""")
   private val URL_IN_TEXT = Regex("""[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]*[^\s"'<>.,:;)]""")
 
   /** The scheme, host and port of a URL; the user info, path, query and fragment are dropped. */
@@ -22,7 +25,14 @@ internal object LogRedaction {
     return "${uri.scheme}://$host$port/..."
   }
 
-  fun text(message: String?): String? = message?.let { URL_IN_TEXT.replace(it) { match -> url(match.value) } }
+  /** URLs reduced to scheme, host and port; query strings, user info and schemeless host paths are cut as well. */
+  fun text(message: String?): String? =
+    message?.let { text ->
+      val urlsReduced = URL_IN_TEXT.replace(text) { match -> url(match.value) }
+      val queriesCut = QUERY_IN_TEXT.replace(urlsReduced, "?...")
+      val userInfoCut = USER_INFO_IN_TEXT.replace(queriesCut, "...@")
+      HOST_PATH_IN_TEXT.replace(userInfoCut) { match -> "${match.groupValues[1]}/..." }
+    }
 
   /**
    * A copy of [error] and of its causes, up to [MAX_CAUSES] deep, that has the same type names and stack traces
