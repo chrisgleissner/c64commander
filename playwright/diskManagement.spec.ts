@@ -375,9 +375,12 @@ test.describe("Disk management", () => {
     await expect(powerButton).toBeChecked();
     await expect(driveCard.getByTestId("drive-power-toggle-a"), "the switch is the only power control").toHaveCount(0);
 
-    const pillBox = await powerButton.boundingBox();
-    const cardBox = await driveCard.boundingBox();
-    expect(pillBox && cardBox && pillBox.y - cardBox.y, "the switch sits in the card header").toBeLessThan(60);
+    // Opening a card scrolls it smoothly into view, so both positions are read in the same frame.
+    const switchOffsetPx = await powerButton.evaluate(
+      (button, card) => button.getBoundingClientRect().y - card!.getBoundingClientRect().y,
+      await driveCard.elementHandle(),
+    );
+    expect(switchOffsetPx, "the switch sits in the card header").toBeLessThan(60);
 
     await clearTraces(page);
     await powerButton.click();
