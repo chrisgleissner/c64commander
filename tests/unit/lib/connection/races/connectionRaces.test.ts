@@ -422,6 +422,13 @@ const INTERFERENCES: Interference[] = [
     expect: () => undefined,
   },
   {
+    name: "the user retries the connection",
+    act: async () => {
+      await discoverConnection("manual");
+    },
+    expect: () => undefined,
+  },
+  {
     name: "the network goes away",
     act: async () => {
       world.networkOnline = false;
@@ -666,7 +673,8 @@ const settledChecks = (report: Report, interference: Interference | null, scenar
   const userStartedDemoMode =
     interference?.name === "the user chooses Demo Mode" ||
     interference?.name === "the user chooses a found C64 that does not answer" ||
-    interference?.name === "the network switches from Wi-Fi to mobile data and back";
+    interference?.name === "the network switches from Wi-Fi to mobile data and back" ||
+    interference?.name === "the user retries the connection";
   const demoServerStarted = userStartedDemoMode || !(pause?.name === "demo-server-start" && pause.outcome !== "ok");
   apiConsistentWithState(report, demoServerStarted);
   const sharedScanFailed = pause?.name === "scan" && pause.outcome !== "ok";
