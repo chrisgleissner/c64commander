@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { isCandidateInteractionActive, pinnedCandidateIds } from "@/lib/deviceDiscovery/candidateInteraction";
 import { saveStartupModeByUser } from "@/lib/appMode/appModeStore";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -1752,6 +1753,44 @@ describe("SettingsPage", () => {
       expect(vi.mocked(setPasswordForDevice)).toHaveBeenCalledWith("discovered-device", "secret");
       expect(mockSwitchSavedDevice).toHaveBeenCalledWith("discovered-device");
     });
+  });
+
+  it("holds the card whose password is being entered in Settings, and lets it go when the entry is cancelled", () => {
+    const candidate = {
+      id: "address:192.0.2.14",
+      address: "192.0.2.14",
+      host: null,
+      httpPort: 80,
+      source: ["lan-scan"],
+      product: "C64 Ultimate",
+      firmwareVersion: null,
+      fpgaVersion: null,
+      coreVersion: null,
+      hostname: null,
+      uniqueId: null,
+      requiresPassword: true,
+      alreadySavedDeviceId: null,
+      confidence: "verified",
+      lastSeenAt: "2026-06-21T00:00:00.000Z",
+    };
+    deviceDiscoveryStateRef.current = {
+      ...deviceDiscoveryStateRef.current,
+      phase: "complete",
+      candidates: [candidate],
+      scannedHosts: 254,
+      elapsedMs: 500,
+    };
+    renderSettingsPage();
+    expect(isCandidateInteractionActive()).toBe(false);
+
+    fireEvent.click(screen.getByTestId("settings-use-discovered-device-address:192.0.2.14"));
+
+    expect(isCandidateInteractionActive()).toBe(true);
+    expect([...pinnedCandidateIds()]).toEqual([candidate.id]);
+
+    fireEvent.click(screen.getByTestId("settings-device-password-cancel"));
+
+    expect(isCandidateInteractionActive()).toBe(false);
   });
 
   it("does not borrow the current product label for a non-selected saved device row", () => {

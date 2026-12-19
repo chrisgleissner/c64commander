@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
 import { useOnPageReturn } from "@/hooks/useOnPageLeft";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -342,6 +343,11 @@ export default function SettingsPage() {
   // found on the LAN at this address (so we steer the user to it instead of failing).
   const [reachabilitySuggestion, setReachabilitySuggestion] = useState<{ address: string } | null>(null);
   const [discoveryPasswordCandidate, setDiscoveryPasswordCandidate] = useState<DeviceDiscoveryCandidate | null>(null);
+  useCandidateInteraction(
+    "settings-password",
+    discoveryPasswordCandidate !== null,
+    discoveryPasswordCandidate ? [discoveryPasswordCandidate.id] : [],
+  );
   // Id of the discovered device currently being persisted+switched, so the Use / confirm
   // controls lock while a switch is in flight (no double-submit, no self-inflicted overload
   // of the c64u which drops out when hammered).
