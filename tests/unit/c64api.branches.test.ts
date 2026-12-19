@@ -690,6 +690,30 @@ describe("c64api branches", () => {
     await expect(api.getInfo({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("leaves no unhandled rejection when the signal was aborted before the request and the transport fails afterwards", async () => {
+    const fetchMock = getFetchMock();
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      if (reason instanceof TypeError) unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const api = new C64API("http://c64u");
+
+      await expect(api.getInfo({ signal: controller.signal, __c64uBypassCache: true })).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("marks expected abort responses and suppresses diagnostics side effects", async () => {
     const fetchMock = getFetchMock();
     const controller = new AbortController();

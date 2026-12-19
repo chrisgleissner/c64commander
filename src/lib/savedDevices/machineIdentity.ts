@@ -6,7 +6,6 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { forgetMachineSwitchDeclinedAbout } from "@/lib/connection/machineSwitchDeclined";
 import type { SavedDevicesSnapshot } from "./store";
 
 /** What an Ultimate reports about itself in `/v1/info`: its unique id and its hostname. */
@@ -51,14 +50,4 @@ export const savedEntryMachineIdentity = (
     uniqueId: verified?.uniqueId ?? device?.lastKnownUniqueId ?? null,
     hostname: verified?.hostname ?? device?.lastKnownHostname ?? null,
   };
-};
-
-/** Answers about a machine end with its last saved entry. */
-export const forgetDeclinesAboutRemovedMachine = (snapshot: SavedDevicesSnapshot, deviceId: string) => {
-  const machineKey = machineOfferKey(savedEntryMachineIdentity(snapshot, deviceId));
-  const stillSaved = snapshot.devices.some(
-    (device) =>
-      device.id !== deviceId && machineOfferKey(savedEntryMachineIdentity(snapshot, device.id)) === machineKey,
-  );
-  if (machineKey && !stillSaved) forgetMachineSwitchDeclinedAbout(machineKey);
 };

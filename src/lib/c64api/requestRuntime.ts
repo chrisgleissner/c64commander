@@ -90,6 +90,13 @@ export const waitWithAbortSignal = async (ms: number, signal?: AbortSignal) => {
 export const awaitPromiseWithAbortSignal = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
   if (!signal) return promise;
   if (signal.aborted) {
+    promise.catch((error: unknown) => {
+      if (error instanceof Error && error.name === "AbortError") return;
+      addLog("warn", "A request that was aborted before it was awaited failed afterwards", {
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+    });
     return Promise.reject(createAbortError());
   }
   return new Promise<T>((resolve, reject) => {

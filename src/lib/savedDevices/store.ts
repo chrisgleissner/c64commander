@@ -19,8 +19,7 @@ import { sanitizeSavedDeviceNameInput } from "@/lib/savedDevices/deviceEditor";
 import { TELNET_DEFAULT_PORT as DEFAULT_TELNET_PORT } from "@/lib/telnet/telnetTypes";
 import type { DiagnosticsDeviceAttribution } from "@/lib/diagnostics/deviceAttribution";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
-import { forgetMachineSwitchDeclined } from "@/lib/connection/machineSwitchDeclined";
-import { forgetDeclinesAboutRemovedMachine } from "@/lib/savedDevices/machineIdentity";
+import { forgetDeclinesAboutRemovedMachine, forgetMachineSwitchDeclined } from "@/lib/connection/machineSwitchDeclined";
 import { registerSavedDevicesForDeviceScope } from "@/lib/deviceInteraction/deviceScope";
 
 export type ProductFamilyCode = "C64U" | "U64" | "U64E" | "U64E2" | "U2";

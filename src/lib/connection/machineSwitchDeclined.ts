@@ -6,6 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
+import { machineOfferKey, savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import type { SavedDevicesSnapshot } from "@/lib/savedDevices/store";
 
 const DECLINED_STORAGE_KEY = "c64u_machine_switch_declined_by_device";
 
@@ -112,4 +114,14 @@ export const clearMachineSwitchDeclinedForTests = () => {
   } catch (error) {
     addLog("warn", "Could not clear the declined switches", buildErrorLogDetails(error as Error));
   }
+};
+
+/** Answers about a machine end with its last saved entry. */
+export const forgetDeclinesAboutRemovedMachine = (snapshot: SavedDevicesSnapshot, deviceId: string) => {
+  const machineKey = machineOfferKey(savedEntryMachineIdentity(snapshot, deviceId));
+  const stillSaved = snapshot.devices.some(
+    (device) =>
+      device.id !== deviceId && machineOfferKey(savedEntryMachineIdentity(snapshot, device.id)) === machineKey,
+  );
+  if (machineKey && !stillSaved) forgetMachineSwitchDeclinedAbout(machineKey);
 };
