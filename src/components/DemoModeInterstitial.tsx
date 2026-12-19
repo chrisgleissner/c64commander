@@ -83,11 +83,13 @@ export function DemoModeInterstitial() {
   const [checking, setChecking] = useState(false);
   const checkHostSave = useCheckedHostSave();
   const hostCheck = useRef<AbortController | null>(null);
+  const dismissedBySave = useRef(false);
   const abortHostCheck = () => hostCheck.current?.abort();
   useEffect(() => () => hostCheck.current?.abort(), []);
 
   useEffect(() => {
-    if (!demoInterstitialVisible) hostCheck.current?.abort();
+    if (!demoInterstitialVisible && !dismissedBySave.current) hostCheck.current?.abort();
+    dismissedBySave.current = false;
     if (demoInterstitialVisible) {
       setDeviceHostInput(hostToPrefill(resolveDeviceHostFromStorage()));
       setHostError(null);
@@ -124,6 +126,9 @@ export function DemoModeInterstitial() {
         dismissInterstitial: true,
         trigger: "settings",
         signal: controller.signal,
+        onOfferDismissedBySave: () => {
+          dismissedBySave.current = true;
+        },
       });
       if (!controller.signal.aborted) setHostError(describeHostSaveFailure(outcome));
     } catch (error) {

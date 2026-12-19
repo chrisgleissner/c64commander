@@ -111,6 +111,7 @@ import {
   supersedeDiscoveryRuns,
   type RunClaim,
 } from "@/lib/connection/discoveryRun";
+import { claimConnection } from "@/lib/connection/connectionClaim";
 import {
   isDeviceConfirmedOffline,
   readNativeNetworkStatus,
@@ -295,7 +296,7 @@ export async function probeInfoOnce(
 /** The answer of a verification; `superseded` is set when something else claimed the connection while it ran. */
 export type TargetVerification = ProbeInfoResult & { superseded?: true };
 
-type VerifyTargetOptions = { deviceHost?: string; password?: string | null; isCurrent?: () => boolean };
+type VerifyTargetOptions = { deviceHost?: string; password?: string | null };
 
 export async function verifyCurrentConnectionTarget(options?: VerifyTargetOptions): Promise<TargetVerification> {
   clearPinnedDemoMode();
@@ -320,12 +321,10 @@ export async function verifyCurrentConnectionTarget(options?: VerifyTargetOption
         timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000,
       })
     : await probeInfoOnce({ timeoutMs: Math.max(1000, loadDiscoveryProbeTimeoutMs()) + 1000 });
-  if (!discoveryRun.isCurrent() || options?.isCurrent?.() === false) {
-    return { ...result, superseded: true };
-  }
+  if (!discoveryRun.isCurrent()) return { ...result, superseded: true };
   if (result.ok) {
     setSnapshot({ lastProbeSucceededAtMs: Date.now(), lastProbeError: null, deviceInfo: result.deviceInfo });
-    await transitionToRealConnected(
+    const stillOwnsConnection = await transitionToRealConnected(
       "switch",
       switchConfig
         ? {
@@ -335,7 +334,7 @@ export async function verifyCurrentConnectionTarget(options?: VerifyTargetOption
           }
         : undefined,
     );
-    return result;
+    return stillOwnsConnection() ? result : { ...result, superseded: true };
   }
   setSnapshot({
     lastProbeFailedAtMs: Date.now(),
@@ -505,6 +504,7 @@ export async function pinDemoModeByUserChoice() {
     addLog("warn", "Demo Mode cannot be pinned while SID Player is active");
     return;
   }
+  claimConnection();
   // A discovery still running would otherwise finish by going offline and clear this choice.
   supersedeDiscoveryRuns();
   demoModePinnedByUser = true;
@@ -637,19 +637,19 @@ const transitionToRealConnected = async (
   trigger: DiscoveryTrigger,
   runtimeConfig?: { baseUrl: string; deviceHost: string; password?: string },
   probedDeviceInfo: DeviceInfo | null = null,
-) => {
-  if (isSidPlayerActive()) return;
+): Promise<() => boolean> => {
+  if (isSidPlayerActive()) return () => true;
   const owner = beginNewDiscoveryRun();
   cancelActiveDiscovery();
   const read = runtimeConfig
     ? { config: runtimeConfig, passwordUnreadable: false }
     : await readStoredConfigForTransition(trigger);
-  if (!owner.isCurrent()) return;
+  if (!owner.isCurrent()) return owner.isCurrent;
   if (read.passwordUnreadable) {
     commitOffline(trigger, read.config);
     setSnapshot({ lastProbeError: PASSWORD_UNREADABLE_MESSAGE });
     await stopDemoServer();
-    return;
+    return owner.isCurrent;
   }
   machineSwitch.clearMachineSwitchOffer();
   // Leaving Demo Mode swaps the simulated device's identity for the one the probe just read from real hardware.
@@ -682,6 +682,7 @@ const transitionToRealConnected = async (
   if (!snapshot.deviceInfo) {
     void ensureDeviceIdentityAfterConnect();
   }
+  return owner.isCurrent;
 };
 
 // Bounded per-device timeout for the startup saved-device reachability sweep.

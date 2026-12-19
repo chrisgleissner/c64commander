@@ -669,6 +669,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(persistDiscoveredDevice).toHaveBeenCalledWith(discoveryState.candidates[0], { select: false });
       expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
         isCurrent: expect.any(Function),
+        claim: expect.any(Object),
         password: undefined,
       });
     });
@@ -715,6 +716,7 @@ describe("DeviceDiscoveryInterstitial", () => {
       expect(setPasswordForDevice).toHaveBeenCalledWith("saved-device", "secret");
       expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
         isCurrent: expect.any(Function),
+        claim: expect.any(Object),
         password: "secret",
       });
     });
@@ -807,6 +809,7 @@ describe("DeviceDiscoveryInterstitial", () => {
     await waitFor(() =>
       expect(switchSavedDevice).toHaveBeenCalledWith("saved-device", {
         isCurrent: expect.any(Function),
+        claim: expect.any(Object),
         password: undefined,
       }),
     );

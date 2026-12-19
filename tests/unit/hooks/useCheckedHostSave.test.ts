@@ -48,8 +48,8 @@ describe("useCheckedHostSave", () => {
     const outcome = await run({ asNewDevice: true });
 
     expect(outcome.status).toBe("saved");
-    expect(mocks.check).toHaveBeenCalledWith("192.0.2.9", "c64u", { asNewDevice: true });
-    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1");
+    expect(mocks.check).toHaveBeenCalledWith("192.0.2.9", "c64u", { asNewDevice: true, claim: expect.any(Object) });
+    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1", expect.any(Object));
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
@@ -143,8 +143,30 @@ describe("useCheckedHostSave", () => {
 
     await run({ asNewDevice: true, trigger: "manual" });
 
-    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1");
+    expect(mocks.switchDevice).toHaveBeenCalledWith("new-1", expect.any(Object));
     expect(mocks.discoverConnection).toHaveBeenCalledWith("manual");
+  });
+
+  it("tells the caller that the save closes the offer before it does, so the close is not taken for giving up", async () => {
+    mocks.check.mockResolvedValue({ status: "saved", host: "192.0.2.9", deviceId: "d", switchRequired: true });
+    const dismissedBySave = vi.fn(() => mocks.order.push("told"));
+
+    await run({ dismissInterstitial: true, onOfferDismissedBySave: dismissedBySave });
+
+    expect(mocks.order).toEqual(["told", "decline", "switch"]);
+  });
+
+  it("does not switch when a newer action on the connection was taken during the check", async () => {
+    const { claimConnection } = await import("@/lib/connection/connectionClaim");
+    mocks.check.mockImplementation(async () => {
+      claimConnection();
+      return { status: "saved", host: "192.0.2.9", deviceId: "new-1", switchRequired: true };
+    });
+
+    const outcome = await run({ asNewDevice: true });
+
+    expect(mocks.switchDevice).not.toHaveBeenCalled();
+    expect(outcome.status).toBe("cancelled");
   });
 
   it("turns the Demo Mode offer down before it switches", async () => {
@@ -174,7 +196,7 @@ describe("useCheckedHostSave", () => {
 
       await result.current({ status: "saved", host: "192.0.2.9", deviceId: "second", switchRequired: true });
 
-      expect(mocks.switchDevice).toHaveBeenCalledWith("second");
+      expect(mocks.switchDevice).toHaveBeenCalledWith("second", expect.any(Object));
     });
 
     it("does nothing for a save in place or an address that was not saved", async () => {

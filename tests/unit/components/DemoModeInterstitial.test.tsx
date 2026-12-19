@@ -122,9 +122,43 @@ describe("DemoModeInterstitial", () => {
       dismissInterstitial: true,
       trigger: "settings",
       signal: expect.any(AbortSignal),
+      onOfferDismissedBySave: expect.any(Function),
     });
     expect(updateC64APIConfig).not.toHaveBeenCalled();
     expect(screen.queryByTestId("demo-interstitial-host-error")).toBeNull();
+  });
+
+  it("keeps the check running when the save itself closes the Demo Mode offer", async () => {
+    let signalOfCheck: AbortSignal | undefined;
+    const { rerender } = render(<DemoModeInterstitial />);
+    checkAndSaveHost.mockImplementationOnce(async (_input: string, _fallback: string, options: any) => {
+      signalOfCheck = options.signal;
+      options.onOfferDismissedBySave();
+      demoInterstitialVisible = false;
+      rerender(<DemoModeInterstitial />);
+      return { status: "saved", host: "mydevice.local", deviceId: "d", switchRequired: true };
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Save & retry/i }));
+    await waitFor(() => expect(checkAndSaveHost).toHaveBeenCalledTimes(1));
+
+    expect(signalOfCheck?.aborted).toBe(false);
+  });
+
+  it("ends the check when the person closes the Demo Mode offer while it runs", async () => {
+    let signalOfCheck: AbortSignal | undefined;
+    const { rerender } = render(<DemoModeInterstitial />);
+    checkAndSaveHost.mockImplementationOnce(async (_input: string, _fallback: string, options: any) => {
+      signalOfCheck = options.signal;
+      demoInterstitialVisible = false;
+      rerender(<DemoModeInterstitial />);
+      return { status: "cancelled", host: "mydevice.local" };
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Save & retry/i }));
+    await waitFor(() => expect(checkAndSaveHost).toHaveBeenCalledTimes(1));
+
+    expect(signalOfCheck?.aborted).toBe(true);
   });
 
   it("Save & retry with unchanged input checks the stored hostname", async () => {

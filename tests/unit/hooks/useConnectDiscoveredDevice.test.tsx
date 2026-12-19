@@ -146,6 +146,27 @@ describe("useConnectDiscoveredDevice", () => {
     expect(onConnected).not.toHaveBeenCalled();
   });
 
+  it("saves and switches nothing when a newer action on the connection was taken while the C64 was being asked", async () => {
+    const { claimConnection } = await import("@/lib/connection/connectionClaim");
+    mocks.probe.mockImplementationOnce(async () => {
+      claimConnection();
+      return { ok: true, deviceInfo: null, error: null };
+    });
+    const { connected, onConnected } = await connect();
+
+    expect(connected).toBe("canceled");
+    expect(mocks.persist).not.toHaveBeenCalled();
+    expect(mocks.switchSavedDevice).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it("hands its claim to the switch, so the switch does not end the claim of the attempt that started it", async () => {
+    await connect();
+
+    const options = mocks.switchSavedDevice.mock.calls[0][1] as { claim: { isCurrent: () => boolean } };
+    expect(options.claim.isCurrent()).toBe(true);
+  });
+
   it("asks the C64 with the given password before it saves anything", async () => {
     const { result } = renderHook(() => useConnectDiscoveredDevice(vi.fn()));
     await act(async () => {

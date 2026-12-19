@@ -7,6 +7,7 @@
  */
 
 import { buildBaseUrlFromDeviceHost, getC64APIConfigSnapshot, updateC64APIConfig, type DeviceInfo } from "@/lib/c64api";
+import type { ConnectionClaim } from "@/lib/connection/connectionClaim";
 import { addressOf, isOtherKnownMachine, mayPasswordGoTo } from "@/lib/connection/passwordDestination";
 import { searchUntilAborted } from "@/lib/connection/searchEndedOnAbort";
 import {
@@ -46,6 +47,10 @@ export type HostSaveOptions = {
   trigger?: DiscoveryTrigger;
   /** Aborted when the person who typed the address no longer wants it: nothing is saved after that. */
   signal?: AbortSignal;
+  /** Taken when the person submitted the address; a newer action on the connection ends this one. */
+  claim?: ConnectionClaim;
+  /** Called just before the Demo Mode offer is dismissed by the save itself, which is not the person giving up. */
+  onOfferDismissedBySave?: () => void;
 };
 
 /**
@@ -270,13 +275,15 @@ export const checkAndSaveHost = (
   return runOneAtATime(async () => {
     const host = normalizeConfiguredHost(input, fallbackHost);
     const selectionChanged = () => revisionOf(getSelectedSavedDevice()) !== submittedRevision;
-    if (options.signal?.aborted || selectionChanged()) return { status: "cancelled" as const, host };
+    const abandoned = () => Boolean(options.signal?.aborted) || options.claim?.isCurrent() === false;
+    const isStale = () => selectionChanged() || abandoned();
+    if (isStale()) return { status: "cancelled" as const, host };
     const readPassword = async () =>
       submittedFor && !options.asNewDevice && mayPasswordGoTo(submittedFor, host)
         ? getPasswordForDevice(submittedFor.id)
         : null;
-    const probe = await probeWithinDeadline(host, readPassword, selectionChanged, options.signal);
-    if (options.signal?.aborted || selectionChanged()) return { status: "cancelled" as const, host };
+    const probe = await probeWithinDeadline(host, readPassword, isStale, options.signal);
+    if (isStale()) return { status: "cancelled" as const, host };
     if (!probe) {
       addLog("warn", "Checking the typed address did not finish in time", { host, deadlineMs: HOST_CHECK_DEADLINE_MS });
       return { status: "no-answer", host };

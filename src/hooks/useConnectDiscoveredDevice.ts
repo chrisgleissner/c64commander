@@ -11,6 +11,7 @@ import { toast } from "@/hooks/use-toast";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
 import { boundedStep } from "@/lib/connection/boundedStep";
+import { claimConnection } from "@/lib/connection/connectionClaim";
 import { readSavedPasswordFor } from "@/lib/connection/passwordDestination";
 import { probeDeviceReachability } from "@/lib/connection/connectionManager";
 import {
@@ -75,7 +76,8 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
       attempt?: ConnectAttempt,
     ): Promise<ConnectOutcome> => {
       setBusyCandidateId(candidate.id);
-      const isCurrent = () => attempt?.isCurrent() ?? true;
+      const claim = claimConnection();
+      const isCurrent = () => claim.isCurrent() && (attempt?.isCurrent() ?? true);
       try {
         const identity = await resolveDiscoveredCandidateIdentity(candidate, password);
         if (!isCurrent()) return "canceled";
@@ -98,7 +100,7 @@ export function useConnectDiscoveredDevice(onConnected: () => void, options: { a
         }
         const persisted = persistDiscoveredDevice(candidateAsAnswered(identity, answer.deviceInfo), { select: false });
         attempt?.onPersisted?.({ deviceId: persisted.deviceId, created: persisted.created });
-        const verification = await switchSavedDevice(persisted.deviceId, { isCurrent, password });
+        const verification = await switchSavedDevice(persisted.deviceId, { isCurrent, password, claim });
         if (isCanceledSavedDeviceSwitch(verification)) return "canceled";
         if (isSupersededSavedDeviceSwitch(verification)) return "superseded";
         if (!isCurrent()) return "canceled";

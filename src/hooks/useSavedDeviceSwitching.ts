@@ -10,9 +10,14 @@ import { useCallback } from "react";
 import { useCurrentPathReader } from "@/hooks/useStableNavigate";
 import { useQueryClient } from "@tanstack/react-query";
 import { boundedStep } from "@/lib/connection/boundedStep";
+import { claimConnection, type ConnectionClaim } from "@/lib/connection/connectionClaim";
 import { applyC64APIRuntimeConfig, buildBaseUrlFromDeviceHost, type DeviceInfo } from "@/lib/c64api";
 import { buildDeviceHostWithHttpPort } from "@/lib/c64api/hostConfig";
-import { verifyCurrentConnectionTarget, setSavedDeviceSwitchProbeWindow } from "@/lib/connection/connectionManager";
+import {
+  getConnectionSnapshot,
+  setSavedDeviceSwitchProbeWindow,
+  verifyCurrentConnectionTarget,
+} from "@/lib/connection/connectionManager";
 import { resetInteractionState } from "@/lib/deviceInteraction/deviceInteractionManager";
 import { resetMachineExecution } from "@/lib/deviceInteraction/machineExecutionStore";
 import { setStoredFtpPort } from "@/lib/ftp/ftpConfig";
@@ -65,10 +70,11 @@ let activeSavedDeviceSwitch: {
 // The switch waiting behind the active one. A newer request retargets it rather than queueing
 // behind it, so rapid picks never run every intermediate switch in turn. Callers waiting for the
 // retargeted-away device are resolved as superseded, never with another device's result.
-type SavedDeviceSwitchOptions = { isCurrent?: () => boolean; password?: string };
+type SavedDeviceSwitchOptions = { isCurrent?: () => boolean; password?: string; claim?: ConnectionClaim };
 type QueuedSavedDeviceSwitch = {
   deviceId: string;
   isCurrent: (() => boolean) | undefined;
+  claim: ConnectionClaim;
   password: string | undefined;
   supersedeWaiters: Array<() => void>;
 };
@@ -85,7 +91,13 @@ export function useSavedDeviceSwitching() {
   const currentPath = useCurrentPathReader();
 
   const executeSavedDeviceSwitch = useCallback(
-    async (deviceId: string, ownerIsCurrent: () => boolean = () => true, givenPassword?: string) => {
+    async (
+      deviceId: string,
+      callerIsCurrent: (() => boolean) | undefined,
+      claim: ConnectionClaim,
+      givenPassword?: string,
+    ) => {
+      const ownerIsCurrent = () => claim.isCurrent() && (callerIsCurrent?.() ?? true);
       if (!ownerIsCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
       const fromDeviceId = getSavedDevicesSnapshot().selectedDeviceId;
       const device = getSavedDeviceById(deviceId);
@@ -150,9 +162,21 @@ export function useSavedDeviceSwitching() {
       // re-start on the new device after it verifies. Shared with the reachable-saved-device
       // fallback (HARD27-010) so the two switch paths cannot drift apart again.
       const mirrorState = readAvMirrorRetargetState();
+      let mirrorStopped = false;
+      const giveUpBeforeSelection = () => {
+        if (mirrorStopped) {
+          restartAvMirrorAfterDeviceRetarget(
+            mirrorState,
+            fromDeviceId ?? "",
+            getConnectionSnapshot().deviceInfo ?? undefined,
+          );
+        }
+        return SAVED_DEVICE_SWITCH_CANCELED;
+      };
       if (avMirrorNeedsStop(mirrorState)) {
         await stopAvMirrorForDeviceRetarget(fromDeviceId);
-        if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
+        mirrorStopped = true;
+        if (!isCurrent()) return giveUpBeforeSelection();
       }
 
       const fromDevice = fromDeviceId && fromDeviceId !== deviceId ? getSavedDeviceById(fromDeviceId) : null;
@@ -186,7 +210,7 @@ export function useSavedDeviceSwitching() {
           description: "Background playback was stopped because the device changed.",
         });
       }
-      if (!isCurrent()) return SAVED_DEVICE_SWITCH_CANCELED;
+      if (!isCurrent()) return giveUpBeforeSelection();
 
       // Stale error toasts attributed to the device being switched away from
       // must not survive the switch (ERROR_POLICY §6).
@@ -272,7 +296,6 @@ export function useSavedDeviceSwitching() {
         const verification = await verifyCurrentConnectionTarget({
           deviceHost: nextDeviceHost,
           password,
-          isCurrent,
         });
         if (!isCurrent()) {
           return settleUnfinishedSwitch(
@@ -332,6 +355,7 @@ export function useSavedDeviceSwitching() {
   return useCallback(
     async (deviceId: string, options: SavedDeviceSwitchOptions = {}) => {
       const { isCurrent, password } = options;
+      const claimOnRequest = () => options.claim ?? claimConnection();
       if (activeSavedDeviceSwitch) {
         const queued = queuedSavedDeviceSwitchTarget;
         const sameOwner = activeSavedDeviceSwitch.isCurrent === isCurrent;
@@ -345,21 +369,23 @@ export function useSavedDeviceSwitching() {
           activeDeviceId: activeSavedDeviceSwitch.deviceId,
           requestedDeviceId: deviceId,
         });
+        const claim = claimOnRequest();
         if (queued) {
           const supersededWaiters = queued.supersedeWaiters.splice(0);
           queued.deviceId = deviceId;
           queued.isCurrent = isCurrent;
+          queued.claim = claim;
           queued.password = password;
           supersededWaiters.forEach((resolveSuperseded) => resolveSuperseded());
           activeSavedDeviceSwitch = { deviceId, isCurrent, password, promise: activeSavedDeviceSwitch.promise };
           return awaitQueuedSavedDeviceSwitch(queued, activeSavedDeviceSwitch.promise);
         }
-        const target: QueuedSavedDeviceSwitch = { deviceId, isCurrent, password, supersedeWaiters: [] };
+        const target: QueuedSavedDeviceSwitch = { deviceId, isCurrent, claim, password, supersedeWaiters: [] };
         queuedSavedDeviceSwitchTarget = target;
         const runQueued = () => {
           if (queuedSavedDeviceSwitchTarget === target) queuedSavedDeviceSwitchTarget = null;
           if (!getSavedDeviceById(target.deviceId)) return SAVED_DEVICE_SWITCH_CANCELED;
-          return executeSavedDeviceSwitch(target.deviceId, target.isCurrent, target.password);
+          return executeSavedDeviceSwitch(target.deviceId, target.isCurrent, target.claim, target.password);
         };
         const queuedPromise = activeSavedDeviceSwitch.promise.then(runQueued, runQueued);
         activeSavedDeviceSwitch = { deviceId, isCurrent, password, promise: queuedPromise };
@@ -371,7 +397,7 @@ export function useSavedDeviceSwitching() {
         queuedPromise.then(releaseActiveSlot, releaseActiveSlot);
         return awaitQueuedSavedDeviceSwitch(target, queuedPromise);
       }
-      const switchPromise = executeSavedDeviceSwitch(deviceId, isCurrent, password);
+      const switchPromise = executeSavedDeviceSwitch(deviceId, isCurrent, claimOnRequest(), password);
       activeSavedDeviceSwitch = { deviceId, isCurrent, password, promise: switchPromise };
       return await switchPromise.finally(() => {
         if (activeSavedDeviceSwitch?.promise === switchPromise) {
