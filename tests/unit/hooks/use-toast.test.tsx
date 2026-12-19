@@ -85,7 +85,7 @@ describe("toast reducer", () => {
     expect(afterNotices.toasts.map((toast) => toast.id)).toEqual(["notice-2", "err", "undo"]);
   });
 
-  it("keeps only one waiting toast behind a newer toast that itself stays, an error before an action", () => {
+  it("keeps only one waiting toast behind a newer error, an older error before an action", () => {
     const state = {
       toasts: [
         { id: "undo", open: true, action: createElement("button") as never },

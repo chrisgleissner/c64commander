@@ -15,8 +15,10 @@ import { requestDiagnosticsOpen } from "@/lib/diagnostics/diagnosticsOverlay";
 import { APP_SETTINGS_KEYS, loadNotificationDurationMs } from "@/lib/config/appSettings";
 import { KEYPAD_GUIDANCE_RESERVE_EVENT } from "@/lib/ui/keypadGuidanceReserve";
 import { SKIP_ATTR } from "@/lib/input/discovery";
-import { staysUntilHandled } from "@/lib/ui/toastPersistence";
+import { isReachingForToastAction } from "@/lib/input/toastAction";
+import { selfClosingDurationMs, staysUntilHandled } from "@/lib/ui/toastPersistence";
 
+const ACTION_IN_USE_RECHECK_MS = 500;
 const TOAST_RESERVED_HEIGHT_VAR = "--app-toast-reserved-height";
 
 const reserveToastStripHeight = (heightPx: number) => {
@@ -114,7 +116,10 @@ const TOAST_BUTTON_CLASS =
   "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-base font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, variant, ...props }: ToastItemProps) {
-  const persistent = staysUntilHandled({ variant, action });
+  const persistent = staysUntilHandled({ variant });
+  const hasAction = Boolean(action);
+  const hasButtons = persistent || hasAction;
+  const durationMs = selfClosingDurationMs({ title, description, action }, noticeDurationMs);
   const needsDetails = variant === "destructive" && !action;
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
@@ -124,9 +129,16 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
   // flag stays set when a toast is removed under the pointer, and a notice has no Close button.
   useEffect(() => {
     if (persistent || !open) return undefined;
-    const timer = window.setTimeout(() => dismissRef.current(id), noticeDurationMs);
+    const closeUnlessInUse = () => {
+      if (hasAction && isReachingForToastAction()) {
+        timer = window.setTimeout(closeUnlessInUse, ACTION_IN_USE_RECHECK_MS);
+        return;
+      }
+      dismissRef.current(id);
+    };
+    let timer = window.setTimeout(closeUnlessInUse, durationMs);
     return () => window.clearTimeout(timer);
-  }, [persistent, open, id, noticeDurationMs]);
+  }, [persistent, hasAction, open, id, durationMs]);
 
   // Radix dismisses on a rightward swipe itself; a leftward one is dismissed here.
   const handleSwipeEnd: NonNullable<ComponentProps<typeof Toast>["onSwipeEnd"]> = (e) => {
@@ -152,10 +164,10 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
       data-toast-id={id}
       variant={variant}
       {...props}
-      // An error or a toast with an action stays until it is closed or used (HARD19-037).
-      // A notice is closed by the timer above, so Radix's own timer is off for every toast.
+      // An error stays until it is closed (HARD19-037). Every other toast is closed by the timer
+      // above, so Radix's own timer is off for every toast.
       duration={Infinity}
-      {...(persistent ? {} : { tabIndex: -1, [SKIP_ATTR]: "" })}
+      {...(hasButtons ? {} : { tabIndex: -1, [SKIP_ATTR]: "" })}
       onSwipeEnd={handleSwipeEnd}
     >
       <div className="flex items-start gap-1">
@@ -177,7 +189,7 @@ function ToastItem({ id, title, description, action, dismiss, noticeDurationMs, 
             Details
           </button>
         ) : null}
-        {persistent ? (
+        {hasButtons ? (
           <button
             type="button"
             className={`${TOAST_BUTTON_CLASS} -mr-2 opacity-80 hover:opacity-100`}

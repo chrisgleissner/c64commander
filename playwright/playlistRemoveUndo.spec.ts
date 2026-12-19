@@ -123,6 +123,8 @@ test.describe("Removing a playlist row can be undone, with the keypad only @layo
 
     await page.keyboard.press("ContextMenu");
     await expect(page.getByTestId("keypad-quick-menu")).toBeVisible();
+    // Longer than the 10 s after which the notification closes: the open menu holds it.
+    await page.waitForTimeout(11_000);
     expect(await ringFocus(page, page.getByTestId("keypad-quick-menu-toast-action"), 20)).toBe(true);
     await page.keyboard.press("Enter");
 

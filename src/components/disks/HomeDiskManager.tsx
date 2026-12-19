@@ -75,8 +75,6 @@ import {
   saveArchiveDiskCopyToLocalFolder,
   type ArchiveDiskCopyOffer,
 } from "@/lib/disks/diskMount";
-import { ToastAction } from "@/components/ui/toast";
-import { archiveDiskTtlLeftMs } from "@/lib/archive/archiveDiskCache";
 import { useFeatureFlagValue } from "@/hooks/useFeatureFlags";
 import {
   DiskExplorerMountNotCompletedError,
@@ -117,6 +115,7 @@ import { getPlatform, isNativePlatform } from "@/lib/native/platform";
 import { redactTreeUri } from "@/lib/native/safUtils";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { describeDisksAdded } from "@/components/disks/disksAddedMessage";
+import { showDiskEjected } from "@/components/disks/diskEjectedNotice";
 import { createConfigListing } from "@/lib/sourceNavigation/guardedConfigListing";
 import { discoverConfigCandidates } from "@/lib/config/configDiscovery";
 import { resolvePlaybackConfig } from "@/lib/config/configResolution";
@@ -910,22 +909,7 @@ export const HomeDiskManager = () => {
       } else {
         const archiveCopyOffer =
           writeBackResult.attempted && writeBackResult.success ? writeBackResult.archiveCopyOffer : undefined;
-        const notice = toast({
-          title: "Disk ejected",
-          description: archiveCopyOffer
-            ? `${buildDriveLabel(drive)} cleared. Changes are kept only for this session — save a local copy to keep them.`
-            : `${buildDriveLabel(drive)} cleared`,
-          ...(archiveCopyOffer
-            ? {
-                action: (
-                  <ToastAction altText="Save a local copy" onClick={() => void handleSaveArchiveCopy(archiveCopyOffer)}>
-                    Save a local copy
-                  </ToastAction>
-                ),
-              }
-            : {}),
-        });
-        if (archiveCopyOffer) setTimeout(() => notice.dismiss(), archiveDiskTtlLeftMs(archiveCopyOffer.archiveRef));
+        showDiskEjected(buildDriveLabel(drive), archiveCopyOffer, (offer) => void handleSaveArchiveCopy(offer));
       }
     } catch (error) {
       setDriveErrors((prev) => ({

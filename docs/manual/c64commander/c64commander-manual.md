@@ -79,6 +79,8 @@ If you updated the app and have never connected a C64, the guide opens once on *
 
 You can open the guide again at any time with **Connect your C64**: first in Settings → **Connection**, on Home while nothing is connected (also in Demo Mode), in Diagnostics, under **Fix connection problems** in Docs, and in the app search. While a C64 is connected the button reads **Connect another C64**. Closing the guide this way changes nothing.
 
+If you have never connected a C64 and a search outside the guide finds exactly one, the app connects to it and shows which one it is. Choose **Use it** to keep it, or **Not this one** to go back.
+
 A green badge in the top right means your C64 is answering. To scan again later, use **Settings → Connection → Discover devices**.
 
 The automatic search asks only the addresses you saved, the usual host names of an Ultimate such as `c64u` and, when your C64 has it switched on, its ident service, which answers a short broadcast on your own network. It never asks every address. The guide and the search prompt always offer **Search this network** and a way to enter an address, also while a result is shown or after a search failed. That search asks every address of your phone's own home network once, and the text next to the button says so. If it could not ask every address in time, the prompt says **Search not finished** instead of **No C64 found**; search again or enter the address. Use it only on a network you own or may search.
@@ -100,6 +102,8 @@ Choose **Next** on the last welcome screen to start the tour. It walks through t
 The badge in the top right corner tells you how your C64 is doing: healthy, degraded, unhealthy, or offline. Tap it to open Diagnostics. If the app is offline, the same tap also tries to reconnect.
 
 If you have saved more than one device, the badge does a little more. It shows the name of the device you are using; on a narrow screen the name has the top line of the badge to itself. When the app connects to a device, or you switch to another one, it tells you for a few seconds which device it has reached. To change devices, long-press the badge or press `#`. This opens **Switch device**.
+
+If the saved C64 you selected does not answer but another one does, the app does not change over by itself when it can tell that they are different machines. It asks **Switch to another C64?** Choose **Switch** to use the other one, or **Stay** to keep your selection.
 
 ### Moving Between Pages
 
@@ -238,7 +242,7 @@ If another app, or somebody at the machine, starts something else on your C64 wh
 
 Each row's **menu** button (three dots) opens the item's details and its **playback config**: settings the app applies to the machine just before that item runs. On the smallest screens these open in a sheet from the bottom of the screen, with a **Play** button at the top. To take items out, tick them and choose **Remove selected items**, or choose **Remove from playlist** in a row's menu.
 
-Every removal, including **Clear playlist**, leaves a notification with **Undo**. The notification stays until you press **Undo** or close it, and goes away when the playlist is replaced. Undo puts the items back where they were. It never starts playback again, and it puts nothing back into a playlist that has since been replaced, for example by starting SID Radio or returning to your playlist afterwards: if the removal stopped the tune that was playing, press **Play** yourself. The same menu has **Move to top** and **Move to bottom**, next to **Move up** and **Move down**; like those, they are unavailable while Shuffle is on or a filter hides rows.
+Every removal, including **Clear playlist**, leaves a notification with **Undo**. The notification closes by itself after a few seconds, or earlier when the playlist is replaced. Undo puts the items back where they were. It never starts playback again, and it puts nothing back into a playlist that has since been replaced, for example by starting SID Radio or returning to your playlist afterwards: if the removal stopped the tune that was playing, press **Play** yourself. The same menu has **Move to top** and **Move to bottom**, next to **Move up** and **Move down**; like those, they are unavailable while Shuffle is on or a filter hides rows.
 
 Playback carries on when you leave the app or lock your phone or tablet, and your playlist and your place in it are waiting the next time you open it. On Android, a notification names the tune and carries **Pause**, **Next** and **Stop**, so you can run things from the lock screen. When you pause, it stays for ten minutes with **Play** in the first slot; then the session ends, and the next **Play** starts a new one. On Android 13 and later, the app asks once for permission to show this notification, shortly after it first connects and before you play anything. If you decline, playback works the same without it.
 
@@ -320,7 +324,7 @@ If the tab bar along the bottom runs out of room, it scrolls sideways. Reach a p
 
 Settings transfer saves your app settings, feature switches and device-safety tuning to a file you can import on another phone or tablet. Saved devices and passwords are left out, so the file is safe to pass around.
 
-**Notifications** decides whether you see every message or only errors, and how long a message without a button stays on screen, from 4 to 10 seconds. **About** shows the version and links to the open source licenses.
+**Notifications** decides whether you see every message or only errors, and how long a message stays on screen before it closes by itself: 6 seconds to begin with, and anything from 4 to 10. A longer message, or one with a button, stays a little longer. An error stays until you close it. **About** shows the version and links to the open source licenses.
 
 Feature switches appear only for features that are safe for anyone to change.
 
@@ -1158,7 +1162,7 @@ You add and edit saved devices in **Settings → Connection**, under **Saved dev
 
 Diagnostics slides up from the bottom of the screen. Open it by tapping the header badge, pressing `*`, choosing **Diagnostics** in Settings, or choosing **Details** on an error that has no button of its own.
 
-Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key, and so does a message with a button, such as **Undo**. Other messages close by themselves after the time you set in Settings. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.
+Notifications appear just above the tabs at the bottom of the screen, never on top of a control, one at a time. An error stays until you close it with its **×** button or the Back key. Every other message, also one with a button such as **Undo**, closes by itself. A short one stays for the time you set in Settings, and a longer one or one with a button a little longer, up to 10 seconds. A message with a button waits while the **Quick menu** is open. An error that a newer message covered comes back when that message has gone. An error that offers its own button, such as **Retry**, shows that button instead of **Details**.
 
 The panel has three parts, from top to bottom:
 
@@ -1217,6 +1221,7 @@ Find your symptom below. If none fits, open Diagnostics. It records what the app
 - If the address changed, use **Discover devices** or enter the new address manually. **Discover devices** and **Search this network** ask every address of your phone's own network, so use them only on a network you own or may search.
 - A new C64 Ultimate ships with its ident service and Web Remote Control Service switched off, so the automatic search cannot see it. Choose **Search this network**, or type its address.
 - Some routers drop broadcasts, and guest networks keep devices apart. On such a network only **Search this network** or a typed address can find your C64. The app searches no network on iOS or in the web version.
+- Your C64 needs no internet access. On Android, the app also reaches it over a Wi-Fi or wired network without internet while mobile data is on.
 
 ### Password required
 

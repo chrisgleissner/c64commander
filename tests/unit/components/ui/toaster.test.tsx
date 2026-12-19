@@ -210,7 +210,7 @@ describe("Toaster", () => {
     expect(screen.queryByTestId("app-toast-action")).not.toBeInTheDocument();
   });
 
-  it("shows no Details on a notice with an action, but keeps Close because it stays", () => {
+  it("shows no Details on a notice with an action, but offers Close so it can be closed early", () => {
     mockToasts.value = [{ id: "undo", title: "Removed 1 item", action: <button type="button">Undo</button> } as never];
     render(<Toaster />);
 
@@ -331,7 +331,7 @@ describe("Toaster destructive-toast persistence (HARD19-037)", () => {
     expect(capturedToastProps.value[0]?.duration).toBe(Infinity);
   });
 
-  it("passes duration=Infinity to a notice with an action so it stays until used", () => {
+  it("switches Radix's timer off for a notice with an action too, which the Toaster closes with its own timer", () => {
     mockToasts.value = [
       { id: "undo", title: "Removed 1 item", action: <button type="button">Undo</button>, duration: 12_000 } as never,
     ];

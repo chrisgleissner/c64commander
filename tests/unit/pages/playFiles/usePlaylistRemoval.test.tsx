@@ -239,18 +239,23 @@ describe("usePlaylistRemoval", () => {
     });
 
     it.each([
-      ["the default", null],
-      ["the longest", "10000"],
-    ])("keeps Undo well past %s notification duration, until it is used or closed", (_label, setting) => {
+      ["the default", null, 10_000],
+      ["the shortest", "4000", 8_000],
+      ["the longest", "10000", 10_000],
+    ])("offers Undo for 4 s more than %s notification duration, but at most 10 s", (_label, setting, availableMs) => {
       if (setting) localStorage.setItem("c64u_notification_duration_ms", setting);
       vi.useFakeTimers();
       const { hook } = setup();
 
       act(() => hook.result.current.removeWithUndo(new Set([idOf("b")])));
-      act(() => vi.advanceTimersByTime(600_000));
+      act(() => vi.advanceTimersByTime(availableMs - 100));
       undo();
-
       expect(names(hook.result.current.playlist)).toEqual(["a", "b", "c", "d"]);
+
+      act(() => hook.result.current.removeWithUndo(new Set([idOf("b")])));
+      act(() => vi.advanceTimersByTime(availableMs + 100));
+      expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+      expect(names(hook.result.current.playlist)).toEqual(["a", "c", "d"]);
     });
   });
 });

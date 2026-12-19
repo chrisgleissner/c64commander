@@ -167,16 +167,18 @@ describe("useDemoModeSearch", () => {
     expect(mocks.discoverConnection).not.toHaveBeenCalled();
   });
 
-  it("keeps the notice until the action is used, because the C64 stays there to be connected", async () => {
+  it("closes the notice by itself after the notification duration without connecting", async () => {
     mocks.startDeviceDiscovery.mockResolvedValue(searchResult([found()]));
     render(<Harness state="DEMO_ACTIVE" />);
     await runFirstSearch();
+    expect(screen.getByTestId("demo-found-connect")).toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await vi.advanceTimersByTimeAsync(11_100);
     });
 
-    expect(screen.getByTestId("demo-found-connect")).toBeInTheDocument();
+    expect(screen.queryByTestId("app-toast")).toBeNull();
+    expect(mocks.connectCandidate).not.toHaveBeenCalled();
   });
 
   it("takes the notice away when Demo Mode ends, because Connect would no longer have anything to do", async () => {

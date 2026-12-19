@@ -1118,6 +1118,7 @@ describe("HomeDiskManager UI & Interactions", () => {
       const call = (toast as any).mock.calls.find(([arg]: [any]) => arg?.title === "Disk ejected" && arg?.action);
       expect(call).toBeTruthy();
       action = call[0].action;
+      expect(call[0].alwaysVisible, "shown also when notifications are set to errors only").toBe(true);
     });
 
     // Invoking the action saves the copy and confirms with a toast.

@@ -103,8 +103,9 @@ describe("clampNotificationDurationMs", () => {
 });
 
 describe("loadNotificationDurationMs", () => {
-  it("returns default when nothing stored", () => {
-    expect(loadNotificationDurationMs()).toBe(DEFAULT_NOTIFICATION_DURATION_MS);
+  it("returns the default of 6 s when nothing stored", () => {
+    expect(DEFAULT_NOTIFICATION_DURATION_MS).toBe(6000);
+    expect(loadNotificationDurationMs()).toBe(6000);
   });
 
   it.each(["2000", "3000", "3500"])(
