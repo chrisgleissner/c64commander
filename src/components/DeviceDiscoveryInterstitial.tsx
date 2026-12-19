@@ -9,7 +9,7 @@
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
 import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
@@ -97,6 +97,13 @@ const buildManualDeviceId = (host: string, httpPort: number) =>
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "device"
   }-${httpPort}`;
+
+const FOCUS_MOVING_KEYS = new Set(["Tab", "ArrowUp", "ArrowDown", "Escape", "Shift", "Control", "Alt", "Meta"]);
+
+/** A key that only moves on from the address field, or only moves the caret of an empty one, is not work in it. */
+const onlyMovesFocus = (event: KeyboardEvent<HTMLInputElement>) =>
+  FOCUS_MOVING_KEYS.has(event.key) ||
+  ((event.key === "ArrowLeft" || event.key === "ArrowRight") && event.currentTarget.value === "");
 
 export function DeviceDiscoveryInterstitial() {
   const navigate = useNavigate();
@@ -519,7 +526,10 @@ export function DeviceDiscoveryInterstitial() {
                     }
                   }}
                   autoFocus={!passwordPanelOpen}
-                  onFocus={() => setManualEngaged(true)}
+                  onPointerDown={() => setManualEngaged(true)}
+                  onKeyDown={(event) => {
+                    if (!onlyMovesFocus(event)) setManualEngaged(true);
+                  }}
                   placeholder="c64u or 192.168.1.64"
                   readOnly={manualBusy}
                   aria-busy={manualBusy || undefined}

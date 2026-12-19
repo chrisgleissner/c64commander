@@ -110,6 +110,7 @@ vi.mock("@/lib/uiErrors", () => ({
 
 import { DeviceDiscoveryInterstitial } from "@/components/DeviceDiscoveryInterstitial";
 import { getConnectionHelpState, resetConnectionHelpStateForTests } from "@/lib/connection/connectionHelpState";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { isDiscoveryResultOnScreen } from "@/lib/deviceDiscovery/resultsOnScreen";
 import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessages";
 import { SETUP_HINT } from "@/lib/connection/connectionHelpActionMessages";
@@ -184,8 +185,9 @@ const passwordField = () => screen.getByTestId("startup-device-password-input") 
 
 type Interaction = { start: () => void; field: () => HTMLInputElement; value: string };
 const INTERACTIONS: Record<string, Interaction> = {
-  "a focused address field with nothing typed": {
+  "an address field that was tapped with nothing typed": {
     start: () => {
+      fireEvent.pointerDown(hostField());
       hostField().focus();
     },
     field: hostField,
@@ -193,8 +195,8 @@ const INTERACTIONS: Record<string, Interaction> = {
   },
   "an address that was typed": {
     start: () => {
-      hostField().focus();
       fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+      hostField().focus();
     },
     field: hostField,
     value: "192.0.2.50",
@@ -209,8 +211,8 @@ const INTERACTIONS: Record<string, Interaction> = {
   },
   "a check of a typed address that is running": {
     start: () => {
-      hostField().focus();
       fireEvent.change(hostField(), { target: { value: "192.0.2.50" } });
+      hostField().focus();
       fireEvent.click(screen.getByTestId("startup-manual-device-connect"));
     },
     field: hostField,
@@ -242,6 +244,49 @@ describe("what a person is typing in the picker, whatever the search reports", (
     };
     resetConnectionHelpStateForTests();
     resetConnectionHelpSheetForTests();
+  });
+
+  const openEmptyPicker = async () => {
+    renderDialog();
+    await flushLazyConnectionHelp();
+  };
+
+  it("does not count a picker nobody touched as work, whatever moves the focus into and out of its address field", async () => {
+    await openEmptyPicker();
+    const field = hostField();
+    expect(document.activeElement, "the dialog gives the field the focus").toBe(field);
+
+    act(() => field.blur());
+    act(() => field.focus());
+    fireEvent.focus(field);
+    fireEvent(window, new Event("focus"));
+
+    expect(isCandidateInteractionActive()).toBe(false);
+  });
+
+  it.each(["Tab", "ArrowUp", "ArrowDown", "Escape", "ArrowLeft", "ArrowRight"])(
+    "does not count %s in an empty address field, which only moves on from it",
+    async (key) => {
+      await openEmptyPicker();
+
+      fireEvent.keyDown(hostField(), { key });
+
+      expect(isCandidateInteractionActive()).toBe(false);
+    },
+  );
+
+  it.each([
+    ["a tap in the empty address field", () => fireEvent.pointerDown(hostField())],
+    ["a character key in the empty address field", () => fireEvent.keyDown(hostField(), { key: "c" })],
+    ["a caret key in an address that has text", () => fireEvent.keyDown(hostField(), { key: "ArrowLeft" })],
+  ])("stops the automatic connection after %s", async (name, act1) => {
+    await openEmptyPicker();
+    if (name.includes("has text")) fireEvent.change(hostField(), { target: { value: "c64" } });
+    else expect(isCandidateInteractionActive()).toBe(false);
+
+    act1();
+
+    expect(isCandidateInteractionActive()).toBe(true);
   });
 
   for (const [interactionName, interaction] of Object.entries(INTERACTIONS)) {
