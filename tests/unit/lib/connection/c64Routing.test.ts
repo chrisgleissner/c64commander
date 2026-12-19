@@ -105,6 +105,18 @@ describe("C64 routing", () => {
     expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "192.168.1.146" });
   });
 
+  it("tells the platform the HTTP port of the saved C64 when it is not the default one", () => {
+    device.host = "192.168.1.146:8064";
+
+    installC64Routing();
+
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({
+      wanted: true,
+      host: "192.168.1.146",
+      httpPort: 8064,
+    });
+  });
+
   it("routes the runtime host once Demo Mode no longer provides the target", () => {
     connection.state = "DISCOVERING";
     device.host = "192.168.9.9:80";
@@ -196,7 +208,11 @@ describe("C64 routing", () => {
     window.dispatchEvent(new CustomEvent("c64u-connection-change", { detail: { mode: "persisted" } }));
     window.dispatchEvent(new CustomEvent("c64u-connection-change", { detail: { mode: "runtime" } }));
 
-    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({ wanted: true, host: "c64u.lan" });
+    expect(routing.setC64Wanted).toHaveBeenCalledExactlyOnceWith({
+      wanted: true,
+      host: "c64u.lan",
+      httpPort: 8080,
+    });
   });
 
   it("names no host while no C64 is wanted, and reports a wanted C64 without a host as it is", () => {
@@ -290,7 +306,7 @@ describe("C64 routing", () => {
       await flush();
 
       expect(result).toBe("probe result");
-      expect(seen).toEqual([{ wanted: true, host: "192.168.7.9", settleWithinMs: 4_000 }]);
+      expect(seen).toEqual([{ wanted: true, host: "192.168.7.9", settleWithinMs: 4_000, httpPort: 8080 }]);
       expect(routing.setC64Wanted).toHaveBeenLastCalledWith({ wanted: true, host: "192.168.1.146" });
     });
 
@@ -307,6 +323,14 @@ describe("C64 routing", () => {
       });
 
       expect(acceptedWhenRun).toBe(true);
+    });
+
+    it("tells the platform the HTTP port of a typed address that has one", async () => {
+      await withProbeRouting("192.168.7.9:8064", async () => "probe result");
+
+      expect(routing.setC64Wanted).toHaveBeenCalledWith(
+        expect.objectContaining({ wanted: true, host: "192.168.7.9", httpPort: 8064 }),
+      );
     });
 
     it("waits for the lookup of a typed name on the local networks before it runs the probe", async () => {

@@ -80,7 +80,7 @@ describe("archive client on a native platform", () => {
         () => "answered",
         (error: Error) => error.message,
       );
-      await vi.advanceTimersByTimeAsync(29_000);
+      await vi.advanceTimersByTimeAsync(119_000);
       expect(internetRequest).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(2_000);
 

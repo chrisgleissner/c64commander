@@ -42,6 +42,8 @@ export type NetworkRoutingPlugin = {
     host?: string;
     /** The unique id the saved C64 reported, to tell it from another C64 at the same address on another network. */
     identity?: string;
+    /** The HTTP port of the C64 when it is not 80; the platform asks it for its identity there. */
+    httpPort?: number;
     settleWithinMs?: number;
   }): Promise<C64Settlement | void>;
   /** An internet request on the phone's default network, whatever the app is bound to. */

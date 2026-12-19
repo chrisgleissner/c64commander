@@ -13,6 +13,7 @@ import { normalizeReachabilityHost } from "@/lib/connection/activeReachabilityHo
 import { getRuntimeArchiveOverride } from "@/lib/archive/demoOverride";
 import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { savedEntryMachineIdentity } from "@/lib/savedDevices/machineIdentity";
+import { DEFAULT_SAVED_DEVICE_HTTP_PORT, splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
 import { getSavedDevicesSnapshot, subscribeSavedDevices } from "@/lib/savedDevices/store";
 import { NetworkRouting } from "@/lib/native/networkRouting";
 import { getPlatform } from "@/lib/native/platform";
@@ -22,12 +23,18 @@ export const isC64Wanted = () =>
   !isSidPlayerActive() && !(getConnectionSnapshot().state === "DEMO_ACTIVE" && isDemoModePinnedByUser());
 
 /** The simulated device answers at a local address of its own, so a recovery probe goes to the saved C64 instead. */
-const selectedC64Host = () =>
-  normalizeReachabilityHost(
-    getConnectionSnapshot().state === "DEMO_ACTIVE" || getRuntimeArchiveOverride() !== null
-      ? resolveDeviceHostFromStorage()
-      : getC64APIConfigSnapshot().deviceHost,
-  );
+const selectedC64Address = () =>
+  getConnectionSnapshot().state === "DEMO_ACTIVE" || getRuntimeArchiveOverride() !== null
+    ? resolveDeviceHostFromStorage()
+    : getC64APIConfigSnapshot().deviceHost;
+
+const selectedC64Host = () => normalizeReachabilityHost(selectedC64Address());
+
+/** Only a port other than the default is sent, so the platform asks the C64 on the port it really uses. */
+const portField = (address: string | null | undefined) => {
+  const { httpPort } = splitSavedDeviceHostAndHttpPort(address);
+  return httpPort === DEFAULT_SAVED_DEVICE_HTTP_PORT ? {} : { httpPort };
+};
 
 const selectedC64Identity = () => {
   const snapshot = getSavedDevicesSnapshot();
@@ -37,10 +44,11 @@ const selectedC64Identity = () => {
 const warn = (message: string, error: unknown) =>
   addLog("warn", message, { ...buildErrorLogDetails(error instanceof Error ? error : new Error(String(error))) });
 
-type RoutingRequest = { wanted: boolean; host?: string; identity?: string };
+type RoutingRequest = { wanted: boolean; host?: string; identity?: string; httpPort?: number };
 
 let told: string | null = null;
 let probeHost: string | null = null;
+let probePort: { httpPort?: number } = {};
 let latestInstall = 0;
 let installedInstall: number | null = null;
 
@@ -55,12 +63,13 @@ const send = (request: RoutingRequest) => {
 };
 
 const tell = () => {
-  if (probeHost !== null) return send({ wanted: true, host: probeHost });
+  if (probeHost !== null) return send({ wanted: true, host: probeHost, ...probePort });
   const wanted = isC64Wanted();
   const host = wanted ? selectedC64Host() : null;
   if (host === null) return send({ wanted });
   const identity = selectedC64Identity();
-  return send(identity === undefined ? { wanted, host } : { wanted, host, identity });
+  const port = portField(selectedC64Address());
+  return send(identity === undefined ? { wanted, host, ...port } : { wanted, host, identity, ...port });
 };
 
 /**
@@ -76,10 +85,11 @@ export const withProbeRouting = async <T>(
   const probe = getPlatform() === "android" ? normalizeReachabilityHost(host) : null;
   if (probe === null) return task();
   probeHost = probe;
-  told = JSON.stringify({ wanted: true, host: probe });
+  probePort = portField(host);
+  told = JSON.stringify({ wanted: true, host: probe, ...probePort });
   try {
     const { routeProbe } = await import("@/lib/connection/probeRouting");
-    if ((await routeProbe(probe, signal)) === "cancelled") return null;
+    if ((await routeProbe(probe, signal, probePort.httpPort)) === "cancelled") return null;
     return await task();
   } finally {
     probeHost = null;

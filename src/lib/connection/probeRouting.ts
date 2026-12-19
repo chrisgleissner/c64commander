@@ -34,16 +34,23 @@ const waitFor = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promi
  * bound the app to the one that holds it. Gives up after {@link LOOKUP_WAIT_MS}, and at once when [signal] aborts.
  * When no local network resolves the address the probe goes out over the current route, as it did before.
  */
-export const routeProbe = async (host: string, signal?: AbortSignal): Promise<"routed" | "cancelled"> => {
-  const request = NetworkRouting.setC64Wanted({ wanted: true, host, settleWithinMs: LOOKUP_WAIT_MS }).catch(
-    (error: unknown) => {
-      addLog(
-        "warn",
-        "Could not route the check of a typed address to a local network",
-        buildErrorLogDetails(error instanceof Error ? error : new Error(String(error))),
-      );
-    },
-  );
+export const routeProbe = async (
+  host: string,
+  signal?: AbortSignal,
+  httpPort?: number,
+): Promise<"routed" | "cancelled"> => {
+  const request = NetworkRouting.setC64Wanted({
+    wanted: true,
+    host,
+    settleWithinMs: LOOKUP_WAIT_MS,
+    ...(httpPort === undefined ? {} : { httpPort }),
+  }).catch((error: unknown) => {
+    addLog(
+      "warn",
+      "Could not route the check of a typed address to a local network",
+      buildErrorLogDetails(error instanceof Error ? error : new Error(String(error))),
+    );
+  });
   const { outcome, value } = await waitFor(request, signal);
   if (outcome === "cancelled") return "cancelled";
   const state = outcome === "timeout" ? "pending" : (value?.state ?? "not-needed");

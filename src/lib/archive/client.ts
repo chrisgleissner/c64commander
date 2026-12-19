@@ -34,7 +34,7 @@ const REQUEST_TIMEOUT_MS = {
   presets: 10_000,
   search: 15_000,
   entries: 10_000,
-  binary: 30_000,
+  binary: 120_000,
 } as const;
 
 type RequestKind = keyof typeof REQUEST_TIMEOUT_MS;
