@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { SEARCH_NETWORK_COPY } from "@/lib/deviceDiscovery/searchNetworkCopy";
 import { variant } from "@/generated/variant";
 import { connectionAddressCopy } from "@/lib/connection/connectionAddressCopy";
 import { appDeviceName, isKeypadEdition } from "@/lib/docs/deviceNames";
@@ -26,10 +27,16 @@ export const connectionSurfaceCopy = (variantId: string) => {
     },
     picker: {
       noneDescription: "Enter your C64's address.",
+      stoppedTitle: "Search stopped",
+      stoppedDescription: "Something stopped the search. Search this network again, or enter your C64's address.",
+      incompleteTitle: "Search not finished",
+      incompleteDescription:
+        "This network has more addresses than could be asked in time. Search again, or enter your C64's address.",
+      enterAddress: "Enter address",
       passwordHelp: "This is the Network Password set on your C64.",
     },
     settings: {
-      discoveryHelp: "Find nearby C64s. You can still type an address above.",
+      discoveryHelp: `Find nearby C64s. ${SEARCH_NETWORK_COPY.explanation} You can still type an address above.`,
     },
     address: connectionAddressCopy,
     notices: {

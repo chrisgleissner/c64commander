@@ -186,6 +186,31 @@ test.describe("Connect your C64 while nothing is connected", () => {
     });
   }
 
+  for (const outside of ["the button that opened it", "the page body"]) {
+    test(`Escape closes the wizard when the key arrives at ${outside}, as it does while focus has not moved into the wizard yet`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await dismissNoC64Found(page);
+      const entry = page.getByTestId("home-connect-c64-wizard");
+      await expect(entry).toHaveText("Connect your C64", { timeout: 30_000 });
+      await entry.focus();
+      await page.keyboard.press("Enter");
+      await expect(overlay(page)).toHaveAttribute("data-welcome-step", "connect");
+
+      await page.evaluate((target) => {
+        const element =
+          target === "the page body"
+            ? document.body
+            : document.querySelector("[data-testid='home-connect-c64-wizard']");
+        element?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      }, outside);
+
+      await expect(overlay(page)).toHaveCount(0);
+    });
+  }
+
   const openDiagnosticsEntry = async (page: Page) => {
     await page.setViewportSize(PHONE);
     await page.goto("/", { waitUntil: "domcontentloaded" });

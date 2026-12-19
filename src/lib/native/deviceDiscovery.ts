@@ -10,7 +10,7 @@ import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { addLog } from "@/lib/logging";
 import { getPlatform } from "@/lib/native/platform";
 
-export type NativeDeviceDiscoverySource = "hostname" | "lan-scan";
+export type NativeDeviceDiscoverySource = "hostname" | "lan-scan" | "ident";
 
 export type NativeDeviceDiscoveryCandidate = {
   address: string;
@@ -35,10 +35,14 @@ export type NativeDeviceDiscoveryOptions = {
    * also sweeps the LAN on every distinct non-default port seen here (HARD27-020).
    */
   knownHosts?: string[];
+  /** Names the app made up, such as `c64u`: asked only where they resolve to a private or link-local address. */
+  builtInHosts?: string[];
   includeLanScan?: boolean;
   timeoutMs?: number;
   connectTimeoutMs?: number;
   maxConcurrency?: number;
+  /** Names this scan in `candidateFound` events, so a scan only hears about its own devices. */
+  scanId?: string;
 };
 
 export type NativeDeviceDiscoveryResult = {
@@ -46,6 +50,11 @@ export type NativeDeviceDiscoveryResult = {
   scannedHosts: number;
   elapsedMs: number;
   unsupported?: boolean;
+  /** Addresses the search probed before it ended; fewer than planned when the deadline or a cancel cut it short. */
+  plannedHosts?: number;
+  cancelled?: boolean;
+  /** A sweep ended before every address it planned had answered or timed out, or its time ran out in the queue. */
+  incomplete?: boolean;
 };
 
 /**
@@ -61,8 +70,16 @@ export type NativeNetworkStatus = {
   transport?: NativeNetworkTransport;
 };
 
+/** One C64 that answered, sent while the search is still running; `discover` still returns the complete result. */
+export type NativeCandidateFoundEvent = {
+  scanId: string;
+  candidate: NativeDeviceDiscoveryCandidate;
+};
+
 export type DeviceDiscoveryPlugin = {
   discover(options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult>;
+  /** Ends the search named by `scanId` wherever it is, queued or running; a search that already ended is left alone. */
+  cancelDiscovery(options: { scanId: string }): Promise<void>;
   getNetworkStatus(): Promise<NativeNetworkStatus>;
   /** Opens the system Wi-Fi settings screen; web and iOS have none and do nothing. */
   openWifiSettings(): Promise<void>;
@@ -70,6 +87,10 @@ export type DeviceDiscoveryPlugin = {
   addListener(
     eventName: "networkStatusChange",
     listener: (status: NativeNetworkStatus) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "candidateFound",
+    listener: (event: NativeCandidateFoundEvent) => void,
   ): Promise<PluginListenerHandle>;
 };
 

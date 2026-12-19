@@ -6,7 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useOnPageReturn } from "@/hooks/useOnPageLeft";
+import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
+import { useOnPageLeft, useOnPageReturn } from "@/hooks/useOnPageLeft";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Wifi,
@@ -221,9 +222,10 @@ import { applyScreenOrientationMode } from "@/lib/native/screenOrientation";
 import { variant } from "@/generated/variant";
 import { shareSettingsExport } from "@/lib/config/settingsExportShare";
 import {
+  discardUserStartedDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
-  startDeviceDiscovery,
+  searchNetworkAddresses,
 } from "@/lib/deviceDiscovery/discoveryManager";
 import { describeSameDeviceEntry } from "@/lib/savedDevices/sameDevice";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
@@ -288,6 +290,8 @@ export default function SettingsPage() {
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
   const deviceDiscovery = useDeviceDiscovery();
+  const sweepWaiting = Boolean(deviceDiscovery.sweepRequested);
+  const sweepRunning = sweepWaiting || deviceDiscovery.scope === "sweep";
   useDiscoveryResultsOnScreen(deviceDiscovery.candidates);
   const { theme, setTheme, resolvedTheme } = useThemeContext();
   const {
@@ -317,8 +321,6 @@ export default function SettingsPage() {
   const passwordInputRef = useRef("");
 
   const [passwordInput, setPasswordInput] = useState("");
-  // Whether the password field is showing an editable draft. Starts `true` (editable)
-  // and is corrected to match the selected device on the first effect pass below.
   const [passwordEditing, setPasswordEditing] = useState(true);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deviceDraft, setDeviceDraft] = useState<SavedDeviceEditorDraft>(() =>
@@ -336,19 +338,18 @@ export default function SettingsPage() {
   const [deviceNameError, setDeviceNameError] = useState<string | null>(null);
   const [hostnameError, setHostnameError] = useState<string | null>(null);
   const [connectionFieldError, setConnectionFieldError] = useState<string | null>(null);
-  // Calm IP-rescue hint: set when an entered hostname is unreachable but the device was
-  // found on the LAN at this address (so we steer the user to it instead of failing).
   const [reachabilitySuggestion, setReachabilitySuggestion] = useState<{ address: string } | null>(null);
   const [discoveryPasswordCandidate, setDiscoveryPasswordCandidate] = useState<DeviceDiscoveryCandidate | null>(null);
-  // Id of the discovered device currently being persisted+switched, so the Use / confirm
-  // controls lock while a switch is in flight (no double-submit, no self-inflicted overload
-  // of the c64u which drops out when hammered).
+  useCandidateInteraction(
+    "settings-password",
+    discoveryPasswordCandidate !== null,
+    discoveryPasswordCandidate ? [discoveryPasswordCandidate.id] : [],
+  );
   const [discoverySwitchBusyId, setDiscoverySwitchBusyId] = useState<string | null>(null);
   const [discoveryPasswordInput, setDiscoveryPasswordInput] = useState("");
   const [discoveryPasswordError, setDiscoveryPasswordError] = useState<string | null>(null);
   const [demoPreviewBusy, setDemoPreviewBusy] = useState(false);
   const isDemoActive = status.state === "DEMO_ACTIVE";
-  // In Demo Mode requests go to the simulated device, so its address is shown rather than the saved device's.
   const usedDeviceHost = isDemoActive && runtimeBaseUrl ? getDeviceHostFromBaseUrl(runtimeBaseUrl) : deviceHost;
   const runtimeDeviceHost = stripPortFromDeviceHost(usedDeviceHost);
   const runtimeHttpPort = getDeviceHostHttpPort(usedDeviceHost, runtimeBaseUrl);
@@ -360,12 +361,6 @@ export default function SettingsPage() {
   const [deleteDependencyBusy, setDeleteDependencyBusy] = useState(false);
   const saveReport = useConnectionSaveReporter();
   const [connectionRefreshInFlight, setConnectionRefreshInFlight] = useState(false);
-  // Keypad focus ring (C64U Remote): register the Connection card's primary
-  // CTAs so the touch-off device can save/connect, refresh, and scan with no taps. Inert
-  // in the default variant (no provider listener) and skipped while disabled, so
-  // pointer behaviour is unchanged. Orders read top→bottom on the Settings page;
-  // lower bands (100 Appearance, 200 saved-devices/host field) stay reserved for
-  // later registration above these buttons.
   const saveConnectionFocusRef = useFocusItem<HTMLButtonElement>({
     id: "settings-save-connection",
     order: 300,
@@ -382,7 +377,7 @@ export default function SettingsPage() {
     id: "settings-discover-devices",
     order: 320,
     group: "settings-connection",
-    disabled: deviceDiscovery.phase === "scanning",
+    disabled: sweepRunning,
   });
   const [deleteDependencySummary, setDeleteDependencySummary] = useState<SavedDeviceDependencySummary | null>(null);
   const [deleteTargetDeviceId, setDeleteTargetDeviceId] = useState<string | null>(null);
@@ -809,9 +804,30 @@ export default function SettingsPage() {
     }
   });
 
+  const discoveryRequest = useRef<ReturnType<typeof searchNetworkAddresses> | null>(null);
+  const endSearch = useCallback(() => {
+    if (discoveryRequest.current) discardUserStartedDeviceDiscovery(discoveryRequest.current);
+    discoveryRequest.current = null;
+  }, []);
+  const clearDiscoveryPassword = useCallback(() => {
+    setDiscoveryPasswordCandidate(null);
+    setDiscoveryPasswordInput("");
+    setDiscoveryPasswordError(null);
+  }, []);
+  useEffect(() => endSearch, [endSearch]);
+  useOnPageLeft(() => {
+    endSearch();
+    clearDiscoveryPassword();
+  });
+  useEffect(() => {
+    const cardId = discoveryPasswordCandidate?.id;
+    if (cardId && !deviceDiscovery.candidates.some((card) => card.id === cardId)) clearDiscoveryPassword();
+  }, [clearDiscoveryPassword, deviceDiscovery.candidates, discoveryPasswordCandidate]);
+
   const handleDiscoverDevices = trace(async function handleDiscoverDevices() {
     try {
-      await startDeviceDiscovery({ trigger: "settings", includeLanScan: true, timeoutMs: 10_000 });
+      discoveryRequest.current = searchNetworkAddresses("settings");
+      await discoveryRequest.current;
     } catch (error) {
       reportUserError({
         operation: "DEVICE_DISCOVERY",
@@ -838,7 +854,6 @@ export default function SettingsPage() {
       setDiscoveryPasswordError(null);
       return;
     }
-    // Guard against a double-submit racing two persist+switch attempts at the device.
     if (discoverySwitchBusyId) return;
     setDiscoverySwitchBusyId(candidate.id);
     try {
@@ -860,8 +875,7 @@ export default function SettingsPage() {
         );
       }
       toast({ title: "Discovered device selected" });
-      setDiscoveryPasswordCandidate(null);
-      setDiscoveryPasswordInput("");
+      clearDiscoveryPassword();
     } catch (error) {
       reportUserError({
         operation: "DEVICE_DISCOVERY_SELECT",
@@ -1717,21 +1731,25 @@ export default function SettingsPage() {
                     type="button"
                     variant="outline"
                     onClick={() => void handleDiscoverDevices()}
-                    disabled={deviceDiscovery.phase === "scanning"}
+                    disabled={sweepRunning}
                     className="shrink-0"
                     data-testid="settings-discover-devices"
                   >
-                    {deviceDiscovery.phase === "scanning" ? (
+                    {sweepRunning ? (
                       <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
                     ) : (
                       <Search className="mr-2 h-4 w-4" />
                     )}
-                    Discover devices
+                    {sweepWaiting ? "Waiting to search" : sweepRunning ? "Searching" : "Discover devices"}
                   </Button>
                 </div>
-                {deviceDiscovery.phase === "scanning" ? (
+                {deviceDiscovery.phase === "scanning" || deviceDiscovery.sweepRequested ? (
                   <p className="text-xs text-muted-foreground" data-testid="settings-device-discovery-progress">
-                    Scanning. You can leave this page; the scan keeps running.
+                    {deviceDiscovery.sweepRequested
+                      ? "Waiting for the current search. Leaving this page stops the network search."
+                      : sweepRunning
+                        ? "Asking every address of this network. Leaving this page stops the search."
+                        : "Scanning. You can leave this page; the scan keeps running."}
                   </p>
                 ) : null}
                 {deviceDiscovery.phase === "error" ? (
@@ -1743,7 +1761,9 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground" data-testid="settings-device-discovery-empty">
                     {deviceDiscovery.unsupported
                       ? "Automatic discovery isn’t available on this platform. Enter an address above."
-                      : "No devices found. You can still type an address above."}
+                      : deviceDiscovery.incomplete
+                        ? "The search ended before it had asked every address. Search again, or type an address above."
+                        : "No devices found. You can still type an address above."}
                   </p>
                 ) : null}
                 {deviceDiscovery.candidates.length > 0 ? (
@@ -1819,11 +1839,7 @@ export default function SettingsPage() {
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => {
-                                    setDiscoveryPasswordCandidate(null);
-                                    setDiscoveryPasswordInput("");
-                                    setDiscoveryPasswordError(null);
-                                  }}
+                                  onClick={clearDiscoveryPassword}
                                   disabled={Boolean(discoverySwitchBusyId)}
                                   data-testid="settings-device-password-cancel"
                                 >

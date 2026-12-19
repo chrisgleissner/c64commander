@@ -210,8 +210,8 @@ const toDeviceDiscoveryTrigger = (trigger: DiscoveryTrigger): DeviceDiscoveryTri
   return "startup";
 };
 
-// HARD18-007: a badge tap ("manual") sweeps saved devices and the LAN like startup/resume/settings, or a device
-// that changed IP after a power-cycle strands the app offline: every tap re-probes only the stale stored host.
+// HARD18-007: a badge tap ("manual") searches like startup/resume/settings, or a device that changed IP strands
+// the app offline. None of them asks every address of the network; only "Search this network" does.
 const shouldAttemptAutomaticDeviceDiscovery = (trigger: DiscoveryTrigger) =>
   trigger === "startup" || trigger === "resume" || trigger === "settings" || trigger === "manual";
 
@@ -445,6 +445,7 @@ const setSnapshot = (patch: Partial<ConnectionSnapshot>) => {
 const beginDiscoveryRun = (trigger: DiscoveryTrigger) => {
   const token = trigger === "background" ? discoveryRunToken : ++discoveryRunToken;
   return {
+    id: token,
     isCurrent: () => token === discoveryRunToken,
   };
 };
@@ -824,25 +825,25 @@ const tryReachableSavedDeviceFallback = async (
 
 const tryAutomaticDeviceDiscoveryFallback = async (
   trigger: DiscoveryTrigger,
-  isCurrentRun: () => boolean,
+  discoveryRun: ReturnType<typeof beginDiscoveryRun>,
 ): Promise<boolean> => {
   if (!shouldAttemptAutomaticDeviceDiscovery(trigger)) return false;
 
   // Prefer connecting to an already-configured reachable device over scanning the LAN.
   machineSwitch.dropPendingMachineSwitchOffer();
-  if (await tryReachableSavedDeviceFallback(trigger, isCurrentRun)) return true;
-  if (!isCurrentRun()) return false;
+  if (await tryReachableSavedDeviceFallback(trigger, discoveryRun.isCurrent)) return true;
+  if (!discoveryRun.isCurrent()) return false;
 
   setSnapshot({ lastProbeAtMs: Date.now(), lastProbeError: thisAppConnectionSurfaceCopy().notices.searching });
   addLog("info", "Automatic device discovery fallback started", { trigger });
 
   const result = await startDeviceDiscovery({
     trigger: toDeviceDiscoveryTrigger(trigger),
-    includeLanScan: true,
     timeoutMs: trigger === "settings" ? 10_000 : 8_000,
+    sequence: discoveryRun.id,
   });
 
-  if (!isCurrentRun()) return false;
+  if (!discoveryRun.isCurrent()) return false;
 
   if (result.candidates.length === 0) {
     addLog("info", "Automatic device discovery fallback found no devices", {
@@ -855,8 +856,8 @@ const tryAutomaticDeviceDiscoveryFallback = async (
 
   const { relocateSelectedDevice } = await import("@/lib/connection/relocateSavedDevice");
   if (await relocateSelectedDevice(async () => result.candidates)) {
-    const verdict = isCurrentRun() ? await probeSelectedDevice() : "unreachable";
-    if (!isCurrentRun() || verdict === "selection-changed") return true;
+    const verdict = discoveryRun.isCurrent() ? await probeSelectedDevice() : "unreachable";
+    if (!discoveryRun.isCurrent() || verdict === "selection-changed") return true;
     if (verdict === "reachable") {
       await transitionToRealConnected(trigger);
       return true;
@@ -1189,7 +1190,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
       const now = Date.now();
       if (now - lastManualDiscoveryFallbackAtMs >= MANUAL_DISCOVERY_FALLBACK_COOLDOWN_MS) {
         lastManualDiscoveryFallbackAtMs = now;
-        const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun.isCurrent);
+        const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun);
         if (discovered) return;
         if (!discoveryRun.isCurrent()) return;
       }
@@ -1246,7 +1247,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
   }
 
   if (trigger === "startup" && !hasPersistedDeviceHostConfig()) {
-    const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun.isCurrent);
+    const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun);
     if (discovered) return;
     if (!discoveryRun.isCurrent()) return;
   }
@@ -1262,7 +1263,7 @@ async function runDiscoverConnection(trigger: DiscoveryTrigger): Promise<void> {
     globalThis.clearInterval(probeTimer);
     cancelActiveDiscovery();
     if (!isAuthRequiredProbeFailure()) {
-      const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun.isCurrent);
+      const discovered = await tryAutomaticDeviceDiscoveryFallback(trigger, discoveryRun);
       if (discovered) return;
     }
     if (!discoveryRun.isCurrent()) return;

@@ -16,6 +16,7 @@ import {
   resolveMockTimingDelayMs,
   type MockTimingMode,
 } from "./mockTimingProfile";
+import { startMockIdentService, type MockIdentService } from "./mockIdentService";
 import {
   counterAddressFor,
   playCallRateOnPal,
@@ -52,6 +53,8 @@ export interface MockC64Server {
   machineInputEvents: Array<{ inputs: string[]; transition: string }>;
   /** The simulated SID player, when the server was created with `sidPlayer: true`. */
   sidPlayer: SidPlayerSimulation | null;
+  /** The ident service on loopback, when the server was created with `ident`; null as on a stock C64 Ultimate. */
+  ident: MockIdentService | null;
 }
 
 export type MockC64ServerOptions = {
@@ -87,6 +90,12 @@ export type MockC64ServerOptions = {
    * Its SID player is then driven through writemem, which this server applies to the simulation.
    */
   keyInput?: boolean;
+  /**
+   * Run the ident service (UDP, answering `json<token>` requests with the device's identity). Off by default,
+   * as on a stock C64 Ultimate, whose firmware ships with the ident service disabled. `passwordProtected` adds
+   * `password_protected: true` to the answer, as the firmware does when a network password is set.
+   */
+  ident?: boolean | { port?: number; passwordProtected?: boolean };
 };
 
 export type MockRequestRecord = {
@@ -177,6 +186,15 @@ const normalizeInitialState = (initial: Record<string, Record<string, string | n
     normalized[category] = nextItems;
   });
   return normalized;
+};
+
+const DEFAULT_DEVICE_INFO = {
+  product: "C64 Ultimate",
+  firmware_version: "3.12.0",
+  fpga_version: "1.0.0",
+  core_version: "1.0.0",
+  hostname: "c64u",
+  unique_id: "TEST-123",
 };
 
 export async function createMockC64Server(
@@ -466,12 +484,7 @@ export async function createMockC64Server(
 
     if (method === "GET" && parsed.pathname === "/v1/info") {
       const info: Record<string, unknown> = {
-        product: "C64 Ultimate",
-        firmware_version: "3.12.0",
-        fpga_version: "1.0.0",
-        core_version: "1.0.0",
-        hostname: "c64u",
-        unique_id: "TEST-123",
+        ...DEFAULT_DEVICE_INFO,
         ...(options.deviceInfo ?? {}),
         errors: [],
       };
@@ -866,6 +879,23 @@ export async function createMockC64Server(
     socket.on("close", () => sockets.delete(socket));
   });
 
+  const identOptions = typeof options.ident === "object" ? options.ident : {};
+  const identity = { ...DEFAULT_DEVICE_INFO, ...(options.deviceInfo ?? {}) };
+  const ident = options.ident
+    ? await startMockIdentService(
+        {
+          product: identity.product ?? "",
+          firmware_version: identity.firmware_version ?? "",
+          fpga_version: identity.fpga_version ?? "",
+          hostname: identity.hostname ?? "",
+          menu_header: `*** ${identity.product ?? ""} ***`,
+          unique_id: identity.unique_id,
+          passwordProtected: identOptions.passwordProtected,
+        },
+        identOptions.port,
+      )
+    : null;
+
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const addr = server.address();
@@ -900,15 +930,18 @@ export async function createMockC64Server(
         getTimingMode: () => timingMode,
         machineInputEvents,
         sidPlayer,
-        close: () =>
-          new Promise<void>((resClose) => {
+        ident,
+        close: async () => {
+          await ident?.close();
+          await new Promise<void>((resClose) => {
             if (!server.listening) {
               resClose();
               return;
             }
             sockets.forEach((socket) => socket.destroy());
             server.close(() => resClose());
-          }),
+          });
+        },
       });
     });
   });

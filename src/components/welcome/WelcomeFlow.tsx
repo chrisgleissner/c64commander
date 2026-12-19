@@ -15,6 +15,8 @@ import { WelcomeConnectedStep } from "@/components/welcome/WelcomeConnectedStep"
 import { WelcomePanel } from "@/components/welcome/WelcomePanel";
 import { variant } from "@/generated/variant";
 import { useAutoConnect } from "@/hooks/useAutoConnect";
+import { useCandidateInteraction, useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
+import { isCandidateInteractionActive } from "@/lib/deviceDiscovery/candidateInteraction";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { useConnectDiscoveredDevice } from "@/hooks/useConnectDiscoveredDevice";
@@ -30,7 +32,12 @@ import type { HostSaveOptions } from "@/lib/connection/checkedHostSave";
 import { describeHostSaveFailure } from "@/lib/connection/hostSaveMessages";
 import { liveViewRequirements } from "@/lib/connection/liveViewRequirements";
 import { getConfiguredHost } from "@/lib/connection/hostEdit";
-import { acknowledgeDeviceDiscoveryResults, startDeviceDiscovery } from "@/lib/deviceDiscovery/discoveryManager";
+import {
+  acknowledgeDeviceDiscoveryResults,
+  networkSearchAvailable,
+  searchNetworkAddresses,
+  startDeviceDiscovery,
+} from "@/lib/deviceDiscovery/discoveryManager";
 import { appDeviceName } from "@/lib/docs/deviceNames";
 import { addErrorLog } from "@/lib/logging";
 import {
@@ -88,6 +95,7 @@ export default function WelcomeFlow() {
   const [addressOpen, setAddressOpen] = useState(false);
   const [networkAnswer, setNetworkAnswer] = useState<HomeNetworkAnswer | null>(null);
   const [searchingForAnother, setSearchingForAnother] = useState(false);
+  const [searchingNetwork, setSearchingNetwork] = useState(false);
   const identityWhenSearchStarted = useRef<string | null>(null);
   const applying = useRef(false);
   const triedByName = useRef(new Set<string>());
@@ -96,12 +104,22 @@ export default function WelcomeFlow() {
   const shown = resolveStep(step, connected, mode, searchingForAnother);
   const sidPlayerOn = useAppMode() === "sid-player";
   const sidPlayerGate = shown === "connect" && mode === "manual" && sidPlayerOn;
-  const { devices: foundDevices, searching } = useWelcomeFoundDevices();
+  const {
+    devices: foundDevices,
+    searching,
+    phase: discoveryPhase,
+    incomplete: searchIncomplete,
+    sweeping,
+  } = useWelcomeFoundDevices();
   const foundCandidates = useMemo(() => foundDevices.flatMap((device) => device.candidate ?? []), [foundDevices]);
   const check = useWelcomeConnectCheck();
-  const userIsEnteringAnAddress = addressOpen || check.phase !== "idle";
+  const userIsEnteringAnAddress = addressOpen || check.phase === "checking";
+  useCandidateInteraction("welcome-address", userIsEnteringAnAddress);
   const autoConnecting =
-    useAutoConnectPending(foundCandidates) && shown === "connect" && !sidPlayerGate && !userIsEnteringAnAddress;
+    useAutoConnectPending(foundCandidates, discoveryPhase) &&
+    shown === "connect" &&
+    !sidPlayerGate &&
+    !userIsEnteringAnAddress;
   const connectedInfo = connected ? connection.deviceInfo : null;
   const connectedHost = getConfiguredHost();
   const devices = useMemo(
@@ -118,7 +136,7 @@ export default function WelcomeFlow() {
     [autoConnecting, connectedHost, connectedInfo, foundDevices, shown],
   );
   const autoConnect = useAutoConnect();
-  const onlyCandidate = autoConnecting ? soleCandidateToAutoConnect(foundCandidates) : null;
+  const onlyCandidate = autoConnecting ? soleCandidateToAutoConnect(foundCandidates, discoveryPhase) : null;
   const autoConnectReady = onlyCandidate !== null && connection.state === "OFFLINE_NO_DEMO";
   useEffect(() => {
     if (autoConnectReady) autoConnect(onlyCandidate);
@@ -154,26 +172,53 @@ export default function WelcomeFlow() {
   }, [connected, mode]);
 
   const searchAgain = useCallback(() => {
-    startDeviceDiscovery({ trigger: "settings", includeLanScan: true, timeoutMs: 10_000 }).catch((error: unknown) => {
+    searchNetworkAddresses("settings").catch((error: unknown) => {
       addErrorLog("Welcome could not search for another C64", {
         error: (error as Error)?.message ?? String(error),
         stack: (error as Error)?.stack,
       });
     });
   }, []);
+  const searchThisNetwork = useCallback(() => {
+    setSearchingNetwork(true);
+    searchNetworkAddresses("settings")
+      .catch((error: unknown) => {
+        addErrorLog("Welcome could not search this network", {
+          error: (error as Error)?.message ?? String(error),
+          stack: (error as Error)?.stack,
+        });
+      })
+      .finally(() => setSearchingNetwork(false));
+  }, []);
   const startSearchingForAnother = () => {
     identityWhenSearchStarted.current = connectedIdentity;
     setSearchingForAnother(true);
-    searchAgain();
+    startDeviceDiscovery({ trigger: "settings" }).catch((error: unknown) => {
+      addErrorLog("Welcome could not search for another C64", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
+    });
   };
 
+  const interactionVersion = useCandidateInteractionVersion();
   useEffect(() => {
-    if (!choosingDevice || addressOpen || busyCandidateId !== null) return;
+    if (!choosingDevice || addressOpen || busyCandidateId !== null || discoveryPhase !== "complete") return;
+    if (isCandidateInteractionActive()) return;
     const match = findWelcomeDeviceForHost(devices, configuredHost);
     if (!match || triedByName.current.has(match.id)) return;
     triedByName.current.add(match.id);
     void connectCandidate(match);
-  }, [addressOpen, busyCandidateId, choosingDevice, configuredHost, connectCandidate, devices]);
+  }, [
+    addressOpen,
+    busyCandidateId,
+    choosingDevice,
+    configuredHost,
+    connectCandidate,
+    devices,
+    discoveryPhase,
+    interactionVersion,
+  ]);
 
   const useFoundDevice = (device: WelcomeFoundDevice, password?: string) => {
     if (device.candidate === null) {
@@ -276,6 +321,10 @@ export default function WelcomeFlow() {
   const phone = appDeviceName(variant.appId);
   const info = connection.state === "REAL_CONNECTED" ? connection.deviceInfo : null;
   const openAddress = () => setAddressOpen(true);
+  const closeAddress = () => {
+    check.cancel();
+    setAddressOpen(false);
+  };
   const leaveSidPlayerAndConnect = async () => {
     if (applying.current) return;
     applying.current = true;
@@ -406,9 +455,14 @@ export default function WelcomeFlow() {
           addressOpen={addressOpen}
           addressInitialValue={getConfiguredHost()}
           onOpenAddress={openAddress}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={connectAddress}
           onUseFound={useFoundDevice}
+          networkSearch={{
+            supported: networkSearchAvailable(),
+            running: searchingNetwork || sweeping,
+            onSearch: searchThisNetwork,
+          }}
         />
       ) : null}
       {shown === "another" ? (
@@ -418,11 +472,14 @@ export default function WelcomeFlow() {
           foundCopy={copy.choose.found}
           found={devices}
           searching={searching}
+          sweeping={sweeping}
+          searchSupported={networkSearchAvailable()}
+          incomplete={searchIncomplete}
           busyDeviceId={busyCandidateId}
           addressOpen={addressOpen}
           addressInitialValue=""
           onSearchAgain={searchAgain}
-          onCloseAddress={() => setAddressOpen(false)}
+          onCloseAddress={closeAddress}
           onConnectAddress={(input) => connectAddress(input, true)}
           onUseFound={useFoundDevice}
         />

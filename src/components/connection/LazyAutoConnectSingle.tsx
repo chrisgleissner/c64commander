@@ -26,7 +26,7 @@ export const LazyAutoConnectSingle = () => {
     !welcomeActive &&
     discovery.phase === "complete" &&
     !discovery.acknowledged &&
-    isAutoConnectPending(discovery.candidates, connection.state);
+    isAutoConnectPending(discovery.candidates, connection.state, discovery.phase);
   if (!pending && auto.phase === "idle") return null;
   return (
     <Suspense fallback={null}>

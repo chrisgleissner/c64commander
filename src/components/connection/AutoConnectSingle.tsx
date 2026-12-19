@@ -17,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useCandidateInteractionVersion } from "@/hooks/useCandidateInteraction";
 import { returnToOffline, useAutoConnect } from "@/hooks/useAutoConnect";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
@@ -48,9 +49,9 @@ export function AutoConnectSingle() {
   const welcomeActive = useWelcomeActive();
   const auto = useSyncExternalStore(subscribeAutoConnect, getAutoConnect, getAutoConnect);
   const autoConnect = useAutoConnect();
+  useCandidateInteractionVersion();
 
-  const candidate =
-    discovery.phase === "complete" && !discovery.acknowledged ? soleCandidateToAutoConnect(discovery.candidates) : null;
+  const candidate = discovery.acknowledged ? null : soleCandidateToAutoConnect(discovery.candidates, discovery.phase);
   const ready = candidate !== null && !welcomeActive && connection.state === "OFFLINE_NO_DEMO" && auto.phase === "idle";
 
   useEffect(() => {

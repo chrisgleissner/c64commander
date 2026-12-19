@@ -107,7 +107,7 @@ describe("useAutoConnect", () => {
     expect(getAutoConnect().phase).toBe("idle");
     expect(getSavedDevicesSnapshot().devices.some((device) => device.id === "found")).toBe(false);
     expect(mocks.transitionToOfflineNoDemo).toHaveBeenCalledWith("manual");
-    expect(soleCandidateToAutoConnect([found])).toBeNull();
+    expect(soleCandidateToAutoConnect([found], "complete")).toBeNull();
   });
 
   it("takes the C64 back when connecting throws", async () => {

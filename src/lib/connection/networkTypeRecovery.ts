@@ -75,10 +75,9 @@ const checkConnection = async (settled: NetworkTypeSettled, mayRun: () => boolea
   if (state !== "OFFLINE_NO_DEMO") return DONE;
   const waitMs = networkSwitchScanWaitMs();
   if (waitMs > 0) return { kind: "deferred", notBeforeMs: Date.now() + waitMs };
-  const startedAtMs = Date.now();
   const transitionBefore = getConnectionSnapshot().lastTransitionAtMs;
   await discoverConnection("resume");
-  if (searchRan(transitionBefore)) noteNetworkSwitchScanRan(startedAtMs);
+  if (searchRan(transitionBefore)) noteNetworkSwitchScanRan();
   return DONE;
 };
 

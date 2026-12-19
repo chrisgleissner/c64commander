@@ -9,11 +9,13 @@
 import { useAppMode } from "@/lib/appMode/appModeStore";
 import { logSetupJourney } from "@/lib/connection/setupJourneyLog";
 import { thisAppConnectionSurfaceCopy } from "@/lib/connection/connectionSurfaceCopy";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, KeyRound, Plus, Settings, Wifi } from "lucide-react";
 import { LazyConnectedHelpCard, LazyFirstLaunchSetupHint } from "@/components/connection/lazyConnectionHelp";
+import { SearchNetworkAction } from "@/components/connection/SearchNetworkAction";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -27,6 +29,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { useDeviceDiscovery } from "@/hooks/useDeviceDiscovery";
+import { useCandidateInteraction } from "@/hooks/useCandidateInteraction";
 import { useAutoConnectPending } from "@/hooks/useAutoConnectPending";
 import { useDiscoveryResultsOnScreen } from "@/hooks/useDiscoveryResultsOnScreen";
 import { useWelcomeActive } from "@/hooks/useWelcomeActive";
@@ -42,9 +45,13 @@ import { MANUAL_ADDRESS_NO_ANSWER } from "@/lib/connection/connectionHelpMessage
 import { describeForUser } from "@/lib/userFacingErrors";
 import {
   acknowledgeDeviceDiscoveryResults,
+  discardUserStartedDeviceDiscovery,
   persistDiscoveredDevice,
   resolveDiscoveredCandidateIdentity,
+  networkSearchAvailable,
+  searchNetworkAddresses,
 } from "@/lib/deviceDiscovery/discoveryManager";
+import { addLog, buildErrorLogDetails } from "@/lib/logging";
 import { formatDiscoveredDeviceSubtitle, formatDiscoveredDeviceTitle } from "@/lib/deviceDiscovery/display";
 import { isAutomaticDiscoveryTrigger, type DeviceDiscoveryCandidate } from "@/lib/deviceDiscovery/types";
 import { splitSavedDeviceHostAndHttpPort } from "@/lib/savedDevices/host";
@@ -60,8 +67,9 @@ const DEFAULT_TELNET_PORT = 23;
 const isOfflineSwitchResult = (value: unknown): value is { ok: false; error?: string | null } =>
   typeof value === "object" && value !== null && "ok" in value && (value as { ok?: unknown }).ok === false;
 
-const buildDiscoveryDialogKey = (completedAt: string | null, candidates: DeviceDiscoveryCandidate[]) =>
-  `${completedAt ?? "unknown"}:${candidates.map((candidate) => candidate.id).join("|")}`;
+// One key per search, so a C64 that answers later, or the search ending, neither reopens a dismissed dialog nor opens it twice.
+const buildDiscoveryDialogKey = (startedAt: string | null, completedAt: string | null) =>
+  startedAt ?? completedAt ?? "unknown";
 
 type PasswordIntent = {
   candidate: DeviceDiscoveryCandidate;
@@ -102,45 +110,41 @@ export function DeviceDiscoveryInterstitial() {
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [manualHostInput, setManualHostInput] = useState("");
+  const [manualEngaged, setManualEngaged] = useState(false);
+  const [addressFieldInUse, setAddressFieldInUse] = useState(false);
   const [manualPasswordTarget, setManualPasswordTarget] = useState<ManualPasswordTarget | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
+  const [searchingNetwork, setSearchingNetwork] = useState(false);
+  const searchSupported = networkSearchAvailable();
 
   const discoveryKey = useMemo(
-    () => buildDiscoveryDialogKey(deviceDiscovery.completedAt, deviceDiscovery.candidates),
-    [deviceDiscovery.candidates, deviceDiscovery.completedAt],
+    () => buildDiscoveryDialogKey(deviceDiscovery.startedAt, deviceDiscovery.completedAt),
+    [deviceDiscovery.startedAt, deviceDiscovery.completedAt],
   );
   const sidPlayer = useAppMode() === "sid-player";
   const welcomeActive = useWelcomeActive();
   const candidates = deviceDiscovery.candidates;
-  const autoConnectPending = useAutoConnectPending(candidates);
+  const autoConnectPending = useAutoConnectPending(candidates, deviceDiscovery.phase);
   useEffect(() => {
     if (deviceDiscovery.phase === "complete") recordDiscoveryResult(deviceDiscovery.candidates.length);
   }, [deviceDiscovery.phase, deviceDiscovery.completedAt, deviceDiscovery.candidates.length]);
   const hasCandidates = candidates.length > 0;
-  // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
-  const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
-  const shouldOffer =
-    !sidPlayer &&
-    !welcomeActive &&
-    !autoConnectPending &&
-    !deviceDiscovery.acknowledged &&
-    deviceDiscovery.phase === "complete" &&
-    isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
-    connection.state !== "DEMO_ACTIVE" &&
-    // A scan that found nothing must not interrupt a connected app: "No C64 found" is
-    // untrue once a probe has reached the device, and the modal scrim blocks the page
-    // the user is on. The candidate picker stays exempt so a background reconnect
-    // cannot yank away a choice the user is in the middle of making.
-    (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
-  const open = shouldOffer && dismissedKey !== discoveryKey;
-  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
-  // A typed address is only the subject of connection help while the dialog it was typed into is open.
-  useEffect(() => {
-    if (!open) recordManualHost(null);
-  }, [open]);
+
+  const releaseInteraction = () => {
+    setPasswordIntent(null);
+    setPasswordInput("");
+    setPasswordError(null);
+    setManualHostInput("");
+    setManualEngaged(false);
+    setAddressFieldInUse(false);
+    setManualPasswordTarget(null);
+    setManualBusy(false);
+    setManualError(null);
+  };
 
   const dismissCurrentDiscovery = () => {
+    if (searchingNetwork) discardUserStartedDeviceDiscovery();
     recordManualHost(null);
     setDismissedKey(discoveryKey);
     // HARD19-028: acknowledge into the shared discovery store so ConnectionController's
@@ -148,16 +152,73 @@ export function DeviceDiscoveryInterstitial() {
     // A component-local dismissedKey alone left every background probe/resume path
     // suspended for the rest of the session.
     acknowledgeDeviceDiscoveryResults();
-    setPasswordIntent(null);
-    setPasswordInput("");
-    setPasswordError(null);
-    setManualHostInput("");
-    setManualPasswordTarget(null);
-    setManualBusy(false);
-    setManualError(null);
+    releaseInteraction();
   };
 
   const { busyCandidateId, connectCandidate } = useConnectDiscoveredDevice(dismissCurrentDiscovery);
+  const interacting =
+    addressFieldInUse ||
+    manualHostInput !== "" ||
+    manualPasswordTarget !== null ||
+    passwordIntent !== null ||
+    passwordInput !== "" ||
+    manualBusy ||
+    busyCandidateId !== null;
+  useCandidateInteraction("picker", interacting, passwordIntent ? [passwordIntent.candidate.id] : []);
+  // Away from home an empty scan is expected, so the host prompt is for setting up, not for a device that has worked.
+  const hasWorkingDevice = savedDevices.devices.some((device) => Boolean(device.lastSuccessfulConnectionAt));
+  // What a person is working in stays on screen whatever the search reports, until they submit, cancel or close.
+  const searchWarrantsDialog =
+    !autoConnectPending &&
+    // A C64 that has answered is offered while the search goes on; an empty search is only reported once it ends.
+    (deviceDiscovery.phase === "complete" ||
+      deviceDiscovery.phase === "error" ||
+      (deviceDiscovery.phase === "scanning" && (hasCandidates || searchingNetwork))) &&
+    isAutomaticDiscoveryTrigger(deviceDiscovery.trigger) &&
+    connection.state !== "DEMO_ACTIVE" &&
+    // A scan that found nothing must not interrupt a connected app: "No C64 found" is
+    // untrue once a probe has reached the device, and the modal scrim blocks the page
+    // the user is on. The candidate picker stays exempt so a background reconnect
+    // cannot yank away a choice the user is in the middle of making.
+    (hasCandidates || (connection.state !== "REAL_CONNECTED" && !hasWorkingDevice));
+  // A connection that came up on its own leaves nothing to choose or type, unless C64s are listed.
+  const connectedWithNothingToChoose = connection.state === "REAL_CONNECTED" && !hasCandidates;
+  const shouldOffer =
+    !sidPlayer &&
+    !welcomeActive &&
+    !deviceDiscovery.acknowledged &&
+    connection.state !== "DEMO_ACTIVE" &&
+    ((interacting && !connectedWithNothingToChoose) || searchWarrantsDialog);
+  const open = shouldOffer && dismissedKey !== discoveryKey;
+  // The dialog is centered, so a list that grows moves every row above the new one. A dialog opened while the
+  // search runs therefore keeps one list height until it closes, and later answers fill the space below.
+  const listHeightHeldFor = useRef<string | null>(null);
+  if (open && deviceDiscovery.phase === "scanning") listHeightHeldFor.current = discoveryKey;
+  const holdListHeight = listHeightHeldFor.current === discoveryKey;
+  useDiscoveryResultsOnScreen(open ? candidates : NO_CANDIDATES);
+  // A typed address is only the subject of connection help while the dialog it was typed into is open.
+  useEffect(() => {
+    if (open) return;
+    recordManualHost(null);
+    if (interacting) releaseInteraction();
+  }, [open, interacting]);
+
+  useEffect(() => {
+    if (passwordIntent && !candidates.some((candidate) => candidate.id === passwordIntent.candidate.id)) {
+      setPasswordIntent(null);
+      setPasswordInput("");
+      setPasswordError(null);
+    }
+  }, [candidates, passwordIntent]);
+
+  const searchThisNetwork = () => {
+    setSearchingNetwork(true);
+    searchNetworkAddresses(deviceDiscovery.trigger ?? "resume")
+      .catch((error: unknown) => {
+        addLog("warn", "Searching this network failed", buildErrorLogDetails(error as Error));
+      })
+      .finally(() => setSearchingNetwork(false));
+  };
 
   const hasUsableSavedPassword = (candidate: DeviceDiscoveryCandidate) => {
     const savedDeviceId = candidate.alreadySavedDeviceId;
@@ -387,10 +448,25 @@ export function DeviceDiscoveryInterstitial() {
   // nothing the reader needed and wrapped to two lines on the compact profile.
   // With candidates the dialog is a chooser — every row carries Save and Use — so
   // the title names the action rather than reporting a count.
-  const dialogTitle = hasCandidates ? "Choose your C64" : "No C64 found";
+  const stopped = !hasCandidates && deviceDiscovery.phase === "error";
+  const unfinished = !hasCandidates && !stopped && deviceDiscovery.incomplete;
+  const dialogTitle = hasCandidates
+    ? "Choose your C64"
+    : stopped
+      ? surfaceCopy.picker.stoppedTitle
+      : unfinished
+        ? surfaceCopy.picker.incompleteTitle
+        : "No C64 found";
   const dialogDescription = hasCandidates
     ? "Choose one to control now, save one for later, or enter an address manually in Settings."
-    : surfaceCopy.picker.noneDescription;
+    : stopped
+      ? surfaceCopy.picker.stoppedDescription
+      : unfinished
+        ? surfaceCopy.picker.incompleteDescription
+        : surfaceCopy.picker.noneDescription;
+  // The form a person is typing into is never taken away by an answer or an error of the search.
+  const manualFormShown =
+    !hasCandidates || manualEngaged || addressFieldInUse || manualHostInput !== "" || manualPasswordTarget !== null;
   const passwordPanelOpen = Boolean(passwordIntent || manualPasswordTarget);
   const passwordPlaceholder = manualPasswordTarget
     ? manualPasswordTarget.host
@@ -416,114 +492,169 @@ export function DeviceDiscoveryInterstitial() {
           <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
 
-        {hasCandidates ? (
-          <div className="max-h-[min(26rem,60vh)] space-y-2 overflow-y-auto px-4 py-3 sm:px-6">
-            {candidates.map((candidate) => {
-              const saved = Boolean(candidate.alreadySavedDeviceId) || savedCandidateIds.has(candidate.id);
-              const busy = busyCandidateId === candidate.id;
-              return (
-                <div
-                  key={candidate.id}
-                  className="flex flex-col gap-3 rounded-lg border border-border/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-                  data-testid={`startup-discovered-device-${candidate.id}`}
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {formatDiscoveredDeviceTitle(candidate)}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {formatDiscoveredDeviceSubtitle(candidate)}
-                    </p>
-                    {candidate.requiresPassword ? (
-                      <p className="text-xs text-muted-foreground">Password required</p>
-                    ) : null}
-                    {saved ? <p className="text-xs text-muted-foreground">Already saved</p> : null}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleSaveCandidate(candidate)}
-                      disabled={saved || Boolean(busyCandidateId)}
-                      data-testid={`startup-save-discovered-device-${candidate.id}`}
-                    >
-                      {saved ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                      {saved ? "Saved" : "Save"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleUseCandidate(candidate)}
-                      disabled={Boolean(busyCandidateId)}
-                      data-testid={`startup-use-discovered-device-${candidate.id}`}
-                    >
-                      <Wifi className={busy ? "h-4 w-4 animate-pulse" : "h-4 w-4"} />
-                      {busy ? "Connecting" : "Use"}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <form
-            // Bounded and scrollable, exactly as the candidates list above is: without a height
-            // limit the panel overflows a short viewport instead of scrolling inside it.
-            id={MANUAL_FORM_ID}
-            className="max-h-[min(26rem,60vh)] space-y-3 overflow-y-auto px-4 py-3 sm:px-6"
-            data-testid="startup-manual-device-panel"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleManualConnect();
-            }}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="startup-manual-device-host" className="text-sm">
-                Your C64's name or address
-              </Label>
-              <Input
-                id="startup-manual-device-host"
-                value={manualHostInput}
-                onChange={(event) => {
-                  const nextHostInput = event.target.value;
-                  setManualHostInput(nextHostInput);
-                  setManualError(null);
-                  if (
-                    manualPasswordTarget &&
-                    normalizeHostKey(manualPasswordTarget.host) !== normalizeHostKey(nextHostInput)
-                  ) {
-                    setManualPasswordTarget(null);
-                    setPasswordInput("");
-                    setPasswordError(null);
-                  }
-                }}
-                autoFocus
-                placeholder="c64u or 192.168.1.64"
-                disabled={manualBusy}
-                data-testid="startup-manual-device-host-input"
-                data-t9-mode="hostname"
-                aria-invalid={manualError ? true : undefined}
-                aria-describedby={manualError ? "startup-manual-device-error" : "startup-manual-device-help"}
-              />
-              {manualError ? (
-                <p id="startup-manual-device-error" className="text-xs text-destructive" role="alert">
-                  {manualError}
-                </p>
-              ) : (
-                <p id="startup-manual-device-help" className="text-xs text-muted-foreground">
-                  Use the name or address shown in your C64's network menu.
-                </p>
+        <div
+          className={cn(
+            "max-h-[min(26rem,60vh)] space-y-3 overflow-y-auto px-4 py-3 sm:px-6",
+            holdListHeight && hasCandidates && !manualFormShown && "h-[min(26rem,60vh)]",
+          )}
+          data-testid="startup-device-discovery-body"
+        >
+          {manualFormShown ? (
+            <form
+              id={MANUAL_FORM_ID}
+              className="space-y-3"
+              data-testid="startup-manual-device-panel"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleManualConnect();
+              }}
+            >
+              <div className="space-y-2">
+                <Label htmlFor="startup-manual-device-host" className="text-sm">
+                  Your C64's name or address
+                </Label>
+                <Input
+                  id="startup-manual-device-host"
+                  value={manualHostInput}
+                  onChange={(event) => {
+                    const nextHostInput = event.target.value;
+                    setManualHostInput(nextHostInput);
+                    setManualError(null);
+                    if (
+                      manualPasswordTarget &&
+                      normalizeHostKey(manualPasswordTarget.host) !== normalizeHostKey(nextHostInput)
+                    ) {
+                      setManualPasswordTarget(null);
+                      setPasswordInput("");
+                      setPasswordError(null);
+                    }
+                  }}
+                  autoFocus={!passwordPanelOpen}
+                  onPointerDown={() => setAddressFieldInUse(true)}
+                  onCompositionStart={() => setAddressFieldInUse(true)}
+                  onBlur={(event) => {
+                    if (event.currentTarget.value === "") setAddressFieldInUse(false);
+                  }}
+                  placeholder="c64u or 192.168.1.64"
+                  readOnly={manualBusy}
+                  aria-busy={manualBusy || undefined}
+                  data-testid="startup-manual-device-host-input"
+                  data-t9-mode="hostname"
+                  aria-invalid={manualError ? true : undefined}
+                  aria-describedby={manualError ? "startup-manual-device-error" : "startup-manual-device-help"}
+                />
+                {manualError ? (
+                  <p id="startup-manual-device-error" className="text-xs text-destructive" role="alert">
+                    {manualError}
+                  </p>
+                ) : (
+                  <p id="startup-manual-device-help" className="text-xs text-muted-foreground">
+                    Use the name or address shown in your C64's network menu.
+                  </p>
+                )}
+              </div>
+              {hasCandidates || !searchSupported ? null : (
+                <SearchNetworkAction
+                  onSearch={searchThisNetwork}
+                  running={searchingNetwork}
+                  testIdPrefix="startup"
+                  disabled={manualBusy}
+                />
               )}
+              <LazyConnectedHelpCard
+                testIdPrefix="startup"
+                fallback="c64-not-answering"
+                retry={manualHostInput.trim() ? handleManualConnect : undefined}
+                enterAddress={() => {
+                  setAddressFieldInUse(true);
+                  focusManualHostField();
+                }}
+              />
+            </form>
+          ) : null}
+          {hasCandidates ? (
+            <div className="space-y-2" data-testid="startup-device-discovery-list">
+              {candidates.map((candidate) => {
+                const saved = Boolean(candidate.alreadySavedDeviceId) || savedCandidateIds.has(candidate.id);
+                const busy = busyCandidateId === candidate.id;
+                return (
+                  <div
+                    key={candidate.id}
+                    className="flex flex-col gap-3 rounded-lg border border-border/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    data-testid={`startup-discovered-device-${candidate.id}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {formatDiscoveredDeviceTitle(candidate)}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {formatDiscoveredDeviceSubtitle(candidate)}
+                      </p>
+                      {candidate.requiresPassword ? (
+                        <p className="text-xs text-muted-foreground">Password required</p>
+                      ) : null}
+                      {saved ? <p className="text-xs text-muted-foreground">Already saved</p> : null}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleSaveCandidate(candidate)}
+                        disabled={saved || Boolean(busyCandidateId)}
+                        data-testid={`startup-save-discovered-device-${candidate.id}`}
+                      >
+                        {saved ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                        {saved ? "Saved" : "Save"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleUseCandidate(candidate)}
+                        disabled={Boolean(busyCandidateId)}
+                        data-testid={`startup-use-discovered-device-${candidate.id}`}
+                      >
+                        <Wifi className={busy ? "h-4 w-4 animate-pulse" : "h-4 w-4"} />
+                        {busy ? "Connecting" : "Use"}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+              {deviceDiscovery.phase === "scanning" ? (
+                <p className="text-sm text-muted-foreground" data-testid="startup-device-discovery-searching">
+                  Still searching. More C64s are added below.
+                </p>
+              ) : null}
+              {deviceDiscovery.phase === "error" ? (
+                <p className="text-sm text-muted-foreground" data-testid="startup-device-discovery-stopped">
+                  The search stopped early. Search again to look for more C64s.
+                </p>
+              ) : null}
             </div>
-            <LazyConnectedHelpCard
-              testIdPrefix="startup"
-              fallback="c64-not-answering"
-              retry={manualHostInput.trim() ? handleManualConnect : undefined}
-              enterAddress={focusManualHostField}
-            />
-          </form>
-        )}
+          ) : null}
+          {hasCandidates ? (
+            <div className="space-y-2" data-testid="startup-device-discovery-actions">
+              {!manualFormShown ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => {
+                    setManualEngaged(true);
+                    setAddressFieldInUse(true);
+                  }}
+                  data-testid="startup-enter-address"
+                >
+                  {surfaceCopy.picker.enterAddress}
+                </Button>
+              ) : null}
+              {searchSupported ? (
+                <SearchNetworkAction onSearch={searchThisNetwork} running={searchingNetwork} testIdPrefix="startup" />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {passwordPanelOpen ? (
           <div className="border-t border-border/70 px-4 py-3 sm:px-6" data-testid="startup-device-password-panel">
@@ -547,7 +678,7 @@ export function DeviceDiscoveryInterstitial() {
                   setPasswordError(null);
                 }}
                 placeholder={passwordPlaceholder}
-                disabled={manualBusy}
+                readOnly={manualBusy}
                 data-testid="startup-device-password-input"
                 aria-invalid={passwordError ? true : undefined}
                 aria-describedby={passwordError ? "startup-device-password-error" : "startup-device-password-help"}
@@ -598,7 +729,7 @@ export function DeviceDiscoveryInterstitial() {
               already reaches. `form=` keeps it a submit for the panel above. On a 427x320 handset
               in landscape it was off screen and unreachable by keypad entirely - see
               docs/testing/agentic-tests/full-cta-coverage/defects/S2-GAMEMODE-HANDSET-LANDSCAPE-CONNECT-UNREACHABLE.md */}
-          {!hasCandidates && !manualPasswordTarget ? (
+          {manualFormShown && !manualPasswordTarget ? (
             <Button
               type="submit"
               form={MANUAL_FORM_ID}

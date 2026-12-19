@@ -344,6 +344,16 @@ describe("startup saved-device reachability sweep (lines 685-696, 728-730, 1042)
     expect(prepareForDeviceRetargetMock).toHaveBeenCalledWith("selected", "attic", { sameDevice: false });
   });
 
+  it("asks the saved addresses and the hostname only, never every address of the network, on a startup search", async () => {
+    getSavedDevicesSnapshotMock.mockReturnValue(snapshotWith([]));
+
+    await discoverConnection("startup");
+    await flushAsync();
+
+    expect(startDeviceDiscoveryMock).toHaveBeenCalled();
+    expect(startDeviceDiscoveryMock.mock.calls.filter(([options]) => options?.includeLanScan === true)).toEqual([]);
+  });
+
   describe("a saved device that is a different C64", () => {
     const desk = {
       id: "selected",

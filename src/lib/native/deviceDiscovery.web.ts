@@ -9,6 +9,8 @@
 import type { PluginListenerHandle } from "@capacitor/core";
 import type {
   DeviceDiscoveryPlugin,
+  NativeCandidateFoundEvent,
+  NativeDeviceDiscoveryCandidate,
   NativeDeviceDiscoveryOptions,
   NativeDeviceDiscoveryResult,
   NativeNetworkStatus,
@@ -31,7 +33,12 @@ const readInjectedNetworkStatus = (): NativeNetworkStatus | null => {
   };
 };
 
+/** Test seam: C64s the injected search reports before it ends, each `afterMs` after the search starts. */
+type InjectedEarlyCandidate = { afterMs: number; candidate: NativeDeviceDiscoveryCandidate };
+
 export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
+  private readonly foundListeners = new Set<(event: NativeCandidateFoundEvent) => void>();
+
   // A browser cannot read the interface table, and `navigator.onLine` reports
   // "an interface exists", not "a LAN is reachable" — too weak to route a user
   // into the simulated device on.
@@ -41,15 +48,34 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
 
   async openWifiSettings(): Promise<void> {}
 
+  async cancelDiscovery(): Promise<void> {}
+
   /*
    * `offline` is trustworthy where `online` is not: a browser that reports no network has none,
    * while one that reports a network may still have no route to the device. So the offline edge
    * is reported as known, and the way back as unknown, which callers treat as "try the device".
    */
-  async addListener(
-    _eventName: "networkStatusChange",
+  addListener(
+    eventName: "networkStatusChange",
     listener: (status: NativeNetworkStatus) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "candidateFound",
+    listener: (event: NativeCandidateFoundEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  async addListener(
+    eventName: "networkStatusChange" | "candidateFound",
+    listener: ((status: NativeNetworkStatus) => void) | ((event: NativeCandidateFoundEvent) => void),
   ): Promise<PluginListenerHandle> {
+    if (eventName === "candidateFound") {
+      const onFound = listener as (event: NativeCandidateFoundEvent) => void;
+      this.foundListeners.add(onFound);
+      return { remove: async () => void this.foundListeners.delete(onFound) };
+    }
+    return this.listenForNetworkStatus(listener as (status: NativeNetworkStatus) => void);
+  }
+
+  private async listenForNetworkStatus(listener: (status: NativeNetworkStatus) => void): Promise<PluginListenerHandle> {
     const onOffline = () => listener({ online: false, supported: true, transport: "unknown" });
     const onOnline = () => listener({ online: true, supported: false, transport: "unknown" });
     // The current answer first, so the first event after it is recognised as a change.
@@ -75,14 +101,18 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
     };
   }
 
-  async discover(_options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult> {
+  async discover(options: NativeDeviceDiscoveryOptions): Promise<NativeDeviceDiscoveryResult> {
     // Test seam (E2E specs / screenshot capture only): when a mock result is
     // injected on `window`, return it so the discovery flow + interstitial can be
     // driven in a browser. Production web builds never set this global, so the
     // real web facade stays `unsupported` (a browser cannot LAN-scan).
-    const injected = (globalThis as { __c64uMockDeviceDiscovery?: Partial<NativeDeviceDiscoveryResult> })
-      .__c64uMockDeviceDiscovery;
+    const injected = (
+      globalThis as {
+        __c64uMockDeviceDiscovery?: Partial<NativeDeviceDiscoveryResult> & { early?: InjectedEarlyCandidate[] };
+      }
+    ).__c64uMockDeviceDiscovery;
     if (injected?.candidates) {
+      if (injected.early?.length) await this.replayEarlyCandidates(injected.early, options.scanId, injected.elapsedMs);
       return {
         candidates: injected.candidates,
         scannedHosts: injected.scannedHosts ?? injected.candidates.length,
@@ -97,5 +127,31 @@ export class DeviceDiscoveryWeb implements DeviceDiscoveryPlugin {
       elapsedMs: 0,
       unsupported: true,
     };
+  }
+
+  /**
+   * Resolves once the scan has ended: at the injected `elapsedMs`, or right after the last early answer when none
+   * was given. Every answer arrives before that, as it does from the native scan, and timers still outstanding when
+   * the replay ends are cancelled.
+   */
+  private async replayEarlyCandidates(early: InjectedEarlyCandidate[], scanId: string | undefined, elapsedMs?: number) {
+    const lastAnswerAtMs = Math.max(...early.map(({ afterMs }) => afterMs));
+    const endsAfterMs = elapsedMs ?? lastAnswerAtMs;
+    if (early.some(({ afterMs }) => !(afterMs >= 0)) || endsAfterMs < lastAnswerAtMs) {
+      throw new Error(
+        `Injected device discovery ends after ${endsAfterMs} ms, before its last early candidate at ${lastAnswerAtMs} ms`,
+      );
+    }
+    const timers = early.map(({ afterMs, candidate }) =>
+      setTimeout(
+        () => this.foundListeners.forEach((listener) => listener({ scanId: scanId ?? "", candidate })),
+        afterMs,
+      ),
+    );
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, endsAfterMs));
+    } finally {
+      timers.forEach((timer) => clearTimeout(timer));
+    }
   }
 }

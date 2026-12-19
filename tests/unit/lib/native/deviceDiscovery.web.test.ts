@@ -60,6 +60,112 @@ describe("DeviceDiscoveryWeb", () => {
     expect(result).toEqual({ candidates: [], scannedHosts: 0, elapsedMs: 0, unsupported: true });
   });
 
+  it("accepts a listener for early results and never calls it, because a browser has no search to report from", async () => {
+    const found: unknown[] = [];
+    const handle = await new DeviceDiscoveryWeb().addListener("candidateFound", (event) => found.push(event));
+
+    await new DeviceDiscoveryWeb().discover({ scanId: "scan-1" });
+    await handle.remove();
+
+    expect(found).toEqual([]);
+  });
+
+  it("replays injected early candidates to the listeners of the scan before the injected result arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        elapsedMs: 500,
+        early: [{ afterMs: 100, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: Array<{ scanId: string; address: string }> = [];
+      await plugin.addListener("candidateFound", (event) =>
+        found.push({ scanId: event.scanId, address: event.candidate.address }),
+      );
+
+      const pending = plugin.discover({ scanId: "scan-3" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(found).toEqual([{ scanId: "scan-3", address: "192.0.2.9" }]);
+      await vi.advanceTimersByTimeAsync(400);
+
+      expect((await pending).candidates).toHaveLength(1);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
+  it("replays injected early candidates with an empty scan id when the scan was started without one", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: string[] = [];
+      await plugin.addListener("candidateFound", (event) => found.push(event.scanId));
+
+      const pending = plugin.discover({});
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+
+      expect(found).toEqual([""]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends the simulated scan only after the last early candidate when the fixture gives no duration", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const order: string[] = [];
+      await plugin.addListener("candidateFound", () => order.push("found"));
+
+      const pending = plugin.discover({ scanId: "scan-4" }).then(() => order.push("ended"));
+      await vi.advanceTimersByTimeAsync(49);
+      expect(order).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+
+      expect(order).toEqual(["found", "ended"]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a fixture whose scan ends before its last early candidate and emits nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery = {
+        candidates: [{ address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] }],
+        elapsedMs: 20,
+        early: [{ afterMs: 50, candidate: { address: "192.0.2.9", httpPort: 80, source: ["lan-scan"] } }],
+      };
+      const plugin = new DeviceDiscoveryWeb();
+      const found: string[] = [];
+      await plugin.addListener("candidateFound", (event) => found.push(event.candidate.address));
+
+      await expect(plugin.discover({ scanId: "scan-5" })).rejects.toThrow(
+        "Injected device discovery ends after 20 ms, before its last early candidate at 50 ms",
+      );
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(found).toEqual([]);
+    } finally {
+      delete (globalThis as { __c64uMockDeviceDiscovery?: object }).__c64uMockDeviceDiscovery;
+      vi.useRealTimers();
+    }
+  });
+
   // A browser reports "offline" reliably and "online" only as "an interface exists", so the way back
   // is reported as unknown. The current answer comes first, or the first real change would be taken
   // for a starting value and never counted as leaving the network.
