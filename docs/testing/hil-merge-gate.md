@@ -338,7 +338,10 @@ leaves the transport showing Pause with the clock frozen at `0:00`. Clicking a r
 selects it while `playlist-play` resumes the _current_ track, so nothing is ever started. That is a
 harness bug to fix, not a product one, and it is the next thing to do here.
 
-The stages now refuse to record at all when the clock has not moved. Without that guard they spent
+The stages now refuse to record at all when the clock has not moved. They wait for the clock to go back
+from its previous reading and then advance (`tools/hil/tune_start.mjs`). Until December 2026 the wait
+also required every reading to be below the previous one, which no counting clock can satisfy after it
+was left at `0:01`, so the first attempt failed with "the clock never started counting" and a retry passed. Without that guard they spent
 ten seconds recording a silent room and then reported an audio verdict about it — which is how an
 earlier round of this investigation concluded the pipeline was broken when nothing had been playing.
 

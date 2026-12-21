@@ -92,6 +92,7 @@ import {
 } from "./gate_target.mjs";
 import { percentile } from "./percentile.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
+import { createTuneStartDetector } from "./tune_start.mjs";
 
 const execFileAsync = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -766,15 +767,7 @@ const mins=Number(parts[0]),secs=Number(parts[1]);
 return JSON.stringify({seconds:Number.isFinite(mins)&&Number.isFinite(secs)?mins*60+secs:null});})()`;
 
 /**
- * Wait until the clock belongs to THIS tune and is counting.
- *
- * Two shapes have to be told apart, and each defeated a simpler rule. The previous tune's clock
- * keeps running for a second or two after the click, so "any reading that differs from the one
- * sampled a moment ago" stops on the old tune's next tick — measured on a Pixel 4 with the local
- * engine: 0:27, 0:28, then 0:00 for two seconds, then 0:01 and counting. Waiting only for the drop
- * to a lower number then stops on the new tune's standing 0:00, which the remote path holds for
- * longer than a second before it counts. So the wait requires both: a reading that has advanced on
- * the one before it, and one that belongs to the new tune rather than to the old one.
+ * Wait until the clock belongs to THIS tune and is counting; see tune_start.mjs for the rule.
  *
  * The polling is done here rather than inside the page because a single evaluate is capped at 15 s
  * by `bughunt-cdp`, and a wait long enough for a slow start ran into that cap instead of failing on
@@ -782,14 +775,10 @@ return JSON.stringify({seconds:Number.isFinite(mins)&&Number.isFinite(secs)?mins
  */
 const waitForTuneToStart = async (staleSeconds, timeoutMs = 25000) => {
   const deadline = Date.now() + timeoutMs;
-  let previous = null;
+  const started = createTuneStartDetector(staleSeconds);
   while (Date.now() < deadline) {
     const { seconds } = await js(READ_ELAPSED);
-    const belongsToThisTune = staleSeconds === 0 || seconds < staleSeconds;
-    if (seconds !== null && seconds > 0 && previous !== null && seconds > previous && belongsToThisTune) {
-      return seconds;
-    }
-    previous = seconds;
+    if (started(seconds)) return seconds;
     await sleep(400);
   }
   return null;
