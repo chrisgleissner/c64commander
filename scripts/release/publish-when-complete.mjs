@@ -17,8 +17,8 @@
  *
  * Required assets, for a tag:
  *   - for every variant in repo.publish_defaults.release (or --variants):
- *       <basename>-<tag>-android.apk and <basename>-<tag>-android-next-prev.apk,
- *       plus <basename>-<tag>-android-play.aab when the variant publishes to Google Play;
+ *       <basename>-<tag>-android.apk, <basename>-<tag>-android-next-prev.apk and
+ *       <basename>-android-version.txt, plus <basename>-<tag>-android-play.aab when the variant publishes to Google Play;
  *   - <basename>-<tag>-ios.ipa for the default variant, when it declares an iOS platform;
  *   - c64commander-<tag>-manual.pdf when manual.yaml runs for the tag.
  *
@@ -58,7 +58,11 @@ export const requiredReleaseAssets = ({ tag, variants, iosBasename = null, manua
   const required = [];
   for (const variant of variants) {
     const prefix = `${variant.exportedFileBasename}-${tag}`;
-    required.push(`${prefix}-android.apk`, `${prefix}-android-next-prev.apk`);
+    required.push(
+      `${prefix}-android.apk`,
+      `${prefix}-android-next-prev.apk`,
+      `${variant.exportedFileBasename}-android-version.txt`,
+    );
     if (variant.publishToGooglePlay) {
       required.push(`${prefix}-android-play.aab`);
     }

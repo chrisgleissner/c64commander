@@ -20,6 +20,7 @@ const remote = { id: "c64u-remote", exportedFileBasename: "c64u-remote", publish
 const allCommanderAssets = (tag: string) => [
   `c64commander-${tag}-android.apk`,
   `c64commander-${tag}-android-next-prev.apk`,
+  "c64commander-android-version.txt",
   `c64commander-${tag}-android-play.aab`,
   `c64commander-${tag}-ios.ipa`,
   `c64commander-${tag}-manual.pdf`,
@@ -43,7 +44,7 @@ describe("missingReleaseAssets", () => {
         tag: "1.2.7-rc1",
         variants: [commander],
         iosBasename: "c64commander",
-        assets: allCommanderAssets("1.2.7-rc1").slice(0, 3),
+        assets: allCommanderAssets("1.2.7-rc1").slice(0, 4),
       }),
     ).toEqual(["c64commander-1.2.7-rc1-ios.ipa", "c64commander-1.2.7-rc1-manual.pdf"]);
   });
@@ -54,11 +55,12 @@ describe("missingReleaseAssets", () => {
         tag: "1.2.7",
         variants: [commander],
         iosBasename: "c64commander",
-        assets: allCommanderAssets("1.2.7").slice(3),
+        assets: allCommanderAssets("1.2.7").slice(4),
       }),
     ).toEqual([
       "c64commander-1.2.7-android.apk",
       "c64commander-1.2.7-android-next-prev.apk",
+      "c64commander-android-version.txt",
       "c64commander-1.2.7-android-play.aab",
     ]);
   });
@@ -67,6 +69,7 @@ describe("missingReleaseAssets", () => {
     expect(requiredReleaseAssets({ tag: "1.2.7", variants: [remote], manualBasename: null })).toEqual([
       "c64u-remote-1.2.7-android.apk",
       "c64u-remote-1.2.7-android-next-prev.apk",
+      "c64u-remote-android-version.txt",
     ]);
   });
 
@@ -93,13 +96,29 @@ describe("missingReleaseAssets", () => {
     );
   });
 
+  it("requires the version file, so a release cannot be published without it", () => {
+    expect(
+      missingReleaseAssets({
+        tag: "1.2.7",
+        variants: [commander],
+        iosBasename: "c64commander",
+        assets: allCommanderAssets("1.2.7").filter((name) => !name.endsWith("-android-version.txt")),
+      }),
+    ).toEqual(["c64commander-android-version.txt"]);
+  });
+
   it("ignores assets that are not required", () => {
     expect(
       missingReleaseAssets({
         tag: "1.2.7",
         variants: [remote],
         manualBasename: null,
-        assets: ["c64u-remote-1.2.7-android.apk", "c64u-remote-1.2.7-android-next-prev.apk", "android-version.txt"],
+        assets: [
+          "c64u-remote-1.2.7-android.apk",
+          "c64u-remote-1.2.7-android-next-prev.apk",
+          "c64u-remote-android-version.txt",
+          "extra.txt",
+        ],
       }),
     ).toEqual([]);
   });
@@ -178,7 +197,11 @@ const fakeGh = (releases: FakeRelease[]) => {
 describe("publishWhenComplete", () => {
   const requirements = { variants: [remote], iosBasename: null, manualBasename: null };
   const tag = "1.2.7-rc1";
-  const complete = ["c64u-remote-1.2.7-rc1-android.apk", "c64u-remote-1.2.7-rc1-android-next-prev.apk"];
+  const complete = [
+    "c64u-remote-1.2.7-rc1-android.apk",
+    "c64u-remote-1.2.7-rc1-android-next-prev.apk",
+    "c64u-remote-android-version.txt",
+  ];
 
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
