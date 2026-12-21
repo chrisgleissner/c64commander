@@ -836,22 +836,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Ensure GitHub release exists
+      - name: Ensure draft GitHub release exists
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release already exists for $TAG"
-          else
-            if [[ "$TAG" == *-rc* ]]; then
-              gh release create "$TAG" --target "$GITHUB_SHA" --verify-tag --prerelease --generate-notes
-            else
-              gh release create "$TAG" --target "$GITHUB_SHA" --verify-tag --generate-notes
-            fi
-          fi
+        run: node scripts/release/ensure-draft-release.mjs "${GITHUB_REF_NAME}"
 
       - name: Publish iOS IPA on tags
         if: startsWith(github.ref, 'refs/tags/')
@@ -862,6 +851,12 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" \
             "ios/build/${VARIANT_ARTIFACT_BASENAME}-${APP_VERSION}-ios.ipa" \
             --clobber
+
+      - name: Publish the release when every asset is attached
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish-when-complete.mjs "${GITHUB_REF_NAME}"
 
   ios-package-paid:
     name: iOS | Package paid signing

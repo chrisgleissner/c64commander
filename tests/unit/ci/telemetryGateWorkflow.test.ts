@@ -53,15 +53,20 @@ describe("telemetry release gate workflow rules", () => {
     expect(workflow).toContain(stableTagPlayCondition);
   });
 
-  it("creates Android GitHub prereleases for rc tags without using the stable artifact gate", () => {
-    const workflow = readWorkflow("android.yaml");
-    expect(workflow).toContain("name: Release | Create prerelease");
-    expect(workflow).toContain("if: startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-rc')");
-    expect(workflow).toContain("- name: Checkout");
-    expect(workflow).toContain("- name: Ensure GitHub prerelease exists");
-    expect(workflow).toContain('gh release edit "$TAG" --prerelease');
-    expect(workflow).toContain(
-      'gh release create "$TAG" --target "$GITHUB_SHA" --verify-tag --prerelease --generate-notes',
+  it("creates GitHub releases only as drafts and publishes them from the last workflow to finish", () => {
+    const android = readWorkflow("android.yaml");
+    const ios = readWorkflow("ios.yaml");
+    const manual = readWorkflow("manual.yaml");
+
+    expect(android).not.toContain("release-prerelease:");
+    for (const workflow of [android, ios, manual]) {
+      expect(workflow).toContain("node scripts/release/ensure-draft-release.mjs");
+      expect(workflow).toContain("node scripts/release/publish-when-complete.mjs");
+      expect(workflow).not.toContain("gh release create");
+      expect(workflow).not.toContain("gh release edit");
+    }
+    expect(android.indexOf("- name: Publish the release when every asset is attached")).toBeLessThan(
+      android.indexOf("- name: Upload AAB to Google Play (internal)"),
     );
   });
 

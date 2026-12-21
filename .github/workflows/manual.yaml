@@ -121,26 +121,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-
-          # The release is created by the android workflow on this same push,
-          # from a job that waits on the whole test and packaging chain. Recent
-          # tag builds took 35 minutes end to end, so the release does not
-          # appear for roughly half an hour. Wait an hour before giving up:
-          # typesetting the book takes about three minutes, and the rest of this
-          # job is spent waiting for something to attach it to.
-          for attempt in $(seq 1 120); do
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              echo "release $TAG exists after $(( attempt * 30 / 60 )) minutes"
-              break
-            fi
-            if [ "$attempt" -eq 120 ]; then
-              echo "no release for $TAG after 60 minutes; not attaching the manual" >&2
-              exit 1
-            fi
-            sleep 30
-          done
-
+          node scripts/release/ensure-draft-release.mjs "$TAG"
           cp "docs/manual/latex/c64commander/c64commander-manual.pdf" \
             "c64commander-$TAG-manual.pdf"
           gh release upload "$TAG" "c64commander-$TAG-manual.pdf" --clobber
           echo "::notice::attached c64commander-$TAG-manual.pdf to $TAG"
+          node scripts/release/publish-when-complete.mjs "$TAG"
