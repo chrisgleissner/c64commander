@@ -103,7 +103,7 @@ describe.skipIf(!synced)("synced libsidplayfp-wasm engine", () => {
     ]);
     const range = JSON.parse(manifest).dependencies["libsidplayfp-wasm"];
 
-    expect(range).toBe("1.1.1");
+    expect(range).toBe("1.2.0");
     expect(JSON.parse(installed).version).toBe(range);
   });
 

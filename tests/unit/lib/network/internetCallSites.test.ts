@@ -508,14 +508,18 @@ const SERVED_SCRIPT_ALLOWANCES: (Allowance & { generatedByBuild?: true })[] = [
   {
     file: "public/wasm/libsidplayfp/dist/libsidplayfp.js",
     generatedByBuild: true,
-    symbols: { XMLHttpRequest: 5, fetch: 3 },
-    reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
+    symbols: { XMLHttpRequest: 5, fetch: 3, importScripts: 1 },
+    reason:
+      "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files. " +
+      "Its importScripts reference is a typeof test that detects a worker environment.",
   },
   {
     file: "public/wasm/libsidplayfp/dist/sidlite/libsidplayfp.js",
     generatedByBuild: true,
-    symbols: { XMLHttpRequest: 5, fetch: 3 },
-    reason: "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files.",
+    symbols: { XMLHttpRequest: 5, fetch: 3, importScripts: 1 },
+    reason:
+      "The generated loader of the SID engine reads its own WebAssembly module and data from the app's files. " +
+      "Its importScripts reference is a typeof test that detects a worker environment.",
   },
 ];
 

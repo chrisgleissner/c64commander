@@ -1,0 +1,3 @@
+[submodule "third_party/libsidplayfp-wasm"]
+	path = third_party/libsidplayfp-wasm
+	url = https://github.com/chrisgleissner/libsidplayfp-wasm

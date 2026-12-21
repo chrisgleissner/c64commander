@@ -13,6 +13,7 @@ src/lib/config/menuMapping/c64u-1.1.0.generated.ts
 dist/**
 ios/**/App/**
 node_modules/**
+third_party/**
 playwright-report/**
 test-results/**
 .nyc_output/**
