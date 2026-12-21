@@ -188,6 +188,13 @@ describe("resolveReproducibleBuildTime", () => {
     ).toBe("2026-10-02T09:36:23Z");
   });
 
+  it("falls back to the clock when called without an environment or a commit time", () => {
+    const before = Date.now();
+    const resolved = resolveReproducibleBuildTime({});
+    expect(Date.parse(resolved)).toBeGreaterThanOrEqual(before);
+    expect(resolved).toBe(new Date(resolved).toISOString());
+  });
+
   it("ignores a malformed SOURCE_DATE_EPOCH and an unparseable commit time, falling back to the clock", () => {
     expect(
       resolveReproducibleBuildTime({ env: { SOURCE_DATE_EPOCH: "soon" }, commitTime: "not a date", now: wallClock }),
