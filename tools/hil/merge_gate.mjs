@@ -90,6 +90,7 @@ import {
   resolveGatePlan,
   runPhases,
 } from "./gate_target.mjs";
+import { joystickSwapperClient, withJoystickPortsUnswapped } from "./joystick_swapper.mjs";
 import { percentile } from "./percentile.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
 
@@ -1291,7 +1292,7 @@ const main = async () => {
     await exitGate(2, `--only names no such stage: ${unknown.join(", ")}\nstages: ${STAGE_NAMES.join(", ")}`);
   }
 
-  defineStage("input", false, async () => {
+  const gradeInput = async (swapperNote) => {
     // The harnesses resolve the phone themselves; handing them the gate's own choice keeps them on
     // it when more than one phone is attached.
     const phoneEnv = { env: { ANDROID_SERIAL: active.serial } };
@@ -1310,8 +1311,11 @@ const main = async () => {
     );
     if (!rotation.ok) throw new Error(`rotation: ${rotation.out.trim().split("\n").slice(-3).join(" | ")}`);
     const moved = number(hold.out, /kept moving rather than stopping after one cell\s+\((\d+) cells\)/, "cells moved");
-    return `held direction moved ${moved} cells; ${number(rotation.out, /(\d+)\/\d+ checks passed/, "rotation checks")} rotation checks passed`;
-  });
+    return `held direction moved ${moved} cells; ${number(rotation.out, /(\d+)\/\d+ checks passed/, "rotation checks")} rotation checks passed${swapperNote}`;
+  };
+  defineStage("input", false, () =>
+    withJoystickPortsUnswapped(joystickSwapperClient({ host: HOST, headers: authHeaders }), gradeInput),
+  );
 
   /*
    * Keystroke to painted list, on the phone (spec.md section 5.5).
