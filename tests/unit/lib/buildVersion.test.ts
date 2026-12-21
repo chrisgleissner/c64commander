@@ -13,6 +13,7 @@ import {
   normalizeReleaseVersion,
   resolveBuildAppVersion,
   resolveBuildTagName,
+  resolveReproducibleBuildTime,
 } from "@/lib/buildVersion";
 
 describe("buildVersion", () => {
@@ -151,5 +152,45 @@ describe("buildVersion", () => {
     it("returns empty string when called with an empty object using all defaults", () => {
       expect(resolveBuildAppVersion({})).toBe("");
     });
+  });
+});
+
+describe("resolveReproducibleBuildTime", () => {
+  const wallClock = () => new Date("2030-01-01T00:00:00.000Z");
+
+  it("uses the commit time when nothing explicit is set, so two builds of one commit agree", () => {
+    const first = resolveReproducibleBuildTime({ commitTime: "2026-12-20T10:11:12+01:00", now: wallClock });
+    const second = resolveReproducibleBuildTime({
+      commitTime: "2026-12-20T10:11:12+01:00",
+      now: () => new Date("2031-06-01T00:00:00.000Z"),
+    });
+    expect(first).toBe("2026-12-20T09:11:12.000Z");
+    expect(second).toBe(first);
+  });
+
+  it("prefers SOURCE_DATE_EPOCH over the commit time", () => {
+    expect(
+      resolveReproducibleBuildTime({
+        env: { SOURCE_DATE_EPOCH: "1766224272" },
+        commitTime: "2026-12-20T10:11:12+01:00",
+        now: wallClock,
+      }),
+    ).toBe("2025-12-20T09:51:12.000Z");
+  });
+
+  it("prefers an explicit VITE_BUILD_TIME over everything else", () => {
+    expect(
+      resolveReproducibleBuildTime({
+        env: { VITE_BUILD_TIME: "2026-10-02T09:36:23Z", SOURCE_DATE_EPOCH: "1766224272" },
+        commitTime: "2026-12-20T10:11:12+01:00",
+        now: wallClock,
+      }),
+    ).toBe("2026-10-02T09:36:23Z");
+  });
+
+  it("ignores a malformed SOURCE_DATE_EPOCH and an unparseable commit time, falling back to the clock", () => {
+    expect(
+      resolveReproducibleBuildTime({ env: { SOURCE_DATE_EPOCH: "soon" }, commitTime: "not a date", now: wallClock }),
+    ).toBe("2030-01-01T00:00:00.000Z");
   });
 });

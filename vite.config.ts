@@ -12,10 +12,13 @@ import istanbul from "vite-plugin-istanbul";
 import path from "path";
 import fs from "fs";
 import { spawnSync } from "child_process";
-import { hasInjectedBuildVersion, resolveBuildAppVersion } from "./src/lib/buildVersion";
+import { hasInjectedBuildVersion, resolveBuildAppVersion, resolveReproducibleBuildTime } from "./src/lib/buildVersion";
 import { resolveBuildVersionLabel } from "./src/lib/versionLabel";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf-8"));
+const sevenZipWasmVersion: string = JSON.parse(
+  fs.readFileSync(new URL("./node_modules/7z-wasm/package.json", import.meta.url), "utf-8"),
+).version;
 
 type RunGitOptions = {
   quiet?: boolean;
@@ -122,7 +125,10 @@ const gitDescribe =
   });
 const appVersion = resolveAppVersion();
 const appVersionLabel = resolveAppVersionLabel(gitDescribe, gitSha, appVersion);
-const buildTime = process.env.VITE_BUILD_TIME || new Date().toISOString();
+const buildTime = resolveReproducibleBuildTime({
+  env: process.env,
+  commitTime: runGit(["show", "-s", "--format=%cI", "HEAD"], "git show commit time", { quiet: true }),
+});
 const serviceWorkerBuildId = resolveServiceWorkerBuildId(appVersion, gitSha, buildTime);
 const enableCoverageInstrumentation = ["1", "true"].includes((process.env.VITE_COVERAGE || "").toLowerCase());
 
@@ -141,8 +147,17 @@ export default defineConfig(() => ({
     outDir: "dist",
     // Adjust warning threshold to avoid noisy chunk warnings while keeping defaults.
     chunkSizeWarningLimit: 1200,
+    assetsInlineLimit: (file) => (file.endsWith("7zz.wasm") ? false : undefined),
     rollupOptions: {
       output: {
+        // 7zz.wasm is named after its package version, not its content hash, and is never inlined
+        // (assetsInlineLimit). The native apps do not ship it (scripts/prune-native-assets.mjs), so an
+        // independent rebuild may replace this prebuilt binary; neither its bytes nor its size may leak
+        // into the chunks that reference it, or that APK could not be verified as a reproducible build.
+        assetFileNames: (assetInfo) =>
+          assetInfo.names.includes("7zz.wasm")
+            ? `assets/7zz-${sevenZipWasmVersion}.wasm`
+            : "assets/[name]-[hash][extname]",
         // Explicit per-domain vendor split. Caps any single chunk at ~250 KB
         // gzipped so the WebView's V8 doesn't spend ~150 ms of cold start
         // parsing one giant blob, and the MimeMap monitor contention from

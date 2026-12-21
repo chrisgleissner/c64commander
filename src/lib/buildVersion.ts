@@ -52,3 +52,28 @@ export const resolveBuildAppVersion = ({
 
   return packageVersion.trim();
 };
+
+type BuildTimeInput = {
+  env?: Record<string, string | undefined>;
+  commitTime?: string;
+  now?: () => Date;
+};
+
+const toIsoTimestamp = (value: string) => {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+};
+
+// The build time is baked into the web bundle, so it must not change between two builds of the same
+// commit, or the APK cannot be rebuilt byte for byte (reproducible builds). Explicit values
+// win; otherwise the commit time stands in, and the wall clock is used only outside a git checkout.
+export const resolveReproducibleBuildTime = ({ env = {}, commitTime = "", now = () => new Date() }: BuildTimeInput) => {
+  const explicit = env.VITE_BUILD_TIME?.trim();
+  if (explicit) return explicit;
+  const sourceDateEpoch = env.SOURCE_DATE_EPOCH?.trim();
+  if (sourceDateEpoch && /^\d+$/.test(sourceDateEpoch)) {
+    return new Date(Number(sourceDateEpoch) * 1000).toISOString();
+  }
+  const fromCommit = commitTime.trim() ? toIsoTimestamp(commitTime.trim()) : "";
+  return fromCommit || now().toISOString();
+};

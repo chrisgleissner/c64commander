@@ -43,8 +43,8 @@ afterEach(() => {
 });
 
 describe("WASM renderer ROM declarations and fixed engine dependency", () => {
-  it("loads the 1.1.1 package containing the SIDLite capacity correction", () => {
-    expect(PACKAGE_VERSION).toBe("1.1.1");
+  it("loads the 1.2.0 package containing the SIDLite capacity correction", () => {
+    expect(PACKAGE_VERSION).toBe("1.2.0");
   });
   it("reports missing BASIC through the real dispatcher and closes the previous engine", async () => {
     const c = core();

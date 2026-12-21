@@ -35,6 +35,7 @@ export default tseslint.config(
       "test-results/**",
       "coverage/**",
       "playwright-report/**",
+      "third_party/**",
       ".worktrees/**",
       // Agent worktrees live here and carry their own node_modules, build output and
       // vendored engine. Linting them reports on another checkout, and it does: 17 errors

@@ -96,6 +96,13 @@ def sha256Of = { File file ->
     return digest.digest().collect { String.format('%02x', it) }.join()
 }
 
+// An unsigned release is opt-in (-PunsignedRelease), for independent rebuilds that sign or verify the
+// APK themselves. Without the flag a release build still fails when signing material is missing.
+def unsignedRelease = project.hasProperty('unsignedRelease')
+if (unsignedRelease) {
+    logger.lifecycle("Release signing disabled by -PunsignedRelease: the release APK is left unsigned")
+}
+
 def keystoreProps = new Properties()
 def keyPropsFile = rootProject.file("key.properties")
 
@@ -107,9 +114,19 @@ if (keyPropsFile.exists()) {
 
 logger.lifecycle("Signing config keys loaded: ${keystoreProps.keySet()}")
 
+// Builders that cannot pass environment variables to Gradle (some run Gradle as a separate step)
+// put appVersionName / appVersionCode in local.properties, which is untracked, so the checkout
+// stays clean and the version label baked into the web bundle is unaffected.
+def localAppVersionProperty = { String key ->
+    def value = loadAndroidLocalProperties().getProperty(key)?.trim()
+    return value ?: null
+}
+
 def resolveAppVersionName = { ->
     def envVersion = System.getenv("VERSION_NAME") ?: System.getenv("VITE_APP_VERSION") ?: System.getenv("APP_VERSION")
     if (envVersion) return envVersion
+    def localVersion = localAppVersionProperty("appVersionName")
+    if (localVersion) return localVersion
 
     def repoRoot = rootProject.file("..")
     try {
@@ -140,6 +157,8 @@ def resolveAppVersionName = { ->
 def resolveAppVersionCode = { ->
     def envVersionCode = System.getenv("VERSION_CODE")
     if (envVersionCode) return envVersionCode.toInteger()
+    def localVersionCode = localAppVersionProperty("appVersionCode")
+    if (localVersionCode) return localVersionCode.toInteger()
     def runNumber = System.getenv("GITHUB_RUN_NUMBER")
     if (runNumber) return 1000 + runNumber.toInteger()
     try {
@@ -269,7 +288,7 @@ android {
 
     signingConfigs {
         release {
-            def isReleaseBuild = gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
+            def isReleaseBuild = !unsignedRelease && gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
             def storeFilePathValue = (System.getenv("KEYSTORE_STORE_FILE") ?: keystoreProps["storeFile"] ?: keystoreProps["KEYSTORE_STORE_FILE"] ?: "../keystore/release.keystore")?.toString()
             def storePasswordValue = (System.getenv("KEYSTORE_STORE_PASSWORD") ?: "")?.toString()
             def keyAliasValue = (System.getenv("KEYSTORE_KEY_ALIAS") ?: keystoreProps["keyAlias"] ?: keystoreProps["KEYSTORE_KEY_ALIAS"] ?: androidArtifactBasename)?.toString()
@@ -324,7 +343,7 @@ android {
                 abiFilters(*upstream7zipReleaseAbis.toArray(new String[0]))
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            signingConfig unsignedRelease ? null : signingConfigs.release
         }
     }
 
@@ -726,12 +745,3 @@ tasks.register('downloadHvscTestFixture') {
 }
 
 apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}

@@ -245,3 +245,6 @@ U64_INCIDENTS.md
 .claude/*
 !.claude/skills/
 scripts/latex/bin/
+
+# RAM dumps written by scripts/ram_read.py
+ram.bin

@@ -52,6 +52,7 @@ Use these files as the current-state canonical references:
 - [docs/architecture.md](architecture.md) - runtime architecture and integrations
 - [docs/features-by-page.md](features-by-page.md) - implemented feature surface
 - [docs/code-coverage.md](code-coverage.md) - coverage model and CI gates
+- [docs/reproducible-builds.md](reproducible-builds.md) - rebuilding and verifying the Android release APK
 - [docs/c64/](c64/) - C64 Ultimate REST, FTP, and stream protocol docs
 
 ## HVSC performance suites

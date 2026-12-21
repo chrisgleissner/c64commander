@@ -97,6 +97,18 @@ const runBadging = (apkPath) => {
     );
 };
 
+// A release asset that lets automated update checks learn the versionCode. versionCode comes from CI's
+// run number, so it cannot be derived from the tag; publishing what the signed APK actually carries is
+// the only source that cannot drift from it.
+export const formatVersionFile = ({ versionCode, versionName }) => {
+    if (!/^\d+$/.test(versionCode ?? '') || !versionName) {
+        throw new ApkMetadataError(
+            `cannot write a version file without a numeric versionCode and a versionName (got versionCode=${versionCode}, versionName=${versionName})`,
+        );
+    }
+    return `versionCode=${versionCode}\nversionName=${versionName}\n`;
+};
+
 export const verifyApkMetadata = (apkPath, { expectApplicationId, expectLabel } = {}) => {
     if (!fs.existsSync(apkPath)) {
         throw new ApkMetadataError(`APK not found: ${apkPath}`);
@@ -121,13 +133,15 @@ export const verifyApkMetadata = (apkPath, { expectApplicationId, expectLabel } 
 };
 
 const parseArgs = (argv) => {
-    const args = { apkPath: null, expectApplicationId: undefined, expectLabel: undefined, json: false };
+    const args = { apkPath: null, expectApplicationId: undefined, expectLabel: undefined, json: false, versionFile: undefined };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         if (arg === '--expect-application-id') {
             args.expectApplicationId = argv[(i += 1)];
         } else if (arg === '--expect-label') {
             args.expectLabel = argv[(i += 1)];
+        } else if (arg === '--version-file') {
+            args.versionFile = argv[(i += 1)];
         } else if (arg === '--json') {
             args.json = true;
         } else if (!args.apkPath) {
@@ -137,7 +151,7 @@ const parseArgs = (argv) => {
         }
     }
     if (!args.apkPath) {
-        throw new ApkMetadataError('usage: verify-apk-metadata.mjs <apk> [--expect-application-id id] [--expect-label label] [--json]');
+        throw new ApkMetadataError('usage: verify-apk-metadata.mjs <apk> [--expect-application-id id] [--expect-label label] [--version-file path] [--json]');
     }
     return args;
 };
@@ -154,6 +168,9 @@ if (isDirectInvocation()) {
             expectApplicationId: args.expectApplicationId,
             expectLabel: args.expectLabel,
         });
+        if (args.versionFile) {
+            fs.writeFileSync(args.versionFile, formatVersionFile(metadata));
+        }
         if (args.json) {
             console.log(JSON.stringify({ apk: args.apkPath, ...metadata }, null, 2));
         } else {

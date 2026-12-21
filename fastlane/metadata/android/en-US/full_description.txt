@@ -1,0 +1,34 @@
+C64 Commander configures and controls a Commodore 64 Ultimate or another Ultimate-family device from your phone or tablet over your local network. It talks to the device through its built-in REST and FTP interfaces.
+
+<b>Requirements</b>
+<ul>
+<li>A Commodore 64 Ultimate, Ultimate 64 / Elite / Elite II, or Ultimate-II+(L) cartridge on the same local network as your phone.</li>
+<li>The device's Web Remote Control Service must be enabled in its network settings. The app guides you through this on first start.</li>
+<li>Some features need newer firmware or an integrated Ultimate 64-family computer. For example, joystick input and streaming are not available on the Ultimate-II+(L).</li>
+</ul>
+
+Without a device you can still try Demo Mode, which uses a simulated C64, or use SID Player to play SID music on your phone.
+
+<b>Features</b>
+<ul>
+<li>Multiple devices: save several devices, check their health and switch between them.</li>
+<li>Home dashboard: control the machine, drives, printer, SID mixer, lighting and streams from one page.</li>
+<li>Remote Input and Live View: use an on-screen joystick or C64 keyboard, and stream audio and video from the running machine.</li>
+<li>Playlists and SID Radio: play programs and SID music from local files, device storage, HVSC or CommoServe, and build endless playlists of similar tunes.</li>
+<li>SID Player: play SID tunes on the phone itself, with playlists, HVSC and SID Radio.</li>
+<li>Disk tools: mount images, manage multi-disk collections, inspect image contents and create blank disks.</li>
+<li>Configuration: browse and edit the complete device configuration.</li>
+<li>Diagnostics: review connection health, activity, traces and latency.</li>
+<li>Search, a guided tour, a built-in guide, and seven color styles with Light and Dark themes.</li>
+<li>Keyboard and keypad navigation for devices with a D-pad or numeric keypad.</li>
+</ul>
+
+<b>Network use</b>
+The app connects to the Ultimate device you configure on your local network. It contacts these other hosts only as described here:
+<ul>
+<li>HVSC mirror (default https://hvsc.brona.dk, configurable in Settings): contacted when you install or update the High Voltage SID Collection. Once HVSC is installed, the app also checks for a newer release when you open the Play page, at most once per check interval (7 days by default, adjustable).</li>
+<li>Online Archive (CommoServe, http://commoserve.files.commodore.net): contacted only when you browse or search it, or play an item taken from it. It is reached over plain HTTP.</li>
+</ul>
+The app has no telemetry, no ads and no analytics. Diagnostics and logs stay on your phone unless you choose to share them.
+
+C64 Commander is free software licensed under the GNU General Public License v3 or later. Source code and releases: https://github.com/chrisgleissner/c64commander
