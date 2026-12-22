@@ -432,10 +432,7 @@ const sourceFiles = (directory: string): string[] =>
     return isScannedSourceName(name) ? [path] : [];
   });
 
-let cachedCounts: Counts | null = null;
-
 const countCallSites = (): Counts => {
-  if (cachedCounts) return cachedCounts;
   const counts: Counts = {};
   for (const path of sourceFiles(SOURCE_ROOT)) {
     const file = relative(SOURCE_ROOT, path);
@@ -444,9 +441,12 @@ const countCallSites = (): Counts => {
       bySymbol[symbol] = (bySymbol[symbol] ?? 0) + 1;
     }
   }
-  cachedCounts = counts;
   return counts;
 };
+
+// Scanned while the file loads, which has no time limit. The scan is pure computation over all of src/, so inside a
+// test it was measured against the test timeout, and a slow host exceeded it.
+const callSites = countCallSites();
 
 const allowedFiles = new Set(NOT_INTERNET.map((entry) => entry.file));
 
@@ -468,7 +468,7 @@ describe("source files that are scanned", () => {
 
 describe("internet call sites", () => {
   it("finds no request that leaves outside the internet helper and the allowlist", () => {
-    const unlisted = Object.fromEntries(Object.entries(countCallSites()).filter(([file]) => !allowedFiles.has(file)));
+    const unlisted = Object.fromEntries(Object.entries(callSites).filter(([file]) => !allowedFiles.has(file)));
 
     expect(
       unlisted,
@@ -479,11 +479,9 @@ describe("internet call sites", () => {
   });
 
   it("keeps the allowlist exact, so that a removed or added reference in an allowlisted file is noticed", () => {
-    const counts = countCallSites();
-
     for (const { file, symbols, reason } of NOT_INTERNET) {
       expect(reason.length, file).toBeGreaterThan(0);
-      expect(counts[file] ?? {}, file).toEqual(symbols);
+      expect(callSites[file] ?? {}, file).toEqual(symbols);
     }
   });
 

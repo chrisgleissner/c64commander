@@ -127,10 +127,21 @@ class DeviceDiscoverySweepTest {
     val order = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
     plugin.lanHostEnumerator = { hosts("192.168.1", 20) }
     plugin.httpConnectionFactory = { url ->
-      ScriptedConnection(url, onConnect = { order.add(url.host to url.port); throw ConnectException("refused") }, answer = c64Answer)
+      ScriptedConnection(
+        url,
+        onConnect = {
+          if (url.host == "192.168.1.20" && url.port == 80) Thread.sleep(100)
+          order.add(url.host to url.port)
+          throw ConnectException("refused")
+        },
+        answer = c64Answer,
+      )
     }
+    // A shorter timeout adds a second worker, which can record a custom-port probe before the last one on port 80.
+    val timeoutMs = 60_000
+    assertEquals(1, plugin.effectiveConcurrency(41, timeoutMs, 300, 1))
 
-    plugin.runDiscovery(listOf("10.9.9.9:8080"), true, 8_000, 300, 1, null) { }
+    plugin.runDiscovery(listOf("10.9.9.9:8080"), true, timeoutMs, 300, 1, null) { }
 
     val lanAttempts = order.filter { it.first.startsWith("192.168.1.") }
     assertEquals(20, lanAttempts.count { it.second == 80 })
