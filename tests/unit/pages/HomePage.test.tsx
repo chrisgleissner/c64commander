@@ -9,6 +9,7 @@
 import { flushLazyConnectionHelp } from "../components/flushLazyConnectionHelp";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeAllCards } from "../helpers/cards";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import HomePage from "../../../src/pages/HomePage";
 import { resetSavedDevicesCacheForTests } from "@/lib/savedDevices/store";
@@ -2019,283 +2020,192 @@ describe("HomePage SID status", () => {
     });
   });
 
-  it("updates CPU, Video, Ports, user interface, and lighting controls from the Home page", async () => {
-    u64SettingsPayloadRef.current = buildU64SettingsPayload({
-      analogVideoMode: "CVBS + SVideo",
-      analogVideoModeOptions: ["CVBS + SVideo", "RGB"],
-      badlineTiming: "Enabled",
-      cpuSpeed: "1",
-      digitalVideoMode: "Auto",
-      digitalVideoModeOptions: ["Auto", "HDMI", "DVI"],
-      hdmiResolution: "SD (480p/576p)",
-      joystickSwapper: "Normal",
-      serialBusMode: "All Connected",
-      superCpuDetect: "Disabled",
-      systemMode: "PAL",
-      turboControl: "Off",
-      userPortPower: "Enabled",
-    });
-    c64CartridgePayloadRef.current = buildCartridgeSettingsPayload({
-      cartridgePreference: "Auto",
-      ramExpansionUnit: "Enabled",
-      reuSize: "512 KB",
-    });
-    userInterfacePayloadRef.current = buildUserInterfacePayload({
-      colorScheme: "Commodore Blue",
-      interfaceType: "Overlay on HDMI",
-      navigationStyle: "WASD Cursors",
-    });
+  describe("writes each setting changed on the Home page", () => {
+    const U64 = "U64 Specific Settings";
+    const CARTRIDGE = "C64 and Cartridge Settings";
+    const USER_INTERFACE = "User Interface Settings";
+    const LED_STRIP = "LED Strip Settings";
+    const KEYBOARD = "Keyboard Lighting";
 
-    ledStripPayloadRef.current = {
-      "LED Strip Settings": buildLightingPayload({
-        intensity: "10",
-      }),
-    };
-    keyboardLightingPayloadRef.current = {
-      "Keyboard Lighting": buildLightingPayload({
-        fixedColor: "Magenta",
-        fixedColorOptions: ["Magenta", "Fuchsia", "White"],
-        intensity: "8",
-        pattern: "Single Color",
-        patternOptions: ["Single Color", "Circular"],
-      }),
-    };
-
-    renderHomePage();
-
-    fireEvent.click(screen.getByTestId("home-cpu-turbo-control"));
-    fireEvent.click(await screen.findByRole("option", { name: /C64U Turbo Registers/i }));
-
-    const cpuSliderThumb = screen.getByTestId("home-cpu-speed-slider").querySelector('[role="slider"]');
-    expect(cpuSliderThumb).toBeTruthy();
-    fireEvent.keyDown(cpuSliderThumb!, { key: "ArrowRight" });
-
-    fireEvent.click(screen.getByTestId("home-cpu-badline-timing"));
-    fireEvent.click(screen.getByTestId("home-cpu-supercpu-detect"));
-
-    fireEvent.click(screen.getByTestId("home-video-mode"));
-    fireEvent.click(await screen.findByRole("option", { name: /NTSC/i }));
-
-    fireEvent.click(screen.getByTestId("home-video-analog"));
-    fireEvent.click(await screen.findByRole("option", { name: /^RGB$/i }));
-
-    fireEvent.click(screen.getByTestId("home-video-hdmi-resolution"));
-    fireEvent.click(await screen.findByRole("option", { name: /FullHD \(1080p\)/i }));
-
-    fireEvent.click(screen.getByTestId("home-video-digital"));
-    fireEvent.click(await screen.findByRole("option", { name: /^DVI$/i }));
-
-    fireEvent.click(screen.getByTestId("home-video-scanlines"));
-
-    fireEvent.click(screen.getByTestId("home-joystick-swapper"));
-    fireEvent.click(await screen.findByRole("option", { name: /WASD Port 2/i }));
-
-    fireEvent.click(screen.getByTestId("home-serial-bus-mode"));
-    fireEvent.click(await screen.findByRole("option", { name: /C64 <-> External/i }));
-
-    fireEvent.click(screen.getByTestId("home-cartridge-preference"));
-    fireEvent.click(await screen.findByRole("option", { name: /^Manual$/i }));
-
-    fireEvent.click(screen.getByTestId("quickconfig-ram-size"));
-    fireEvent.click(await screen.findByRole("option", { name: /^2 MB$/i }));
-
-    fireEvent.click(screen.getByTestId("quickconfig-ram-expansion"));
-    fireEvent.click(await screen.findByRole("option", { name: /^GeoRAM Mode$/i }));
-
-    expect(screen.queryByTestId("quickconfig-ram-size")).toBeNull();
-
-    fireEvent.click(screen.getByTestId("home-user-port-power"));
-
-    fireEvent.click(screen.getByTestId("home-user-interface-overlay"));
-    fireEvent.click(screen.getByTestId("home-user-interface-wasd-cursors"));
-
-    fireEvent.click(screen.getByTestId("home-user-interface-color-scheme"));
-    fireEvent.click(await screen.findByRole("option", { name: /Ultimate Black/i }));
-
-    fireEvent.click(screen.getByTestId("home-led-mode"));
-    fireEvent.click(await screen.findByRole("option", { name: /Rainbow/i }));
-
-    fireEvent.click(screen.getByTestId("home-led-auto-sid"));
-
-    fireEvent.click(screen.getByTestId("home-led-pattern"));
-    fireEvent.click(await screen.findByRole("option", { name: /Outward/i }));
-
-    fireEvent.click(screen.getByTestId("home-led-color"));
-    fireEvent.click(await screen.findByRole("option", { name: /Green/i }));
-
-    fireEvent.click(screen.getByTestId("home-led-sid-select"));
-    fireEvent.click(await screen.findByRole("option", { name: /SID 2/i }));
-
-    fireEvent.click(screen.getByTestId("home-led-tint"));
-    fireEvent.click(await screen.findByRole("option", { name: /Warm/i }));
-
-    const colorSliderThumb = screen.getByTestId("home-led-color-slider").querySelector('[role="slider"]');
-    const intensitySliderThumb = screen.getByTestId("home-led-intensity-slider").querySelector('[role="slider"]');
-    const keyboardColorSliderThumb = screen
-      .getByTestId("home-keyboard-lighting-color-slider")
-      .querySelector('[role="slider"]');
-    const keyboardIntensitySliderThumb = screen
-      .getByTestId("home-keyboard-lighting-intensity-slider")
-      .querySelector('[role="slider"]');
-    expect(colorSliderThumb).toBeTruthy();
-    expect(intensitySliderThumb).toBeTruthy();
-    expect(keyboardColorSliderThumb).toBeTruthy();
-    expect(keyboardIntensitySliderThumb).toBeTruthy();
-    fireEvent.keyDown(colorSliderThumb!, { key: "ArrowRight" });
-    fireEvent.keyDown(intensitySliderThumb!, { key: "ArrowRight" });
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-mode"));
-    fireEvent.click(await screen.findByRole("option", { name: /Rainbow/i }));
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-auto-sid"));
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-pattern"));
-    fireEvent.click(await screen.findByRole("option", { name: /Circular/i }));
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-color"));
-    fireEvent.click(await screen.findByRole("option", { name: /Fuchsia/i }));
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-sid-select"));
-    fireEvent.click(await screen.findByRole("option", { name: /SID 2/i }));
-
-    fireEvent.click(screen.getByTestId("home-keyboard-lighting-tint"));
-    fireEvent.click(await screen.findByRole("option", { name: /Warm/i }));
-
-    fireEvent.keyDown(keyboardColorSliderThumb!, { key: "ArrowRight" });
-    fireEvent.keyDown(keyboardIntensitySliderThumb!, { key: "ArrowRight" });
-
-    await waitFor(() => {
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Turbo Control",
-        "C64U Turbo Registers",
-      );
-      expect(interactiveWriteMockRef.current).toHaveBeenCalledWith({
-        "Turbo Control": "Manual",
-        "CPU Speed": "2",
+    beforeEach(() => {
+      u64SettingsPayloadRef.current = buildU64SettingsPayload({
+        analogVideoMode: "CVBS + SVideo",
+        analogVideoModeOptions: ["CVBS + SVideo", "RGB"],
+        badlineTiming: "Enabled",
+        cpuSpeed: "1",
+        digitalVideoMode: "Auto",
+        digitalVideoModeOptions: ["Auto", "HDMI", "DVI"],
+        hdmiResolution: "SD (480p/576p)",
+        joystickSwapper: "Normal",
+        serialBusMode: "All Connected",
+        superCpuDetect: "Disabled",
+        systemMode: "PAL",
+        turboControl: "Off",
+        userPortPower: "Enabled",
       });
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Badline Timing",
-        "Disabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "SuperCPU Detect (D0BC)",
-        "Enabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith("U64 Specific Settings", "System Mode", "NTSC");
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Analog Video Mode",
-        "RGB",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "HDMI Scan Resolution",
-        "FullHD (1080p)",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Digital Video Mode",
-        "DVI",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "HDMI Scan lines",
-        "Enabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Joystick Swapper",
-        "WASD Port 2",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "Serial Bus Mode",
-        "C64 <-> External",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "C64 and Cartridge Settings",
-        "Cartridge Preference",
-        "Manual",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "C64 and Cartridge Settings",
-        "RAM Expansion Unit",
-        "GeoRAM Mode",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "C64 and Cartridge Settings",
-        "REU Size",
-        "2 MB",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "U64 Specific Settings",
-        "UserPort Power Enable",
-        "Disabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "User Interface Settings",
-        "Interface Type",
-        "Freeze",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "User Interface Settings",
-        "Navigation Style",
-        "Quick Search",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "User Interface Settings",
-        "Color Scheme",
-        "Ultimate Black",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "LED Strip Settings",
-        "LedStrip Mode",
-        "Rainbow",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "LED Strip Settings",
-        "LedStrip Auto SID Mode",
-        "Disabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "LED Strip Settings",
-        "LedStrip Pattern",
-        "Outward",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith("LED Strip Settings", "Fixed Color", "Green");
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "LED Strip Settings",
-        "LedStrip SID Select",
-        "SID 2",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith("LED Strip Settings", "Color tint", "Warm");
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "Keyboard Lighting",
-        "LedStrip Mode",
-        "Rainbow",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "Keyboard Lighting",
-        "LedStrip Auto SID Mode",
-        "Disabled",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "Keyboard Lighting",
-        "LedStrip Pattern",
-        "Circular",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith("Keyboard Lighting", "Fixed Color", "Fuchsia");
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(
-        "Keyboard Lighting",
-        "LedStrip SID Select",
-        "SID 2",
-      );
-      expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith("Keyboard Lighting", "Color tint", "Warm");
+      c64CartridgePayloadRef.current = buildCartridgeSettingsPayload({
+        cartridgePreference: "Auto",
+        ramExpansionUnit: "Enabled",
+        reuSize: "512 KB",
+      });
+      userInterfacePayloadRef.current = buildUserInterfacePayload({
+        colorScheme: "Commodore Blue",
+        interfaceType: "Overlay on HDMI",
+        navigationStyle: "WASD Cursors",
+      });
+
+      ledStripPayloadRef.current = {
+        "LED Strip Settings": buildLightingPayload({
+          intensity: "10",
+        }),
+      };
+      keyboardLightingPayloadRef.current = {
+        "Keyboard Lighting": buildLightingPayload({
+          fixedColor: "Magenta",
+          fixedColorOptions: ["Magenta", "Fuchsia", "White"],
+          intensity: "8",
+          pattern: "Single Color",
+          patternOptions: ["Single Color", "Circular"],
+        }),
+      };
     });
-  }, 90000);
+
+    // Every change renders all open cards again, so only the card under test is open.
+    const renderHomePageWithOpenCard = (cardId: string) => {
+      renderWithRouter(<HomePage />);
+      closeAllCards();
+      click(`home-section-toggle-${cardId}`);
+    };
+
+    const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+
+    const chooseOption = async (testId: string, option: RegExp) => {
+      click(testId);
+      fireEvent.click(await screen.findByRole("option", { name: option }));
+    };
+
+    const stepSliderUp = (testId: string) => {
+      const thumb = screen.getByTestId(testId).querySelector('[role="slider"]');
+      expect(thumb).toBeTruthy();
+      fireEvent.keyDown(thumb!, { key: "ArrowRight" });
+    };
+
+    const expectWrites = (writes: Array<[category: string, item: string, value: string]>) =>
+      waitFor(() => {
+        for (const write of writes) expect(c64ApiMockRef.current.setConfigValue).toHaveBeenCalledWith(...write);
+      });
+
+    it("CPU", async () => {
+      renderHomePageWithOpenCard("cpu-ram");
+
+      await chooseOption("home-cpu-turbo-control", /C64U Turbo Registers/i);
+      stepSliderUp("home-cpu-speed-slider");
+      click("home-cpu-badline-timing");
+      click("home-cpu-supercpu-detect");
+
+      await expectWrites([
+        [U64, "Turbo Control", "C64U Turbo Registers"],
+        [U64, "Badline Timing", "Disabled"],
+        [U64, "SuperCPU Detect (D0BC)", "Enabled"],
+      ]);
+      await waitFor(() =>
+        expect(interactiveWriteMockRef.current).toHaveBeenCalledWith({ "Turbo Control": "Manual", "CPU Speed": "2" }),
+      );
+    });
+
+    it("RAM expansion", async () => {
+      renderHomePageWithOpenCard("cpu-ram");
+
+      await chooseOption("quickconfig-ram-size", /^2 MB$/i);
+      await chooseOption("quickconfig-ram-expansion", /^GeoRAM Mode$/i);
+
+      expect(screen.queryByTestId("quickconfig-ram-size")).toBeNull();
+      await expectWrites([
+        [CARTRIDGE, "REU Size", "2 MB"],
+        [CARTRIDGE, "RAM Expansion Unit", "GeoRAM Mode"],
+      ]);
+    });
+
+    it("video", async () => {
+      renderHomePageWithOpenCard("video");
+
+      await chooseOption("home-video-mode", /NTSC/i);
+      await chooseOption("home-video-analog", /^RGB$/i);
+      await chooseOption("home-video-hdmi-resolution", /FullHD \(1080p\)/i);
+      await chooseOption("home-video-digital", /^DVI$/i);
+      click("home-video-scanlines");
+
+      await expectWrites([
+        [U64, "System Mode", "NTSC"],
+        [U64, "Analog Video Mode", "RGB"],
+        [U64, "HDMI Scan Resolution", "FullHD (1080p)"],
+        [U64, "Digital Video Mode", "DVI"],
+        [U64, "HDMI Scan lines", "Enabled"],
+      ]);
+    });
+
+    it("ports", async () => {
+      renderHomePageWithOpenCard("ports");
+
+      await chooseOption("home-joystick-swapper", /WASD Port 2/i);
+      await chooseOption("home-serial-bus-mode", /C64 <-> External/i);
+      await chooseOption("home-cartridge-preference", /^Manual$/i);
+      click("home-user-port-power");
+
+      await expectWrites([
+        [U64, "Joystick Swapper", "WASD Port 2"],
+        [U64, "Serial Bus Mode", "C64 <-> External"],
+        [CARTRIDGE, "Cartridge Preference", "Manual"],
+        [U64, "UserPort Power Enable", "Disabled"],
+      ]);
+    });
+
+    it("user interface", async () => {
+      renderHomePageWithOpenCard("user-interface");
+
+      click("home-user-interface-overlay");
+      click("home-user-interface-wasd-cursors");
+      await chooseOption("home-user-interface-color-scheme", /Ultimate Black/i);
+
+      await expectWrites([
+        [USER_INTERFACE, "Interface Type", "Freeze"],
+        [USER_INTERFACE, "Navigation Style", "Quick Search"],
+        [USER_INTERFACE, "Color Scheme", "Ultimate Black"],
+      ]);
+    });
+
+    const changeEveryLightingControl = async (prefix: string, category: string, pattern: string, color: string) => {
+      renderHomePageWithOpenCard("lighting");
+
+      await chooseOption(`${prefix}-mode`, /Rainbow/i);
+      click(`${prefix}-auto-sid`);
+      await chooseOption(`${prefix}-pattern`, new RegExp(pattern, "i"));
+      await chooseOption(`${prefix}-color`, new RegExp(color, "i"));
+      await chooseOption(`${prefix}-sid-select`, /SID 2/i);
+      await chooseOption(`${prefix}-tint`, /Warm/i);
+      stepSliderUp(`${prefix}-color-slider`);
+      stepSliderUp(`${prefix}-intensity-slider`);
+
+      await expectWrites([
+        [category, "LedStrip Mode", "Rainbow"],
+        [category, "LedStrip Auto SID Mode", "Disabled"],
+        [category, "LedStrip Pattern", pattern],
+        [category, "Fixed Color", color],
+        [category, "LedStrip SID Select", "SID 2"],
+        [category, "Color tint", "Warm"],
+      ]);
+    };
+
+    it("case lighting", async () => {
+      keyboardLightingPayloadRef.current = undefined;
+      await changeEveryLightingControl("home-led", LED_STRIP, "Outward", "Green");
+    });
+
+    it("keyboard lighting", async () => {
+      ledStripPayloadRef.current = undefined;
+      await changeEveryLightingControl("home-keyboard-lighting", KEYBOARD, "Circular", "Fuchsia");
+    });
+  });
 
   it("renders keyboard lighting controls by default on the Home card without requiring a Load action", async () => {
     keyboardLightingPayloadRef.current = {

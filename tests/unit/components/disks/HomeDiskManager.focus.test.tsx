@@ -147,6 +147,15 @@ describe("HomeDiskManager keypad focus ring (C64U Remote)", () => {
     return visited;
   };
 
+  /** Presses Down until the ring has focused every one of `ids`; each press costs a scan of the whole page. */
+  const walkDownUntilAllVisited = (ids: string[], maxSteps: number): string[] => {
+    const visited: string[] = [];
+    for (let step = 0; step < maxSteps && !ids.every((id) => visited.includes(id)); step += 1) {
+      visited.push(...walkDown(1));
+    }
+    return visited;
+  };
+
   const focusWithKey = (target: HTMLElement, keyCode: "DpadDown" | "DpadUp", maxSteps = 48) => {
     const isSelected = () => document.querySelector('[data-key-selected="true"]') === target;
     for (let step = 0; step < maxSteps && !isSelected(); step += 1) {
@@ -155,7 +164,7 @@ describe("HomeDiskManager keypad focus ring (C64U Remote)", () => {
     expect(isSelected()).toBe(true);
   };
 
-  it("walks visible drive CTAs in top-to-bottom order and activates the focused drive reset", async () => {
+  it("reaches the card of every drive", () => {
     renderInFocusRing();
 
     // Scope-based auto-discovery puts every drive control in the ring in DOM
@@ -164,19 +173,23 @@ describe("HomeDiskManager keypad focus ring (C64U Remote)", () => {
     // cards, and a card's own controls are reached by going into it. The walk is asserted as
     // reachability and order rather than a fixed number of presses, which only recorded how
     // many items happened to precede the mount toggle on the day it was written.
-    const topLevel = walkDown(24);
+    const topLevel = walkDownUntilAllVisited(["drive-card-a", "drive-card-b"], 24);
     expect(topLevel).toContain("drive-card-a");
     expect(topLevel).toContain("drive-card-b");
     // No ordering assertion across the two cards here: the walk wraps, so which card the first
     // press lands on is just where the ring happened to be, not the ring's own order. Order is
-    // asserted below, inside drive A, where the walk starts from a known item.
+    // asserted in the next test, inside drive A, where the walk starts from a known item.
+  });
 
-    // Go into drive A and walk its controls.
+  it("walks the controls of an entered drive from top to bottom and activates the focused reset", async () => {
+    renderInFocusRing();
+
     const driveACard = screen.getByTestId("drive-card-a");
     focusWithKey(driveACard, "DpadDown");
     fireEvent.keyDown(document.body, { code: "DpadCenter" });
-    const inDriveA = walkDown(12);
-    for (const cta of ["drive-mount-toggle-a", "drive-bus-select-a", "drive-type-select-a", "drive-reset-a"]) {
+    const driveACtas = ["drive-mount-toggle-a", "drive-bus-select-a", "drive-type-select-a", "drive-reset-a"];
+    const inDriveA = walkDownUntilAllVisited(driveACtas, 12);
+    for (const cta of driveACtas) {
       expect(inDriveA).toContain(cta);
     }
     expect(inDriveA.indexOf("drive-mount-toggle-a")).toBeLessThan(inDriveA.indexOf("drive-reset-a"));
