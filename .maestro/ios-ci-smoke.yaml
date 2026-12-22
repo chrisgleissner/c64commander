@@ -26,33 +26,41 @@ tags:
       - extendedWaitUntil:
           visible: "Home"
           timeout: ${TIMEOUT}
-- tapOn:
-    id: "tab-settings"
-    optional: true
-- tapOn:
-    text: "Settings"
-    optional: true
-- tapOn:
-    point: "75%,95%"
-    optional: true
-- extendedWaitUntil:
-    visible: "Connection.*"
-    timeout: ${LONG_TIMEOUT}
+# WebKit ignores a touch held for longer than a tap, which a slow runner produces (run 50919657045),
+# so the tab tap is repeated until the page is on screen.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "tab-settings"
+          optional: true
+      - tapOn:
+          text: "Settings"
+          optional: true
+      - tapOn:
+          point: "75%,95%"
+          optional: true
+      - extendedWaitUntil:
+          visible: "Connection.*"
+          timeout: ${LONG_TIMEOUT}
 - assertVisible: "Settings"
 - assertVisible: "Connection.*"
 - runFlow: subflows/dismiss-tour.yaml
-- tapOn:
-    id: "tab-play"
-    optional: true
-- tapOn:
-    text: "Play"
-    optional: true
-- tapOn:
-    point: "25%,95%"
-    optional: true
-- extendedWaitUntil:
-    visible: "(Your playlist|Select a playlist item to start|Playlist)"
-    timeout: ${TIMEOUT}
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "tab-play"
+          optional: true
+      - tapOn:
+          text: "Play"
+          optional: true
+      - tapOn:
+          point: "25%,95%"
+          optional: true
+      - extendedWaitUntil:
+          visible: "(Your playlist|Select a playlist item to start|Playlist)"
+          timeout: ${TIMEOUT}
 - assertVisible: "(Your playlist|Select a playlist item to start|Playlist)"
 # 100 is stated rather than inherited. This button is narrower than the screen, so WKWebView
 # reports it inside the screen bounds and it has reached full visibility on every run; lowering
