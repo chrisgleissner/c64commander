@@ -61,6 +61,9 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install the pinned Android NDK
+        run: bash scripts/install-android-ndk.sh
+
       - name: Build C64U Remote APK
         run: node scripts/build-android-apks.mjs --variants c64u-remote --verify-metadata
 

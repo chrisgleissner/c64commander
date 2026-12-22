@@ -14,8 +14,9 @@ def upstream7zipSourceSha256 = "3e596155744af055a77fc433c703d54e3ea9212246287b5b
 def upstream7zipGeneratedJniLibsBaseDir = new File(buildDir, "generated/jniLibs/upstream7zip")
 def upstream7zipWorkBaseDir = new File(buildDir, "intermediates/upstream7zip")
 def upstream7zipBuildScript = rootProject.file("scripts/build-upstream-7zip.sh")
-def upstream7zipNdkVersion = "27.2.12479018"
 def upstream7zipApiLevel = 24
+def pinnedNdkVersion = "27.2.12479018"
+def selectNdkScript = rootProject.file("scripts/select-ndk.sh")
 def upstream7zipAllAbis = ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
 // Release ABIs come from the active variant when it names them, so an edition that
 // targets a single 64-bit handset does not carry a 32-bit slice of the 7-Zip library
@@ -69,19 +70,22 @@ def resolveAndroidSdkDir = {
     return new File(System.getProperty("user.home"), "Android/Sdk")
 }
 
-def resolveAndroidNdkDir = {
-    def envNdkDir = System.getenv("ANDROID_NDK_ROOT") ?: System.getenv("ANDROID_NDK_HOME")
-    if (envNdkDir) {
-        return new File(envNdkDir)
+def resolvePinnedNdkDir = {
+    def localNdkDir = loadAndroidLocalProperties().getProperty("ndk.dir")
+    def candidates = [
+        System.getenv("ANDROID_NDK_ROOT"),
+        System.getenv("ANDROID_NDK_HOME"),
+        localNdkDir ? normalizeAndroidPath(localNdkDir) : null,
+        new File(resolveAndroidSdkDir(), "ndk/${pinnedNdkVersion}").absolutePath,
+    ].findAll { it }.unique()
+    def output = new StringBuilder()
+    def errors = new StringBuilder()
+    def selection = ['bash', selectNdkScript.absolutePath, pinnedNdkVersion, *candidates].execute()
+    selection.waitForProcessOutput(output, errors)
+    if (selection.exitValue() != 0) {
+        throw new GradleException(errors.toString().trim())
     }
-
-    def props = loadAndroidLocalProperties()
-    def localNdkDir = props.getProperty("ndk.dir")
-    if (localNdkDir) {
-        return new File(normalizeAndroidPath(localNdkDir))
-    }
-
-    return new File(resolveAndroidSdkDir(), "ndk/${upstream7zipNdkVersion}")
+    return new File(output.toString().trim())
 }
 
 def sha256Of = { File file ->
@@ -222,6 +226,9 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging true
+            // The Android Gradle Plugin strips these only where its own default NDK is installed, which would
+            // make the packaged bytes depend on the build machine.
+            keepDebugSymbols += ["**/*.so"]
         }
     }
 
@@ -405,8 +412,9 @@ upstream7zipVariantAbis.each { variantName, abis ->
         inputs.property('sourceUrl', upstream7zipSourceUrl)
         inputs.property('sourceSha256', upstream7zipSourceSha256)
         inputs.property('apiLevel', upstream7zipApiLevel.toString())
-        inputs.property('ndkVersion', upstream7zipNdkVersion)
-        inputs.property('ndkDirPath', resolveAndroidNdkDir().absolutePath)
+        inputs.file(selectNdkScript)
+        inputs.property('ndkVersion', pinnedNdkVersion)
+        inputs.property('ndkDirPath', provider { resolvePinnedNdkDir().absolutePath })
         outputs.dir(outputDir)
         outputs.cacheIf { true }
 
@@ -414,10 +422,7 @@ upstream7zipVariantAbis.each { variantName, abis ->
             if (!upstream7zipBuildScript.exists()) {
                 throw new GradleException("Missing upstream 7-Zip build script: ${upstream7zipBuildScript}")
             }
-            def ndkDir = resolveAndroidNdkDir()
-            if (!ndkDir.exists()) {
-                throw new GradleException("Android NDK not found for upstream 7-Zip build: ${ndkDir}")
-            }
+            def ndkDir = resolvePinnedNdkDir()
             outputDir.mkdirs()
             commandLine(
                 'bash',
@@ -455,15 +460,13 @@ upstream7zipVariantAbis.each { variantName, abis ->
         inputs.property('sourceSha256', libsidplayezSourceSha256)
         inputs.property('revision', libsidplayezRevision)
         inputs.property('apiLevel', upstream7zipApiLevel.toString())
-        inputs.property('ndkVersion', upstream7zipNdkVersion)
+        inputs.file(selectNdkScript)
+        inputs.property('ndkVersion', pinnedNdkVersion)
         outputs.dir(outputDir)
         outputs.cacheIf { true }
 
         doFirst {
-            def ndkDir = resolveAndroidNdkDir()
-            if (!ndkDir.exists()) {
-                throw new GradleException("Android NDK not found for the libSidplayEZ build: ${ndkDir}")
-            }
+            def ndkDir = resolvePinnedNdkDir()
             outputDir.mkdirs()
             commandLine(
                 'bash',

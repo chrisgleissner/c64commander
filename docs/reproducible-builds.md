@@ -24,6 +24,11 @@ published APK apart from the signature. This page describes what makes that poss
 - **The 7-Zip WebAssembly.** The native apps do not ship `7zz.wasm` (`scripts/prune-native-assets.mjs`).
   The web bundle names it after its package version and never inlines it, so its bytes do not reach the
   JavaScript chunks the APK contains.
+- **Android NDK.** The native libraries compile with the version that `pinnedNdkVersion` in
+  `android/app/build.gradle` names, and with no other. `android/scripts/select-ndk.sh` ignores an
+  `ANDROID_NDK_ROOT` that holds a different version, and the build fails when the pinned version is not
+  installed. `scripts/install-android-ndk.sh` installs it. Gradle packages the libraries as built, without the
+  Android Gradle Plugin's strip step, which runs only on machines that have the plugin's own default NDK.
 - **Native libraries.** `android/scripts/build-upstream-7zip.sh` and `android/scripts/build-libsidplayez.sh`
   build from SHA-256-pinned source archives with `-ffile-prefix-map`, so the build path is not embedded.
 - **Gradle.** The wrapper distribution is pinned by `distributionSha256Sum`. The project uses only
@@ -41,6 +46,7 @@ A release build fails when signing material is missing. Builders that sign or ve
 
 ```bash
 npm ci
+scripts/install-android-ndk.sh
 VERSION_NAME=<version> npm run cap:build
 cd android
 VERSION_CODE=<versionCode> VERSION_NAME=<version> ./gradlew :app:assembleRelease -PunsignedRelease
