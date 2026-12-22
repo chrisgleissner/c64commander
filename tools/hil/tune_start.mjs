@@ -12,6 +12,8 @@
  * left at 0:01 has no counting reading below it, so that rule never accepted the new tune and the gate
  * reported that a playing tune's clock had not started.
  *
+ * From 0:00 the first advance counts, so no other tune may be launching; `pick_output.mjs` ensures that.
+ *
  * Returns a function that takes each reading, in seconds or null, and answers whether the tune has started.
  */
 export const createTuneStartDetector = (staleSeconds) => {

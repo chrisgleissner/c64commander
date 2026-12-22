@@ -92,6 +92,7 @@ import {
 } from "./gate_target.mjs";
 import { percentile } from "./percentile.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
+import { PICK_OUTPUT } from "./pick_output.mjs";
 import { createTuneStartDetector } from "./tune_start.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -753,27 +754,6 @@ const OUTPUT_ENGINE = {
   "playback-engine-c64": "c64",
   "playback-listen-both": "both",
 };
-
-/**
- * A JS fragment that clicks one of the three output destinations, opening the chooser first.
- *
- * The destinations used to be three buttons sitting on the page, and the stages clicked one of
- * them directly. They are now options inside a popover anchored to the output button on the
- * volume row, so an option is not in the DOM until that button has been clicked — and a stage
- * that goes straight for the option id reads "the option is not on the page" while the control
- * is right there. Defines `pickOutput(id, label)`, which returns null or an error string.
- */
-const PICK_OUTPUT = `const pickOutput=async(id,label)=>{
-  let e=q(id);
-  if(!e){
-    const t=q("playback-engine-toggle");
-    if(!t) return "the output button is not on the page";
-    t.click();await wait(900);
-    e=q(id);
-  }
-  if(!e) return "the "+label+" output option is not on the page";
-  e.click();await wait(1200);
-  return null;};`;
 
 /**
  * The clock, in seconds, or null while it reads something that is not `m:ss`.

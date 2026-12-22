@@ -354,6 +354,13 @@ was left at `0:01`, so the first attempt failed with "the clock never started co
 ten seconds recording a silent room and then reported an audio verdict about it — which is how an
 earlier round of this investigation concluded the pipeline was broken when nothing had been playing.
 
+The playback stages stop the loaded tune before they choose the output (`tools/hil/pick_output.mjs`). The
+app launches a loaded tune again, even a paused one, when the output changes. Every full run ends with
+`crossfade`, which leaves the output on Local with the second tune loaded, so the next run's `sid-remote`
+had two launches under way. When the moved tune's clock reached `0:01` before the stage's own tune had
+started, the recording began too early and the silence before the tone was reported as a dropout of about
+200 ms. A gap that starts at 0.00 s in `mic.wav` is that fault; a dropout in playback lies later.
+
 **A second self-inflicted wound worth not repeating.** The `XF Low` / `XF High` tunes in the
 playlist were replaced underneath the app's own HVSC library (`run-as ... cat > files/hvsc/...`) to
 make them louder, against index entries the app had written days earlier. They stopped playing
