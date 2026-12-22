@@ -90,8 +90,10 @@ import {
   resolveGatePlan,
   runPhases,
 } from "./gate_target.mjs";
+import { joystickSwapperClient, withJoystickPortsUnswapped } from "./joystick_swapper.mjs";
 import { percentile } from "./percentile.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
+import { PICK_OUTPUT } from "./pick_output.mjs";
 import { createTuneStartDetector } from "./tune_start.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -755,27 +757,6 @@ const OUTPUT_ENGINE = {
 };
 
 /**
- * A JS fragment that clicks one of the three output destinations, opening the chooser first.
- *
- * The destinations used to be three buttons sitting on the page, and the stages clicked one of
- * them directly. They are now options inside a popover anchored to the output button on the
- * volume row, so an option is not in the DOM until that button has been clicked — and a stage
- * that goes straight for the option id reads "the option is not on the page" while the control
- * is right there. Defines `pickOutput(id, label)`, which returns null or an error string.
- */
-const PICK_OUTPUT = `const pickOutput=async(id,label)=>{
-  let e=q(id);
-  if(!e){
-    const t=q("playback-engine-toggle");
-    if(!t) return "the output button is not on the page";
-    t.click();await wait(900);
-    e=q(id);
-  }
-  if(!e) return "the "+label+" output option is not on the page";
-  e.click();await wait(1200);
-  return null;};`;
-
-/**
  * The clock, in seconds, or null while it reads something that is not `m:ss`.
  *
  * Split rather than matched: a regex escape inside the template literal would have to be doubled
@@ -1302,7 +1283,7 @@ const main = async () => {
     await exitGate(2, `--only names no such stage: ${unknown.join(", ")}\nstages: ${STAGE_NAMES.join(", ")}`);
   }
 
-  defineStage("input", false, async () => {
+  const gradeInput = async (swapperNote) => {
     // The harnesses resolve the phone themselves; handing them the gate's own choice keeps them on
     // it when more than one phone is attached.
     const phoneEnv = { env: { ANDROID_SERIAL: active.serial } };
@@ -1321,8 +1302,11 @@ const main = async () => {
     );
     if (!rotation.ok) throw new Error(`rotation: ${rotation.out.trim().split("\n").slice(-3).join(" | ")}`);
     const moved = number(hold.out, /kept moving rather than stopping after one cell\s+\((\d+) cells\)/, "cells moved");
-    return `held direction moved ${moved} cells; ${number(rotation.out, /(\d+)\/\d+ checks passed/, "rotation checks")} rotation checks passed`;
-  });
+    return `held direction moved ${moved} cells; ${number(rotation.out, /(\d+)\/\d+ checks passed/, "rotation checks")} rotation checks passed${swapperNote}`;
+  };
+  defineStage("input", false, () =>
+    withJoystickPortsUnswapped(joystickSwapperClient({ host: HOST, headers: authHeaders }), gradeInput),
+  );
 
   /*
    * Keystroke to painted list, on the phone (spec.md section 5.5).

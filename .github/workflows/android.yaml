@@ -27,6 +27,10 @@ env:
   CI_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   APP_VARIANT: ${{ github.event.inputs.app_variant || '' }}
   APP_PUBLISH_VARIANTS: ${{ github.event.inputs.publish_variants || '' }}
+  # Maven Central answers 429 to shared runners. Gradle's default three attempts start 125 ms apart.
+  GRADLE_OPTS: >-
+    -Dorg.gradle.internal.repository.max.retries=7
+    -Dorg.gradle.internal.repository.initial.backoff=1000
 
 jobs:
   variant-selection:

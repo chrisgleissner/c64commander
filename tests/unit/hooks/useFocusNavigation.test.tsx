@@ -24,7 +24,7 @@ import { saveDebugLoggingEnabled } from "@/lib/config/appSettings";
 import { clearLogs, getLogs } from "@/lib/logging";
 import { Checkbox } from "@/components/ui/checkbox";
 import { setProgressiveMountEnabled, useProgressiveMount } from "@/lib/ui/progressiveMount";
-import { resetStagedRowsForTests, useStagedRows } from "@/lib/ui/stagedRows";
+import { afterStagedRowsSettle, resetStagedRowsForTests, useStagedRows } from "@/lib/ui/stagedRows";
 import { FocusDiscoveryEngine } from "@/lib/input/focusDiscovery";
 import { afterRingRescan } from "../helpers/ringRescan";
 
@@ -2287,7 +2287,8 @@ describe("FocusNavigationProvider with rows still being built inside a card", ()
     return labels;
   };
   const builtCompletely = async () => {
-    await waitFor(() => expect(secondRows()).toBe(ROWS));
+    await act(() => new Promise<void>((resolve) => afterStagedRowsSettle(resolve)));
+    expect(secondRows()).toBe(ROWS);
     await act(afterRingRescan);
   };
 
