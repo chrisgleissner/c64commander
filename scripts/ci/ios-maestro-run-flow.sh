@@ -34,6 +34,8 @@ IOS_MAESTRO_RECORD_VIDEO="${IOS_MAESTRO_RECORD_VIDEO:-0}"
 MAESTRO_MAX_ATTEMPTS="${MAESTRO_MAX_ATTEMPTS:-3}"
 MAESTRO_DRIVER_RETRY_BOOT_TIMEOUT_SECONDS="${MAESTRO_DRIVER_RETRY_BOOT_TIMEOUT_SECONDS:-240}"
 IOS_MAESTRO_HEARTBEAT_SECONDS="${IOS_MAESTRO_HEARTBEAT_SECONDS:-15}"
+WEB_VIEW_WARM_UP_TIMEOUT_SECONDS="${IOS_WEB_VIEW_WARM_UP_TIMEOUT_SECONDS:-600}"
+WEB_VIEW_WARM_LAUNCH_MAX_SECONDS="${IOS_WEB_VIEW_WARM_LAUNCH_MAX_SECONDS:-20}"
 DEBUG_PAYLOAD_MAX_ATTEMPTS="${IOS_DEBUG_PAYLOAD_MAX_ATTEMPTS:-3}"
 DEBUG_PAYLOAD_CONNECT_TIMEOUT_SECONDS="${IOS_DEBUG_PAYLOAD_CONNECT_TIMEOUT_SECONDS:-1}"
 DEBUG_PAYLOAD_CURL_MAX_TIME_SECONDS="${IOS_DEBUG_PAYLOAD_CURL_MAX_TIME_SECONDS:-3}"
@@ -979,6 +981,74 @@ stop_video() {
   fi
 }
 
+# ── Web View Warm-Up ───────────────────────────────────────────
+wait_for_log_text() {
+  local log_file="$1"
+  local pattern="$2"
+  local deadline="$3"
+
+  until grep -qE "$pattern" "$log_file" 2>/dev/null; do
+    if (( SECONDS >= deadline )); then
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# The log stream has to be running before the launch, or the page-load line can be missed. It
+# prints "Filtering the log data" when it starts, but its column header only with the first event.
+# SpringBoard is included because it logs all the time, so output is not held back in a buffer.
+launch_app_until_page_loaded() {
+  local log_file="$1"
+  local deadline="$2"
+  local status=0
+
+  xcrun simctl spawn "$UDID" log stream --style compact --level debug --color none \
+    --predicate 'process == "App" OR process == "SpringBoard"' > "$log_file" 2>&1 &
+  local stream_pid=$!
+
+  if wait_for_log_text "$log_file" '^Filtering the log data' "$deadline"; then
+    PAGE_LOAD_START_SECONDS=$SECONDS
+    xcrun simctl launch "$UDID" "$APP_ID" >/dev/null \
+      && wait_for_log_text "$log_file" 'didFinishLoadForFrame: .*isMainFrame=1' "$deadline" || status=1
+  else
+    log "ERROR: the simulator log stream did not start, so the app was not launched"
+    status=1
+  fi
+
+  kill "$stream_pid" 2>/dev/null || true
+  wait "$stream_pid" 2>/dev/null || true
+  xcrun simctl terminate "$UDID" "$APP_ID" >/dev/null 2>&1 || true
+  return $status
+}
+
+# The first web view on a new simulator normally loads in 9-16s and later ones in 1-4s, but in
+# run 51074534547 the simulator started no process for 78s and the page took 218s, longer than
+# the flow waits. So no flow starts until a launch loads its page at normal speed. The app is
+# then reinstalled, because the flows expect the first-run state.
+warm_up_web_view() {
+  local out_dir="${ARTIFACTS_BASE}/_infra/web-view-warm-up"
+  local deadline=$((SECONDS + WEB_VIEW_WARM_UP_TIMEOUT_SECONDS))
+  local attempt=1
+  local load_seconds
+  mkdir -p "$out_dir"
+
+  while true; do
+    if ! launch_app_until_page_loaded "${out_dir}/launch-${attempt}.log" "$deadline"; then
+      log "ERROR: simulator ${UDID} did not load the app's page within ${WEB_VIEW_WARM_UP_TIMEOUT_SECONDS}s; no flow was started (see ${out_dir})"
+      return 1
+    fi
+    load_seconds=$((SECONDS - PAGE_LOAD_START_SECONDS))
+    log "Web view warm-up: launch ${attempt} loaded the app's page in ${load_seconds}s"
+    if (( load_seconds <= WEB_VIEW_WARM_LAUNCH_MAX_SECONDS )); then
+      break
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  xcrun simctl uninstall "$UDID" "$APP_ID" && xcrun simctl install "$UDID" "$APP_PATH"
+}
+
 prepare_app_for_flow() {
   local flow="$1"
   local flow_dir="$2"
@@ -1253,6 +1323,8 @@ if [[ ${#FLOW_ARRAY[@]} -eq 1 && -n "$FLOW" ]]; then
   INSTALL_END_MS=$(ms_timestamp)
   log "Installed app in simulator ${UDID} (elapsed=$(log_elapsed "$INSTALL_START_MS"))"
 
+  warm_up_web_view || exit 1
+
   # Run the flow
   run_single_flow "$FLOW"
   exit $?
@@ -1280,6 +1352,8 @@ log "Installed app in simulator ${UDID} for group ${GROUP} (elapsed=${INSTALL_SE
 
 # Boot time is from job start to install complete (approximation)
 BOOT_SECONDS=$(( (INSTALL_START_MS - JOB_START_MS) / 1000 ))
+
+warm_up_web_view || exit 1
 
 # Run each flow
 FLOW_EXITS=()
