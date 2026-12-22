@@ -398,15 +398,16 @@ const setVolume = async (target) => {
 /**
  * How many of the probe's tones the microphone heard while no phone was playing.
  *
- * The room is quiet when this is at most {@link ROOM_MAX_BURSTS}. The faint bursts a quiet room still
- * shows are at -40 dBFS or below; a phone's own output sits near -30 dBFS, so a loudspeaker wired to
- * the Ultimate or a phone left playing shows as most of the ladder. Exported and pure for the same
- * reason as {@link gradeClarityOutput}: refusing to guess is the point.
+ * The probe counts only tones that are the ladder itself: at or above -60 dBFS, and in the ladder's
+ * order and timing. It used to count every burst its detector read, and the detector also reads the
+ * microphone's own hum near -70 dBFS as an 870 Hz note, up to nine times in 8 s of a silent room. A
+ * loudspeaker wired to the Ultimate, or a phone left listening, shows as most of the ladder. Exported and
+ * pure for the same reason as {@link gradeClarityOutput}: refusing to guess is the point.
  */
 export const ROOM_MAX_BURSTS = 3;
 
 export const gradeRoomOutput = (text) => {
-  const match = /bursts read\s+(\d+)/.exec(text) ?? /only (\d+) tone bursts? found/.exec(text);
+  const match = /^ROOM\s+(\d+) ladder tones/m.exec(text);
   if (!match)
     throw new Error(
       `could not tell how many tones the microphone heard: ${text.trim().split("\n").slice(-2).join(" | ")}`,
@@ -465,20 +466,40 @@ export const gradeLatencyOutput = (text) => {
   if (Number(latency[1]) < 0) {
     throw new Error(`the probe read a negative latency (${latency[1]} ms): the captures are misaligned`);
   }
-  const strength = /correlation ([\d.]+) at/.exec(text);
+  const strength = /correlation (-?[\d.]+) at/.exec(text);
   if (!strength) throw new Error("could not read correlation strength from the output");
+  const toneScore = /^per-tone .*\(score (-?[\d.]+)\)/m.exec(text);
+  if (!toneScore) throw new Error("could not read the per-tone score from the output");
   const warning = /^WARNING\s+(.+)$/m.exec(text)?.[1].trim() ?? null;
   const graded = {
     latencyMs: Number(latency[1]),
     source: latency[2],
     strength: Number(strength[1]),
+    toneScore: Number(toneScore[1]),
     warning,
   };
   const detail =
-    `${graded.latencyMs} ms wire -> speaker (${graded.source} lag; broadband correlation ${graded.strength})` +
+    `${graded.latencyMs} ms wire -> speaker (${graded.source} lag, score ${graded.toneScore}; ` +
+    `broadband correlation ${graded.strength})` +
     (warning ? `; measurement warning: ${warning}` : "");
   return { ...graded, detail };
 };
+
+/**
+ * Why a latency reading cannot be trusted, or null when it can.
+ *
+ * Decided on the score of the correlation the reading comes from. The broadband correlation is not a
+ * substitute: it follows overall loudness, so knocks on the desk beside the microphone took it to 0.17-0.25
+ * in runs whose per-tone score was 0.88 or more and whose latency was 318-345 ms, against 319-331 ms in the others.
+ * With no phone playing, the per-tone score stays below 0.07.
+ */
+export const MIN_LATENCY_TONE_SCORE = 0.3;
+
+export const latencyRefusal = ({ toneScore, strength }) =>
+  toneScore >= MIN_LATENCY_TONE_SCORE
+    ? null
+    : `the microphone did not hear the tones on the wire (per-tone score ${toneScore}, at least ` +
+      `${MIN_LATENCY_TONE_SCORE} needed; broadband correlation ${strength})`;
 
 /**
  * The two generated tunes the playback stages are graded against, and the pitch each holds.
@@ -1147,6 +1168,7 @@ return JSON.stringify({dismissed:true});})()`);
     const idle = await run("python3", [
       path.join("tools", "hil", "audio_e2e_probe.py"),
       "run",
+      "--room",
       "--host",
       HOST,
       "--password",
@@ -1159,7 +1181,7 @@ return JSON.stringify({dismissed:true});})()`);
     const heard = gradeRoomOutput(idle.out);
     const refusal = roomVerdict(heard);
     if (refusal) throw new Error(refusal);
-    roomNote = `, room quiet (${heard} stray tone${heard === 1 ? "" : "s"} with both phones idle)`;
+    roomNote = `, room quiet (${heard} of the probe's tones heard with both phones idle)`;
   }
   return (
     `${kind} ${serial} (${packageName}), route ${page.route}, ${speakerNote}, ` +
@@ -1456,7 +1478,8 @@ return JSON.stringify({samples});})()`);
     });
     if (dir) await writeFile(path.join(dir, "probe.txt"), probe.out);
     const graded = gradeLatencyOutput(probe.out);
-    if (graded.strength < 0.3) throw new Error(`the microphone and the wire barely correlate (${graded.strength})`);
+    const refusal = latencyRefusal(graded);
+    if (refusal) throw new Error(refusal);
     return graded.detail;
   });
 

@@ -10,27 +10,23 @@ import { describe, expect, it } from "vitest";
 import { gradeRoomOutput, ROOM_MAX_BURSTS, roomVerdict } from "../../../tools/hil/merge_gate.mjs";
 
 describe("the room check before the audible stages", () => {
-  it("counts the tones the probe reports when it found too few to grade", () => {
-    expect(
-      gradeRoomOutput("recording 8.0s\nonly 2 tone bursts found - is the probe running and the phone audible?"),
-    ).toBe(2);
+  it("counts the ladder tones and not the other sounds the probe lists", () => {
+    expect(gradeRoomOutput("ROOM            2 ladder tones, 1 other sounds at or above -60 dBFS, 9 below it")).toBe(2);
   });
 
-  it("counts a silent room as zero bursts", () => {
-    expect(gradeRoomOutput("only 0 tone bursts found - is the probe running")).toBe(0);
+  it("does not take the clarity report's burst count for the room's", () => {
+    expect(() => gradeRoomOutput("bursts read     81  sequence errors 0\nVERDICT         clean")).toThrow(
+      /could not tell how many tones/,
+    );
   });
 
-  it("counts the tones the probe reports when it graded a ladder", () => {
-    expect(gradeRoomOutput("bursts read     81  sequence errors 0\nVERDICT         clean")).toBe(81);
-  });
-
-  it("refuses to guess when the probe printed neither form", () => {
+  it("refuses to guess when the probe printed no room line", () => {
     expect(() => gradeRoomOutput("Traceback (most recent call last):\n  OSError: no such device")).toThrow(
       /could not tell how many tones/,
     );
   });
 
-  it("accepts the faint stray tones a quiet room still shows", () => {
+  it("accepts up to three tones", () => {
     expect(roomVerdict(0)).toBeNull();
     expect(roomVerdict(ROOM_MAX_BURSTS)).toBeNull();
   });

@@ -143,3 +143,34 @@ def test_a_steady_tone_beside_room_sound_near_its_pitch_is_still_present() -> No
     result = grade(str(NEAR_FIXTURE), HZ)
     assert verdict_for(result) == "clean"
     assert result["present_fraction"] >= 0.9
+
+
+def knock(samples: np.ndarray, at_seconds: float) -> np.ndarray:
+    """A 200 ms decaying broadband thump, far louder at 550 Hz than a tone at gate volume."""
+    width = int(RATE * 0.2)
+    at = int(RATE * at_seconds)
+    burst = np.random.default_rng(3).normal(0, 1, width) * np.exp(-np.arange(width) / (RATE * 0.05))
+    samples[at : at + width] += burst
+    return samples
+
+
+def test_a_steady_tone_is_still_present_beside_a_knock_louder_than_it(tmp_path: Path) -> None:
+    """Gate run 2026-12-21: a knock read 28 dB over a tone that held within 2 dB for ten seconds.
+
+    Judged against the loudest window, only the knock's own windows held the tone, and the merge gate
+    reported that nothing was playing.
+    """
+    quiet = grade(str(write_wav(tmp_path / "tone.wav", signal("sine", 0.01) * 0.5)), HZ)
+    result = grade(str(write_wav(tmp_path / "knock.wav", knock(signal("sine", 0.01) * 0.5, 1.2))), HZ)
+    assert verdict_for(quiet, min_peak_dbfs=-70) == "clean"
+    assert verdict_for(result, min_peak_dbfs=-70) == "clean"
+    assert result["peak_dbfs"] == pytest.approx(quiet["peak_dbfs"], abs=1.0)
+
+
+def test_a_tone_that_stops_early_is_not_hidden_by_a_knock(tmp_path: Path) -> None:
+    samples = signal("sine", 0.02)
+    samples[int(RATE * 1.5) :] = signal("silence", 0.0)[int(RATE * 1.5) :]
+    knock(samples, 1.0)
+    result = grade(str(write_wav(tmp_path / "stops.wav", samples)), HZ)
+    assert verdict_for(result) == "DEFECTIVE"
+    assert result["longest_gap_ms"] >= 1000
