@@ -36,6 +36,7 @@ export const THIRD_PARTY_REPOSITORIES = ["jitpack.io"];
 
 export const WRAPPER_PROPERTIES = "android/gradle/wrapper/gradle-wrapper.properties";
 export const APP_GRADLE = "android/app/build.gradle";
+export const PUBLISHED_APP_GRADLES = [APP_GRADLE, "android/next-prev/build.gradle"];
 export const SEVENZIP_SCRIPT = "android/scripts/build-upstream-7zip.sh";
 export const FASTLANE_DIR = "fastlane/metadata/android/en-US";
 
@@ -104,12 +105,22 @@ export const findSigningProblems = (content, file = APP_GRADLE) => {
       `${file} does not read project.hasProperty('unsignedRelease'); an external builder must be able to build an unsigned release and sign it with its own key`,
     );
   }
-  if (!content.includes("signingConfig unsignedRelease ? null : signingConfigs.release")) {
+  if (!content.includes("signingConfig = unsignedRelease ? null : signingConfigs.release")) {
     problems.push(
       `${file} does not tie the release signingConfig to unsignedRelease; the release must stay signed by default and unsigned only on request`,
     );
   }
   return problems;
+};
+
+export const findDependencyMetadataProblems = (content, file) => {
+  if (content === null) return [`${file} is missing; it must keep dependency metadata out of the APK`];
+  if (!/^\s*includeInApk = false$/m.test(content)) {
+    return [
+      `${file} does not set dependenciesInfo.includeInApk = false; the Android Gradle Plugin would add a dependency list, encrypted for Google Play, to the APK Signing Block`,
+    ];
+  }
+  return [];
 };
 
 export const findRarProblems = (content, file = SEVENZIP_SCRIPT) => {
@@ -208,6 +219,7 @@ export const collectProblems = (root) => {
     ...findThirdPartyRepositories(gradleFiles),
     ...findWrapperChecksumProblems(readIfPresent(root, WRAPPER_PROPERTIES)),
     ...findSigningProblems(readIfPresent(root, APP_GRADLE)),
+    ...PUBLISHED_APP_GRADLES.flatMap((file) => findDependencyMetadataProblems(readIfPresent(root, file), file)),
     ...findRarProblems(readIfPresent(root, SEVENZIP_SCRIPT)),
     ...findFastlaneProblems(path.join(root, FASTLANE_DIR)),
   ];

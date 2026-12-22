@@ -149,6 +149,11 @@ export default defineConfig(() => ({
     chunkSizeWarningLimit: 1200,
     assetsInlineLimit: (file) => (file.endsWith("7zz.wasm") ? false : undefined),
     rollupOptions: {
+      // Two comments in zod mention the pure annotation in prose, which Rollup reports as misplaced annotations.
+      onLog(level, log, defaultHandler) {
+        if (log.code === "INVALID_ANNOTATION" && log.id?.includes("/node_modules/zod/")) return;
+        defaultHandler(level, log);
+      },
       output: {
         // 7zz.wasm is named after its package version, not its content hash, and is never inlined
         // (assetsInlineLimit). The native apps do not ship it (scripts/prune-native-assets.mjs), so an

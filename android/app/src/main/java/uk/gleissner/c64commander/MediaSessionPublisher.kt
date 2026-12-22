@@ -33,7 +33,11 @@ private data class ReportedPosition(
  * What [BackgroundExecutionService] tells the platform through its MediaSession: the transport
  * actions it offers, the playback state, and the tune that is playing. The service owns the
  * session's lifetime and the notification; this class owns what the session says.
+ *
+ * androidx.media is deprecated in favor of Media3, whose session needs a Media3 Player; this app
+ * plays outside any Player. [createSession] says why the platform's own MediaSession is not enough.
  */
+@Suppress("DEPRECATION")
 internal class MediaSessionPublisher(
         private val context: Context,
         private val relayTransportCommand: (String) -> Unit,

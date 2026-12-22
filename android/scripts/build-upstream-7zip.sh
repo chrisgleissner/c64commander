@@ -26,11 +26,13 @@ mkdir -p "$CACHE_DIR" "$SRC_ROOT" "$OUTPUT_DIR"
 
 BUILD_DIR="$EXTRACT_DIR/CPP/7zip/Bundles/Alone2"
 COMMON_WARN_FLAGS="-Wno-sign-conversion -Wno-implicit-int-conversion -Wno-shorten-64-to-32"
-ANDROID_PAGE_SIZE_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+# Passed through LIB2, which 7-Zip's makefile uses only when it links. In CC or CXX they would reach
+# every compile step too, where clang reports each one as unused.
+LINK_FLAGS="-static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 # Keeps the build directory out of the binary, so two builds in different checkouts are identical
 # (reproducible builds: the release APK can be verified by rebuilding it).
 REPRODUCIBLE_FLAGS="-ffile-prefix-map=$EXTRACT_DIR=7zip"
-BUILD_CONFIG_STAMP_CONTENT=$(printf '%s\n%s\n%s\n%s\n%s\n' "$SOURCE_SHA256" "$API_LEVEL" "$COMMON_WARN_FLAGS" "$ANDROID_PAGE_SIZE_LDFLAGS" "$REPRODUCIBLE_FLAGS" | sha256sum | awk '{print $1}')
+BUILD_CONFIG_STAMP_CONTENT=$(printf '%s\n%s\n%s\n%s\n%s\n' "$SOURCE_SHA256" "$API_LEVEL" "$COMMON_WARN_FLAGS" "$LINK_FLAGS" "$REPRODUCIBLE_FLAGS" | sha256sum | awk '{print $1}')
 
 # Skip everything if all compiled outputs already exist for the current build config.
 OUTPUT_STAMP="$OUTPUT_DIR/.upstream-7zip-build-config-sha256"
@@ -99,9 +101,9 @@ for ABI in "${ABIS[@]}"; do
   mkdir -p "$BUILD_DIR/$OUT_DIR"
   make -C "$BUILD_DIR" \
     O="$OUT_DIR" \
-    CC="$CC -fPIC -D_GNU_SOURCE $COMMON_WARN_FLAGS $REPRODUCIBLE_FLAGS $ANDROID_PAGE_SIZE_LDFLAGS" \
-    CXX="$CXX -fPIC -D_GNU_SOURCE -static-libstdc++ $COMMON_WARN_FLAGS $REPRODUCIBLE_FLAGS $ANDROID_PAGE_SIZE_LDFLAGS" \
-    LIB2="-ldl" \
+    CC="$CC -fPIC -D_GNU_SOURCE $COMMON_WARN_FLAGS $REPRODUCIBLE_FLAGS" \
+    CXX="$CXX -fPIC -D_GNU_SOURCE $COMMON_WARN_FLAGS $REPRODUCIBLE_FLAGS" \
+    LIB2="-ldl $LINK_FLAGS" \
     DISABLE_RAR=1 \
     --file ../../cmpl_clang.mak \
     --jobs "$(nproc)"

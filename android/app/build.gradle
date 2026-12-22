@@ -217,6 +217,14 @@ logger.lifecycle("Manifest for variant ${androidApplicationId}: ${selectedAndroi
 android {
     namespace = "uk.gleissner.c64commander"
     compileSdk = rootProject.ext.compileSdkVersion
+    // Without this the plugin looks up its own default NDK and warns that the installed one differs.
+    ndkVersion = pinnedNdkVersion
+
+    // The plugin adds a dependency list, encrypted for Google Play, to the APK Signing Block. Nobody
+    // else can read or rebuild it, so the published APK carries signatures only.
+    dependenciesInfo {
+        includeInApk = false
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
@@ -225,7 +233,7 @@ android {
 
     packagingOptions {
         jniLibs {
-            useLegacyPackaging true
+            useLegacyPackaging = true
             // The Android Gradle Plugin strips these only where its own default NDK is installed, which would
             // make the packaged bytes depend on the build machine.
             keepDebugSymbols += ["**/*.so"]
@@ -233,13 +241,13 @@ android {
     }
 
     defaultConfig {
-        applicationId androidApplicationId
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
+        applicationId = androidApplicationId
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
         def envVersionName = resolveAppVersionName()
-        versionCode resolveAppVersionCode()
-        versionName (envVersionName)
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = resolveAppVersionCode()
+        versionName = envVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -338,19 +346,21 @@ android {
         }
         minifiedDebug {
             initWith(debug)
-            minifyEnabled true
-            shrinkResources false
+            // R8 only shrinks a debuggable build; the release build also optimizes and obfuscates.
+            debuggable = false
+            minifyEnabled = true
+            shrinkResources = false
             matchingFallbacks = ['debug']
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled = true
+            shrinkResources = true
             ndk {
                 abiFilters(*upstream7zipReleaseAbis.toArray(new String[0]))
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig unsignedRelease ? null : signingConfigs.release
+            signingConfig = unsignedRelease ? null : signingConfigs.release
         }
     }
 

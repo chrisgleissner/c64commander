@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const buildGradlePath = path.resolve(process.cwd(), "android/app/build.gradle");
 const buildGradle = readFileSync(buildGradlePath, "utf8");
+const buildScript = readFileSync(path.resolve(process.cwd(), "android/scripts/build-upstream-7zip.sh"), "utf8");
 
 describe("android upstream 7zip packaging", () => {
   it("keeps release packaging on arm device ABIs only", () => {
@@ -46,5 +47,19 @@ describe("android upstream 7zip packaging", () => {
     expect(buildGradle).toContain("inputs.property('apiLevel', upstream7zipApiLevel.toString())");
     expect(buildGradle).toContain("inputs.property('ndkVersion', pinnedNdkVersion)");
     expect(buildGradle).toContain("inputs.property('ndkDirPath', provider { resolvePinnedNdkDir().absolutePath })");
+  });
+
+  it("passes linker flags to the link step only, so no compile step reports them as unused", () => {
+    expect(buildScript).toMatch(
+      /^LINK_FLAGS="-static-libstdc\+\+ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"$/m,
+    );
+    expect(buildScript).toContain('LIB2="-ldl $LINK_FLAGS"');
+    const compilers = buildScript.match(/^ +(CC|CXX)="\$(CC|CXX) .*$/gm) ?? [];
+    expect(compilers).toHaveLength(2);
+    for (const compiler of compilers) expect(compiler).not.toMatch(/LINK_FLAGS|-Wl,|-static-libstdc/);
+  });
+
+  it("tells the Android Gradle Plugin which NDK the native libraries use", () => {
+    expect(buildGradle).toContain("ndkVersion = pinnedNdkVersion");
   });
 });

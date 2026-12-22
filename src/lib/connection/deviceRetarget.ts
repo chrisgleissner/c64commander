@@ -83,7 +83,7 @@ export function restartAvMirrorAfterDeviceRetarget(
     return;
   }
   // Loaded here rather than with the startup bundle, which the capability model pushed over its budget.
-  void import("@/lib/deviceCapabilities").then(({ identifiedDeviceStreams }) => {
+  void import("@/lib/deviceCapabilities/lazyDeviceStreams").then(({ identifiedDeviceStreams }) => {
     // An Ultimate II+L has no /v1/streams: following Live View to it answered both starts with 404 errors.
     if (identifiedDeviceStreams(deviceInfo)) {
       startAvMirrorStreams(state, toDeviceId);

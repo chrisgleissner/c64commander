@@ -1823,15 +1823,10 @@ if [[ "$RUN_BUILD" == "true" ]]; then
 
   if [[ "$FAST_LOCAL_APK_INSTALL" == "true" ]]; then
     log "Building web app + syncing Android Capacitor"
-    (cd "$ROOT_DIR" && npm run build && npx cap sync android && npm run native:prune-assets)
+    (cd "$ROOT_DIR" && npm run cap:build:android)
   else
     log "Building web app + syncing Capacitor"
     (cd "$ROOT_DIR" && npm run cap:build)
-  fi
-
-  if [[ -f "$ROOT_DIR/android/capacitor-cordova-android-plugins/build.gradle" ]]; then
-    sed -i.bak '/flatDir{/,/}/d' "$ROOT_DIR/android/capacitor-cordova-android-plugins/build.gradle"
-    rm -f "$ROOT_DIR/android/capacitor-cordova-android-plugins/build.gradle.bak"
   fi
 fi
 

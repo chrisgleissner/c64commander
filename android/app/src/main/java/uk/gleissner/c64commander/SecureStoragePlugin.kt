@@ -35,7 +35,16 @@ class SecureStoragePlugin : Plugin() {
   private fun getPrefs(): SharedPreferences {
     prefsProvider?.let { return it() }
     cachedPrefs?.let { return it }
-    val prefs = encryptedPrefsFactory?.invoke() ?: EncryptedSharedPreferences.create(
+    val prefs = encryptedPrefsFactory?.invoke() ?: createEncryptedPrefs()
+    cachedPrefs = prefs
+    return prefs
+  }
+
+  // security-crypto is deprecated without a replacement that reads its files. Saved passwords
+  // are stored in this format, so leaving it needs a data migration, not a call swap.
+  @Suppress("DEPRECATION")
+  private fun createEncryptedPrefs(): SharedPreferences =
+    EncryptedSharedPreferences.create(
       context,
       prefsName,
       MasterKey.Builder(context)
@@ -44,9 +53,6 @@ class SecureStoragePlugin : Plugin() {
       EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
       EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
-    cachedPrefs = prefs
-    return prefs
-  }
 
   private fun rejectWithLoggedError(call: PluginCall, message: String, error: Exception) {
     Log.e(logTag, message, error)
@@ -129,6 +135,8 @@ class SecureStoragePlugin : Plugin() {
     }
   }
 
+  // Must name the key that createEncryptedPrefs uses.
+  @Suppress("DEPRECATION")
   private fun deleteMasterKey() {
     try {
       val keyStore = KeyStore.getInstance("AndroidKeyStore")

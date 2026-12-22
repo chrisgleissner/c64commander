@@ -15,12 +15,23 @@ buildscript {
     }
 }
 
-apply from: "variables.gradle"
-
 allprojects {
+    // Declared in every project, because Gradle 10 no longer looks a missing property up in the parent
+    // project. The Capacitor modules read these versions too.
+    apply from: rootProject.file("variables.gradle")
+    ext.kotlin_version = rootProject.ext.kotlin_version
+
     repositories {
         google()
         mavenCentral()
+    }
+}
+
+// Capacitor generates this module with a flatDir repository for the AAR files of Cordova plugins. The
+// Android Gradle Plugin warns about it, and the app has no Cordova plugins.
+project(':capacitor-cordova-android-plugins') {
+    afterEvaluate {
+        repositories.removeAll { it instanceof FlatDirectoryArtifactRepository }
     }
 }
 
