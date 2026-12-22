@@ -182,6 +182,8 @@ const release = (id: number, assets: string[], draft = true): FakeRelease => ({
   assets: assets.map((name) => ({ name, state: "uploaded" })),
 });
 
+const noWait = () => undefined;
+
 const fakeGh = (releases: FakeRelease[]) => {
   const calls: string[][] = [];
   const gh = (args: string[]) => {
@@ -189,10 +191,47 @@ const fakeGh = (releases: FakeRelease[]) => {
     if (args[0] === "api" && args.includes("--paginate")) {
       return JSON.stringify([releases]);
     }
-    return "";
+    const byId = releases.find((candidate) => args.length === 2 && args[1] === `repos/o/r/releases/${candidate.id}`);
+    return byId ? JSON.stringify(byId) : "";
   };
   return { gh, calls };
 };
+
+/* A releases list that answers from before the release existed, or before its last upload. */
+const laggingList = (gh: (args: string[]) => string, staleAnswers: string[]) => (args: string[]) =>
+  args.includes("--paginate") && staleAnswers.length > 0 ? staleAnswers.shift()! : gh(args);
+
+describe("a releases list that lags", () => {
+  const tag = "1.2.7-rc1";
+  const requirements = { variants: [remote], iosBasename: null, manualBasename: null };
+  const complete = [
+    "c64u-remote-1.2.7-rc1-android.apk",
+    "c64u-remote-1.2.7-rc1-android-next-prev.apk",
+    "c64u-remote-android-version.txt",
+  ];
+  const nothing = JSON.stringify([[]]);
+
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("finds the draft it has just created once the list catches up", () => {
+    const { gh } = fakeGh([release(7, [])]);
+    const lagging = laggingList(gh, [nothing, nothing, nothing]);
+
+    expect(ensureDraftRelease({ tag, repo: "o/r", sha: "abc", gh: lagging, sleep: noWait }).id).toBe(7);
+  });
+
+  it("publishes by the assets of the release itself, not by a stale list entry", () => {
+    const { gh } = fakeGh([release(7, complete)]);
+    const lagging = laggingList(gh, [JSON.stringify([[release(7, [])]])]);
+
+    expect(publishWhenComplete({ tag, repo: "o/r", requirements, gh: lagging, sleep: noWait })).toBe("published");
+  });
+});
 
 describe("publishWhenComplete", () => {
   const requirements = { variants: [remote], iosBasename: null, manualBasename: null };
@@ -254,7 +293,9 @@ describe("publishWhenComplete", () => {
 
   it("fails when the tag has no release", () => {
     const { gh } = fakeGh([]);
-    expect(() => publishWhenComplete({ tag, repo: "o/r", requirements, gh })).toThrow("no release found for 1.2.7-rc1");
+    expect(() => publishWhenComplete({ tag, repo: "o/r", requirements, gh, sleep: noWait })).toThrow(
+      "no release found for 1.2.7-rc1",
+    );
   });
 });
 
@@ -338,8 +379,8 @@ describe("ensureDraftRelease", () => {
       }
       return gh(args);
     };
-    expect(() => ensureDraftRelease({ tag, repo: "o/r", sha: "abc", gh: failingGh })).toThrow(
-      "could not create a draft release",
+    expect(() => ensureDraftRelease({ tag, repo: "o/r", sha: "abc", gh: failingGh, sleep: noWait })).toThrow(
+      "could not create a draft release for 1.2.7-rc1: gh release create failed: HTTP 403",
     );
   });
 

@@ -55,6 +55,9 @@ jobs:
           java-version: 21
           cache: gradle
 
+      - name: Read Maven Central through its mirror
+        run: install -D -t ~/.gradle/init.d .github/gradle/maven-central-mirror.init.gradle
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 

@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import {
   ReleaseError,
   canonicalRelease,
+  findRelease,
   isReleaseCandidateTag,
   listReleasesForTag,
   parseCliArguments,
@@ -47,7 +48,7 @@ const removeEmptyDuplicateDrafts = ({ repo, tag, keep, gh }) => {
   }
 };
 
-export const ensureDraftRelease = ({ tag, repo, sha, gh = runGh }) => {
+export const ensureDraftRelease = ({ tag, repo, sha, gh = runGh, sleep }) => {
   const existing = canonicalRelease(listReleasesForTag(repo, tag, gh));
   if (existing) {
     console.log(`Release ${existing.id} already exists for ${tag} (${existing.draft ? "draft" : "published"})`);
@@ -61,9 +62,12 @@ export const ensureDraftRelease = ({ tag, repo, sha, gh = runGh }) => {
     createError = error;
   }
 
-  const created = canonicalRelease(listReleasesForTag(repo, tag, gh));
+  const created = findRelease(repo, tag, { gh, sleep });
   if (!created) {
-    throw new ReleaseError(`could not create a draft release for ${tag}`, { cause: createError ?? undefined });
+    const reason = createError ? createError.message : "the releases list does not show the release that was created";
+    throw new ReleaseError(`could not create a draft release for ${tag}: ${reason}`, {
+      cause: createError ?? undefined,
+    });
   }
   if (createError) {
     console.warn(
