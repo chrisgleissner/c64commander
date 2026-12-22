@@ -1150,6 +1150,12 @@ After **any** dependency change you MUST:
 - Release tags **drive the build version**: a tag may be created directly from the GitHub Releases UI (no `package.json` bump needed). `scripts/resolve-build-version.mjs` resolves the build identity from the tag (`GITHUB_REF_TYPE=tag`/`GITHUB_REF_NAME`), so the artifact is versioned as the tag regardless of `package.json`.
 - `package.json` is the in-tree dev baseline. It does **not** need to equal the latest tag; it only needs to stay internally consistent with `package-lock.json` (enforced by `tests/unit/scripts/releaseVersionMetadata.test.ts`). Do not re-add a test that requires `package.json` to equal the Git tag — that breaks UI-created tag builds.
 
+### Release notes
+
+Every published release needs notes that a user can read in a minute and that lead with what they
+gain. Before writing or editing them, follow `.claude/skills/release-notes/SKILL.md`. A release is
+not done until its notes follow it.
+
 ### Golden trace stewardship
 
 When modifying Playwright tests, REST routing, or tracing logic:
