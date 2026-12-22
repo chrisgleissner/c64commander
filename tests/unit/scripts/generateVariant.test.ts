@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,23 @@ import {
   resolvePublishVariants,
   validateVariantConfig,
 } from "../../../scripts/generate-variant.mjs";
+
+const FIXTURE_RENDER_LIMIT_PX = 64;
+const renderLimit = vi.hoisted(() => ({ px: 0 }));
+
+// Encoding one variant at full size takes 2.4 s of CPU, half of it for the 2732 px iOS splash. Only a test that
+// reads the size of an image needs that.
+vi.mock("sharp", async (importOriginal) => {
+  const { default: realSharp } = await importOriginal<typeof import("sharp")>();
+  const sharpWithLimit = (input: string) => {
+    const pipeline = realSharp(input);
+    const resize = pipeline.resize.bind(pipeline);
+    pipeline.resize = ((width: number, height: number, options: object) =>
+      resize(Math.min(width, renderLimit.px), Math.min(height, renderLimit.px), options)) as typeof pipeline.resize;
+    return pipeline;
+  };
+  return { default: sharpWithLimit };
+});
 
 type VariantRepoConfig = {
   default_variant: string;
@@ -332,6 +349,10 @@ afterAll(() => {
 });
 
 describe("generate-variant", () => {
+  beforeEach(() => {
+    renderLimit.px = FIXTURE_RENDER_LIMIT_PX;
+  });
+
   it("validates a well-formed config and keeps publish defaults explicit", () => {
     const repoRoot = createTempDir("variant-config-");
     writeRepoFixtures(repoRoot);
@@ -829,6 +850,7 @@ describe("generate-variant", () => {
   });
 
   it("renders Android's start-screen icon at the 288 dp it is drawn at, so it is sharp from the first frame", async () => {
+    renderLimit.px = Number.POSITIVE_INFINITY;
     const repoRoot = createTempDir("variant-compile-");
     writeRepoFixtures(repoRoot);
     const variantsPath = path.join(repoRoot, "variants/variants.yaml");

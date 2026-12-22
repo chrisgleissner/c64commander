@@ -8,8 +8,13 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import ts from "typescript";
+import typescript from "typescript";
+import type * as TS from "typescript";
 import { describe, expect, it } from "vitest";
+
+// Vitest wraps an imported CommonJS module in a Proxy and goes through it on every use of the import. The scan calls
+// several TypeScript functions for each syntax node of src/, so it took 8.5 s through the Proxy and takes 4 s without.
+const ts = typescript;
 
 const SOURCE_ROOT = join(__dirname, "../../../../src");
 
@@ -44,7 +49,7 @@ const ABSOLUTE_URL = /^(https?:)?\/\//i;
 
 type Finding = { symbol: string; line: number };
 
-const unwrap = (node: ts.Expression): ts.Expression =>
+const unwrap = (node: TS.Expression): TS.Expression =>
   ts.isParenthesizedExpression(node) ||
   ts.isAsExpression(node) ||
   ts.isTypeAssertionExpression(node) ||
@@ -53,7 +58,7 @@ const unwrap = (node: ts.Expression): ts.Expression =>
     ? unwrap(node.expression)
     : node;
 
-const isNamePosition = (node: ts.Identifier): boolean => {
+const isNamePosition = (node: TS.Identifier): boolean => {
   const parent = node.parent;
   if (ts.isPropertyAccessExpression(parent) && parent.name === node) return true;
   if (ts.isQualifiedName(parent) && parent.right === node) return true;
@@ -72,7 +77,7 @@ const isNamePosition = (node: ts.Identifier): boolean => {
   );
 };
 
-const isDeclarationName = (node: ts.Identifier): boolean => {
+const isDeclarationName = (node: TS.Identifier): boolean => {
   const parent = node.parent;
   return (
     (ts.isParameter(parent) ||
@@ -86,12 +91,12 @@ const isDeclarationName = (node: ts.Identifier): boolean => {
   );
 };
 
-const bindingNames = (name: ts.BindingName, into: Set<string>) => {
+const bindingNames = (name: TS.BindingName, into: Set<string>) => {
   if (ts.isIdentifier(name)) into.add(name.text);
   else name.elements.forEach((element) => !ts.isOmittedExpression(element) && bindingNames(element.name, into));
 };
 
-const declaredIn = (statements: readonly ts.Statement[], into: Set<string>) => {
+const declaredIn = (statements: readonly TS.Statement[], into: Set<string>) => {
   for (const statement of statements) {
     if (ts.isVariableStatement(statement)) {
       statement.declarationList.declarations.forEach((declaration) => bindingNames(declaration.name, into));
@@ -105,14 +110,14 @@ const declaredIn = (statements: readonly ts.Statement[], into: Set<string>) => {
   }
 };
 
-const hoistedVars = (node: ts.Node, into: Set<string>) => {
+const hoistedVars = (node: TS.Node, into: Set<string>) => {
   if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) {
     node.declarations.forEach((declaration) => bindingNames(declaration.name, into));
   }
   if (!ts.isFunctionLike(node)) ts.forEachChild(node, (child) => hoistedVars(child, into));
 };
 
-const namesDeclaredBy = (scope: ts.Node): Set<string> => {
+const namesDeclaredBy = (scope: TS.Node): Set<string> => {
   const names = new Set<string>();
   if (ts.isFunctionLike(scope)) {
     scope.parameters.forEach((parameter) => bindingNames(parameter.name, names));
@@ -138,27 +143,27 @@ const namesDeclaredBy = (scope: ts.Node): Set<string> => {
   return names;
 };
 
-const isShadowed = (node: ts.Node, name: string): boolean => {
+const isShadowed = (node: TS.Node, name: string): boolean => {
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (namesDeclaredBy(scope).has(name)) return true;
   }
   return false;
 };
 
-const literalText = (node: ts.Node | undefined): string | null =>
+const literalText = (node: TS.Node | undefined): string | null =>
   node && (ts.isStringLiteralLike(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null;
 
-const urlPrefix = (node: ts.Node | undefined): string | null => {
+const urlPrefix = (node: TS.Node | undefined): string | null => {
   if (node && ts.isJsxExpression(node)) return urlPrefix(node.expression);
   if (node && ts.isTemplateExpression(node)) return node.head.text;
   return literalText(node);
 };
 
-const isAbsoluteUrl = (node: ts.Node | undefined) => ABSOLUTE_URL.test(urlPrefix(node) ?? "");
+const isAbsoluteUrl = (node: TS.Node | undefined) => ABSOLUTE_URL.test(urlPrefix(node) ?? "");
 
 const MAX_CONSTANT_HOPS = 4;
 
-const isBundledWorkerUrl = (node: ts.Expression | undefined): boolean => {
+const isBundledWorkerUrl = (node: TS.Expression | undefined): boolean => {
   if (!node || !ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== "URL")
     return false;
   const [path, base] = node.arguments ?? [];
@@ -182,16 +187,16 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
       ? ts.ScriptKind.JS
       : ts.ScriptKind.TS;
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
-  const syntaxErrors = (source as unknown as { parseDiagnostics: ts.Diagnostic[] }).parseDiagnostics;
+  const syntaxErrors = (source as unknown as { parseDiagnostics: TS.Diagnostic[] }).parseDiagnostics;
   if (syntaxErrors.length > 0) {
     throw new Error(`Cannot scan ${fileName}: ${ts.flattenDiagnosticMessageText(syntaxErrors[0].messageText, " ")}`);
   }
   const findings: Finding[] = [];
-  const add = (symbol: string, node: ts.Node) =>
+  const add = (symbol: string, node: TS.Node) =>
     findings.push({ symbol, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 });
 
-  const constants = new Map<string, ts.Expression | null>();
-  const collectConstants = (node: ts.Node) => {
+  const constants = new Map<string, TS.Expression | null>();
+  const collectConstants = (node: TS.Node) => {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
@@ -206,7 +211,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   collectConstants(source);
 
   /** The text start of a URL that is a literal, or a constant of this file that holds one, as far as is plain to see. */
-  const resolvedUrlPrefix = (node: ts.Node | undefined, hops = 0): string | null => {
+  const resolvedUrlPrefix = (node: TS.Node | undefined, hops = 0): string | null => {
     if (!node || hops > MAX_CONSTANT_HOPS) return null;
     if (ts.isJsxExpression(node)) return resolvedUrlPrefix(node.expression, hops);
     if (ts.isExpression(node)) {
@@ -222,17 +227,17 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
     }
     return urlPrefix(node);
   };
-  const absolute = (node: ts.Node | undefined) => ABSOLUTE_URL.test(resolvedUrlPrefix(node) ?? "");
+  const absolute = (node: TS.Node | undefined) => ABSOLUTE_URL.test(resolvedUrlPrefix(node) ?? "");
 
   const globalHolders = new Set(GLOBAL_OBJECTS);
-  const holdsGlobal = (expression: ts.Expression): boolean => {
+  const holdsGlobal = (expression: TS.Expression): boolean => {
     const inner = unwrap(expression);
     if (ts.isIdentifier(inner)) return globalHolders.has(inner.text);
     if (ts.isConditionalExpression(inner)) return holdsGlobal(inner.whenTrue) || holdsGlobal(inner.whenFalse);
     if (ts.isBinaryExpression(inner)) return holdsGlobal(inner.left) || holdsGlobal(inner.right);
     return false;
   };
-  const collectHolders = (node: ts.Node) => {
+  const collectHolders = (node: TS.Node) => {
     if (
       (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
       ts.isIdentifier(node.name) &&
@@ -245,7 +250,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
   };
   collectHolders(source);
 
-  const constructorName = (expression: ts.Expression): string | null => {
+  const constructorName = (expression: TS.Expression): string | null => {
     if (ts.isIdentifier(expression)) return expression.text;
     if (ts.isPropertyAccessExpression(expression) && holdsGlobal(expression.expression)) return expression.name.text;
     if (ts.isElementAccessExpression(expression) && holdsGlobal(expression.expression)) {
@@ -254,7 +259,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
     return null;
   };
 
-  const visitJsx = (node: ts.JsxOpeningLikeElement) => {
+  const visitJsx = (node: TS.JsxOpeningLikeElement) => {
     const tag = node.tagName.getText(source);
     if (!MEDIA_TAGS.has(tag)) return;
     for (const attribute of node.attributes.properties) {
@@ -266,7 +271,7 @@ export const findInternetCallSites = (fileName: string, text: string): Finding[]
     }
   };
 
-  const visit = (node: ts.Node) => {
+  const visit = (node: TS.Node) => {
     if (ts.isIdentifier(node) && GUARDED_GLOBALS.has(node.text)) {
       if (!isNamePosition(node) && !isDeclarationName(node) && !isShadowed(node, node.text)) add(node.text, node);
     } else if (
