@@ -14,15 +14,20 @@ tags:
 # Bound to production by tests/unit/maestro/iosTextAnchors.test.ts.
 
 - runFlow: launch-and-wait.yaml
-- tapOn:
-    point: "25%,95%"
-    optional: true
-- tapOn:
-    text: "Play"
-    optional: true
-- extendedWaitUntil:
-    visible: "(Your playlist|Select a playlist item to start|Playlist)"
-    timeout: ${TIMEOUT}
+# WebKit ignores a touch held for longer than a tap, which a slow runner produces (run 50919657045),
+# so the tab tap is repeated until the page is on screen.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          point: "25%,95%"
+          optional: true
+      - tapOn:
+          text: "Play"
+          optional: true
+      - extendedWaitUntil:
+          visible: "(Your playlist|Select a playlist item to start|Playlist)"
+          timeout: ${TIMEOUT}
 - assertVisible: "(Your playlist|Select a playlist item to start|Playlist)"
 # WKWebView exposes aria-label ("Add items to playlist") instead of inner text
 # ("Add items") in the accessibility tree, so match against the aria-label.

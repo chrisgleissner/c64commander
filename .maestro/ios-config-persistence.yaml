@@ -60,9 +60,8 @@ tags:
     checked: true
 - takeScreenshot: ios-hvsc-setting-visible
 
-# Restart and confirm it persisted.
-- launchApp:
-    stopApp: true
+# Restart and confirm it persisted. The subflow stops and starts the app, so this is the restart.
+# Do not add a launchApp before it.
 - runFlow: subflows/ios-open-settings-tab.yaml
 - retry:
     maxRetries: 3
