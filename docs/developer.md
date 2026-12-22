@@ -491,6 +491,10 @@ Artifacts:
 - `c64commander-<version>-debug.apk` - Debug APK (version resolved from tag/env/package.json)
 - Release APK/AAB artifacts on tag builds when signing secrets are present (named `c64commander-<version>.apk`)
 
+Tag releases:
+
+A tag push starts the android, ios and manual workflows independently. Each of them first makes sure a draft GitHub release exists for the tag (`scripts/release/ensure-draft-release.mjs`), uploads its assets into that draft, and then runs `scripts/release/publish-when-complete.mjs`. That script publishes the draft only when every required asset is attached: the APK, the Next/Prev APK and, for variants that publish to Google Play, the AAB of each variant in `repo.publish_defaults.release`; the IPA of the default variant; and the manual PDF for tags that match the filter in `manual.yaml`. A workflow that finishes before the others reports what is still missing and leaves the release as a draft, so the last workflow to finish publishes it. Release candidates (`-rc` tags) are created and published as prereleases. Nothing modifies a release after it is published, so the repository can enable GitHub immutable releases. If one workflow fails, the release stays a draft; re-running the failed job attaches the missing asset and publishes.
+
 Performance notes:
 
 - `PLAYWRIGHT_SKIP_BUILD=1` lets Playwright reuse a prebuilt `dist/` (build first).
@@ -953,7 +957,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-CI builds and uploads APK to the release.
+CI builds the release assets into a draft release and publishes it once every asset is attached (see "Tag releases" under CI workflow).
 
 Android release checklist notes:
 

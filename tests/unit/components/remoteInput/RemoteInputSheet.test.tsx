@@ -822,20 +822,25 @@ describe("RemoteInputSheet", () => {
       expect(setHeldJoystickInputsMock).toHaveBeenLastCalledWith(new Set());
     });
 
-    it("survives a rapid storm of 100 alternating direction key presses without throwing or losing sync", () => {
+    it("reports every press and release when alternating direction keys are pressed again after their release", () => {
       render(<RemoteInputSheet open onOpenChange={vi.fn()} />);
       const sheet = screen.getByTestId("remote-input-sheet");
+      const directions = [
+        ["ArrowUp", "up"],
+        ["ArrowDown", "down"],
+        ["ArrowLeft", "left"],
+        ["ArrowRight", "right"],
+      ] as const;
+      const twoRounds = [...directions, ...directions];
+      setHeldJoystickInputsMock.mockClear();
 
-      expect(() => {
-        for (let i = 0; i < 100; i += 1) {
-          const code = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"][i % 4];
-          fireEvent.keyDown(sheet, { code, key: code });
-          fireEvent.keyUp(sheet, { code, key: code });
-        }
-      }).not.toThrow();
+      for (const [code] of twoRounds) {
+        fireEvent.keyDown(sheet, { code, key: code });
+        fireEvent.keyUp(sheet, { code, key: code });
+      }
 
-      // Every key was released 1:1 with its press - final state must be empty.
-      expect(setHeldJoystickInputsMock).toHaveBeenLastCalledWith(new Set());
+      const reported = setHeldJoystickInputsMock.mock.calls.map(([held]) => [...held]);
+      expect(reported).toEqual(twoRounds.flatMap(([, direction]) => [[direction], []]));
     });
 
     it("does not double-count OS key-repeat as multiple presses across a long repeat storm", () => {

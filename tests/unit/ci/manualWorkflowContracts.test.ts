@@ -4,9 +4,10 @@ import path from "node:path";
 import yaml from "js-yaml";
 
 /**
- * The manual is typeset in its own workflow and attached to the release that
- * the android workflow creates on the same tag. The two are only connected by
- * a wait, so the length of that wait is a contract rather than a detail.
+ * The manual is typeset in its own workflow and attached to the draft release for the tag. The
+ * android and ios workflows attach their assets to the same draft, and whichever workflow
+ * finishes last publishes it. The manual therefore creates the draft when it is the first to
+ * finish, instead of waiting for the android workflow to create it.
  */
 
 const repoRoot = process.cwd();
@@ -16,28 +17,16 @@ const workflow = yaml.load(source) as {
   jobs: Record<string, { "timeout-minutes"?: number }>;
 };
 
-const attempts = Number(source.match(/for attempt in \$\(seq 1 (\d+)\); do/)?.[1]);
-const sleepSeconds = Number(source.match(/^\s*sleep (\d+)$/m)?.[1]);
-const waitMinutes = (attempts * sleepSeconds) / 60;
-
 describe("the manual workflow", () => {
-  it("waits long enough for the android workflow to create the release", () => {
-    expect(attempts).toBeGreaterThan(0);
-    expect(sleepSeconds).toBeGreaterThan(0);
+  it("attaches the manual to a draft release it creates when none exists, without waiting", () => {
+    const ensureIndex = source.indexOf('node scripts/release/ensure-draft-release.mjs "$TAG"');
+    const uploadIndex = source.indexOf('gh release upload "$TAG"');
+    const publishIndex = source.indexOf('node scripts/release/publish-when-complete.mjs "$TAG"');
 
-    // Tag builds of android.yaml ran 35 minutes end to end for 0.10.0,
-    // 0.10.0-rc2 and 0.10.0-rc3, and the job that creates the release sits near
-    // the end of that chain. A shorter wait than the build simply drops the
-    // manual from the release, with the workflow reporting the failure long
-    // after anyone is watching.
-    expect(waitMinutes, "the wait is shorter than a tag build takes").toBeGreaterThanOrEqual(60);
-  });
-
-  it("allows the job to run for longer than it is prepared to wait", () => {
-    // Otherwise the runner kills the job mid-wait and the wait's own error
-    // message never appears.
-    const timeout = workflow.jobs.manual["timeout-minutes"] ?? 360;
-    expect(timeout).toBeGreaterThan(waitMinutes);
+    expect(ensureIndex).toBeGreaterThan(-1);
+    expect(uploadIndex).toBeGreaterThan(ensureIndex);
+    expect(publishIndex).toBeGreaterThan(uploadIndex);
+    expect(source).not.toMatch(/^\s*sleep \d+$/m);
   });
 
   it("runs on the tags that produce a release", () => {
