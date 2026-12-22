@@ -9,7 +9,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readStoredPlaybackSession } from "@/lib/playback/playbackSessionStore";
 import { getPlaybackTraceSnapshot } from "@/pages/playFiles/playbackTraceStore";
 import { PLAYBACK_SESSION_KEY, SHARED_PLAYLIST_STORAGE_KEY } from "@/pages/playFiles/playFilesUtils";
@@ -78,13 +78,20 @@ const shownElapsed = () => screen.getByTestId("playback-elapsed").textContent?.r
 
 const nextSecond = async () => {
   const before = shownElapsed();
-  await waitFor(() => expect(shownElapsed()).not.toBe(before), { timeout: 2_000 });
+  vi.setSystemTime(Date.now() + 1_000);
+  await waitFor(() => expect(shownElapsed()).not.toBe(before));
 };
 
 const storedElapsedMs = () => readStoredPlaybackSession()?.elapsedMs ?? -1;
 
 describe("PlayFilesPage per-second timeline tick", () => {
+  // A restored session counts the time since it was saved, so a real clock would add the page's mount time to it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T12:00:00Z") });
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     localStorage.clear();
     sessionStorage.clear();
   });
@@ -92,7 +99,7 @@ describe("PlayFilesPage per-second timeline tick", () => {
   it("moves the shown time each second without re-rendering the page, and still stores and traces it", async () => {
     seedPlayingSessionAtTenSeconds();
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("playback-remaining")).toHaveTextContent(/^-3:4\d$/));
+    await waitFor(() => expect(screen.getByTestId("playback-remaining")).toHaveTextContent(/^-3:46$/));
     await nextSecond();
     const rendersAtTick = pageRenders.count;
     const shownAtTick = shownElapsed();
@@ -110,5 +117,5 @@ describe("PlayFilesPage per-second timeline tick", () => {
     );
     expect(storedElapsedMs()).toBeGreaterThanOrEqual(storedAtTick + 1_500);
     expect(getPlaybackTraceSnapshot()?.elapsedMs ?? -1).toBeGreaterThanOrEqual(tracedAtTick + 1_500);
-  }, 10_000);
+  });
 });

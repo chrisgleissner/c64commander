@@ -14,7 +14,7 @@ import {
   packetizeVicFrame,
   testPatternFrame,
 } from "@/lib/streams/vicTestPattern";
-import { VIC_PAL_HEIGHT, VIC_NTSC_HEIGHT } from "@/lib/streams/vicDecode";
+import { VIC_BYTES_PER_FRAME, VIC_NTSC_HEIGHT, VIC_PAL_HEIGHT } from "@/lib/streams/vicDecode";
 
 /**
  * Feed every packet of a synthetic stream through a fresh assembler and collect the (frameNumber,
@@ -35,6 +35,15 @@ describe("VIC synthetic test pattern — no frame is lost", () => {
   it("reproducible content: same frame number → identical bytes, different numbers differ", () => {
     expect([...testPatternFrame(42)]).toEqual([...testPatternFrame(42)]);
     expect([...testPatternFrame(42)]).not.toEqual([...testPatternFrame(43)]);
+  });
+
+  it("fills every byte of the frame from its frame number and byte index", () => {
+    for (const frameNum of [0, 42, 256, 65535]) {
+      const base = (frameNum * 131) & 0xff;
+      const step = ((frameNum >>> 8) * 173 + 7) & 0xff;
+      const expected = Uint8Array.from({ length: VIC_BYTES_PER_FRAME }, (_, i) => (base + i * step) & 0xff);
+      expect(Buffer.compare(testPatternFrame(frameNum), expected)).toBe(0);
+    }
   });
 
   it("every 16-bit frame number yields a distinct buffer — frames 256 apart are NOT identical", () => {
