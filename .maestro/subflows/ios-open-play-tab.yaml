@@ -29,14 +29,19 @@ tags:
           visible:
             text: "Play"
           timeout: ${TIMEOUT}
-- tapOn:
-    id: "tab-play"
-    optional: true
-- tapOn:
-    text: "Play"
-    optional: true
-- extendedWaitUntil:
-    visible:
-      text: "(Your playlist|Select a playlist item to start|Playlist)"
-    timeout: ${TIMEOUT}
+# WebKit ignores a touch held for longer than a tap, which a slow runner produces (run 50919657045),
+# so the tab tap is repeated until the page is on screen.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "tab-play"
+          optional: true
+      - tapOn:
+          text: "Play"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            text: "(Your playlist|Select a playlist item to start|Playlist)"
+          timeout: ${TIMEOUT}
 - assertVisible: "(Your playlist|Select a playlist item to start|Playlist)"
