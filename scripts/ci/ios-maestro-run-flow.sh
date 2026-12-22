@@ -995,21 +995,24 @@ wait_for_log_text() {
   done
 }
 
-# The log stream has to be running before the launch, or the page-load line can be missed.
+# The log stream has to be running before the launch, or the page-load line can be missed. It
+# prints "Filtering the log data" when it starts, but its column header only with the first event.
+# SpringBoard is included because it logs all the time, so output is not held back in a buffer.
 launch_app_until_page_loaded() {
   local log_file="$1"
   local deadline="$2"
   local status=0
 
   xcrun simctl spawn "$UDID" log stream --style compact --level debug --color none \
-    --predicate 'process == "App" AND eventMessage CONTAINS "WebPageProxy::"' > "$log_file" 2>&1 &
+    --predicate 'process == "App" OR process == "SpringBoard"' > "$log_file" 2>&1 &
   local stream_pid=$!
 
-  if wait_for_log_text "$log_file" '^Timestamp' "$deadline"; then
+  if wait_for_log_text "$log_file" '^Filtering the log data' "$deadline"; then
     PAGE_LOAD_START_SECONDS=$SECONDS
     xcrun simctl launch "$UDID" "$APP_ID" >/dev/null \
       && wait_for_log_text "$log_file" 'didFinishLoadForFrame: .*isMainFrame=1' "$deadline" || status=1
   else
+    log "ERROR: the simulator log stream did not start, so the app was not launched"
     status=1
   fi
 

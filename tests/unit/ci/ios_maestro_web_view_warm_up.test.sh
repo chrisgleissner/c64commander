@@ -28,9 +28,12 @@ case "$1" in
     fi
     ;;
   spawn)
-    if [[ "$*" == *"WebPageProxy::"* ]]; then
-      : > "$STREAM_FILE"
-      echo "Timestamp               Ty Process[PID:TID]"
+    # The real stream names its filter at once and prints the column header with the first event.
+    # Only the warm-up streams, which run before the uninstall, need events here.
+    if [[ "$*" == *"log stream"* ]] && ! grep -q '^uninstall$' "$EVENTS"; then
+      echo 'Filtering the log data using "process == "App""'
+      echo "Timestamp               Ty Process[PID:TID]" > "$STREAM_FILE"
+      until grep -q '^launch$' "$EVENTS"; do /bin/sleep 0.1; done
       exec tail -n +1 -f "$STREAM_FILE"
     fi
     [[ "$*" == *curl* ]] && exit 7
