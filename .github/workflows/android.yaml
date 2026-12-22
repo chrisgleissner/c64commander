@@ -27,9 +27,9 @@ env:
   CI_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   APP_VARIANT: ${{ github.event.inputs.app_variant || '' }}
   APP_PUBLISH_VARIANTS: ${{ github.event.inputs.publish_variants || '' }}
-  # Maven Central answers 429 to shared runners. Gradle's default three attempts start 125 ms apart.
+  # Seven attempts with a doubling delay wait 63 s. Gradle ignores a misspelled name here.
   GRADLE_OPTS: >-
-    -Dorg.gradle.internal.repository.max.retries=7
+    -Dorg.gradle.internal.repository.max.tentatives=7
     -Dorg.gradle.internal.repository.initial.backoff=1000
 
 jobs:
@@ -841,6 +841,9 @@ jobs:
           java-version: 21
           cache: gradle
 
+      - name: Read Maven Central through its mirror
+        run: install -D -t ~/.gradle/init.d .github/gradle/maven-central-mirror.init.gradle
+
       - name: Detect preinstalled Android SDK
         id: detect_android_sdk
         run: node scripts/detect-preinstalled-android-sdk.mjs >> $GITHUB_OUTPUT
@@ -959,7 +962,8 @@ jobs:
         run: |
           set -e
           cd android
-          ./gradlew :app:assembleDebug :app:assembleMinifiedDebug
+          # Packaging restores the Gradle cache this job saves, so assemble every module as packaging does.
+          ./gradlew assembleDebug :app:assembleMinifiedDebug
 
       - name: Verify SevenZ/XZ runtime classes in APK DEX
         run: |
@@ -1168,6 +1172,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+
+      - name: Read Maven Central through its mirror
+        run: install -D -t ~/.gradle/init.d .github/gradle/maven-central-mirror.init.gradle
 
       - name: Detect preinstalled Android SDK
         id: detect_android_sdk
@@ -1854,6 +1861,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+
+      - name: Read Maven Central through its mirror
+        run: install -D -t ~/.gradle/init.d .github/gradle/maven-central-mirror.init.gradle
 
       - name: Detect preinstalled Android SDK
         id: detect_android_sdk

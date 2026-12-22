@@ -1,0 +1,24 @@
+// CI only: Maven Central answers 429 to shared runners, so read Google's mirror of it first.
+// The mirror lags by days, so Maven Central stays as the last repository for what it lacks.
+def centralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def fallbackName = 'MavenCentralFallback'
+
+def mirrorMavenCentral = { repositories ->
+    repositories.withType(MavenArtifactRepository).all { repository ->
+        if (repository.name == fallbackName || !(repository.url.host in centralHosts)) return
+        def centralUrl = repository.url
+        repository.url = mirrorUrl
+        if (repositories.findByName(fallbackName) == null) {
+            repositories.maven {
+                name = fallbackName
+                url = centralUrl
+            }
+        }
+    }
+}
+
+beforeProject { project ->
+    mirrorMavenCentral(project.buildscript.repositories)
+    mirrorMavenCentral(project.repositories)
+}
