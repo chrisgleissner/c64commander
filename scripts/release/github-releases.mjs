@@ -77,3 +77,23 @@ export const requireRepository = (value) => {
   }
   return value;
 };
+
+/*
+ * The releases list can lag behind a release that was just created: on 1.2.7-rc1 it did not show the
+ * draft the same process had created moments before. An empty answer is therefore asked again.
+ */
+export const LIST_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 32000];
+
+export const sleepSync = (milliseconds) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+};
+
+export const findRelease = (repo, tag, { gh = runGh, sleep = sleepSync } = {}) => {
+  let release = canonicalRelease(listReleasesForTag(repo, tag, gh));
+  for (const delay of LIST_RETRY_DELAYS_MS) {
+    if (release) break;
+    sleep(delay);
+    release = canonicalRelease(listReleasesForTag(repo, tag, gh));
+  }
+  return release;
+};

@@ -32,9 +32,8 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_VARIANTS_PATH, parseVariantSource } from "../generate-variant.mjs";
 import {
   ReleaseError,
-  canonicalRelease,
+  findRelease,
   isReleaseCandidateTag,
-  listReleasesForTag,
   parseCliArguments,
   requireRepository,
   runGh,
@@ -100,11 +99,13 @@ export const resolveRequirements = ({ config, variantIds }) => {
   return { variants, iosBasename: defaultVariant?.platform?.ios ? defaultVariant.exportedFileBasename : null };
 };
 
-export const publishWhenComplete = ({ tag, repo, requirements, gh = runGh }) => {
-  const release = canonicalRelease(listReleasesForTag(repo, tag, gh));
-  if (!release) {
+export const publishWhenComplete = ({ tag, repo, requirements, gh = runGh, sleep }) => {
+  const listed = findRelease(repo, tag, { gh, sleep });
+  if (!listed) {
     throw new ReleaseError(`no release found for ${tag} in ${repo}; nothing to publish`);
   }
+  /* The list can also show an older set of assets; a release read by its id does not. */
+  const release = JSON.parse(gh(["api", `repos/${repo}/releases/${listed.id}`]));
   if (!release.draft) {
     console.log(`Release ${tag} is already published; nothing to do`);
     return "already-published";
