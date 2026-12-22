@@ -8,8 +8,13 @@ description: >-
 
 # Release notes
 
-A published release is not done until its notes follow this guide. GitHub lets the notes of an
-immutable release be edited, so write them after publication if the release was created empty.
+A published release is not done until its notes follow this guide.
+
+The release workflows create the draft with GitHub's generated notes, a list of pull request titles
+and links. Those are not release notes. Replace them while the release is still a draft, so that
+users never see them: draft the notes before tagging, then run
+`gh release edit <tag> --notes-file <file>` as soon as the draft exists. The workflows publish the
+release on their own once every file is attached. Notes can still be corrected after publication.
 
 The reader owns a C64 Ultimate and uses the app. They are not a developer. They want to know what
 is better for them and whether they need to do anything.
