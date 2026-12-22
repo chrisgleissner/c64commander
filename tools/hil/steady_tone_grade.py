@@ -52,11 +52,11 @@ import numpy as np
 #: audible cannot hide inside one window.
 WINDOW_SECONDS = 0.05
 
-#: A window counts as holding the tone above this fraction of the tone's own peak across the run.
+#: A window counts as holding the tone above this fraction of the tone's own level across the run.
 PRESENT_FRACTION = 0.10
 
 #: ...and only if the tone also stands this far above the same window's out-of-band energy. The
-#: fraction alone is a ratio against a peak that might itself be noise.
+#: fraction alone is a ratio against a level that might itself be noise.
 #:
 #: 6 dB was not enough, and the way it failed is worth keeping: with nothing playing at all, the
 #: loudest bin inside the search window around 550 Hz was room noise, it cleared a 6 dB margin often
@@ -146,12 +146,13 @@ def grade(path: str, hz: float) -> dict:
         rest = in_band & (np.abs(freqs - hz) <= hz * NOISE_SPAN) & ~near & ~harmonics_of(freqs, hz)
         noise_mag[i] = np.sqrt((spectrum[rest] ** 2).mean()) if rest.any() else 0.0
 
-    peak = tone_mag.max()
-    if peak <= 0:
+    if tone_mag.max() <= 0:
         raise SystemExit(f"{path}: nothing at {hz:g} Hz at all — was anything playing?")
-    floor = peak * PRESENT_FRACTION
     snr_ok = tone_mag > np.percentile(noise_mag, NOISE_FLOOR_PERCENTILE) * (10 ** (SNR_MARGIN_DB / 20.0))
-    present = (tone_mag >= floor) & snr_ok
+    # The median of the windows above the room, not the loudest window: a knock on the desk is broadband,
+    # and one that read 28 dB over a steady tone put the whole tone below PRESENT_FRACTION of it.
+    level = float(np.median(tone_mag[snr_ok])) if snr_ok.any() else float(tone_mag.max())
+    present = (tone_mag >= level * PRESENT_FRACTION) & snr_ok
 
     # The longest run of absent windows: one long hole is a dropout, scattered single windows are
     # the edges of the recording and the note's own attack.
@@ -174,7 +175,7 @@ def grade(path: str, hz: float) -> dict:
         "present_fraction": round(float(present.mean()), 4),
         "longest_gap_ms": round(longest * WINDOW_SECONDS * 1000.0, 1),
         "seconds": round(len(samples) / rate, 2),
-        "peak_dbfs": round(20 * np.log10(peak / (32768.0 * window)) if peak > 0 else -999, 1),
+        "peak_dbfs": round(20 * np.log10(level / (32768.0 * window)), 1),
     }
 
 

@@ -378,7 +378,8 @@ def main() -> int:
         (keep / "latency.json").write_text(json.dumps(summary, indent=2) + "\n")
         print(f"kept      {keep}")
 
-    if strength < 0.15:
+    # Broadband strength is not the test: a few knocks on the desk take it below 0.3 while every tone is heard.
+    if reading["source"] == "broadband" and strength < 0.15:
         print("  the correlation is weak — is the C64 actually making a sound, and is the phone Listening?")
         return 1
     return 0

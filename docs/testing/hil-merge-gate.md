@@ -167,10 +167,14 @@ Several measurements were consistent with a fault in the phone and were not:
 
 The Pixel's `preflight` now checks the room. It switches the Pixel's mirror off, plays the probe on
 the C64 for 8 seconds, and fails when the microphone hears more than three of its tones, naming a
-loudspeaker on the Ultimate and a phone still playing as the likely causes. A quiet room still shows
-up to two faint bursts at -40 dBFS or below; a phone's own output sits near -30 dBFS. The same check
-by hand: with both phones idle and `Vol Master` at its default, `audio_e2e_probe.py run` must report
-at most a few bursts, and the microphone floor in 300-6000 Hz should sit near -60 dBFS.
+loudspeaker on the Ultimate and a phone still playing as the likely causes. A burst counts only when it
+is at or above -60 dBFS and fits the ladder's order and timing. Until December 2026 every burst the
+detector read was counted. The detector compares the ladder's bands with each other and has no absolute
+level, so it also read the microphone's own hum near 870 Hz at -70 dBFS. With the C64 and both phones
+silent it counted 0 to 9 bursts per 8 seconds, all of them 870 Hz, and preflight failed on a quiet room.
+A phone at volume 5 puts the ladder between -32 and -48 dBFS. The same check by hand: with both phones
+idle and `Vol Master` at its default, `audio_e2e_probe.py run --room` must report at most three ladder
+tones, and the microphone floor in 300-6000 Hz should sit near -60 dBFS.
 
 A phone that is listening to the Live View mirror is silent once the gate has reset the C64, because
 the reset ends the stream. A loudspeaker wired to the Ultimate is not affected by that reset, which
@@ -214,6 +218,8 @@ investigation after the wrong thing. The margin is now 12 dB and the same record
 
 The margin is measured against the room's noise floor across the whole take: the 20th percentile of
 each window's noise within half the pitch either side of the tone (300–825 Hz for the 550 Hz tune).
+The tone's own level is the median of the windows that stand above that floor, so a knock that is louder
+than the tone does not make the tone read as absent.
 A dropout is the tone falling, not the room rising. Judged against each window's own noise over the
 whole band, chirps and bursts of room sound failed 14–22% of steady 550 Hz takes whose own level never
 fell, and the gate reported dropouts that had not happened.
@@ -278,8 +284,11 @@ window, and that peak is the stage's reading. When the broadband peak is more th
 from it, the probe prints a `WARNING` line and the stage detail ends with
 `measurement warning: broadband peak ... is +N slots ...`. The stage still passes on the per-tone
 reading. If the per-tone score is below 0.3 (no barcode playing), the probe falls back to the
-broadband peak and warns that it can be off by whole slots. The stage fails when the broadband
-correlation strength is below 0.3, which means the microphone did not hear the wire.
+broadband peak and warns that it can be off by whole slots. The stage fails when the per-tone score is
+below 0.3, which means the microphone did not hear the wire: with no phone playing it stayed below 0.07
+in 18 recordings, and it was 0.88 or more in every run where the phone was heard. The stage used to fail
+on the broadband correlation instead. That follows overall loudness, so knocks on the desk beside the
+microphone lowered it to 0.17-0.25 while the per-tone score and the latency did not change.
 `gradeLatencyOutput` refuses output whose `LATENCY` line does not say which correlation it came
 from; `tests/unit/tools/mergeGateLatency.test.ts` and `tools/hil/tests/test_latency_reading.py` cover
 both. `app-audio-stats.json` records the depth the app reported during the same capture. See
@@ -341,9 +350,19 @@ leaves the transport showing Pause with the clock frozen at `0:00`. Clicking a r
 selects it while `playlist-play` resumes the _current_ track, so nothing is ever started. That is a
 harness bug to fix, not a product one, and it is the next thing to do here.
 
-The stages now refuse to record at all when the clock has not moved. Without that guard they spent
+The stages now refuse to record at all when the clock has not moved. They wait for the clock to go back
+from its previous reading and then advance (`tools/hil/tune_start.mjs`). Until December 2026 the wait
+also required every reading to be below the previous one, which no counting clock can satisfy after it
+was left at `0:01`, so the first attempt failed with "the clock never started counting" and a retry passed. Without that guard they spent
 ten seconds recording a silent room and then reported an audio verdict about it — which is how an
 earlier round of this investigation concluded the pipeline was broken when nothing had been playing.
+
+The playback stages stop the loaded tune before they choose the output (`tools/hil/pick_output.mjs`). The
+app launches a loaded tune again, even a paused one, when the output changes. Every full run ends with
+`crossfade`, which leaves the output on Local with the second tune loaded, so the next run's `sid-remote`
+had two launches under way. When the moved tune's clock reached `0:01` before the stage's own tune had
+started, the recording began too early and the silence before the tone was reported as a dropout of about
+200 ms. A gap that starts at 0.00 s in `mic.wav` is that fault; a dropout in playback lies later.
 
 **A second self-inflicted wound worth not repeating.** The `XF Low` / `XF High` tunes in the
 playlist were replaced underneath the app's own HVSC library (`run-as ... cat > files/hvsc/...`) to

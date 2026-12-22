@@ -532,6 +532,49 @@ def detect_bursts(samples: list[float], rate: int) -> list[tuple[int, int, int]]
     return refined[1:-1] if len(refined) > 4 else refined
 
 
+# The room check: which of the detected bursts are the probe's own ladder, heard with no phone playing.
+# The detector compares ladder bands with each other, not with an absolute level, so it also reads the
+# microphone's own hum: a silent room at -70 dBFS gave 0 to 9 "tones" in 8 s, all of them 870 Hz.
+# A phone at gate volume puts its notes between -32 and -48 dBFS.
+ROOM_AUDIBLE_DBFS = -60.0
+LADDER_PHASE_TOLERANCE_MS = 30.0
+
+
+def burst_dbfs(samples: list[float], rate: int, burst: tuple[int, int, int]) -> float:
+    """The level of a burst at the partial that carries it, as a sine's amplitude."""
+    start, end, tone = burst
+    hz = TONES_HZ[tone] * strongest_partial(samples, rate, tone, start, end - start)
+    return 20 * math.log10(max(2 * goertzel(samples, rate, hz, start, end - start) / 32768.0, 1e-9))
+
+
+def ladder_tones(bursts: list[tuple[int, int, int]], rate: int) -> int:
+    """The most bursts that fit one playing of the ladder: right note, right moment.
+
+    Every note of the ladder places the start of its 1.9 s cycle at the same moment. A sound that is not
+    the ladder places it anywhere, so only bursts that agree on it are the probe being heard.
+    """
+    cycle_ms = SLOT_MS * len(TONES_HZ)
+    phases = [(start / rate * 1000 - tone * SLOT_MS) % cycle_ms for start, _, tone in bursts]
+
+    def apart(a: float, b: float) -> float:
+        return min((a - b) % cycle_ms, (b - a) % cycle_ms)
+
+    return max((sum(apart(a, b) <= LADDER_PHASE_TOLERANCE_MS for b in phases) for a in phases), default=0)
+
+
+def grade_room(path: str) -> int:
+    """Print how many tones of the ladder reached the microphone loudly enough to be graded with a phone's."""
+    samples, rate = read_graded_wav(path)
+    bursts = detect_bursts(samples, rate)
+    audible = [burst for burst in bursts if burst_dbfs(samples, rate, burst) >= ROOM_AUDIBLE_DBFS]
+    ladder = ladder_tones(audible, rate)
+    print(
+        f"ROOM            {ladder} ladder tones, {len(audible) - ladder} other sounds at or above "
+        f"{ROOM_AUDIBLE_DBFS:.0f} dBFS, {len(bursts) - len(audible)} below it"
+    )
+    return 0
+
+
 def analyse(path: str) -> int:
     samples, rate = read_graded_wav(path)
     bursts = detect_bursts(samples, rate)
@@ -754,6 +797,8 @@ def main() -> int:
                 default=None,
                 help="also capture the multicast audio to this WAV while the microphone records",
             )
+        if name in ("run", "analyse"):
+            p.add_argument("--room", action="store_true", help="count the ladder tones heard with no phone playing")
         if name == "analyse":
             p.add_argument("file")
     args = ap.parse_args()
@@ -783,7 +828,7 @@ def main() -> int:
         rc = capture_wire(args.out, args.seconds, resolve_iface(args.iface))
         return rc if rc else analyse(args.out)
     if args.cmd == "analyse":
-        return analyse(args.file)
+        return grade_room(args.file) if args.room else analyse(args.file)
 
     play(args.host, args.password, build_prg())
     time.sleep(3)  # let the program start and the mirror settle
@@ -801,7 +846,7 @@ def main() -> int:
     if recorded != 0:
         print("recording failed")
         return 2
-    return analyse(args.out)
+    return grade_room(args.out) if args.room else analyse(args.out)
 
 
 if __name__ == "__main__":

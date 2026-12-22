@@ -93,6 +93,8 @@ import {
 import { joystickSwapperClient, withJoystickPortsUnswapped } from "./joystick_swapper.mjs";
 import { percentile } from "./percentile.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
+import { PICK_OUTPUT } from "./pick_output.mjs";
+import { createTuneStartDetector } from "./tune_start.mjs";
 
 const execFileAsync = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -399,15 +401,16 @@ const setVolume = async (target) => {
 /**
  * How many of the probe's tones the microphone heard while no phone was playing.
  *
- * The room is quiet when this is at most {@link ROOM_MAX_BURSTS}. The faint bursts a quiet room still
- * shows are at -40 dBFS or below; a phone's own output sits near -30 dBFS, so a loudspeaker wired to
- * the Ultimate or a phone left playing shows as most of the ladder. Exported and pure for the same
- * reason as {@link gradeClarityOutput}: refusing to guess is the point.
+ * The probe counts only tones that are the ladder itself: at or above -60 dBFS, and in the ladder's
+ * order and timing. It used to count every burst its detector read, and the detector also reads the
+ * microphone's own hum near -70 dBFS as an 870 Hz note, up to nine times in 8 s of a silent room. A
+ * loudspeaker wired to the Ultimate, or a phone left listening, shows as most of the ladder. Exported and
+ * pure for the same reason as {@link gradeClarityOutput}: refusing to guess is the point.
  */
 export const ROOM_MAX_BURSTS = 3;
 
 export const gradeRoomOutput = (text) => {
-  const match = /bursts read\s+(\d+)/.exec(text) ?? /only (\d+) tone bursts? found/.exec(text);
+  const match = /^ROOM\s+(\d+) ladder tones/m.exec(text);
   if (!match)
     throw new Error(
       `could not tell how many tones the microphone heard: ${text.trim().split("\n").slice(-2).join(" | ")}`,
@@ -466,20 +469,40 @@ export const gradeLatencyOutput = (text) => {
   if (Number(latency[1]) < 0) {
     throw new Error(`the probe read a negative latency (${latency[1]} ms): the captures are misaligned`);
   }
-  const strength = /correlation ([\d.]+) at/.exec(text);
+  const strength = /correlation (-?[\d.]+) at/.exec(text);
   if (!strength) throw new Error("could not read correlation strength from the output");
+  const toneScore = /^per-tone .*\(score (-?[\d.]+)\)/m.exec(text);
+  if (!toneScore) throw new Error("could not read the per-tone score from the output");
   const warning = /^WARNING\s+(.+)$/m.exec(text)?.[1].trim() ?? null;
   const graded = {
     latencyMs: Number(latency[1]),
     source: latency[2],
     strength: Number(strength[1]),
+    toneScore: Number(toneScore[1]),
     warning,
   };
   const detail =
-    `${graded.latencyMs} ms wire -> speaker (${graded.source} lag; broadband correlation ${graded.strength})` +
+    `${graded.latencyMs} ms wire -> speaker (${graded.source} lag, score ${graded.toneScore}; ` +
+    `broadband correlation ${graded.strength})` +
     (warning ? `; measurement warning: ${warning}` : "");
   return { ...graded, detail };
 };
+
+/**
+ * Why a latency reading cannot be trusted, or null when it can.
+ *
+ * Decided on the score of the correlation the reading comes from. The broadband correlation is not a
+ * substitute: it follows overall loudness, so knocks on the desk beside the microphone took it to 0.17-0.25
+ * in runs whose per-tone score was 0.88 or more and whose latency was 318-345 ms, against 319-331 ms in the others.
+ * With no phone playing, the per-tone score stays below 0.07.
+ */
+export const MIN_LATENCY_TONE_SCORE = 0.3;
+
+export const latencyRefusal = ({ toneScore, strength }) =>
+  toneScore >= MIN_LATENCY_TONE_SCORE
+    ? null
+    : `the microphone did not hear the tones on the wire (per-tone score ${toneScore}, at least ` +
+      `${MIN_LATENCY_TONE_SCORE} needed; broadband correlation ${strength})`;
 
 /**
  * The two generated tunes the playback stages are graded against, and the pitch each holds.
@@ -734,27 +757,6 @@ const OUTPUT_ENGINE = {
 };
 
 /**
- * A JS fragment that clicks one of the three output destinations, opening the chooser first.
- *
- * The destinations used to be three buttons sitting on the page, and the stages clicked one of
- * them directly. They are now options inside a popover anchored to the output button on the
- * volume row, so an option is not in the DOM until that button has been clicked — and a stage
- * that goes straight for the option id reads "the option is not on the page" while the control
- * is right there. Defines `pickOutput(id, label)`, which returns null or an error string.
- */
-const PICK_OUTPUT = `const pickOutput=async(id,label)=>{
-  let e=q(id);
-  if(!e){
-    const t=q("playback-engine-toggle");
-    if(!t) return "the output button is not on the page";
-    t.click();await wait(900);
-    e=q(id);
-  }
-  if(!e) return "the "+label+" output option is not on the page";
-  e.click();await wait(1200);
-  return null;};`;
-
-/**
  * The clock, in seconds, or null while it reads something that is not `m:ss`.
  *
  * Split rather than matched: a regex escape inside the template literal would have to be doubled
@@ -767,15 +769,7 @@ const mins=Number(parts[0]),secs=Number(parts[1]);
 return JSON.stringify({seconds:Number.isFinite(mins)&&Number.isFinite(secs)?mins*60+secs:null});})()`;
 
 /**
- * Wait until the clock belongs to THIS tune and is counting.
- *
- * Two shapes have to be told apart, and each defeated a simpler rule. The previous tune's clock
- * keeps running for a second or two after the click, so "any reading that differs from the one
- * sampled a moment ago" stops on the old tune's next tick — measured on a Pixel 4 with the local
- * engine: 0:27, 0:28, then 0:00 for two seconds, then 0:01 and counting. Waiting only for the drop
- * to a lower number then stops on the new tune's standing 0:00, which the remote path holds for
- * longer than a second before it counts. So the wait requires both: a reading that has advanced on
- * the one before it, and one that belongs to the new tune rather than to the old one.
+ * Wait until the clock belongs to THIS tune and is counting; see tune_start.mjs for the rule.
  *
  * The polling is done here rather than inside the page because a single evaluate is capped at 15 s
  * by `bughunt-cdp`, and a wait long enough for a slow start ran into that cap instead of failing on
@@ -783,14 +777,10 @@ return JSON.stringify({seconds:Number.isFinite(mins)&&Number.isFinite(secs)?mins
  */
 const waitForTuneToStart = async (staleSeconds, timeoutMs = 25000) => {
   const deadline = Date.now() + timeoutMs;
-  let previous = null;
+  const started = createTuneStartDetector(staleSeconds);
   while (Date.now() < deadline) {
     const { seconds } = await js(READ_ELAPSED);
-    const belongsToThisTune = staleSeconds === 0 || seconds < staleSeconds;
-    if (seconds !== null && seconds > 0 && previous !== null && seconds > previous && belongsToThisTune) {
-      return seconds;
-    }
-    previous = seconds;
+    if (started(seconds)) return seconds;
     await sleep(400);
   }
   return null;
@@ -1148,6 +1138,7 @@ return JSON.stringify({dismissed:true});})()`);
     const idle = await run("python3", [
       path.join("tools", "hil", "audio_e2e_probe.py"),
       "run",
+      "--room",
       "--host",
       HOST,
       "--password",
@@ -1160,7 +1151,7 @@ return JSON.stringify({dismissed:true});})()`);
     const heard = gradeRoomOutput(idle.out);
     const refusal = roomVerdict(heard);
     if (refusal) throw new Error(refusal);
-    roomNote = `, room quiet (${heard} stray tone${heard === 1 ? "" : "s"} with both phones idle)`;
+    roomNote = `, room quiet (${heard} of the probe's tones heard with both phones idle)`;
   }
   return (
     `${kind} ${serial} (${packageName}), route ${page.route}, ${speakerNote}, ` +
@@ -1460,7 +1451,8 @@ return JSON.stringify({samples});})()`);
     });
     if (dir) await writeFile(path.join(dir, "probe.txt"), probe.out);
     const graded = gradeLatencyOutput(probe.out);
-    if (graded.strength < 0.3) throw new Error(`the microphone and the wire barely correlate (${graded.strength})`);
+    const refusal = latencyRefusal(graded);
+    if (refusal) throw new Error(refusal);
     return graded.detail;
   });
 
