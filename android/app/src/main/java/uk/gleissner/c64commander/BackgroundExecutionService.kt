@@ -17,8 +17,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -291,6 +291,8 @@ class BackgroundExecutionService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    // The compat session stays for the reason given at MediaSessionPublisher.createSession.
+    @Suppress("DEPRECATION")
     private var mediaSession: MediaSessionCompat? = null
 
     /*
@@ -301,6 +303,7 @@ class BackgroundExecutionService : Service() {
      */
 
     private val mediaSessionPublisher = MediaSessionPublisher(this, ::relayTransportCommand, ::relaySeekRequest)
+    @Suppress("DEPRECATION")
     internal val mediaSessionCallback: MediaSessionCompat.Callback
         get() = mediaSessionPublisher.callback
 
@@ -464,12 +467,12 @@ class BackgroundExecutionService : Service() {
         if (paused) {
             livenessWatchdog.cancel()
             releaseWakeLock()
-            publishPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+            publishPlaybackState(PlaybackState.STATE_PAUSED)
             schedulePausedExpiry()
         } else {
             cancelPausedExpiry()
             acquireWakeLock()
-            publishPlaybackState(PlaybackStateCompat.STATE_PLAYING)
+            publishPlaybackState(PlaybackState.STATE_PLAYING)
             armLivenessWatchdog()
         }
         refreshNotification()
@@ -509,7 +512,7 @@ class BackgroundExecutionService : Service() {
     private fun markLivenessStale() {
         livenessStale = true
         releaseWakeLock()
-        publishPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        publishPlaybackState(PlaybackState.STATE_PAUSED)
         mediaSession?.setSessionActivity(ResumeRequest.activityIntent(this, REQUEST_RESUME_CONTENT))
         schedulePausedExpiry()
         refreshNotification()
@@ -540,7 +543,7 @@ class BackgroundExecutionService : Service() {
             )
 
     private fun sessionPlaybackState() =
-            if (showsPaused()) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+            if (showsPaused()) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING
 
     /** The tune the notification and the session name. */
     private fun updateNowPlayingInternal(title: String?, artist: String?, durationMs: Long?, album: String?) {

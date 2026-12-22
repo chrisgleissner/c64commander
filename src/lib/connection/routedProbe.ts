@@ -6,16 +6,13 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { withProbeRouting } from "@/lib/connection/c64Routing";
 import type { SelectedProbeResult } from "@/lib/connection/selectedProbeResult";
 import { getPlatform } from "@/lib/native/platform";
 
-/**
- * Runs [task] once the app is routed to the local network that holds [host]. Android only: nothing to route elsewhere.
- * Loaded lazily because the routing module imports the connection manager.
- */
+/** Runs [task] once the app is routed to the local network that holds [host]. Android only: nothing to route elsewhere. */
 export const onRoutedNetwork = async <T>(host: string, task: () => Promise<T>): Promise<T> => {
   if (getPlatform() !== "android") return task();
-  const { withProbeRouting } = await import("@/lib/connection/c64Routing");
   // Null stands for a canceled wait, and no signal is passed that could cancel it.
   return (await withProbeRouting(host, task)) as T;
 };

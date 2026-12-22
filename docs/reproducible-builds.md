@@ -31,6 +31,9 @@ published APK apart from the signature. This page describes what makes that poss
   Android Gradle Plugin's strip step, which runs only on machines that have the plugin's own default NDK.
 - **Native libraries.** `android/scripts/build-upstream-7zip.sh` and `android/scripts/build-libsidplayez.sh`
   build from SHA-256-pinned source archives with `-ffile-prefix-map`, so the build path is not embedded.
+- **Signing block.** The published APKs hold signatures only. `dependenciesInfo.includeInApk = false` keeps out
+  the dependency list that the Android Gradle Plugin encrypts for Google Play, which no rebuild can reproduce.
+  CI checks each published APK with `scripts/verify-apk-signing-blocks.mjs`.
 - **Gradle.** The wrapper distribution is pinned by `distributionSha256Sum`. The project uses only
   Google's Maven repository and Maven Central. CI reads the same Maven Central artifacts from Google's mirror
   through `.github/gradle/maven-central-mirror.init.gradle`; a local build does not use that script.
@@ -47,7 +50,7 @@ A release build fails when signing material is missing. Builders that sign or ve
 ```bash
 npm ci
 scripts/install-android-ndk.sh
-VERSION_NAME=<version> npm run cap:build
+VERSION_NAME=<version> npm run cap:build:android
 cd android
 VERSION_CODE=<versionCode> VERSION_NAME=<version> ./gradlew :app:assembleRelease -PunsignedRelease
 ```

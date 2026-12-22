@@ -58,6 +58,8 @@ open class HvscIngestionPlugin : Plugin() {
   private val cancellationRequested = AtomicBoolean(false)
   private val archiveExtractor: HvscArchiveExtractor by lazy { createArchiveExtractor() }
   private val resumableDownload: HvscResumableDownload by lazy { createResumableDownload() }
+  // onLowMemory is abstract, and Android before 14 still sends TRIM_MEMORY_RUNNING_CRITICAL.
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
   private val trimMemoryCallbacks =
           object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit

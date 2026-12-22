@@ -165,8 +165,7 @@ open class MainActivity : BridgeActivity() {
     applySystemFontScale()
     installLanCookieBypassIfNeeded()
     WindowCompat.setDecorFitsSystemWindows(window, false)
-    window.statusBarColor = Color.TRANSPARENT
-    window.navigationBarColor = Color.TRANSPARENT
+    makeSystemBarsTransparent()
 
     val manager = getSystemService(ACTIVITY_SERVICE) as? ActivityManager
     val memoryClass = manager?.memoryClass
@@ -177,6 +176,14 @@ open class MainActivity : BridgeActivity() {
             "Android memory class detected: memoryClass=$memoryClass, largeMemoryClass=$largeMemoryClass",
             "MainActivity",
     )
+  }
+
+  // Deprecated since Android 15, which draws apps edge to edge by itself; older versions still
+  // need both setters for the same look.
+  @Suppress("DEPRECATION")
+  private fun makeSystemBarsTransparent() {
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.TRANSPARENT
   }
 
   /**

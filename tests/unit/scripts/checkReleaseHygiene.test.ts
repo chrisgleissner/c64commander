@@ -6,12 +6,14 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  PUBLISHED_APP_GRADLES,
   collectProblems,
+  findDependencyMetadataProblems,
   findFastlaneProblems,
   findProprietaryReferences,
   findRarProblems,
@@ -21,7 +23,7 @@ import {
   readPngSize,
 } from "../../../scripts/check-release-hygiene.mjs";
 
-const RELEASE_LINE = "signingConfig unsignedRelease ? null : signingConfigs.release";
+const RELEASE_LINE = "signingConfig = unsignedRelease ? null : signingConfigs.release";
 const UNSIGNED_FLAG = "def unsignedRelease = project.hasProperty('unsignedRelease')";
 const SHA = "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b";
 
@@ -119,13 +121,38 @@ describe("findSigningProblems", () => {
   });
 
   it("reports a release type that always signs", () => {
-    const problems = findSigningProblems(`${UNSIGNED_FLAG}\nrelease {\n    signingConfig signingConfigs.release\n}`);
+    const problems = findSigningProblems(`${UNSIGNED_FLAG}\nrelease {\n    signingConfig = signingConfigs.release\n}`);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("release signingConfig");
   });
 
   it("reports a missing build file", () => {
     expect(findSigningProblems(null)[0]).toContain("is missing");
+  });
+});
+
+describe("findDependencyMetadataProblems", () => {
+  const file = "android/app/build.gradle";
+
+  it("accepts a build file that keeps dependency metadata out of the APK", () => {
+    const content = "dependenciesInfo {\n        includeInApk = false\n    }";
+    expect(findDependencyMetadataProblems(content, file)).toEqual([]);
+  });
+
+  it.each([
+    ["leaves the default", "android {\n}"],
+    ["turns it on", "dependenciesInfo {\n    includeInApk = true\n}"],
+    ["only mentions it in a comment", "    // includeInApk = false"],
+  ])("reports a build file that %s", (_, content) => {
+    const problems = findDependencyMetadataProblems(content, file);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("dependenciesInfo.includeInApk = false");
+  });
+
+  it("holds for both APKs that a release publishes", () => {
+    for (const gradleFile of PUBLISHED_APP_GRADLES) {
+      expect(findDependencyMetadataProblems(readFileSync(gradleFile, "utf8"), gradleFile)).toEqual([]);
+    }
   });
 });
 

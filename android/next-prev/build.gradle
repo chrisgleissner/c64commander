@@ -17,15 +17,20 @@ def copyAppIcon = tasks.register("copyAppIcon", Sync) {
 }
 
 android {
-    namespace "uk.gleissner.c64commander.nextprev"
-    compileSdk rootProject.ext.compileSdkVersion
+    namespace = "uk.gleissner.c64commander.nextprev"
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    // See :app. The published APK carries signatures only.
+    dependenciesInfo {
+        includeInApk = false
+    }
 
     defaultConfig {
-        applicationId "${mainApplicationId}.nextprev"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode mainApp.defaultConfig.versionCode
-        versionName mainApp.defaultConfig.versionName
+        applicationId = "${mainApplicationId}.nextprev"
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionCode = mainApp.defaultConfig.versionCode
+        versionName = mainApp.defaultConfig.versionName
         manifestPlaceholders = [mainApplicationId: mainApplicationId]
         resValue "string", "companion_label", "Next and Prev - ${variant.displayName}"
         resValue "string", "next_label", "Next - ${variant.displayName}"
@@ -34,13 +39,13 @@ android {
     }
 
     buildFeatures {
-        buildConfig true
-        resValues true
+        buildConfig = true
+        resValues = true
     }
 
     buildTypes {
         release {
-            signingConfig mainApp.signingConfigs.release
+            signingConfig = mainApp.signingConfigs.release
         }
     }
 

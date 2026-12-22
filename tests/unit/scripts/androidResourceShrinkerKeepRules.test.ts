@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The release build type sets `shrinkResources true`. The shrinker keeps a resource only
+ * The release build type sets `shrinkResources = true`. The shrinker keeps a resource only
  * when it can see a static reference to it, so anything resolved by name at runtime
  * (Resources.getIdentifier) has to be named in res/raw/keep.xml or it is stripped from the
  * shipped APK while remaining present in every debug build.
@@ -36,12 +36,12 @@ describe("release resource shrinking keep rules", () => {
     // If this ever changes, keep.xml becomes redundant rather than wrong, but the reader
     // of a failure here should know which assumption moved.
     // Scoped to the buildTypes section: `release {` also appears under sourceSets, and
-    // minifiedDebug deliberately sets shrinkResources false.
+    // minifiedDebug deliberately sets shrinkResources = false.
     const gradle = readFileSync(BUILD_GRADLE, "utf8");
     const buildTypes = /\n {4}buildTypes \{[\s\S]*?\n {4}\}/.exec(gradle)?.[0] ?? "";
     expect(buildTypes, "could not locate the buildTypes block in build.gradle").not.toBe("");
     const releaseBlock = /\n {8}release \{[\s\S]*?\n {8}\}/.exec(buildTypes)?.[0] ?? "";
-    expect(releaseBlock).toContain("shrinkResources true");
+    expect(releaseBlock).toContain("shrinkResources = true");
   });
 
   it("keep.xml exists and is a resource-shrinker keep file", () => {

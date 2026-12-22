@@ -257,7 +257,7 @@ internal class LocalNetworkBinder<N>(
     @Suppress("UNCHECKED_CAST")
     val outside = answer != null && readSnapshot()?.let { !lies(answer, it, resolution.answeredOn as? N) } == true
     val usable =
-      if (outside) C64Addresses.Resolution(null, resolution.problems + C64Addresses.Problem("all", "answered ${answer?.hostAddress}, which no local network contains"))
+      if (outside) C64Addresses.Resolution(null, resolution.problems + C64Addresses.Problem("all", "answered ${answer.hostAddress}, which no local network contains"))
       else resolution
     logProblems(name, usable)
     val address = usable.address
