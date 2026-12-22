@@ -26,7 +26,9 @@ published APK apart from the signature. This page describes what makes that poss
   JavaScript chunks the APK contains.
 - **Native libraries.** `android/scripts/build-upstream-7zip.sh` and `android/scripts/build-libsidplayez.sh`
   build from SHA-256-pinned source archives with `-ffile-prefix-map`, so the build path is not embedded.
-- **Gradle.** The wrapper distribution is pinned by `distributionSha256Sum`.
+- **Gradle.** The wrapper distribution is pinned by `distributionSha256Sum`. The project uses only
+  Google's Maven repository and Maven Central. CI reads the same Maven Central artifacts from Google's mirror
+  through `.github/gradle/maven-central-mirror.init.gradle`; a local build does not use that script.
 
 `npm run lint:release-hygiene` (part of `npm run lint`) checks that the build has no Google Play Services or
 Firebase dependencies, no extra Maven repositories, a pinned Gradle wrapper, opt-in unsigned release builds,
