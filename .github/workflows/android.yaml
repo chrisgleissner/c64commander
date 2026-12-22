@@ -914,6 +914,9 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0"
 
+      - name: Install the pinned Android NDK
+        run: bash scripts/install-android-ndk.sh
+
       - name: Build web + sync
         run: |
           start=$(date +%s)
@@ -1396,6 +1399,9 @@ jobs:
               .join('\n')}\n`,
           );
           NODE
+
+      - name: Install the pinned Android NDK
+        run: bash scripts/install-android-ndk.sh
 
       - name: Build APK (debug)
         run: |
@@ -1908,6 +1914,9 @@ jobs:
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
+
+      - name: Install the pinned Android NDK
+        run: bash scripts/install-android-ndk.sh
 
       - name: Build web + sync
         run: |

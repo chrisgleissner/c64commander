@@ -44,7 +44,7 @@ describe("android upstream 7zip packaging", () => {
     expect(buildGradle).toContain("inputs.property('sourceUrl', upstream7zipSourceUrl)");
     expect(buildGradle).toContain("inputs.property('sourceSha256', upstream7zipSourceSha256)");
     expect(buildGradle).toContain("inputs.property('apiLevel', upstream7zipApiLevel.toString())");
-    expect(buildGradle).toContain("inputs.property('ndkVersion', upstream7zipNdkVersion)");
-    expect(buildGradle).toContain("inputs.property('ndkDirPath', resolveAndroidNdkDir().absolutePath)");
+    expect(buildGradle).toContain("inputs.property('ndkVersion', pinnedNdkVersion)");
+    expect(buildGradle).toContain("inputs.property('ndkDirPath', provider { resolvePinnedNdkDir().absolutePath })");
   });
 });
