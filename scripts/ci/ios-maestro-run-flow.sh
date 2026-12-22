@@ -471,6 +471,7 @@ run_maestro_and_capture() {
   local junit_file="${flow_dir}/junit.xml"
   local raw_log_file="${flow_dir}/maestro-raw-attempt-${attempt}.jsonl"
   local raw_log_latest_file="${flow_dir}/maestro-raw.jsonl"
+  local debug_output_dir="${flow_dir}/maestro-debug/attempt-${attempt}"
   local flow_yaml=".maestro/${flow}.yaml"
   local heartbeat_seconds="$IOS_MAESTRO_HEARTBEAT_SECONDS"
 
@@ -482,7 +483,7 @@ run_maestro_and_capture() {
   # last command, so an uncaptured status is discarded. The caller also runs this function
   # on the left of `&&`, which suppresses `set -e` inside it.
   local maestro_status=0
-  python3 - "$MAESTRO_BIN" "$flow_yaml" "$UDID" "$junit_file" "$raw_log_file" "$attempt" "$heartbeat_seconds" <<'PY' || maestro_status=$?
+  python3 - "$MAESTRO_BIN" "$flow_yaml" "$UDID" "$junit_file" "$raw_log_file" "$attempt" "$heartbeat_seconds" "$debug_output_dir" <<'PY' || maestro_status=$?
 import json
 import os
 import subprocess
@@ -491,7 +492,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
-maestro_bin, flow_yaml, udid, junit_file, raw_log_file, attempt_raw, heartbeat_raw = sys.argv[1:8]
+maestro_bin, flow_yaml, udid, junit_file, raw_log_file, attempt_raw, heartbeat_raw, debug_output_dir = sys.argv[1:9]
 flow_name = os.path.splitext(os.path.basename(flow_yaml))[0]
 attempt = int(attempt_raw)
 try:
@@ -509,6 +510,9 @@ cmd = [
     "junit",
     "--output",
     junit_file,
+    "--debug-output",
+    debug_output_dir,
+    "--flatten-debug-output",
 ]
 
 def emit(message: str) -> None:
@@ -661,6 +665,15 @@ is_driver_startup_timeout_failure() {
     return 0
   fi
   return 1
+}
+
+# iOS stops the app Maestro drives the simulator with when that app starts too slowly. In run
+# 51155780199 this happened 4s into the flow, before the app was launched, and Maestro reported
+# only "Unknown error". A driver that Maestro stops itself is logged as a voluntary exit.
+count_driver_kills() {
+  local flow_dir="$1"
+  grep -cE 'maestro-driver-iosUITests\.xctrunner>.*domain:runningboard\(15\) code:0x2182baad' \
+    "${flow_dir}/ios-unified.log" 2>/dev/null || true
 }
 
 preflight_maestro_driver_retry() {
@@ -1163,8 +1176,10 @@ TJSON
   log "Running Maestro flow: ${flow}"
   local attempt=1
   local max_attempts="$MAESTRO_MAX_ATTEMPTS"
+  local driver_kills_before
   while [[ $attempt -le $max_attempts ]]; do
     log "Flow ${flow}: starting Maestro attempt ${attempt}/${max_attempts}"
+    driver_kills_before="$(count_driver_kills "$flow_dir")"
     trace_event "$flow_dir" "maestro.command.first_sent" "runner" "{\"command\":\"maestro test\",\"attempt\":${attempt}}"
     MAESTRO_CLI_NO_ANALYTICS=1 \
     MAESTRO_LOG_LEVEL="$MAESTRO_LOG_LEVEL" \
@@ -1186,6 +1201,16 @@ TJSON
       fi
       attempt=$((attempt + 1))
       continue
+    fi
+
+    if (( $(count_driver_kills "$flow_dir") > driver_kills_before )); then
+      log "iOS stopped the Maestro driver during attempt ${attempt}/${max_attempts} of ${flow} because it started too slowly (0x2182BAAD)"
+      trace_event "$flow_dir" "maestro.driver.killed" "runner" "{\"attempt\":${attempt},\"code\":\"0x2182BAAD\"}"
+      if [[ $attempt -lt $max_attempts ]]; then
+        prepare_app_for_flow "$flow" "$flow_dir"
+        attempt=$((attempt + 1))
+        continue
+      fi
     fi
 
     break
