@@ -969,11 +969,11 @@ describe("indexedDB playlist repository", () => {
     expect(result.totalMatchCount).toBe(0);
   });
 
-  it("handles 100k playlist query windows deterministically", async () => {
+  it("returns the exact window of a filtered query over a playlist of 20,000 tracks", async () => {
     const repository = getIndexedDbPlaylistDataRepository({
       preferDurableStorage: false,
     });
-    const trackCount = 100_000;
+    const trackCount = 20_000;
     const tracks: TrackRecord[] = [];
     const items: PlaylistItemRecord[] = [];
 
@@ -1003,12 +1003,16 @@ describe("indexedDB playlist repository", () => {
       sort: "playlist-position",
     });
 
-    expect(page.totalMatchCount).toBeGreaterThan(1_000);
-    expect(page.rows).toHaveLength(40);
-    expect(page.rows[0]?.playlistItem.playlistItemId).toMatch(/^item-\d+$/);
-    expect(page.rows[0]?.playlistItem.sortKey <= page.rows[39]?.playlistItem.sortKey).toBe(true);
+    const everyThirdItemOfTheFirstTenThousand = Array.from(
+      { length: Math.ceil(10_000 / 3) },
+      (_, match) => `item-${String(match * 3).padStart(6, "0")}`,
+    );
+    expect(page.totalMatchCount).toBe(everyThirdItemOfTheFirstTenThousand.length);
+    expect(page.rows.map((row) => row.playlistItem.playlistItemId)).toEqual(
+      everyThirdItemOfTheFirstTenThousand.slice(120, 160),
+    );
     expect(page.rows.every((row) => row.track.category === "song")).toBe(true);
-  }, 20_000);
+  });
 
   it("uses fallback IndexedDB error messages when request.error is missing", async () => {
     Object.defineProperty(globalThis, "indexedDB", {

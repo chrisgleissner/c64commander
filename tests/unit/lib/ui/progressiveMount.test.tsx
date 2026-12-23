@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { startTransition, Suspense, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +61,9 @@ const nextPaintAndTask = () =>
         requestAnimationFrame(() => setTimeout(resolve, 0));
       }),
   );
+/** Runs one frame's callbacks and none of the tasks they queue, so no waiting card is built meanwhile. */
+const runOneFrame = () => act(() => void vi.advanceTimersToNextFrame());
+const runOneQueuedTask = () => act(() => void vi.advanceTimersToNextTimer());
 const nextTask = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {
@@ -70,7 +73,15 @@ beforeEach(() => {
     return { top, bottom: top + 100 } as DOMRect;
   });
 });
-afterEach(() => {
+/** The queue is shared by the whole module: a build task left over from one test would build the next test's cards. */
+const finishQueuedBuilds = async () => {
+  cleanup();
+  if (vi.isFakeTimers()) vi.runAllTimers();
+  vi.useRealTimers();
+  await nextPaintAndTask();
+};
+afterEach(async () => {
+  await finishQueuedBuilds();
   setProgressiveMountEnabled(false);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -263,7 +274,8 @@ describe("useProgressiveMount", () => {
     expect(mountAllWaiting()).toBe(false);
   });
 
-  it("mounts the first two open cards at once and the rest one per task after the first paint", async () => {
+  it("mounts the first two open cards at once and the rest one per task after the first paint", () => {
+    vi.useFakeTimers();
     render(
       <>
         {["a", "b", "c", "d"].map((id) => (
@@ -276,11 +288,14 @@ describe("useProgressiveMount", () => {
     expect(screen.getByTestId("pending-c")).toBeInTheDocument();
     expect(screen.getByTestId("pending-d")).toBeInTheDocument();
 
-    await nextPaintAndTask();
+    runOneFrame();
+    expect(screen.getByTestId("pending-c")).toBeInTheDocument();
+
+    runOneQueuedTask();
     expect(screen.getByTestId("body-c")).toBeInTheDocument();
     expect(screen.getByTestId("pending-d")).toBeInTheDocument();
 
-    await nextTask();
+    runOneQueuedTask();
     expect(screen.getByTestId("body-d")).toBeInTheDocument();
   });
 
@@ -367,7 +382,8 @@ describe("useProgressiveMount", () => {
     expect(screen.getByTestId("pending-d")).toBeInTheDocument();
   });
 
-  it("builds a waiting card at once when a scroll brings it near the screen before its turn", async () => {
+  it("builds a waiting card at once when a scroll brings it near the screen before its turn", () => {
+    vi.useFakeTimers();
     render(
       <>
         {["a", "b", "c", "d", "e", "f"].map((id) => (
@@ -378,13 +394,8 @@ describe("useProgressiveMount", () => {
     expect(screen.getByTestId("pending-f")).toBeInTheDocument();
 
     screen.getByTestId("pending-f").parentElement!.setAttribute("data-top", "300");
-    await act(
-      () =>
-        new Promise<void>((resolve) => {
-          document.dispatchEvent(new Event("scroll"));
-          requestAnimationFrame(() => resolve());
-        }),
-    );
+    document.dispatchEvent(new Event("scroll"));
+    runOneFrame();
 
     expect(screen.getByTestId("body-f")).toBeInTheDocument();
     expect(screen.getByTestId("pending-e")).toBeInTheDocument();
