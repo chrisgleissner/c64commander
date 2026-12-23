@@ -123,6 +123,14 @@ export const webDriver = (page: Page, server: MockC64Server): ChaosDriver => {
       return pause === "Resume" ? "paused" : "playing";
     },
     truthSeconds: async (route) => (route === "c64" ? (server.sidPlayer?.tunePositionSeconds ?? null) : null),
+    async diagnose(sinceMs) {
+      const shown = await page.getByTestId("playback-elapsed").textContent();
+      const remaining = await page.getByTestId("playback-remaining").textContent();
+      const writes = server.requests
+        .filter((request) => request.receivedAtMs >= sinceMs && request.method === "PUT")
+        .map((request) => `+${request.receivedAtMs - sinceMs} ms ${decodeURIComponent(request.url)}`);
+      return [`elapsed ${shown}, remaining ${remaining}`, ...writes];
+    },
     async machineLeftChanged(route) {
       const changed: string[] = [];
       const journal = await page.evaluate((key) => localStorage.getItem(key), JOURNAL_KEY);
