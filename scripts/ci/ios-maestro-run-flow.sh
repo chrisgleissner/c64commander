@@ -34,7 +34,8 @@ IOS_MAESTRO_RECORD_VIDEO="${IOS_MAESTRO_RECORD_VIDEO:-0}"
 MAESTRO_MAX_ATTEMPTS="${MAESTRO_MAX_ATTEMPTS:-3}"
 MAESTRO_DRIVER_RETRY_BOOT_TIMEOUT_SECONDS="${MAESTRO_DRIVER_RETRY_BOOT_TIMEOUT_SECONDS:-240}"
 IOS_MAESTRO_HEARTBEAT_SECONDS="${IOS_MAESTRO_HEARTBEAT_SECONDS:-15}"
-WEB_VIEW_WARM_UP_TIMEOUT_SECONDS="${IOS_WEB_VIEW_WARM_UP_TIMEOUT_SECONDS:-600}"
+WEB_VIEW_WARM_UP_TIMEOUT_SECONDS="${IOS_WEB_VIEW_WARM_UP_TIMEOUT_SECONDS:-900}"
+APP_START_TIMEOUT_SECONDS="${IOS_APP_START_TIMEOUT_SECONDS:-180}"
 WEB_VIEW_WARM_LAUNCH_MAX_SECONDS="${IOS_WEB_VIEW_WARM_LAUNCH_MAX_SECONDS:-20}"
 DEBUG_PAYLOAD_MAX_ATTEMPTS="${IOS_DEBUG_PAYLOAD_MAX_ATTEMPTS:-3}"
 DEBUG_PAYLOAD_CONNECT_TIMEOUT_SECONDS="${IOS_DEBUG_PAYLOAD_CONNECT_TIMEOUT_SECONDS:-1}"
@@ -1011,10 +1012,15 @@ wait_for_log_text() {
 # The log stream has to be running before the launch, or the page-load line can be missed. It
 # prints "Filtering the log data" when it starts, but its column header only with the first event.
 # SpringBoard is included because it logs all the time, so output is not held back in a buffer.
+# simctl launch returns only when the app's process exists, so it runs in the background here.
+# Returns 2 when the process did not start in time.
 launch_app_until_page_loaded() {
   local log_file="$1"
   local deadline="$2"
+  local start_timeout="$3"
   local status=0
+  local launch_pid=""
+  local start_deadline
 
   xcrun simctl spawn "$UDID" log stream --style compact --level debug --color none \
     --predicate 'process == "App" OR process == "SpringBoard"' > "$log_file" 2>&1 &
@@ -1022,32 +1028,81 @@ launch_app_until_page_loaded() {
 
   if wait_for_log_text "$log_file" '^Filtering the log data' "$deadline"; then
     PAGE_LOAD_START_SECONDS=$SECONDS
-    xcrun simctl launch "$UDID" "$APP_ID" >/dev/null \
-      && wait_for_log_text "$log_file" 'didFinishLoadForFrame: .*isMainFrame=1' "$deadline" || status=1
+    start_deadline=$((SECONDS + start_timeout))
+    xcrun simctl launch "$UDID" "$APP_ID" >/dev/null &
+    launch_pid=$!
+    if ! wait_for_log_text "$log_file" '^[0-9-]+ [0-9:.]+ +[A-Za-z]+ +App\[' \
+      "$((start_deadline < deadline ? start_deadline : deadline))"; then
+      status=2
+    elif ! wait_for_log_text "$log_file" 'didFinishLoadForFrame: .*isMainFrame=1' "$deadline"; then
+      status=1
+    fi
   else
     log "ERROR: the simulator log stream did not start, so the app was not launched"
     status=1
   fi
 
-  kill "$stream_pid" 2>/dev/null || true
-  wait "$stream_pid" 2>/dev/null || true
-  xcrun simctl terminate "$UDID" "$APP_ID" >/dev/null 2>&1 || true
+  kill "$stream_pid" $launch_pid 2>/dev/null || true
+  wait "$stream_pid" $launch_pid 2>/dev/null || true
+  if [[ $status -ne 2 ]]; then
+    xcrun simctl terminate "$UDID" "$APP_ID" >/dev/null 2>&1 || true
+  fi
   return $status
+}
+
+run_until_deadline() {
+  local deadline="$1"
+  shift
+  "$@" >/dev/null 2>&1 &
+  local command_pid=$!
+  while kill -0 "$command_pid" 2>/dev/null; do
+    if (( SECONDS >= deadline )); then
+      kill "$command_pid" 2>/dev/null || true
+      wait "$command_pid" 2>/dev/null || true
+      return 1
+    fi
+    sleep 1
+  done
+  wait "$command_pid"
+}
+
+restart_simulator() {
+  local deadline="$1"
+  run_until_deadline "$deadline" xcrun simctl shutdown "$UDID" || true
+  run_until_deadline "$deadline" xcrun simctl bootstatus "$UDID" -b
 }
 
 # The first web view on a new simulator normally loads in 9-16s and later ones in 1-4s, but in
 # run 51074534547 the simulator started no process for 78s and the page took 218s, longer than
 # the flow waits. So no flow starts until a launch loads its page at normal speed. The app is
 # then reinstalled, because the flows expect the first-run state.
+#
+# The simulator starts apps one after the other. In run 51199045417 the start of Spotlight hung for
+# over 14 minutes and the app waited behind it, so a launch without a process restarts the simulator.
+# The next launch may use all the remaining time, because such a block can also end by itself.
 warm_up_web_view() {
   local out_dir="${ARTIFACTS_BASE}/_infra/web-view-warm-up"
   local deadline=$((SECONDS + WEB_VIEW_WARM_UP_TIMEOUT_SECONDS))
   local attempt=1
   local load_seconds
+  local launch_status
+  local start_timeout="$APP_START_TIMEOUT_SECONDS"
+  local restarted=0
   mkdir -p "$out_dir"
 
   while true; do
-    if ! launch_app_until_page_loaded "${out_dir}/launch-${attempt}.log" "$deadline"; then
+    launch_status=0
+    launch_app_until_page_loaded "${out_dir}/launch-${attempt}.log" "$deadline" "$start_timeout" || launch_status=$?
+    if [[ $launch_status -eq 2 && $restarted -eq 0 ]]; then
+      log "Web view warm-up: launch ${attempt} started no app process within ${APP_START_TIMEOUT_SECONDS}s; restarting the simulator"
+      ps -axo pid,ppid,stat,etime,command > "${out_dir}/processes-${attempt}.txt" 2>&1 || true
+      restart_simulator "$deadline" || log "ERROR: simulator ${UDID} did not finish restarting"
+      restarted=1
+      start_timeout="$WEB_VIEW_WARM_UP_TIMEOUT_SECONDS"
+      attempt=$((attempt + 1))
+      continue
+    fi
+    if [[ $launch_status -ne 0 ]]; then
       log "ERROR: simulator ${UDID} did not load the app's page within ${WEB_VIEW_WARM_UP_TIMEOUT_SECONDS}s; no flow was started (see ${out_dir})"
       return 1
     fi
