@@ -259,12 +259,29 @@ const waitForSeeking = async (driver: ChaosDriver) => {
   throw new ParityFailure(`seeking was not offered within ${SEEKING_OFFERED_WITHIN_MS} ms of playing`);
 };
 
+const KEYS_OUTSIDE_PLAYER = "seek keys pressed outside the SID player";
+
+/**
+ * The machine settings and keys still changed once idle. A write queued behind a slow one can land just after the
+ * machine first read clean, with its restore still to come, so a change counts only if it outlasts a second wait.
+ * Keys pressed outside the player are reported once by the driver, so the first reading of them is kept.
+ */
+export const settledMachineChanges = async (driver: ChaosDriver, route: ParityRoute): Promise<string[]> => {
+  const first = await driver.machineLeftChanged(route);
+  if (first.length === 0) return first;
+  await waitIdle(driver, route);
+  return [
+    ...first.filter((change) => change.startsWith(KEYS_OUTSIDE_PLAYER)),
+    ...(await driver.machineLeftChanged(route)),
+  ];
+};
+
 /** Check everything that must hold once the app is idle; returns what does not. */
 const violationsAfter = async (driver: ChaosDriver, route: ParityRoute, allowed: TransportState[], since: number) => {
   const violations: string[] = [];
   const state = await driver.transportState();
   if (!allowed.includes(state)) violations.push(`the transport shows ${state}, expected ${allowed.join(" or ")}`);
-  violations.push(...(await driver.machineLeftChanged(route)));
+  violations.push(...(await settledMachineChanges(driver, route)));
   if (state === "playing") {
     const truth = await driver.truthSeconds(route);
     const shown = await driver.shownSeconds();
