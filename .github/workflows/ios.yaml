@@ -169,7 +169,10 @@ jobs:
     # This is a TIMEOUT, not a budget: nothing is asserted about duration, so
     # raising it cannot hide a slowdown. If the flows genuinely need to be
     # faster, that belongs in a measured perf gate, not in a job kill switch.
-    timeout-minutes: 40
+    #
+    # 55 leaves room for the web view warm-up to use its whole 15 minutes: about 9 minutes of
+    # preparation, up to 20 minutes of flows and 4 minutes of failure diagnostics come on top.
+    timeout-minutes: 55
 
     env:
       IOS_MAESTRO_FLOWS: ios-ci-smoke,ios-secure-storage-persist,ios-config-persistence
@@ -683,6 +686,9 @@ jobs:
           simulator_log_lookback="${IOS_SIMULATOR_LOG_LOOKBACK:-15m}"
           if [[ -n "${{ steps.simulator.outputs.udid }}" ]]; then
             xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" log show --last "$simulator_log_lookback" --style compact > artifacts/ios/_infra/simulator/device.log 2>&1 || true
+            # Small enough to reach back to the boot, which the log above does not.
+            xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" log show --last 60m --style compact \
+              --predicate 'process == "launchd_sim" OR process == "runningboardd"' > artifacts/ios/_infra/simulator/process-launches.log 2>&1 || true
             xcrun simctl diagnose "${{ steps.simulator.outputs.udid }}" > artifacts/ios/_infra/simulator/diagnose.log 2>&1 || true
           fi
           xcrun simctl list devices > artifacts/ios/_infra/simulator/devices.txt 2>&1 || true

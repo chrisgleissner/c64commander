@@ -36,13 +36,15 @@ import { VIC_FRAME_WIDTH, VIC_PAL_HEIGHT, VIC_BYTES_PER_FRAME } from "./vicDecod
  * numbers produce a DISTINCT buffer: a single-byte base alone collapses to `frameNum & 0xff`, so
  * frames 256 apart (0↔256, 1↔257, …) would be byte-identical and a duplicate / 256-frame reorder
  * would slip past a byte-exact check. Pure function of (frameNum, byteIndex).
+ * The content repeats every 256 bytes (`256 * step` is 0 mod 256), so only the first 256 are computed.
  * Always PAL-sized (52224 bytes); NTSC uses the first `height*192` bytes.
  */
 export const testPatternFrame = (frameNum: number): Uint8Array => {
   const frame = new Uint8Array(VIC_BYTES_PER_FRAME);
   const base = (frameNum * 131) & 0xff; // low byte → base (131 odd ⇒ bijection mod 256)
   const step = (((frameNum >>> 8) & 0xff) * 173 + 7) & 0xff; // high byte → per-byte step (173 odd)
-  for (let i = 0; i < VIC_BYTES_PER_FRAME; i += 1) frame[i] = (base + i * step) & 0xff;
+  for (let i = 0; i < 256; i += 1) frame[i] = (base + i * step) & 0xff;
+  for (let filled = 256; filled < frame.length; filled *= 2) frame.copyWithin(filled, 0, filled);
   return frame;
 };
 
