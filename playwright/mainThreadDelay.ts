@@ -30,7 +30,8 @@ export type PageInterval = { startMs: number; endMs: number };
 /**
  * The part of each interval that the page itself caused, in milliseconds. Time inside a main-thread task counts as the
  * CPU time the task used, so time spent waiting for a processor that other processes occupy is left out. Time
- * between tasks counts in full, so a timer that the app sets too long still shows.
+ * between tasks counts in full, so a timer that the app sets too long still shows. A task for which Chromium recorded
+ * no CPU time counts in full too.
  */
 export const pageCausedDelaysMs = (events: readonly ChromiumTraceEvent[], intervals: readonly PageInterval[]) => {
   const clock = events.find((event) => event.name === CLOCK_MARK);
@@ -39,12 +40,16 @@ export const pageCausedDelaysMs = (events: readonly ChromiumTraceEvent[], interv
 
   const tasks = events
     .filter((e) => e.name === TASK_EVENT && e.ph === "X" && e.pid === clock.pid && e.tid === clock.tid)
-    .map(({ ts, dur = 0, tdur }) => {
-      if (tdur === undefined) throw new Error("Trace has a main-thread task without a CPU time");
-      return { startUs: ts, endUs: ts + dur, waitingShare: dur > 0 ? Math.max(0, 1 - tdur / dur) : 0 };
-    })
+    .map(({ ts, dur = 0, tdur = dur }) => ({
+      startUs: ts,
+      endUs: ts + dur,
+      waitingShare: dur > 0 ? Math.max(0, 1 - tdur / dur) : 0,
+    }))
     .sort((a, b) => a.startUs - b.startUs || b.endUs - a.endUs);
   if (tasks.length === 0) throw new Error("Trace has no main-thread tasks");
+  if (!events.some((e) => e.name === TASK_EVENT && e.tdur !== undefined)) {
+    throw new Error("Trace has no main-thread task with a CPU time");
+  }
 
   let coveredUntilUs = -Infinity;
   const outermostTasks = tasks.filter((task) => {

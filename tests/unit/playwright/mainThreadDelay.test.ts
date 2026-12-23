@@ -63,11 +63,16 @@ describe("pageCausedDelaysMs", () => {
     expect(pageCausedDelaysMs(events, [press])[0]).toBeCloseTo(30);
   });
 
+  it("counts all of a task for which the trace has no CPU time", () => {
+    const events = [clock, { ...task(1100, 20, 0), tdur: undefined }, task(1120, 10, 5)];
+    expect(pageCausedDelaysMs(events, [press])[0]).toBeCloseTo(25);
+  });
+
   it("rejects a trace that cannot be graded", () => {
     expect(() => pageCausedDelaysMs([task(1100, 30, 10)], [press])).toThrow("no main-thread-delay-clock mark");
     expect(() => pageCausedDelaysMs([clock], [press])).toThrow("no main-thread tasks");
     expect(() => pageCausedDelaysMs([clock, { ...task(1100, 30, 10), tdur: undefined }], [press])).toThrow(
-      "without a CPU time",
+      "no main-thread task with a CPU time",
     );
   });
 });
