@@ -18,6 +18,7 @@ cat > "$WORK_DIR/bin/xcrun" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *"log stream"* ]]; then
   echo 'Filtering the log data using "process == "App""'
+  echo "2026-12-22 23:58:44.355 Db App[50459:20656] [com.apple.Previews.StubExecutor]"
   echo "WebPageProxy::didFinishLoadForFrame: frameID=1, isMainFrame=1"
   # Bash starts background commands with SIGINT ignored, and the runner stops the stream with it.
   exec python3 -c 'import os, signal, sys
