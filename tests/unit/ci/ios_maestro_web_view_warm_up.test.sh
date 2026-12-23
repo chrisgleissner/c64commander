@@ -24,6 +24,7 @@ case "$1" in
     delay=$(cut -d, -f"$launch_number" <<< "$PAGE_LOAD_DELAYS")
     # The real command returns only when the app's process exists.
     [[ "$delay" == stuck ]] && exec /bin/sleep 60
+    [[ "$delay" == late ]] && /bin/sleep 5 && delay=0
     echo "2026-12-22 23:58:44.355 Db App[50459:20656] [com.apple.Previews.StubExecutor]" >> "$STREAM_FILE"
     if [[ "$delay" != never ]]; then
       ( /bin/sleep "$delay"
@@ -59,7 +60,7 @@ check() {
   local events="$WORK_DIR/events"
   : > "$events"
   env PATH="$WORK_DIR/bin:$PATH" HOME="$WORK_DIR/home" EVENTS="$events" STREAM_FILE="$WORK_DIR/stream" \
-    PAGE_LOAD_DELAYS="$delays" IOS_WEB_VIEW_WARM_UP_TIMEOUT_SECONDS=12 IOS_WEB_VIEW_WARM_LAUNCH_MAX_SECONDS=2 \
+    PAGE_LOAD_DELAYS="$delays" IOS_WEB_VIEW_WARM_UP_TIMEOUT_SECONDS=20 IOS_WEB_VIEW_WARM_LAUNCH_MAX_SECONDS=2 \
     IOS_APP_START_TIMEOUT_SECONDS=3 \
     bash "$WORK_DIR/repo/scripts/ci/ios-maestro-run-flow.sh" \
     --flows ios-ci-smoke --group core --udid stub-udid --app-path App.app > "$WORK_DIR/output" 2>&1
@@ -83,6 +84,8 @@ check "a page that never loads starts no flow" never \
   "install launch"
 check "a launch that starts no process restarts the simulator before the flow" stuck,0 \
   "install launch shutdown bootstatus launch uninstall install maestro"
+check "a launch after the restart may take longer than the first one to start the process" stuck,late,0 \
+  "install launch shutdown bootstatus launch launch uninstall install maestro"
 check "a simulator that starts no process after a restart starts no flow" stuck \
   "install launch shutdown bootstatus launch"
 

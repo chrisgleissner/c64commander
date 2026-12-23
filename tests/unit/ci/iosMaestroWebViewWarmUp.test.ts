@@ -14,7 +14,7 @@ describe("iOS Maestro web view warm-up", () => {
     const result = spawnSync("bash", [harness], { encoding: "utf8" });
 
     expect(result.stdout, result.stderr).toContain("Failed: 0");
-    expect(result.stdout).toContain("Passed: 5");
+    expect(result.stdout).toContain("Passed: 6");
     expect(result.status).toBe(0);
   }, 180_000);
 });

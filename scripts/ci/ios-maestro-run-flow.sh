@@ -1017,6 +1017,7 @@ wait_for_log_text() {
 launch_app_until_page_loaded() {
   local log_file="$1"
   local deadline="$2"
+  local start_timeout="$3"
   local status=0
   local launch_pid=""
   local start_deadline
@@ -1027,7 +1028,7 @@ launch_app_until_page_loaded() {
 
   if wait_for_log_text "$log_file" '^Filtering the log data' "$deadline"; then
     PAGE_LOAD_START_SECONDS=$SECONDS
-    start_deadline=$((SECONDS + APP_START_TIMEOUT_SECONDS))
+    start_deadline=$((SECONDS + start_timeout))
     xcrun simctl launch "$UDID" "$APP_ID" >/dev/null &
     launch_pid=$!
     if ! wait_for_log_text "$log_file" '^[0-9-]+ [0-9:.]+ +[A-Za-z]+ +App\[' \
@@ -1078,23 +1079,26 @@ restart_simulator() {
 #
 # The simulator starts apps one after the other. In run 51199045417 the start of Spotlight hung for
 # over 14 minutes and the app waited behind it, so a launch without a process restarts the simulator.
+# The next launch may use all the remaining time, because such a block can also end by itself.
 warm_up_web_view() {
   local out_dir="${ARTIFACTS_BASE}/_infra/web-view-warm-up"
   local deadline=$((SECONDS + WEB_VIEW_WARM_UP_TIMEOUT_SECONDS))
   local attempt=1
   local load_seconds
   local launch_status
+  local start_timeout="$APP_START_TIMEOUT_SECONDS"
   local restarted=0
   mkdir -p "$out_dir"
 
   while true; do
     launch_status=0
-    launch_app_until_page_loaded "${out_dir}/launch-${attempt}.log" "$deadline" || launch_status=$?
+    launch_app_until_page_loaded "${out_dir}/launch-${attempt}.log" "$deadline" "$start_timeout" || launch_status=$?
     if [[ $launch_status -eq 2 && $restarted -eq 0 ]]; then
       log "Web view warm-up: launch ${attempt} started no app process within ${APP_START_TIMEOUT_SECONDS}s; restarting the simulator"
       ps -axo pid,ppid,stat,etime,command > "${out_dir}/processes-${attempt}.txt" 2>&1 || true
       restart_simulator "$deadline" || log "ERROR: simulator ${UDID} did not finish restarting"
       restarted=1
+      start_timeout="$WEB_VIEW_WARM_UP_TIMEOUT_SECONDS"
       attempt=$((attempt + 1))
       continue
     fi
