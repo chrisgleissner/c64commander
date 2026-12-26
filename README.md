@@ -188,7 +188,7 @@ In **Remote Input**, Live View provides a full-width screen with zoom, pan, a mi
 
 Live View prioritises continuous audio and can reduce the video frame rate when needed. The optional **Stats** panel shows frame rate, buffering, packet loss, and CPU use.
 
-The C64 sends the streams over its Ethernet port or over its Wi-Fi. **Automatic**, the default, uses Ethernet when the C64 has it and Wi-Fi otherwise, and a label on the card names the one in use. Choose a connection, the picture rate, stereo or mono, and the sample rate under **Settings > Play and disk > Connection for Live View**. Wi-Fi needs C64 firmware with Wi-Fi streams ([GideonZ/1541ultimate#1223](https://github.com/GideonZ/1541ultimate/pull/1223)).
+The C64 sends the streams over its Ethernet port or over its Wi-Fi. **Automatic**, the default, uses Ethernet when the C64 has it and Wi-Fi otherwise, and a label on the card names the one in use. The C64 can serve one receiver on each at the same time. If another device has the stream, the app uses the other connection or asks, and never interrupts it by itself. Choose a connection, the picture rate, stereo or mono, and the sample rate under **Settings > Play and disk > Connection for Live View**. Wi-Fi needs C64 firmware with Wi-Fi streams ([GideonZ/1541ultimate#1223](https://github.com/GideonZ/1541ultimate/pull/1223)).
 
 **Photo** on Home, or the camera button in Live View and Remote Input, takes a screenshot of the C64. Look at it, then **Share** it with another app or **Save** it to the gallery. The C64 makes the picture itself if its firmware can. Otherwise the app takes it from the video stream.
 

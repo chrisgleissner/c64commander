@@ -20,6 +20,9 @@ link or no address, so its answer is the only one needed (`src/lib/streams/devic
 | 404 `Network Host Resolve Error` after all attempts of the Ethernet start                                           | uses Wi-Fi: the wired port cannot reach this phone |
 | anything else                                                                                                       | reports the failure                                |
 
+Before the start the app looks whether another receiver has the Ethernet stream. Then Automatic uses
+Wi-Fi without sending the Ethernet start, and asks the user if both links are in use.
+
 The app chooses when a stream starts, and again when it restarts a stream that went silent. It does
 not probe a running stream, so a link that comes back does not interrupt the picture. The badge
 beside Listen and Watch names the link in use.
@@ -29,41 +32,80 @@ because the wired port is in another network. If no packet of an accepted Ethern
 after 8 seconds, Automatic tries Wi-Fi once (`src/lib/streams/streamLossRecovery.ts`). It does not
 take over a stream of another receiver, and it asks for Ethernet again if the device refuses Wi-Fi.
 
+### A stream that is in use
+
+The device sends each stream to one receiver over Ethernet and to one more over Wi-Fi. A start takes
+the stream from its receiver, and a stop ends it for whoever has it. The app never does that to
+another receiver on its own, on either link:
+
+1. It reads `GET /v1/streams` directly before each start (`src/lib/streams/streamStartCheck.ts`). A
+   link is free if the list has no such stream on it, or if its receiver is this app. Over Ethernet the
+   device sends either the picture or the debug stream, so each of them counts as in use for the other.
+2. If the chosen link is in use, the app names the receiver, says whether the other link is free, and
+   offers **Take over**. The agreement holds for one start, on that device, that link and for that
+   receiver. If the device does not answer the question, the app does not start the stream.
+3. The question and the start are two requests, so another start can come between them. The app reads
+   the list once more after the start and reports it if another receiver has the stream then.
+4. It reads the list before each stop as well, also when it pauses, changes a setting or cleans up
+   after a crash, and leaves a stream that goes to another receiver (`src/lib/streams/streamHolder.ts`).
+5. A screenshot from the video stream follows the same rules and never takes a stream over.
+
+In a multicast group a second receiver takes nothing from the first. If the device sends to that group
+already, the app only listens, and does not stop the stream afterwards.
+
+Firmware without the list cannot say who has a stream. There the app starts and stops the Ethernet
+streams without a question, once each. It remembers for each device that the list is missing, and asks
+again after an outage or a change of the firmware.
+
+### Which packets are accepted
+
+A sound packet has no mark that tells the two formats apart. Packed Wi-Fi sound that is played as plain
+samples is noise at full volume, and the packets of a stream that has ended can arrive for a while. So
+the receiver decides by the address of the sender. The two network interfaces of the device have two
+addresses, and the stream list names the one of each stream as `source_ip`.
+
+1. The receiver takes no packet until a start has succeeded and the list shows the stream of this app.
+   Then it takes packets from that `source_ip` only, in the format of that link only.
+2. Each change of the link clears the sound that waits for the speaker and the sound that gaps are
+   filled from. Where the port is free to choose, each start gets a port of its own.
+3. Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A packet over Wi-Fi has
+   to decode to exactly its last bit, with every sample in the range of 16 bits.
+4. Directly before the outputs, packets are held back until three numbers in a row prove a stream, and
+   a loud packet whose samples have no relation to each other is left out (`soundGate.ts` in front of
+   the web audio player and the analysis, `SoundGate.kt` in front of the `AudioTrack`).
+
+What is left out is handled as lost sound. Firmware without the stream list has no Wi-Fi streams, so
+there every packet of 770 bytes is plain sound.
+
+In a browser the filter is in the bridge of the web server (`web/server/src/streamBridge.ts`). The app
+names the address in a text message on the WebSocket, and reads packets only after the bridge has
+answered. A container network can put its own address in place of the sender's. The bridge accepts that
+only while the packets cannot come from the other link; otherwise the sound stays silent and Live View
+names the address that the packets come from.
+
 ### The start over Wi-Fi
 
 1. The destination is one address, never a multicast group. On a phone it is the address that
    `prepareUnicast` returns. In a browser the receiver is the web server of the app, which names its
    own address at `GET /api/streams/address` (`WEB_STREAM_ADDRESS` overrides it, see
    [advanced.md](../advanced.md)).
-2. The device serves one receiver per stream. The app reads `GET /v1/streams` first. If another
-   receiver has the stream, the app says so and offers **Take over**; it does nothing until the user
-   chooses that. The agreement holds for one start, on that device and for that receiver. If the
-   device does not answer the question, the app does not start the stream.
-3. `PUT /v1/streams/<name>:start_wifi` carries the options of the user: `frame_interval` and
+2. `PUT /v1/streams/<name>:start_wifi` carries the options of the user: `frame_interval` and
    `palette`, or `channel_mode` and `sample_rate`. The defaults are those of the firmware.
-4. The sender filter accepts the `source_ip` that the stream list names. In a browser the filter is in
-   the bridge of the web server: the app names the address in a text message on the WebSocket. The
-   bridge leaves out other senders once a packet from that address has arrived, because a container
-   network can replace the address of the sender.
 
-A stop ends the stream for whoever has it. So the app reads the list before each stop, also when it
-pauses, changes a setting or cleans up after a crash, and leaves a stream that goes to another
-receiver (`src/lib/streams/wifiStreamHolder.ts`). The firmware ends the running stream before it
-starts the new one, so a takeover can fail after the other stream has ended. The app then reads the
-list again and says whether that happened.
+The firmware ends the running stream before it starts the new one, so a takeover can fail after the
+other stream has ended. The app then reads the list again and says whether that happened.
 
 A stop that fails is repeated for about a minute, also after a device switch, and a start on the same
 link cancels the repetition (`src/lib/streams/streamStopRetry.ts`). What is left then is stopped at
-the next launch. By that time another client can have the stream, also over Ethernet, so these late
-stops read the stream list first where the firmware has one. A start that fails is not repeated.
+the next launch, if the list still names this app as the receiver. Firmware without the list gets one
+stop and no repetition. A start that fails is not repeated.
 
 The app keeps the device, the link and the destination of every stream that it has started, until the
 stop has succeeded. A stop therefore reaches the device that sends the stream, also when the user has
 selected another one since.
 
 The app sends stream requests and the network password only to the address that the user selected. The
-`source_ip` of the stream list only tells the receiver which packets to accept, and the app never
-starts a stream to learn an address.
+`source_ip` of the stream list only tells the receiver which packets to accept.
 
 If the app talks to the wired address of the device and the cable is pulled, the app loses the whole
 connection, not only the stream, and Automatic cannot help. The device has to be reached under its
@@ -111,11 +153,12 @@ as a possible step. The version of the module cannot be read, so it is only name
 
 ## Screenshots
 
-A screenshot comes from `GET /v1/machine:screenshot`. On firmware without that call it is the next
+A screenshot comes from `GET /v1/machine:screenshot`, which disturbs no stream. On firmware without that call it is the next
 picture of the video stream (`src/lib/screenshot/c64Screenshot.ts`). Only a picture that arrives after
 the request counts, so the last picture of a stream that has stopped is never used. If no picture
 stream runs, the app starts one for the screenshot and ends it afterwards. Live View does not show
-that stream, and it stays on if the user turns Watch on in the meantime.
+that stream, and it stays on if the user turns Watch on in the meantime. An iPhone or iPad cannot
+receive a stream, so there the app sends no start and says that the device needs newer firmware.
 
 ## Unicast over Ethernet
 

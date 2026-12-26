@@ -851,11 +851,11 @@ Your C64 can send its picture and sound over its network cable or over its own W
 | **Sound over Wi-Fi** | **Mono** sends left and right as one and needs less data. **Automatic** uses Mono while both are the same, and Stereo otherwise. |
 | **Sound quality over Wi-Fi** | **24 kHz** needs less data than **48 kHz** and loses the highest tones. |
 
-Over Wi-Fi your C64 sends to one device at a time. If another device or program is using that stream, the card asks before it takes the stream over. If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.
+If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.
 
 The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.
 
-Your C64 sends the sound and the picture straight to your phone or tablet, so only one phone or tablet can have Live View on at a time. Start it on a second one and the first loses the stream. The first one tries once to get it back, then says that another app has it and leaves it with the second, so the two do not keep taking the stream from each other.
+Your C64 can send each stream to two devices at once: one over its network cable and one over Wi-Fi. If another device or program has the stream on one of them, Live View uses the other and leaves it alone. If neither is free, or the one you have chosen is in use, the card says who has it and asks before it takes the stream over. Older firmware cannot say who has a stream: there, starting Live View on a second phone or tablet takes the stream from the first.
 
 The sound comes first. Sometimes the Wi-Fi cannot carry both together, and a 2.4 GHz connection is more likely to struggle than a 5 GHz one. When the sound starts to lose pieces, Live View stops the picture and the card says **Video paused to keep the sound clean**, with how much of the sound was lost. The sound carries on. Press **Watch** to try the picture again, or move your phone or tablet to a 5 GHz connection.
 
@@ -951,7 +951,7 @@ Wrong pitches, long notes, or a gap that is not silent all mean the same thing: 
 
 ### Streams
 
-Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. If the C64 sends a feed over Wi-Fi to another device, the app names that device and leaves the feed alone. Press **Stop** again to end it. The card appears when the connected device says it can stream.
+Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. If the C64 sends a feed to another device, the app names that device and leaves the feed alone. Press **Stop** again to end it. The card appears when the connected device says it can stream.
 
 Live View uses the same **VIC** and **Audio** feeds. While it plays, it takes charge of the feed it needs: that row shows a small **Live View** badge and ignores changes, so nothing here can pull the picture or sound away from it.
 

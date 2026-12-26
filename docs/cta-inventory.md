@@ -387,8 +387,8 @@ not-connected / empty / single-device).
   - Stop — button — `live-view-stop` — R✅ I✅ `[visible while a feed is live or has failed]` — the card header's own action, so it is reachable while the card is collapsed. Labelled "Stop", not "Reset", because it sits under Home's machine Reset and leaves the C64 alone; the accessible name is "Stop Live View" — it stops both feeds, releasing the multicast receiver and the audio track
   - Audio — Listen / Listening toggle — button — `av-audio-toggle` — R✅ I✅ _(flag `audio_mirror_enabled`; controls the shared app-wide session; the live dot is display-only)_
   - Video — Watch / Watching toggle — button — `av-video-toggle` — R✅ I✅ _(flag `video_mirror_enabled`; the check-preview canvas and fps badge are display-only)_
-  - Take over — button — `av-mirror-take-over` — R✅ I✅ `[only while the Wi-Fi stream goes to another receiver]` — the
-    device sends a Wi-Fi stream to one receiver, so the app asks before it takes the stream. `av-mirror-link` beside
+  - Take over — button — `av-mirror-take-over` — R✅ I✅ `[only while the stream goes to another receiver on every link that the setting allows]` — the
+    device sends each stream to one receiver per link, so the app asks before it takes the stream. `av-mirror-link` beside
     the toggles names the link in use (Ethernet or Wi-Fi) and is display-only
   - Screenshot — button — `live-view-screenshot` — R✅ I✅ _(flag `video_mirror_enabled`; works without a stream too)_ — opens the screenshot dialog
   - Adopt this sender — button — `av-mirror-adopt-sender` `[only while packets arrive from a
