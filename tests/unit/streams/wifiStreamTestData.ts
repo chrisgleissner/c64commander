@@ -111,7 +111,7 @@ export const ethernetSoundPacket = (seq: number, samples: number[] = []): Uint8A
   return packet;
 };
 
-/** A Wi-Fi block that is by chance as long as a sound packet of the Ethernet stream. */
+/** A Wi-Fi block that is cut to the length of a sound packet of the Ethernet stream. No complete one has it. */
 export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
   let state = 1;
   for (let level = 20; level < 400; level++) {
@@ -120,7 +120,7 @@ export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
       return (state % level) - (level >> 1);
     });
     const packets = soundPackets(number, noise);
-    if (packets.length === 1 && packets[0].length === 770) return packets[0];
+    if (packets.length === 1 && packets[0].length === 771) return packets[0].subarray(0, 770);
   }
   throw new Error("No block of this length was found");
 };
@@ -160,7 +160,9 @@ export const soundPackets = (
       if ((pair - from) % 2 === 0 && 32 + bits.length >= 1424 * 8) break;
     }
     const flags = (options.mono ? 4 : 0) | (options.halfRate ? 8 : 0);
-    packets.push(Uint8Array.from([number & 0xff, (number >> 8) & 0xff, flags, from / 2, ...bits.toBytes()]));
+    const packet = [number & 0xff, (number >> 8) & 0xff, flags, from / 2, ...bits.toBytes()];
+    if (packet.length === 770) packet.push(0); // the length of an Ethernet packet
+    packets.push(Uint8Array.from(packet));
     from = pair;
   }
   return packets;

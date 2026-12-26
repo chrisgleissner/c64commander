@@ -59,7 +59,11 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
       }
       // A block is divided into two packets at most.
       if (first > 0 && pairs < size - first) return null
-      if ((bits.at + 7) shr 3 != length || !bits.restIsZero()) return null
+      val used = (bits.at + 7) shr 3
+      // A packet that would have the length of an Ethernet sound packet ends with one more byte of 0.
+      val padded = used == EthernetPacket.SOUND_BYTES
+      if (used + (if (padded) 1 else 0) != length || !bits.restIsZero()) return null
+      if (padded && data[offset + used].toInt() != 0) return null
       return WifiSoundPacket(first, if (2 * pairs == samples.size) samples else samples.copyOf(2 * pairs), mono, scale)
     }
 

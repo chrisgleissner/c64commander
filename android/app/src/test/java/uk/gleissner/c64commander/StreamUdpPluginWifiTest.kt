@@ -167,7 +167,7 @@ class StreamUdpPluginWifiTest {
     val port = bind("audio")
     val pipeline = speaker()
     setLink("ethernet")
-    // The Wi-Fi interface of the C64 has another address, and one packet has the length of the Ethernet stream.
+    // The Wi-Fi interface of the C64 has another address, and its packets are cut to the length of the Ethernet stream.
     send(port, listOf(blockOfEthernetLength(3), blockOfEthernetLength(4), blockOfEthernetLength(5)), from = "127.0.0.2")
     send(port, listOf(toneBlock(0), wiredSound(5), toneBlock(2), wiredSound(6), wiredSound(7)))
     waitFor("the Ethernet packets") { datagrams.size == 3 }

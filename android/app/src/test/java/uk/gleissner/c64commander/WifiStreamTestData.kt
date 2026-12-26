@@ -129,7 +129,8 @@ internal object WifiStreamTestData {
       putU16(header, 0, number)
       header[2] = ((if (mono) 4 else 0) or (if (halfRate) 8 else 0)).toByte()
       header[3] = (from / 2).toByte()
-      packets += header + bits.bytes.toByteArray()
+      val packet = header + bits.bytes.toByteArray()
+      packets += if (packet.size == 770) packet + 0 else packet // the length of an Ethernet packet
     }
     return packets
   }
@@ -147,12 +148,12 @@ internal object WifiStreamTestData {
 
   fun toneBlock(block: Int, mono: Boolean = false): ByteArray = soundPackets(block, tone(block * BLOCK, BLOCK), mono)[0]
 
-  /** A block that is by chance as long as a sound packet of the Ethernet stream. */
+  /** A block that is cut to the length of a sound packet of the Ethernet stream. No complete one has it. */
   fun blockOfEthernetLength(block: Int): ByteArray =
       (1..400).firstNotNullOf { seed ->
         val quiet = noise(seed)
         for (index in quiet.indices) quiet[index] = (quiet[index] / (100 + seed)).toShort()
-        soundPackets(block, quiet, false).singleOrNull { it.size == EthernetPacket.SOUND_BYTES }
+        soundPackets(block, quiet, false).singleOrNull { it.size == EthernetPacket.SOUND_BYTES + 1 }?.copyOf(EthernetPacket.SOUND_BYTES)
       }
 
   /** White noise does not fit in one packet, so its blocks are divided. */

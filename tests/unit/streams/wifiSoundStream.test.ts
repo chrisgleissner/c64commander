@@ -58,6 +58,14 @@ describe("decodeWifiSoundPacket", () => {
     },
   );
 
+  it("takes one more byte of 0 where a packet would have the 770 bytes of an Ethernet packet", () => {
+    const packet = soundVectors().find(({ name }) => name === "reserved")!.packets[0];
+    expect(packet).toHaveLength(771);
+    expect(decodeWifiSoundPacket(packet)?.samples).toHaveLength(768);
+    expect(decodeWifiSoundPacket(packet.subarray(0, 770))).toBeNull();
+    expect(decodeWifiSoundPacket(Uint8Array.from([...packet.subarray(0, 770), 1]))).toBeNull();
+  });
+
   it("refuses packets that break the format, whatever their length", () => {
     const good = toneBlock(1)[0];
     const change = (at: number, value: number) => {

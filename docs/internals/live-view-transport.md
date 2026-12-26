@@ -78,8 +78,9 @@ So these rules hold before anything is played:
 3. **Sender.** Then it takes packets from the `source_ip` in that entry only, in the format of that link
    only. When a router or a container network puts another address there, nothing is played, and Live View
    names that address.
-4. **Length.** Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A packet over
-   Wi-Fi has to decode to exactly its last bit, with every sample in the range of 16 bits.
+4. **Length.** Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A sound packet
+   over Wi-Fi never has 770 bytes: one that would is sent with one more byte of 0. A packet over Wi-Fi has
+   to decode to exactly its last bit, with every sample in the range of 16 bits.
 5. **Last check.** Directly before the outputs, packets are held back until three numbers in a row prove a
    stream, and a loud packet whose samples have no relation to each other is left out (`soundGate.ts` in
    front of the web audio player and the analysis, `SoundGate.kt` in front of the `AudioTrack`).

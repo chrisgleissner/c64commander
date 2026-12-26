@@ -22,6 +22,8 @@ import { LostSoundFiller } from "./lostSoundFiller";
 
 export const WIFI_SOUND_BLOCK_PAIRS = 384;
 const MAX_PACKET_BYTES = 1440;
+/** A Wi-Fi packet that would have the length of an Ethernet sound packet ends with one more byte of 0. */
+const ETHERNET_PACKET_BYTES = 770;
 const HEADER_BYTES = 4;
 /** A packet ends after an even number of pairs once it has this many complete bytes. */
 const FULL_PACKET_BITS = 1424 * 8;
@@ -107,7 +109,10 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
   // A block is divided into two packets at most.
   if (first > 0 && pairs < size - first) return null;
   // The packet has to end here, and the unused bits of its last byte are 0.
-  if ((at + 7) >> 3 !== packet.length || ((at & 7) !== 0 && packet[at >> 3] >> (at & 7) !== 0)) return null;
+  const used = (at + 7) >> 3;
+  const padded = used === ETHERNET_PACKET_BYTES;
+  if (used + (padded ? 1 : 0) !== packet.length || (padded && packet[used] !== 0)) return null;
+  if ((at & 7) !== 0 && packet[at >> 3] >> (at & 7) !== 0) return null;
   return { first, samples: samples.subarray(0, 2 * pairs), mono, scale };
 };
 

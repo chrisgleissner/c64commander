@@ -56,8 +56,9 @@ describe("StreamLinkRouter", () => {
     router.route(ethernetSoundPacket(3, [-20000, 20000]), 0);
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     expect(router.soundStats).toBeNull();
-    // A Wi-Fi packet can have the length of an Ethernet packet. The sender tells them apart, not the router.
     [2, 3, 4].forEach((block) => router.route(wifiSoundOfEthernetLength(block), 0));
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    sendSound(router, [5, 6, 7]);
     expect(handlers.onDatagram).toHaveBeenCalledTimes(6);
   });
 

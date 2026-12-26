@@ -51,6 +51,15 @@ class WifiSoundStreamTest {
   }
 
   @Test
+  fun `takes one more byte of 0 where a packet would have the 770 bytes of an Ethernet packet`() {
+    val packet = WifiStreamTestData.sounds.first { it.name == "reserved" }.packets.single()
+    assertEquals(771, packet.size)
+    assertEquals(768, decode(packet)!!.samples.size)
+    assertNull(decode(packet.copyOf(770)))
+    assertNull(decode(packet.copyOf().also { it[770] = 1 }))
+  }
+
+  @Test
   fun `refuses packets that break the format whatever their length`() {
     val good = toneBlock(1)
     fun with(at: Int, value: Int) = good.copyOf().also { it[at] = value.toByte() }
