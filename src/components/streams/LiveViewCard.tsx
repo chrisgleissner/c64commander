@@ -82,27 +82,25 @@ export function LiveViewCard({
         ) : null
       }
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <AvMirrorControls showAudio={audioEnabled} showVideo={videoEnabled} />
-          {videoEnabled && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void requestScreenshot()}
-              disabled={takingScreenshot}
-              data-testid="live-view-screenshot"
-            >
-              <Camera className="mr-1.5 h-4 w-4" aria-hidden />
-              {takingScreenshot ? "Taking…" : "Screenshot"}
-            </Button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <AvMirrorControls showAudio={audioEnabled} showVideo={videoEnabled} />
+        {videoEnabled && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void requestScreenshot()}
+            disabled={takingScreenshot}
+            data-testid="live-view-screenshot"
+          >
+            <Camera className="mr-1.5 h-4 w-4" aria-hidden />
+            {takingScreenshot ? "Taking…" : "Screenshot"}
+          </Button>
+        )}
         {showPreview && (
           <Button
             size="icon"
             variant="ghost"
-            className="h-11 w-11"
+            className="ml-auto h-11 w-11"
             aria-label={expanded ? "Collapse preview" : "Expand preview"}
             aria-pressed={expanded}
             onClick={() => setExpanded((value) => !value)}

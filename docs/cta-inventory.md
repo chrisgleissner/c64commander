@@ -390,7 +390,7 @@ not-connected / empty / single-device).
   - Take over — button — `av-mirror-take-over` — R✅ I✅ `[only while the Wi-Fi stream goes to another receiver]` — the
     device sends a Wi-Fi stream to one receiver, so the app asks before it takes the stream. `av-mirror-link` beside
     the toggles names the link in use (Ethernet or Wi-Fi) and is display-only
-  - Screenshot — button — `live-view-screenshot` — R✅ I✅ `[only while a picture is live]` — opens the screenshot dialog
+  - Screenshot — button — `live-view-screenshot` — R✅ I✅ _(flag `video_mirror_enabled`; works without a stream too)_ — opens the screenshot dialog
   - Adopt this sender — button — `av-mirror-adopt-sender` `[only while packets arrive from a
 sender the session is filtering out]` — the mirror pins one sender, so a second Ultimate in
     the same multicast group is dropped rather than blended; this retargets the session at it.
