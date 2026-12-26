@@ -68,7 +68,9 @@ So these rules hold before anything is played:
    chooses a new port for each start, and the app closes the old socket. If the user has set a port, the
    app uses that port and those 10, 20 and so on up to 90 above it in turn, or a free port that the system
    chooses when another app has the next one (`src/lib/streams/streamPort.ts`). In a browser each link
-   has a port: the one that is set for Ethernet, and the one 10 above it for Wi-Fi.
+   has a port: the one that is set for Ethernet, and the one 10 above it for Wi-Fi. An app that was
+   closed can leave a stream running, so when the list shows a stream on the other link that comes to the
+   new port, the app takes the next one.
 2. **List.** The receiver takes no packet until a start has succeeded and the list shows the stream of this
    app, with the `encoding` that belongs to the link: `raw` or `pcm` over Ethernet, `context` or `rice`
    over Wi-Fi. With another encoding, or none, nothing is played and Live View says why.

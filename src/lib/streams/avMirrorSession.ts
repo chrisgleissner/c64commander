@@ -234,13 +234,15 @@ export class AvMirrorSession {
     // settings are safe to read under test, so reading here would couple every importer to the setting.
     this.governor = new StreamGovernor("auto");
 
+    const nextPort = (name: "audio" | "video", port: number) => nextStreamPort(name, port, getC64API().getDeviceHost());
     const createAudioReceiver = (opts: StreamReceiverOptions) =>
       createStreamReceiver({
         ...opts,
         port: loadStreamAudioPort(),
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-        unicastPort: nextStreamPort("audio", loadStreamAudioPort(), getC64API().getDeviceHost()),
+        unicastPort: nextPort("audio", loadStreamAudioPort()),
+        nextUnicastPort: () => nextPort("audio", loadStreamAudioPort()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.audio = new AudioMirrorController({
@@ -284,7 +286,8 @@ export class AvMirrorSession {
         // multicast group, so a second one streaming into it is assembled into our frames.
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-        unicastPort: nextStreamPort("video", loadStreamVideoPort(), getC64API().getDeviceHost()),
+        unicastPort: nextPort("video", loadStreamVideoPort()),
+        nextUnicastPort: () => nextPort("video", loadStreamVideoPort()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.video = new VideoMirrorController({

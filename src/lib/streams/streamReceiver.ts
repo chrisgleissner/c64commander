@@ -97,6 +97,8 @@ export interface StreamReceiver {
   readonly soundStats?: WifiSoundStats | null;
   /** The last sound was not played, so nothing of it may fill a gap. */
   forgetSound?(): void;
+  /** Moves to another port and returns the new destination, or null when the receiver has one port only. */
+  takeOtherPort?(): Promise<string | null>;
   /** The host:port the device should stream to (the receiver's own address). */
   readonly destination: string;
   /**
@@ -139,6 +141,8 @@ export interface StreamReceiverOptions {
    * falls back to the multicast group.
    */
   unicastHost?: string | null;
+  /** Names another port for a unicast stream, for {@link StreamReceiver.takeOtherPort}. */
+  nextUnicastPort?: () => number;
   /** The port of a unicast stream when that is not {@link port}. 0 lets the system choose one. */
   unicastPort?: number;
   /**
@@ -323,6 +327,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   private readonly assemble: boolean;
   private readonly listeners: Promise<PluginListenerHandle | undefined>[] = [];
   private readonly readyPromise: Promise<void>;
+  /** Binds a unicast socket in place of the one before, or null without an own address. */
+  private bindOther: (() => Promise<void>) | null = null;
   /** The address that the C64 has named, which the plugin holds on to. */
   private source: string | null = null;
 
@@ -393,6 +399,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
           }).then((bound) => {
             if (address) this.destination = `${address}:${at || bound.port}`;
           });
+        const { nextUnicastPort } = options;
+        if (address && nextUnicastPort) this.bindOther = () => bind(nextUnicastPort());
         // A port that another app has taken must not cost the stream, so the system chooses a free one.
         return bind(wanted).catch((error: unknown) => {
           if (!address || !options.unicastPort) throw error;
@@ -411,6 +419,12 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
         // that happen silently, with only this warn log to show for it.
         throw error;
       });
+  }
+
+  async takeOtherPort(): Promise<string | null> {
+    if (!this.bindOther) return null;
+    await this.bindOther();
+    return this.destination;
   }
 
   /** This phone's address toward the Ultimate, or null to use the multicast group instead. */

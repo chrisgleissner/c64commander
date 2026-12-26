@@ -196,6 +196,23 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     expect(set.destination).toBe("192.0.2.206:12011");
   });
 
+  it("moves to the next port when it is asked to", async () => {
+    streamUdp.prepareUnicast.mockResolvedValue({ address: "192.0.2.206", reachable: true });
+    streamUdp.bind.mockImplementation(async ({ port }) => ({ localIp: "192.0.2.206", port: port || 40123 }));
+    const receiver = new NativeUdpStreamReceiver({
+      name: "audio",
+      unicastHost: "192.0.2.64",
+      unicastPort: 12011,
+      nextUnicastPort: () => 12021,
+    });
+    await receiver.ready();
+    expect(await receiver.takeOtherPort()).toBe("192.0.2.206:12021");
+    expect(receiver.destination).toBe("192.0.2.206:12021");
+    const inGroup = new NativeUdpStreamReceiver({ name: "audio", nextUnicastPort: () => 12021 });
+    await inGroup.ready();
+    expect(await inGroup.takeOtherPort()).toBeNull();
+  });
+
   it("takes a free port when another app has the one that the user has set", async () => {
     streamUdp.prepareUnicast.mockResolvedValue({ address: "192.0.2.206", reachable: true });
     streamUdp.bind.mockRejectedValueOnce(new Error("EADDRINUSE")).mockResolvedValueOnce({ localIp: "", port: 40123 });

@@ -85,8 +85,8 @@ export class AudioMirrorPlayer {
   }
 
   /**
-   * Schedule one interleaved-stereo S16 chunk. No-op if not started or empty. Returns false when nothing of it will be
-   * heard.
+   * Schedule one interleaved-stereo S16 chunk. No-op if not started or empty. Returns false when it, or its start, comes
+   * too late to be heard.
    */
   playChunk(interleaved: Int16Array): boolean {
     if (!this.ctx) return false;
@@ -113,7 +113,7 @@ export class AudioMirrorPlayer {
     source.connect(this.ctx.destination);
     source.start(start + late, late);
     this.scheduled += 1;
-    return true;
+    return late === 0;
   }
 
   /**

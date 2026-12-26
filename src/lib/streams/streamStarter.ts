@@ -24,7 +24,14 @@ import {
   wifiStreamRefusal,
 } from "./streamLinkErrors";
 import type { StreamName, StreamReceiver } from "./streamReceiver";
-import { checkStart, confirmStart, findDestination, firstAnswer, hasEnded } from "./streamStartCheck";
+import {
+  PortStillUsedError,
+  checkStart,
+  confirmStart,
+  findDestination,
+  firstAnswer,
+  hasEnded,
+} from "./streamStartCheck";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
 
 const isDemo = (): boolean => getConnectionSnapshot().state === "DEMO_ACTIVE";
@@ -66,6 +73,21 @@ export class StreamStarter {
   constructor(private readonly control: StreamStartContext) {}
 
   async start(order: StartOrder, consent: Holder | null, ethernetIsSilent: boolean): Promise<void> {
+    try {
+      await this.startOverChosenLink(order, consent, ethernetIsSilent);
+    } catch (error) {
+      if (!(error instanceof PortStillUsedError)) throw error;
+      const destination = await this.control.receivers.get(order.stream)?.takeOtherPort?.();
+      if (!destination) throw error;
+      await this.startOverChosenLink({ ...order, destination }, consent, ethernetIsSilent);
+    }
+  }
+
+  private async startOverChosenLink(
+    order: StartOrder,
+    consent: Holder | null,
+    ethernetIsSilent: boolean,
+  ): Promise<void> {
     // The simulated device of Demo Mode has no network links.
     const chosen = isDemo() ? "ethernet" : loadStreamLinkMode();
     // The user was asked because no link was free, and has agreed to take the stream on this one.
@@ -86,7 +108,7 @@ export class StreamStarter {
       try {
         await this.startOverWifi(order, null, noEthernet);
       } catch (wifiError) {
-        throw firstAnswer(error, wifiError);
+        throw wifiError instanceof PortStillUsedError ? wifiError : firstAnswer(error, wifiError);
       }
     }
   }
@@ -119,7 +141,7 @@ export class StreamStarter {
     await receiver?.setLink?.(null);
     this.control.cancelRetry(stream, "ethernet");
     const entry: StartedStream = { stream, host, link: "ethernet", target: destination };
-    const wanted = { ...entry, own: this.control.ownTarget(stream, "ethernet"), mayEnd };
+    const wanted = { ...entry, isReceivedHere: true, own: this.control.ownTarget(stream, "ethernet"), mayEnd };
     let isRunning = false;
     let wasSent = false;
     try {
@@ -157,7 +179,7 @@ export class StreamStarter {
     const target = await findDestination(destination, noEthernet);
     requireSelected(host);
     const entry: StartedStream = { stream, host, link: "wifi", target };
-    const wanted = { ...entry, own: this.control.ownTarget(stream, "wifi"), mayEnd };
+    const wanted = { ...entry, isReceivedHere: true, own: this.control.ownTarget(stream, "wifi"), mayEnd };
     const receiver = this.control.receivers.get(stream);
     await receiver?.setLink?.(null);
     let ends: string | null = null;
@@ -180,7 +202,7 @@ export class StreamStarter {
         () => makeUnicastPathReady(host),
       );
     } catch (error) {
-      if (error instanceof StreamInUseError) throw error;
+      if (error instanceof StreamInUseError || error instanceof PortStillUsedError) throw error;
       if (wasSent) this.noteUnanswered(entry, error);
       const endedReceiver = ends !== null && (await hasEnded(stream, ends)) ? holderName(ends, target) : null;
       throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error, endedReceiver);

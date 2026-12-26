@@ -37,7 +37,12 @@ export interface WantedStream {
   own?: string;
   /** The receiver that the user agreed to cut off. */
   mayEnd?: string | null;
+  /** The receiver is this app, which must not get the packets of two streams at one port. */
+  isReceivedHere?: boolean;
 }
+
+/** An app that was closed can leave a stream running to a port that the next start would use on the other link. */
+export class PortStillUsedError extends Error {}
 
 /** What a start would do on a C64: end the stream of `ends`, or nothing new, because the group gets the stream already. */
 export interface StartEffect {
@@ -52,7 +57,14 @@ export interface StartEffect {
  * agreed to end it for its receiver. Firmware without a list of streams cannot tell, and has no Wi-Fi streams. A C64
  * that does not answer is not asked to start, because nobody knows whose stream the start would end.
  */
-export const checkStart = async ({ stream, link, target, own, mayEnd }: WantedStream): Promise<StartEffect> => {
+export const checkStart = async ({
+  stream,
+  link,
+  target,
+  own,
+  mayEnd,
+  isReceivedHere,
+}: WantedStream): Promise<StartEffect> => {
   const nothing: StartEffect = { ends: null, isRunning: false };
   let streams: Awaited<ReturnType<typeof listStreams>>;
   try {
@@ -60,6 +72,9 @@ export const checkStart = async ({ stream, link, target, own, mayEnd }: WantedSt
   } catch (error) {
     if (link === "ethernet" && hasNoStreamList(error)) return { ...nothing, isUnknown: true };
     throw error;
+  }
+  if (isReceivedHere && streams.some((other) => other.interface !== link && other.ip === target)) {
+    throw new PortStillUsedError("Another stream of the C64 still comes to this port");
   }
   const holder = findHolder(streams, stream, link);
   if (!holder) return nothing;
