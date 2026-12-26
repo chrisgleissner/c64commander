@@ -947,7 +947,7 @@ Wrong pitches, long notes, or a gap that is not silent all mean the same thing: 
 
 ### Streams
 
-Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. The card appears when the connected device says it can stream.
+Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. If the C64 sends a feed over Wi-Fi to another receiver, the app names that receiver and leaves the feed alone. Press **Stop** again to end it. The card appears when the connected device says it can stream.
 
 Live View uses the same **VIC** and **Audio** feeds. While it plays, it takes charge of the feed it needs: that row shows a small **Live View** badge and ignores changes, so nothing here can pull the picture or sound away from it.
 
