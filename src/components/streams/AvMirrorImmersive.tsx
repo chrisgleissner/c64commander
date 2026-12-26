@@ -69,6 +69,8 @@ export interface AvMirrorImmersiveProps {
   fill?: boolean;
   /** A thin glanceable preview: the control cluster is left out because it cannot fit. */
   strip?: boolean;
+  /** Watching only: no joystick mode chip and no switch between driving and adjusting. */
+  viewOnly?: boolean;
   /**
    * What the app is asserting on the joystick right now, when the player is steering with the
    * app rather than with something plugged into the C64. Used only to break ties between
@@ -152,7 +154,7 @@ const haptic = () => {
  * using them is looking at the phone rather than at the game.
  */
 export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImmersiveProps>(function AvMirrorImmersive(
-  { session, onModeChange, rotation = 0, fill = false, strip = false, heldJoystickInputs, className },
+  { session, onModeChange, rotation = 0, fill = false, strip = false, viewOnly = false, heldJoystickInputs, className },
   ref,
 ) {
   const { videoLive, video } = useAvMirror(session, { frameRate: true });
@@ -238,6 +240,12 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     };
   }, [bumpIdle, mode]);
+  // A keypad has no pointer to bring the faded controls back.
+  useEffect(() => {
+    if (!viewOnly) return;
+    window.addEventListener("keydown", bumpIdle, true);
+    return () => window.removeEventListener("keydown", bumpIdle, true);
+  }, [viewOnly, bumpIdle]);
   // The on-screen controls sit outside the stage, whose pointer handlers are what otherwise keep the view awake.
   const withIdleReset = (action: () => void) => {
     bumpIdle();
@@ -443,6 +451,8 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
         // adjusting the view), not the style token: previously a border-color utility with no
         // border-width to apply to, a no-op left behind when D10 moved edges to box-shadow.
         adjust ? "shadow-[inset_0_0_0_2px_theme(colors.amber.400)]" : "shadow-[inset_0_0_0_2px_hsl(var(--primary))]",
+        // Watching has no input mode to signal, and the picture reaches the edges.
+        viewOnly && "rounded-none shadow-none",
         className,
       )}
       data-testid="av-mirror-immersive"
@@ -471,22 +481,25 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
           className={cn(
             "pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start justify-between gap-2",
             strip && !videoLive && "hidden",
+            viewOnly && "pl-12",
           )}
           data-testid="av-mirror-status-row"
         >
           <span className="flex items-center gap-1">
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium text-media-on-scrim shadow",
-                adjust ? "bg-amber-500" : "bg-primary",
-              )}
-              role="status"
-              aria-label={adjust ? "Adjusting view" : "Driving C64"}
-              data-testid="av-mirror-mode-chip"
-            >
-              {adjust ? <ScanEye className="h-3 w-3" /> : <Joystick className="h-3 w-3" />}
-              {adjust ? "View" : "C64"}
-            </span>
+            {!viewOnly && (
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium text-media-on-scrim shadow",
+                  adjust ? "bg-amber-500" : "bg-primary",
+                )}
+                role="status"
+                aria-label={adjust ? "Adjusting view" : "Driving C64"}
+                data-testid="av-mirror-mode-chip"
+              >
+                {adjust ? <ScanEye className="h-3 w-3" /> : <Joystick className="h-3 w-3" />}
+                {adjust ? "View" : "C64"}
+              </span>
+            )}
             {/* Follow is on but nothing is locked yet. A long press is not a gesture this app's
                 users go looking for, and the keypad edition has no touchscreen at all, so the
                 two routes into it are spelled out in the same status row that reports the
@@ -622,6 +635,22 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
         </div>
       )}
 
+      {/* The camera does not fade: a picture of a game is one tap away. It takes no focus, so a held key stays held. */}
+      {videoLive && !strip && (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="absolute right-2 top-9 z-10 h-11 w-11 rounded-full bg-media-scrim/55 text-media-on-scrim hover:bg-media-scrim/70"
+          aria-label="Screenshot"
+          disabled={takingScreenshot}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => void requestScreenshot()}
+          data-testid="av-immersive-screenshot"
+        >
+          <Camera className="h-5 w-5" />
+        </Button>
+      )}
+
       {/* Auto-hiding control cluster. */}
       {videoLive && !strip && (controlsVisible || adjust) && (
         <div
@@ -660,17 +689,6 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
           </Button>
           <Button
             size="icon"
-            variant="ghost"
-            className="text-media-on-scrim hover:bg-media-on-scrim/15"
-            aria-label="Screenshot"
-            disabled={takingScreenshot}
-            onClick={() => withIdleReset(() => void requestScreenshot())}
-            data-testid="av-immersive-screenshot"
-          >
-            <Camera className="h-4 w-4" />
-          </Button>
-          <Button
-            size="icon"
             variant={follow ? "default" : "ghost"}
             className={cn(!follow && "text-media-on-scrim hover:bg-media-on-scrim/15")}
             aria-label="Follow motion"
@@ -681,16 +699,18 @@ export const AvMirrorImmersive = forwardRef<AvMirrorImmersiveHandle, AvMirrorImm
           >
             <Crosshair className="h-4 w-4" />
           </Button>
-          <Button
-            size="sm"
-            variant={adjust ? "default" : "secondary"}
-            aria-pressed={adjust}
-            aria-label={adjust ? "Done adjusting the view" : "Fit and pan the view"}
-            onClick={toggleMode}
-            data-testid="av-immersive-mode-toggle"
-          >
-            {adjust ? "Done" : "Fit"}
-          </Button>
+          {!viewOnly && (
+            <Button
+              size="sm"
+              variant={adjust ? "default" : "secondary"}
+              aria-pressed={adjust}
+              aria-label={adjust ? "Done adjusting the view" : "Fit and pan the view"}
+              onClick={toggleMode}
+              data-testid="av-immersive-mode-toggle"
+            >
+              {adjust ? "Done" : "Fit"}
+            </Button>
+          )}
         </div>
       )}
     </div>

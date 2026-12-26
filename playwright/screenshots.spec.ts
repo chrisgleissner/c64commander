@@ -2814,10 +2814,15 @@ test.describe("App screenshots", () => {
         );
       }
 
-      // Expanded inline preview.
-      await liveView.getByTestId("live-view-expand").click();
-      await page.waitForTimeout(200);
-      await captureScreenshot(page, testInfo, "home/content-explorer/02-live-view-expanded.png", { locator: liveView });
+      // The picture full screen.
+      await liveView.getByTestId("live-view-full-screen-open").click();
+      const fullScreen = page.getByTestId("live-view-full-screen");
+      await page.waitForTimeout(400);
+      await captureScreenshot(page, testInfo, "home/content-explorer/02-live-view-expanded.png", {
+        locator: fullScreen,
+      });
+      await page.getByTestId("live-view-full-screen-close").click();
+      await expect(fullScreen).toBeHidden();
 
       // Remote Input immersive mirror: the zoomable screen with the view-lock controls.
       // A sheet is bounded by the viewport, so each capture below shows the whole sheet

@@ -39,6 +39,10 @@ vi.mock("@/components/streams/AvMirrorPreview", () => ({
   AvMirrorPreview: ({ size }: { size?: string }) => <div data-testid="preview" data-size={size} />,
 }));
 
+vi.mock("@/components/streams/LiveViewFullScreen", () => ({
+  LiveViewFullScreen: ({ onClose }: { onClose: () => void }) => <button data-testid="full-screen" onClick={onClose} />,
+}));
+
 vi.mock("@/components/streams/AvSyncPanel", () => ({
   AvSyncPanel: () => <div data-testid="av-sync-panel" />,
 }));
@@ -100,25 +104,23 @@ describe("LiveViewCard", () => {
     expect(controls).toHaveAttribute("data-video", "false");
   });
 
-  it("shows a collapsible check preview once video is active and expands to immersive", () => {
+  it("opens the picture full screen on a tap and closes it again", async () => {
     mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard />);
     openAllCards();
-    expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "check");
-
-    const expand = screen.getByTestId("live-view-expand");
-    expect(expand).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(expand);
-    expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "immersive");
-    expect(screen.getByTestId("live-view-expand")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("full-screen")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the picture full screen" }));
+    fireEvent.click(await screen.findByTestId("full-screen"));
+    expect(screen.queryByTestId("full-screen")).toBeNull();
+    expect(screen.queryByTestId("live-view-expand")).toBeNull();
   });
 
-  it("does not offer the preview/expand when video is disabled even if a stream reports state", () => {
+  it("does not offer the preview or full screen when video is disabled even if a stream reports state", () => {
     mirror.state = { video: { state: "live" }, audio: { state: "off" } };
     render(<LiveViewCard videoEnabled={false} />);
     openAllCards();
     expect(screen.queryByTestId("preview")).toBeNull();
-    expect(screen.queryByTestId("live-view-expand")).toBeNull();
+    expect(screen.queryByTestId("live-view-full-screen-open")).toBeNull();
   });
 
   it("offers Stop Live View after a feed failed, because the device may still be streaming", () => {

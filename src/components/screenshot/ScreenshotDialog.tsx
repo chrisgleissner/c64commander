@@ -30,7 +30,13 @@ import { dismissScreenshot } from "@/lib/screenshot/screenshotStore";
 type Notice = { text: string; failed: boolean };
 
 /** Shows the screenshot and offers to share or save it. Nothing leaves the app before the user chooses. */
-export function ScreenshotDialog({ screenshot }: { screenshot: C64Screenshot }) {
+export function ScreenshotDialog({
+  screenshot,
+  savedPlace = null,
+}: {
+  screenshot: C64Screenshot;
+  savedPlace?: string | null;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -39,10 +45,10 @@ export function ScreenshotDialog({ screenshot }: { screenshot: C64Screenshot }) 
   useEffect(() => {
     const next = URL.createObjectURL(screenshot.png);
     setUrl(next);
-    setSaved(false);
-    setNotice(null);
+    setSaved(savedPlace !== null);
+    setNotice(savedPlace === null ? null : { text: savedPlace, failed: false });
     return () => URL.revokeObjectURL(next);
-  }, [screenshot]);
+  }, [screenshot, savedPlace]);
 
   const run = async (action: () => Promise<void>, failure: string) => {
     setBusy(true);

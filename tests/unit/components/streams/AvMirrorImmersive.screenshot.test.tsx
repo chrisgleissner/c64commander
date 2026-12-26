@@ -59,6 +59,18 @@ describe("AvMirrorImmersive screenshot control", () => {
     expect(screen.getByTestId("av-immersive-screenshot")).toBeDisabled();
   });
 
+  it("takes no focus, so a key that holds a direction is released where it was pressed", () => {
+    render(<AvMirrorImmersive />);
+    expect(fireEvent.pointerDown(screen.getByTestId("av-immersive-screenshot"))).toBe(false);
+  });
+
+  it("offers no joystick mode while only watching", () => {
+    render(<AvMirrorImmersive viewOnly />);
+    expect(screen.queryByTestId("av-mirror-mode-chip")).toBeNull();
+    expect(screen.queryByTestId("av-immersive-mode-toggle")).toBeNull();
+    expect(screen.getByTestId("av-immersive-zoom-in")).toBeInTheDocument();
+  });
+
   it("is absent while there is no live picture", () => {
     mirror.video = { videoLive: false, video: { state: "off" } };
     render(<AvMirrorImmersive />);

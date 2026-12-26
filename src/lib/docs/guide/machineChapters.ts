@@ -181,8 +181,8 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
       items: [
         "On **Home**, choose **Live** in **Quick actions**, or open the **Live View** card below them.",
         "Choose **Watch** for the picture, **Listen** for the sound, or both.",
-        "Choose the chevron beside the preview to make it bigger.",
-        "For the full screen you can zoom, open **Remote Input** while **Watch** is on.",
+        "Tap the picture to see it full screen. Pinch or double-tap to zoom. **Close** or Back returns to the card.",
+        "To play while you watch, open **Remote Input** while **Watch** is on.",
         "Choose **Stop** in the card's header to end both.",
       ],
     },
@@ -214,7 +214,7 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "**Screenshot** in the card, or **Photo** in **Quick actions**, takes a picture of the C64's screen, also while Live View is off. You see it first, and then choose **Save** or **Share**.",
+      text: "**Screenshot** in the card, the camera button on a full screen, or **Photo** in **Quick actions** takes a picture of the C64's screen and saves it to your gallery, also while Live View is off. A thumbnail appears for a few seconds: **Share** sends the picture to another app, and a tap on the thumbnail shows it larger. With the keypad, the larger picture opens by itself.",
     },
   ],
 });
