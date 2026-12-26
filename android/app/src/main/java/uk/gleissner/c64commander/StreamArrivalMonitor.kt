@@ -75,6 +75,11 @@ internal class StreamArrivalMonitor {
     packets++
   }
 
+  /** Counts loss that the caller found itself, in a stream whose packets are not numbered like the Ethernet ones. */
+  fun noteLost(packets: Long) {
+    lostPackets += packets
+  }
+
   /** Snapshot for the diagnostics read. */
   fun snapshot(): Snapshot =
       Snapshot(

@@ -1,0 +1,177 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+package uk.gleissner.c64commander
+
+import android.content.Context
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import com.getcapacitor.Bridge
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
+import org.robolectric.RobolectricTestRunner
+import uk.gleissner.c64commander.WifiStreamTestData.picturePackets
+import uk.gleissner.c64commander.WifiStreamTestData.toneBlock
+
+/** The plugin with the packets of a Wi-Fi stream on a real socket. */
+@RunWith(RobolectricTestRunner::class)
+class StreamUdpPluginWifiTest {
+  private data class Frame(val data: ByteArray, val height: Int, val dropped: Int, val lost: Int, val present: Boolean)
+
+  private val plugin = StreamUdpPlugin()
+  private val datagrams = CopyOnWriteArrayList<ByteArray>()
+  private val frames = CopyOnWriteArrayList<Frame>()
+
+  @Before
+  fun setUp() {
+    val bridge = mock(Bridge::class.java)
+    `when`(bridge.context).thenReturn(ApplicationProvider.getApplicationContext<Context>())
+    Plugin::class.java.getDeclaredField("bridge").apply { isAccessible = true }.set(plugin, bridge)
+    plugin.emitDatagram = { _, data, _ -> datagrams += Base64.decode(data, Base64.NO_WRAP) }
+    plugin.emitFrame = { _, data, _, height, dropped, lost, present, _, _ ->
+      frames += Frame(Base64.decode(data, Base64.NO_WRAP), height, dropped, lost, present)
+    }
+  }
+
+  @After
+  fun tearDown() {
+    for (name in listOf("audio", "video")) plugin.close(call("name" to name).first)
+    plugin.closeAudioTrack(call().first)
+  }
+
+  private fun call(vararg strings: Pair<String, String>): Pair<PluginCall, () -> JSObject?> {
+    val call = mock(PluginCall::class.java)
+    strings.forEach { (key, value) -> `when`(call.getString(key)).thenReturn(value) }
+    var resolved: JSObject? = null
+    doAnswer { resolved = it.getArgument(0); null }.`when`(call).resolve(any())
+    return call to { resolved }
+  }
+
+  private fun bind(name: String): Int {
+    val (call, resolved) = call("name" to name)
+    `when`(call.getInt("port")).thenReturn(0)
+    `when`(call.getBoolean("assemble", false)).thenReturn(name == "video")
+    plugin.bind(call)
+    return resolved()!!.getInteger("port")!!
+  }
+
+  private fun setLink(link: String) = plugin.setStreamLink(call("name" to "audio", "link" to link).first)
+
+  private fun audioStats(): JSObject {
+    val (call, resolved) = call()
+    plugin.readAudioStats(call)
+    return resolved()!!
+  }
+
+  private fun send(port: Int, packets: List<ByteArray>) =
+      DatagramSocket().use { socket ->
+        packets.forEach { socket.send(DatagramPacket(it, it.size, InetAddress.getByName("127.0.0.1"), port)) }
+      }
+
+  private fun waitFor(what: String, condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5000
+    while (!condition()) {
+      assertTrue("timed out waiting for $what", System.currentTimeMillis() < deadline)
+      Thread.sleep(5)
+    }
+  }
+
+  @Test
+  fun `a coded picture comes out as the same frame that Ethernet delivers`() {
+    val vector = WifiStreamTestData.pictures.last()
+    send(bind("video"), picturePackets(vector.code, 0, 1, 272))
+    waitFor("the picture") { frames.size == 1 }
+    assertEquals(vector.sha256, WifiStreamTestData.sha256(WifiStreamTestData.colorNumbers(frames[0].data)))
+    assertEquals(listOf(272, 0, 0, true), frames[0].run { listOf(height, dropped, lost, present) })
+  }
+
+  @Test
+  fun `a lost picture is counted and a palette is handed on without counting as a gap`() {
+    val port = bind("video")
+    val code = WifiStreamTestData.pictures.first().code
+    send(port, picturePackets(code, 0, 1, 240))
+    waitFor("the first picture") { frames.size == 1 }
+    send(port, listOf(WifiStreamTestData.palettePacket()) + picturePackets(code, 2, 3, 240))
+    waitFor("the second picture") { frames.size == 2 }
+    assertEquals(listOf(240, 1, 1), frames[1].run { listOf(height, dropped, lost) })
+    assertArrayEquals(WifiStreamTestData.palettePacket(), datagrams.single())
+  }
+
+  @Test
+  fun `the governor's cadence leaves out pictures before they are decoded`() {
+    val keep = call("name" to "video").first
+    `when`(keep.getInt("permille")).thenReturn(500)
+    plugin.setKeepFraction(keep)
+    val port = bind("video")
+    val code = WifiStreamTestData.pictures.first().code
+    for (number in 0 until 4) {
+      send(port, picturePackets(code, number, number, 272))
+      waitFor("picture $number") { frames.size == number + 1 }
+    }
+    assertEquals(listOf(false, true, false, true), frames.map { it.present })
+    assertTrue(frames.filter { !it.present }.all { it.data.isEmpty() })
+  }
+
+  @Test
+  fun `sound over Wi-Fi reaches the web layer as packets of the Ethernet stream`() {
+    val port = bind("audio")
+    setLink("wifi")
+    send(port, listOf(toneBlock(0), toneBlock(2)))
+    waitFor("the sound") { datagrams.size == 6 }
+    assertEquals((0 until 6).toList(), datagrams.map { VicFormat.u16(it, 0) })
+    assertTrue(datagrams.all { it.size == 770 })
+    assertEquals(2, audioStats().getJSObject("arrival")!!.getInteger("lostPackets"))
+  }
+
+  @Test
+  fun `sound stays in the native player and an unknown format is reported`() {
+    val open = call().first
+    `when`(open.getInt("sampleRate")).thenReturn(48000)
+    plugin.openAudioTrack(open)
+    val port = bind("audio")
+    setLink("wifi")
+    send(port, listOf(toneBlock(0), byteArrayOf(1, 0, 0x20, 0, 1)))
+    waitFor("the unknown format") { audioStats().getInteger("unknownSoundFormat") == 2 }
+    assertTrue(audioStats().getDouble("bufferedMs") >= 16.0)
+    assertTrue(datagrams.isEmpty())
+  }
+
+  @Test
+  fun `a change back to Ethernet hands the packets on as they are`() {
+    val port = bind("audio")
+    setLink("wifi")
+    setLink("ethernet")
+    val packet = ByteArray(770) { it.toByte() }
+    send(port, listOf(packet))
+    waitFor("the packet") { datagrams.size == 1 }
+    assertArrayEquals(packet, datagrams[0])
+  }
+
+  @Test
+  fun setStreamLinkRejectsMissingName() {
+    val (call, _) = call()
+    plugin.setStreamLink(call)
+    verify(call).reject("name is required")
+  }
+}

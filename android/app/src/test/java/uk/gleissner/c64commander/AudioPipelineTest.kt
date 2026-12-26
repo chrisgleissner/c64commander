@@ -231,7 +231,7 @@ class AudioPipelineTest {
       pipeline.start()
       val settleAt = System.nanoTime() + 2_000_000_000L
       val endAt = System.nanoTime() + seconds * 1_000_000_000L
-      var baseline: AudioPipeline.Stats? = null
+      var baseline: AudioPipelineStats? = null
       var baselineAtNanos = 0L
       var starvedAtBaseline = 0.0
       var owedNanos = 0L
@@ -466,6 +466,29 @@ class AudioPipelineTest {
       assertEquals("silence was written while the track still held audio", concealedBefore, pipeline.stats().concealedMs, 0.0)
     } finally {
       pipeline.close()
+    }
+  }
+
+  @Test
+  fun `silence that filled a dry spell is measured until the next sound and made up sound is counted`() {
+    // The converter leaves one or two frames in the ring, depending on the length of the sound.
+    for (frames in 4800 until 4808) {
+      val clock = VirtualClock()
+      val speaker = FakeSpeaker(48000, clock = clock)
+      val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+      val sound = ByteArray(frames * bytesPerFrame)
+      pipeline.offer(sound, 0, sound.size)
+      while (clock.elapsedNanos < 20_000_000L) pipeline.step()
+      assertEquals(0L, pipeline.silentPairs)
+      while (clock.elapsedNanos < 500_000_000L) pipeline.step()
+      val silentMs = pipeline.silentPairs / 48.0
+      assertTrue("silent for $silentMs ms after $frames frames", silentMs in 380.0..480.0)
+      pipeline.offer(sound, 0, 768)
+      assertEquals(0L, pipeline.silentPairs)
+
+      val before = pipeline.stats().concealedMs
+      pipeline.noteFilled(480)
+      assertEquals(10.0, pipeline.stats().concealedMs - before, 1e-9)
     }
   }
 

@@ -106,31 +106,7 @@ internal class AudioPipeline(
     private val fxHub: AudioFxHub = AudioFxHub.shared,
     /** The platform's API level; tests pass the one whose track behavior they model. */
     private val sdkInt: Int = Build.VERSION.SDK_INT,
-) {
-  data class Stats(
-      /** PCM queued ahead of the speaker (ring + track), i.e. the current output latency. */
-      val bufferedMs: Double,
-      /** Times the `AudioTrack` itself ran dry — the mixer pulled silence. */
-      val underruns: Int,
-      /** PCM the pipeline could not play: refused by a full ring, or trimmed to hold latency down. */
-      val droppedBytes: Long,
-      /** Silence written because the ring was empty when the speaker needed audio. */
-      val concealedMs: Double,
-      val trackSampleRate: Int,
-      val trackChannels: Int,
-      val trackBufferFrames: Int,
-      /** Ring depth alone (ms) — the jitter cushion, separately from the track's own buffer. */
-      val jitterBufferMs: Double,
-      /** The cushion the pipeline is currently aiming to hold (ms); grows to fit a bursty link. */
-      val targetJitterMs: Double,
-      /** Current resampling ratio as a fraction of nominal — the drift correction being applied. */
-      val driftCorrection: Double,
-  ) {
-    companion object {
-      val ZERO = Stats(0.0, 0, 0L, 0.0, 0, 0, 0, 0.0, 0.0, 1.0)
-    }
-  }
-
+) : SoundSink {
   private val track: AudioTrack
   private val trackBufferFrames: Int
 
@@ -186,6 +162,19 @@ internal class AudioPipeline(
   @Volatile private var refusedBytes: Long = 0
   @Volatile private var discardedBytes: Long = 0
   @Volatile private var concealedFrames: Long = 0
+
+  /** When the speaker ran out of sound, or 0 while it has some. */
+  @Volatile private var silentSinceNanos = 0L
+  override val silentPairs: Long
+    get() {
+      val since = silentSinceNanos
+      return if (since == 0L) 0 else maxOf(0, clock.nanoTime() - since) * sourceRate / 1_000_000_000L
+    }
+
+  override fun noteFilled(frames: Long) {
+    concealedFrames += frames
+  }
+
   @Volatile private var appliedRatio: Double = 1.0
 
   /**
@@ -362,7 +351,7 @@ internal class AudioPipeline(
     duckGain = if (ducked) DUCK_GAIN else 1.0
   }
 
-  fun offer(data: ByteArray, offset: Int, length: Int) {
+  override fun offer(data: ByteArray, offset: Int, length: Int) {
     if (length <= 0 || !running) return
     val frames = length / BYTES_PER_FRAME
     if (frames <= 0) return
@@ -383,6 +372,7 @@ internal class AudioPipeline(
         System.arraycopy(data, offset + tail, ring, 0, bytes - tail)
       }
       writeFrames += frames.toLong()
+      silentSinceNanos = 0L
       if (correctDrift && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
       blendIntoConcealment(frames)
     }
@@ -503,11 +493,11 @@ internal class AudioPipeline(
     }
   }
 
-  fun stats(): Stats {
+  fun stats(): AudioPipelineStats {
     val ringDepth = (writeFrames - readFrames).coerceAtLeast(0)
     val jitterMs = ringDepth * 1000.0 / sourceRate
     val trackMs = trackReadings.queuedFrames * 1000.0 / outputRate
-    return Stats(
+    return AudioPipelineStats(
         bufferedMs = jitterMs + trackMs,
         underruns = trackReadings.underruns,
         droppedBytes = refusedBytes + discardedBytes,
@@ -699,6 +689,10 @@ internal class AudioPipeline(
     val usable = ((depth - 1) - fraction) / ratio
     val renderFrames = minOf(outFrames.toLong(), Math.floor(usable).toLong()).toInt()
     if (renderFrames <= 0) {
+      if (silentSinceNanos == 0L) {
+        // The track plays what it holds before silence is heard. Every write leaves it full.
+        silentSinceNanos = maxOf(clock.nanoTime(), lastWriteNanos + trackBufferFrames * 1_000_000_000L / outputRate)
+      }
       if (waitForFrames(2)) return
       concealSilence(outFrames)
       return
