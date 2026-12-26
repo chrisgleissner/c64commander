@@ -120,7 +120,7 @@ Fürther below you find LED control, CPU speed adjustments and various other use
     <td><img src="docs/img/app/home/sections/13-drives-to-printers.png" alt="Home sections from drives through printers" width="360"/></td>
   </tr>
   <tr>
-    <td><img src="docs/img/app/home/sections/15-streams-to-system-info.png" alt="Home sections from streams through system info" width="360"/></td>
+    <td><img src="docs/img/app/home/sections/13-streams.png" alt="Home Streams section with the connection and the Wi-Fi options" width="360"/></td>
     <td><img src="docs/img/app/home/dialogs/05-lighting-studio-medium.png" alt="Lighting Studio bottom sheet" width="360"/></td>
     <td><img src="docs/img/app/home/03-demo-mode-interstitial.png" alt="Demo Mode interstitial" width="360"/></td>
   </tr>
