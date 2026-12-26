@@ -23,6 +23,9 @@ import {
 } from "@/lib/c64api/transportErrors";
 import { handleWebProxyGate } from "@/lib/c64api/webProxyGate";
 import { CategoryPresence } from "@/lib/c64api/categoryPresence";
+import { screenshotFailure } from "@/lib/c64api/screenshotApi";
+import * as streamsApi from "@/lib/c64api/streamsApi";
+import type { WifiStreamOptions } from "@/lib/config/streamLinkSettings";
 import {
   hasStructuredConfigMetadata,
   mergeListedConfigItems,
@@ -2648,12 +2651,18 @@ export class C64API {
     return response;
   }
 
-  /**
-   * `options.suppressAuthChallenge` keeps a 401/403 from opening the app-wide password dialog.
-   * Set by the foreign-sender eviction, which addresses a machine the user did not select.
-   */
-  async stopStream(stream: string, options: { suppressAuthChallenge?: boolean } = {}): Promise<{ errors: string[] }> {
-    const response = await this.request<{ errors: string[] }>(`/v1/streams/${encodeURIComponent(stream)}:stop`, {
+  async startWifiStream(stream: "video" | "audio", ip: string, options: WifiStreamOptions): Promise<void> {
+    const path = streamsApi.wifiStreamStartPath(stream, ip, options);
+    const response = await this.request<{ errors: string[] }>(path, streamsApi.WIFI_START_REQUEST);
+    this.assertActionAccepted(response, `stream ${stream} start over Wi-Fi`);
+  }
+
+  async listStreams(): Promise<streamsApi.RunningStream[]> {
+    return streamsApi.parseRunningStreams(await this.request<unknown>("/v1/streams", streamsApi.STREAM_LIST_REQUEST));
+  }
+
+  async stopStream(stream: string, options: streamsApi.StopStreamOptions = {}): Promise<{ errors: string[] }> {
+    const response = await this.request<{ errors: string[] }>(streamsApi.streamStopPath(stream, options.link), {
       method: "PUT",
       timeoutMs: CONTROL_REQUEST_TIMEOUT_MS,
       __c64uSkipSuccessBodyInspection: true,
@@ -2662,6 +2671,20 @@ export class C64API {
     });
     this.assertActionAccepted(response, `stream ${stream} stop`);
     return response;
+  }
+
+  /** The picture of the C64 as a PNG, which needs no running stream. */
+  async takeScreenshot(): Promise<Blob> {
+    const response = await this.fetchWithTimeout(
+      `${this.getBaseUrl()}/v1/machine:screenshot?format=png`,
+      { headers: { ...this.buildAuthHeaders() }, __c64uNativeArrayBufferResponse: true },
+      CONTROL_REQUEST_TIMEOUT_MS,
+    );
+    if (!response.ok) {
+      this.maybeRaiseAuthChallenge(response.status, false, response.headers);
+      throw await screenshotFailure(response);
+    }
+    return new Blob([await response.arrayBuffer()], { type: "image/png" });
   }
 
   async readMemory(address: string, length = 1, options: C64ReadRequestOptions = {}): Promise<Uint8Array> {

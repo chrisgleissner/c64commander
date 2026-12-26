@@ -1388,6 +1388,61 @@ describe("c64api", () => {
     );
   });
 
+  it("starts and stops a stream over Wi-Fi with the options of the REST API", async () => {
+    const fetchMock = getFetchMock();
+    fetchMock.mockImplementation(async () => okJsonResponse({ errors: [] }));
+    const api = new C64API("http://c64u");
+    const options = { channelMode: "mono", sampleRate: 24000, frameInterval: 5, palette: true } as const;
+
+    await api.startWifiStream("video", "192.0.2.20:11000", options);
+    await api.startWifiStream("audio", "192.0.2.20:11001", options);
+    await api.stopStream("video", { link: "wifi" });
+
+    expect(fetchMock.mock.calls.map(([url]) => decodeURIComponent(String(url)))).toEqual([
+      "http://c64u/v1/streams/video:start_wifi?ip=192.0.2.20:11000&frame_interval=5&palette=1",
+      "http://c64u/v1/streams/audio:start_wifi?ip=192.0.2.20:11001&channel_mode=mono&sample_rate=24000",
+      "http://c64u/v1/streams/video:stop_wifi",
+    ]);
+  });
+
+  it("rejects a Wi-Fi start that the firmware answers with errors", async () => {
+    getFetchMock().mockResolvedValue(okJsonResponse({ errors: ["no buffer"] }));
+    const options = { channelMode: "auto", sampleRate: 48000, frameInterval: 1, palette: false } as const;
+    await expect(new C64API("http://c64u").startWifiStream("video", "192.0.2.20:11000", options)).rejects.toThrow(
+      "no buffer",
+    );
+  });
+
+  it("lists the running streams and leaves out entries it cannot read", async () => {
+    const entry = { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.20:11000" };
+    getFetchMock().mockResolvedValue(okJsonResponse({ streams: [entry, null, { stream: 7 }], errors: [] }));
+    const streams = await new C64API("http://c64u").listStreams();
+    expect(streams).toHaveLength(1);
+    expect(streams[0]).toMatchObject(entry);
+  });
+
+  it("takes a screenshot as a PNG", async () => {
+    const fetchMock = getFetchMock();
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "content-type": "image/png" } }),
+    );
+    const blob = await new C64API("http://c64u").takeScreenshot();
+    expect(blob.type).toBe("image/png");
+    expect(blob.size).toBe(4);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("http://c64u/v1/machine:screenshot?format=png");
+  });
+
+  it.each([
+    [501, JSON.stringify({ errors: ["not available"] }), ["not available"]],
+    [404, "Not found", ["Not found"]],
+  ])("reports a refused screenshot with its status %i and reasons", async (status, body, reasons) => {
+    getFetchMock().mockResolvedValue(new Response(body, { status }));
+    await expect(new C64API("http://c64u").takeScreenshot()).rejects.toMatchObject({
+      c64uHttpStatus: status,
+      c64uFirmwareErrors: reasons,
+    });
+  });
+
   it("rejects stream start when firmware reports body errors on HTTP 200", async () => {
     const fetchMock = getFetchMock();
     fetchMock.mockResolvedValue(okJsonResponse({ errors: ["stream unavailable"] }));
