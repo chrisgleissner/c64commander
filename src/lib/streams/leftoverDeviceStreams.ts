@@ -11,6 +11,7 @@ import { subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
 import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
 import { isTransientConnectivityFailure } from "@/lib/uiErrors";
 import { stopStreamAtHost } from "./foreignSenderStop";
+import { retryStop } from "./streamStopRetry";
 
 /**
  * Stop a stream the *device* was still sending when this app last went away.
@@ -131,7 +132,8 @@ export const getLeftoverDeviceStreamsForTests = (): LeftoverRecord => readRecord
 /**
  * Tell the device to stop anything this app left running, then forget it.
  *
- * The record is cleared whether or not the stop succeeds. Retrying at every launch would mean an
+ * The record is cleared whether or not the stop succeeds, and a stop that failed is repeated a few
+ * times during this launch. Retrying at every launch would mean an
  * unreachable or retired machine costing a request timeout on each start for as long as the entry
  * survives, and the case it would buy — the machine is off now and will come back still streaming —
  * does not happen, because the streams do not survive the device losing power.
@@ -178,6 +180,7 @@ export const stopLeftoverDeviceStreams = async (): Promise<void> => {
           host,
           error: message,
         });
+        retryStop({ host, stream: name, wifiTarget: record.wifi?.[name] }, error);
       }
     }),
   );

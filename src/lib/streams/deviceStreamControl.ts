@@ -32,6 +32,7 @@ import {
   wifiStreamRefusal,
 } from "./streamLinkErrors";
 import type { StreamName, StreamReceiver } from "./streamReceiver";
+import { cancelStopRetry, retryStop } from "./streamStopRetry";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
 import { wifiStreamDestination } from "./wifiStreamDestination";
 import { findWifiStream, holderName, stopOwnWifiStream } from "./wifiStreamHolder";
@@ -98,7 +99,9 @@ export class DeviceStreamControl {
         this.holders.set(stream, { host, receiver: error.receiver });
         this.setState(stream, { link: null, heldBy: error.receiver });
       }
-      if (error instanceof StreamInUseError || getHttpStatusFromError(error) !== null) this.notStarted.add(stream);
+      const refused = error instanceof WifiStreamError || getHttpStatusFromError(error) !== null;
+      // A stream that was lost before this start can still run, and then the stop has to reach it.
+      if (error instanceof StreamInUseError || (refused && this.linkOf(stream) === null)) this.notStarted.add(stream);
       throw error;
     }
   }
@@ -141,14 +144,24 @@ export class DeviceStreamControl {
       return undefined;
     }
     const link = this.linkOf(stream) ?? "ethernet";
-    const result = host === null ? await this.sendStop(stream, link) : await this.stopAtHost(host, stream, link);
-    recordDeviceStreamStopped(stream);
-    this.setState(stream, IDLE_STREAM_LINK);
-    return result;
+    const noteStopped = () => {
+      recordDeviceStreamStopped(stream);
+      this.setState(stream, IDLE_STREAM_LINK);
+    };
+    try {
+      const result = host === null ? await this.sendStop(stream, link) : await this.stopAtHost(host, stream, link);
+      noteStopped();
+      return result;
+    } catch (error) {
+      const failed = { host: host ?? getC64API().getDeviceHost(), stream, wifiTarget: this.wifiTarget(stream) };
+      retryStop({ ...failed, onStopped: () => this.linkOf(stream) === link && noteStopped() }, error);
+      throw error;
+    }
   }
 
   private async startOverEthernet(stream: StreamName, destination: string): Promise<void> {
     await this.receivers.get(stream)?.setLink?.("ethernet");
+    cancelStopRetry(getC64API().getDeviceHost(), stream, "ethernet");
     await startStreamResolvingHost(
       () => getC64API().startStream(stream, destination),
       destination,
@@ -170,6 +183,7 @@ export class DeviceStreamControl {
     await this.leaveLink(stream, "ethernet");
     const receiver = this.receivers.get(stream);
     await receiver?.setLink?.("wifi");
+    cancelStopRetry(api.getDeviceHost(), stream, "wifi");
     try {
       await startStreamResolvingHost(
         () => api.startWifiStream(stream, target, loadWifiStreamOptions()),
@@ -270,6 +284,7 @@ export class DeviceStreamControl {
       await this.sendStop(stream, link);
     } catch (error) {
       addLog("warn", `Live View: could not stop the ${stream} stream on the link it was lost on`, logDetails(error));
+      retryStop({ host: getC64API().getDeviceHost(), stream, wifiTarget: this.wifiTarget(stream) }, error);
     }
   }
 

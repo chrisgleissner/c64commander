@@ -176,6 +176,45 @@ describe("Live View over Wi-Fi", () => {
     expect(api.startWifiStream).toHaveBeenCalledTimes(1);
   });
 
+  const noAnswer = () => new Error("timed out");
+  it.each([
+    ["the list gets no answer", "list", noAnswer()],
+    ["the list is refused", "list", refused(403, "Forbidden")],
+    ["the start gets no answer", "start", noAnswer()],
+    ["the password is wrong", "start", refused(403, "Forbidden")],
+    ["the firmware has no such stream", "start", refused(404, "Could not read start_wifi")],
+    ["the hardware has no such stream", "start", refused(501, "The FPGA has no WiFi stream block")],
+    ["the Wi-Fi link is down", "start", refused(503, "WiFi link is down or has no IP address")],
+    ["the phone is not found", "start", refused(404, "Network Host Resolve Error")],
+    ["the start fails inside the C64", "start", refused(500, "Internal Error")],
+  ])("sends few requests when %s, and tries Ethernet again at the next start", async (_name, step, error) => {
+    vi.useFakeTimers();
+    try {
+      const { session } = setUp();
+      (step === "list" ? api.listStreams : api.startWifiStream).mockRejectedValue(error);
+      api.stopStream.mockRejectedValue(noAnswer());
+      const starting = session.startVideo();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await starting;
+      expect(session.getSnapshot().video.state).toBe("error");
+      expect(api.startStream).toHaveBeenCalledTimes(1);
+      const requests = () =>
+        [api.startWifiStream, api.stopStream, api.listStreams].reduce((sum, call) => sum + call.mock.calls.length, 0);
+      expect(requests()).toBeLessThanOrEqual(16);
+      const settled = requests();
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(requests()).toBe(settled);
+
+      api.startStream.mockReset().mockResolvedValue({ errors: [] });
+      const again = session.startVideo();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await again;
+      expect(session.getSnapshot().links.video.link).toBe("ethernet");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("moves running streams to the link the user chooses", async () => {
     api.startStream.mockReset().mockResolvedValue({ errors: [] });
     const { session, open } = setUp();

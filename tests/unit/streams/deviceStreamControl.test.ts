@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = {
   startStream: vi.fn(),
@@ -445,5 +445,73 @@ describe("a stop", () => {
     await control.start("video", PHONE);
     api.stopStream.mockRejectedValue(new Error("refused"));
     await expect(control.stop("video", "192.0.2.64")).rejects.toThrow("refused");
+  });
+});
+
+describe("a stop that fails", () => {
+  const TOTAL_MS = 10 * 60_000;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const startedOver = async (link: "wifi" | "ethernet") => {
+    saveStreamLinkMode(link);
+    const { control } = setUp();
+    await control.start("video", PHONE);
+    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
+    return control;
+  };
+
+  it.each(["wifi", "ethernet"] as const)("is repeated until the C64 answers (%s)", async (link) => {
+    const control = await startedOver(link);
+    api.stopStream.mockRejectedValue(new Error("timed out"));
+    await expect(control.stop("video", null)).rejects.toThrow("timed out");
+    stopStreamAtHost.mockReset().mockRejectedValueOnce(new Error("timed out")).mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(TOTAL_MS);
+    const target = link === "wifi" ? [PHONE] : [];
+    expect(stopStreamAtHost.mock.calls).toEqual(Array(2).fill(["192.0.2.64", "video", ...target]));
+    expect(getLeftoverDeviceStreamsForTests()).toEqual({});
+    expect(control.linkOf("video")).toBeNull();
+  });
+
+  it("is given up after a few attempts and left to the next launch", async () => {
+    const control = await startedOver("wifi");
+    api.listStreams.mockRejectedValue(new Error("timed out"));
+    stopStreamAtHost.mockReset().mockRejectedValue(new Error("timed out"));
+    await expect(control.stop("video", null)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(TOTAL_MS);
+    expect(stopStreamAtHost).toHaveBeenCalledTimes(4);
+    expect(getLeftoverDeviceStreamsForTests()).toEqual({ video: "192.0.2.64", wifi: { video: PHONE } });
+  });
+
+  it("does not end the stream that the user has started since", async () => {
+    const control = await startedOver("wifi");
+    api.stopStream.mockRejectedValueOnce(new Error("timed out"));
+    await expect(control.stop("video", null)).rejects.toThrow("timed out");
+    stopStreamAtHost.mockReset();
+    await control.start("video", PHONE);
+    await vi.advanceTimersByTimeAsync(TOTAL_MS);
+    expect(stopStreamAtHost).not.toHaveBeenCalled();
+    expect(control.linkOf("video")).toBe("wifi");
+  });
+
+  it("is repeated for the link that a lost stream was left on", async () => {
+    const control = await startedOver("wifi");
+    saveStreamLinkMode("ethernet");
+    api.stopStream.mockRejectedValueOnce(new Error("timed out"));
+    stopStreamAtHost.mockReset().mockResolvedValue(undefined);
+    await control.start("video", PHONE);
+    await vi.advanceTimersByTimeAsync(TOTAL_MS);
+    expect(stopStreamAtHost.mock.calls).toEqual([["192.0.2.64", "video", PHONE]]);
+    expect(control.linkOf("video")).toBe("ethernet");
+    expect(getLeftoverDeviceStreamsForTests()).toEqual({ video: "192.0.2.64" });
+  });
+
+  it("is not sent for a stream that was never started", async () => {
+    saveStreamLinkMode("wifi");
+    api.listStreams.mockRejectedValue(new Error("timed out"));
+    const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    await control.stop("video", null);
+    expect(api.stopStream).not.toHaveBeenCalled();
   });
 });

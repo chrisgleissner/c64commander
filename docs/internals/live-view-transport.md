@@ -44,6 +44,14 @@ receiver (`src/lib/streams/wifiStreamHolder.ts`). The firmware ends the running 
 starts the new one, so a takeover can fail after the other stream has ended. The app then reads the
 list again and says whether that happened.
 
+A stop that fails is repeated for about a minute, also after a device switch, and a start on the same
+link cancels the repetition (`src/lib/streams/streamStopRetry.ts`). What is left then is stopped at
+the next launch. A start that fails is not repeated.
+
+The app sends requests and the network password only to the address that the user selected. The
+`source_ip` of the stream list only tells the receiver which packets to accept, and the app never
+starts a stream to learn an address.
+
 If the app talks to the wired address of the device and the cable is pulled, the app loses the whole
 connection, not only the stream, and Automatic cannot help. The device has to be reached under its
 Wi-Fi address then, which a device search finds.
