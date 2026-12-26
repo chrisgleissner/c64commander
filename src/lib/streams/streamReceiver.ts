@@ -8,7 +8,8 @@
 
 import type { StreamLink } from "./streamLink";
 import { showPaletteOfDevice } from "./devicePalette";
-import { WifiDatagramRouter, type WifiSoundStats } from "./wifiDatagramRouter";
+import { StreamLinkRouter } from "./streamLinkRouter";
+import type { WifiSoundStats } from "./wifiDatagramRouter";
 import { addLog } from "@/lib/logging";
 import { isNativePlatform } from "@/lib/native/platform";
 import { StreamUdp, type StreamUdpVideoFrameEvent } from "@/lib/native/streamUdp";
@@ -194,7 +195,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   private socket: WebSocketLike;
   private datagramHandler: DatagramHandler | null = null;
   private frameHandler: FrameHandler | null = null;
-  private readonly router: WifiDatagramRouter;
+  private readonly router: StreamLinkRouter;
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
   readonly destination: string;
 
@@ -204,7 +205,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     const url = `${bridge.replace(/\/+$/, "")}/streams/${options.name}`;
     // Tell the device to stream to the multicast group; the web server's bridge joins it.
     this.destination = options.destination ?? multicastDestination(options.name, port);
-    this.router = new WifiDatagramRouter(options.name, {
+    this.router = new StreamLinkRouter(options.name, {
       onDatagram: (data, arrivalMs) => this.datagramHandler?.(data, arrivalMs),
       onFrame: (...picture) => this.frameHandler?.(...picture, true),
       onPalette: showPaletteOfDevice,
@@ -230,7 +231,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   }
 
   async setLink(link: StreamLink): Promise<void> {
-    this.router.setLink(link);
+    await this.router.setLink(link);
   }
 
   setSilenceProbe(probe: () => number): void {
@@ -263,7 +264,7 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   private datagramHandler: DatagramHandler | null = null;
   private frameHandler: FrameHandler | null = null;
   /** The plugin unpacks sound itself, and pictures while it assembles them, so this only sees the rest. */
-  private readonly router: WifiDatagramRouter;
+  private readonly router: StreamLinkRouter;
   private static readonly EMPTY = new Uint8Array(0);
   private readonly frameDelta = new VideoFrameDeltaDecoder();
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
@@ -287,7 +288,7 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     this.destination =
       options.destination ??
       (options.demoLoopback ? `${DEMO_LOOPBACK_HOST}:${port}` : multicastDestination(options.name, port));
-    this.router = new WifiDatagramRouter(this.name, {
+    this.router = new StreamLinkRouter(this.name, {
       onDatagram: (data, arrivalMs) => this.datagramHandler?.(data, arrivalMs),
       onFrame: (...picture) => this.frameHandler?.(...picture, true),
       onPalette: showPaletteOfDevice,
@@ -394,6 +395,7 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
 
   async setLink(link: StreamLink): Promise<void> {
     if (this.name === "audio") await StreamUdp.setStreamLink({ name: this.name, link });
+    else await this.router.setLink(link);
   }
 
   /**

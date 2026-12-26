@@ -38,7 +38,7 @@ class WifiSoundStreamTest {
   private fun peak(sound: ShortArray) = sound.maxOfOrNull { abs(it.toInt()) } ?: 0
 
   @Test
-  fun `decodes the shared vectors exactly`() {
+  fun decodesTheSharedVectorsExactly() {
     assertTrue(WifiStreamTestData.sounds.size >= 4)
     for (vector in WifiStreamTestData.sounds) {
       val packets = vector.packets.map { decode(it)!! }

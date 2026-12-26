@@ -12,7 +12,6 @@
  */
 
 import { AUDIO_FRAMES_PER_PACKET, AUDIO_SEQ_BYTES, AUDIO_STEREO_FRAME_BYTES } from "./audioStream";
-import type { StreamLink } from "./streamLink";
 import { isWifiPicturePacket, parsePalettePacket } from "./wifiPictureCollector";
 import { WifiPictureStream, type WifiPictureHandler } from "./wifiPictureStream";
 import { WifiSoundStream } from "./wifiSoundStream";
@@ -65,28 +64,16 @@ export interface WifiDatagramRouterHandlers {
 }
 
 export class WifiDatagramRouter {
-  private link: StreamLink = "ethernet";
   private pictures: WifiPictureStream | null = null;
   private sound: WifiSoundStream | null = null;
-  private packetizer = new SoundPacketizer();
-  private silentMs: () => number = () => 0;
+  private readonly packetizer = new SoundPacketizer();
 
   constructor(
     private readonly name: "audio" | "video",
     private readonly handlers: WifiDatagramRouterHandlers,
+    /** For how many milliseconds the output has been silent for want of sound. */
+    private readonly silentMs: () => number,
   ) {}
-
-  /** A sound packet does not say which link it came over, so the caller has to name the link before the start. */
-  setLink(link: StreamLink): void {
-    this.link = link;
-    this.sound = null;
-    this.packetizer = new SoundPacketizer();
-  }
-
-  /** `probe` tells for how many milliseconds the output has been silent for want of sound. */
-  setSilenceProbe(probe: () => number): void {
-    this.silentMs = probe;
-  }
 
   get soundStats(): WifiSoundStats | null {
     if (!this.sound) return null;
@@ -99,8 +86,7 @@ export class WifiDatagramRouter {
 
   route(packet: Uint8Array, arrivalMs: number): void {
     if (this.name === "video") this.routeVideo(packet, arrivalMs);
-    else if (this.link === "wifi") this.routeSound(packet, arrivalMs);
-    else this.handlers.onDatagram(packet, arrivalMs);
+    else this.routeSound(packet, arrivalMs);
   }
 
   close(): void {

@@ -89,6 +89,7 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     const onFrame = vi.fn();
     receiver.onFrame(onFrame);
     await receiver.ready();
+    await receiver.setLink("wifi");
     const [{ code }] = pictureVectors();
     for (const packet of picturePackets(code, { seq: 0, frame: 0, lines: 272 })) {
       streamUdp.emit({ name: "video", data: b64(...packet) });

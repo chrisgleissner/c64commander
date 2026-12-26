@@ -22,22 +22,20 @@ const WIRED_SOUND_BYTES = 770;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const [vector, other] = pictureVectors().filter(({ code }) => code.length > 200);
 
-const makeRouter = (name: "audio" | "video") => {
+const makeRouter = (name: "audio" | "video", silentMs = 0) => {
   const handlers = { onDatagram: vi.fn(), onFrame: vi.fn(), onPalette: vi.fn() };
-  return { router: new WifiDatagramRouter(name, handlers), handlers };
+  return { router: new WifiDatagramRouter(name, handlers, () => silentMs), handlers };
 };
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("WifiDatagramRouter", () => {
-  it("hands on Ethernet packets of both streams unchanged", () => {
+  it("hands on a picture packet that is in the Ethernet format", () => {
     const packet = new Uint8Array(780);
-    for (const name of ["video", "audio"] as const) {
-      const { router, handlers } = makeRouter(name);
-      router.route(packet, 5);
-      expect(handlers.onDatagram).toHaveBeenCalledWith(packet, 5);
-      expect(router.soundStats).toBeNull();
-    }
+    const { router, handlers } = makeRouter("video");
+    router.route(packet, 5);
+    expect(handlers.onDatagram).toHaveBeenCalledWith(packet, 5);
+    expect(router.soundStats).toBeNull();
   });
 
   it("turns the packets of a Wi-Fi picture into one whole frame", () => {
@@ -68,7 +66,6 @@ describe("WifiDatagramRouter", () => {
 
   it("cuts Wi-Fi sound into numbered packets of 4 ms and dates them back", () => {
     const { router, handlers } = makeRouter("audio");
-    router.setLink("wifi");
     const sound = tone(0, 1152);
     for (let block = 0; block < 3; block++) {
       const packets = soundPackets(block, sound.subarray(block * 768, (block + 1) * 768), { mono: false });
@@ -86,7 +83,6 @@ describe("WifiDatagramRouter", () => {
 
   it("counts lost Wi-Fi sound in units of 4 ms and fills it", () => {
     const { router, handlers } = makeRouter("audio");
-    router.setLink("wifi");
     const sound = tone(0, 1920);
     for (const block of [0, 1, 2, 4]) {
       soundPackets(block, sound.subarray(block * 768, (block + 1) * 768)).forEach((packet) => router.route(packet, 0));
@@ -96,25 +92,12 @@ describe("WifiDatagramRouter", () => {
   });
 
   it("does not fill what was already heard as silence", () => {
-    const { router, handlers } = makeRouter("audio");
-    router.setLink("wifi");
-    router.setSilenceProbe(() => 8);
+    const { router, handlers } = makeRouter("audio", 8);
     for (const block of [0, 1, 2, 4]) {
       soundPackets(block, tone(block * 384, 384)).forEach((packet) => router.route(packet, 0));
     }
     expect(handlers.onDatagram).toHaveBeenCalledTimes(8);
     expect(router.soundStats?.lostPackets).toBe(2);
-  });
-
-  it("starts anew when the link changes", () => {
-    const { router, handlers } = makeRouter("audio");
-    router.setLink("wifi");
-    soundPackets(5, tone(0, 384)).forEach((packet) => router.route(packet, 0));
-    router.setLink("ethernet");
-    expect(router.soundStats).toBeNull();
-    const wired = new Uint8Array(WIRED_SOUND_BYTES);
-    router.route(wired, 1);
-    expect(handlers.onDatagram).toHaveBeenLastCalledWith(wired, 1);
   });
 });
 
