@@ -388,12 +388,24 @@ final class MockC64UServer {
             return routeDriveAction(request)
         }
 
+        if path == "/v1/streams" && request.method == "GET" {
+            // No packets follow a start here, so nothing runs.
+            return jsonResponse(200, ["streams": [] as [Any], "errors": [] as [Any]])
+        }
+
+        if path == "/v1/machine:screenshot" && request.method == "GET" {
+            return errorResponse(501, "Not available in Demo Mode")
+        }
+
         if path.hasPrefix("/v1/streams/") && request.method == "PUT" {
             let rest = String(path.dropFirst("/v1/streams/".count))
+            if rest.hasSuffix(":start_wifi") {
+                return errorResponse(501, "The FPGA has no WiFi stream block")
+            }
             if rest.hasSuffix(":start") && request.queryParams["ip"] == nil {
                 return errorResponse(400, "Missing ip")
             }
-            if rest.hasSuffix(":start") || rest.hasSuffix(":stop") {
+            if rest.hasSuffix(":start") || rest.hasSuffix(":stop") || rest.hasSuffix(":stop_wifi") {
                 return okResponse()
             }
         }
