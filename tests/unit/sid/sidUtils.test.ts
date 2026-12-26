@@ -123,6 +123,54 @@ describe("sidUtils", () => {
     expect(() => createSslPayload(100 * 60 * 1000)).toThrow("99:59");
   });
 
+  describe("SID version 5", () => {
+    const v5 = (config: number, start = 0, flags = 0b100000) => {
+      const header = createSidHeader({ version: 5, flags });
+      header[122] = config;
+      header[123] = start;
+      return header;
+    };
+
+    it.each([
+      ["1 chip", 0x01, 0, [0xd400]],
+      ["$20 steps", 0x04, 0, [0xd400, 0xd420, 0xd440, 0xd460]],
+      ["alternating $20 and $60", 0x44, 0, [0xd400, 0xd420, 0xd480, 0xd4a0]],
+      ["alternating $100 and $300", 0x64, 0, [0xd400, 0xd500, 0xde00, 0xdf00]],
+      ["a start for the second chip", 0x03, 0xe0, [0xd400, 0xde00, 0xde20]],
+      ["an odd start, which is ignored", 0x02, 0x43, [0xd400, 0xd420]],
+    ])("places %s", (_label, config, start, addresses) => {
+      const metadata = parseSidHeaderMetadata(v5(config, start));
+      expect(metadata.sidAddresses).toEqual(addresses);
+      expect(metadata.sidChipCount).toBe(addresses.length);
+      expect(metadata.sidModels).toEqual(addresses.map(() => "mos8580"));
+      expect(metadata.parserWarnings).toEqual([]);
+    });
+
+    it("reads the later model bits as stereo placement, not as chip models", () => {
+      const metadata = parseSidHeaderMetadata(v5(0x03, 0, 0b0101100000));
+      expect(metadata.sidModels).toEqual(["mos8580", "mos8580", "mos8580"]);
+    });
+
+    it("warns when the layout cannot hold the chips", () => {
+      const metadata = parseSidHeaderMetadata(v5(0x6f));
+      expect(metadata.sidChipCount).toBe(1);
+      expect(metadata.parserWarnings).toHaveLength(1);
+    });
+
+    it("reads three texts of any length and falls back to the fixed fields", () => {
+      const long = "A title that is longer than thirty-two characters";
+      const header = v5(0x02);
+      header.fill(0, 22, 118);
+      header.set(new TextEncoder().encode(`${long}\0Composer\0${"2025 Someone"}`), 22);
+      expect(parseSidHeaderMetadata(header)).toMatchObject({
+        name: long,
+        author: "Composer",
+        released: "2025 Someone",
+      });
+      expect(parseSidHeaderMetadata(v5(0x02))).toMatchObject({ name: "Hello", author: "Author", released: "1986" });
+    });
+  });
+
   it("parses PSID metadata fields", () => {
     const metadata = parseSidHeaderMetadata(createSidHeader());
     expect(metadata.magicId).toBe("PSID");

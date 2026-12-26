@@ -138,7 +138,9 @@ export const buildNowPlayingMetadataParts = (input: NowPlayingMetadataInput): No
   const models = input.sidModels
     .map((model) => (model ? SID_MODEL_LABELS[model] : null))
     .filter((label): label is string => Boolean(label));
-  if (models.length) push(models.join(SID_MODEL_SEPARATOR), "facts");
+  // Ten chips of one model read as that model once; the chip badge already says how many there are.
+  const listed = models.length > 3 && new Set(models).size === 1 ? models.slice(0, 1) : models;
+  if (listed.length) push(listed.join(SID_MODEL_SEPARATOR), "facts");
 
   const clock = input.clock ? CLOCK_LABELS[input.clock] : null;
   if (clock) push(clock, "facts");
