@@ -24,6 +24,11 @@ The app chooses when a stream starts, and again when it restarts a stream that w
 not probe a running stream, so a link that comes back does not interrupt the picture. The badge
 beside Listen and Watch names the link in use.
 
+The device can accept an Ethernet start although its packets do not reach this phone, for example
+because the wired port is in another network. If no packet of an accepted Ethernet stream has arrived
+after 8 seconds, Automatic tries Wi-Fi once (`src/lib/streams/streamLossRecovery.ts`). It does not
+take over a stream of another receiver, and it asks for Ethernet again if the device refuses Wi-Fi.
+
 ### The start over Wi-Fi
 
 1. The destination is one address, never a multicast group. On a phone it is the address that
@@ -36,7 +41,10 @@ beside Listen and Watch names the link in use.
    device does not answer the question, the app does not start the stream.
 3. `PUT /v1/streams/<name>:start_wifi` carries the options of the user: `frame_interval` and
    `palette`, or `channel_mode` and `sample_rate`. The defaults are those of the firmware.
-4. The sender filter accepts the `source_ip` that the stream list names.
+4. The sender filter accepts the `source_ip` that the stream list names. In a browser the filter is in
+   the bridge of the web server: the app names the address in a text message on the WebSocket. The
+   bridge leaves out other senders once a packet from that address has arrived, because a container
+   network can replace the address of the sender.
 
 A stop ends the stream for whoever has it. So the app reads the list before each stop, also when it
 pauses, changes a setting or cleans up after a crash, and leaves a stream that goes to another
@@ -46,7 +54,12 @@ list again and says whether that happened.
 
 A stop that fails is repeated for about a minute, also after a device switch, and a start on the same
 link cancels the repetition (`src/lib/streams/streamStopRetry.ts`). What is left then is stopped at
-the next launch. A start that fails is not repeated.
+the next launch. By that time another client can have the stream, also over Ethernet, so these late
+stops read the stream list first where the firmware has one. A start that fails is not repeated.
+
+The app keeps the device, the link and the destination of every stream that it has started, until the
+stop has succeeded. A stop therefore reaches the device that sends the stream, also when the user has
+selected another one since.
 
 The app sends stream requests and the network password only to the address that the user selected. The
 `source_ip` of the stream list only tells the receiver which packets to accept, and the app never
@@ -84,8 +97,25 @@ it as the stream specification says. The concealment for Ethernet,
 holds, which suits a gap of one 4 ms packet and is too short for these. Each stream has one method:
 the Wi-Fi receiver passes on sound without gaps, so the Ethernet method finds nothing to do.
 
+### The delay of the sound
+
+A gap keeps its length, so it must not add to the delay. What the speaker has already played as
+silence, because the packet after the gap came too late, is left out. The Android app does that where
+it fills the gap, on both links: `AudioPipeline.silentPairs` says how much that is. After a gap the
+jitter buffer aims for a deeper level, up to 320 ms, and gives it back within about two minutes. The
+browser version does it in `AudioMirrorPlayer`, which drops the part of a sound that is overdue. If
+the following sounds do not catch up, it starts again with its lead-in of 80 ms.
+
 If the sound keeps breaking up over Wi-Fi, the notice names an update of the Wi-Fi module of the C64
 as a possible step. The version of the module cannot be read, so it is only named as a possibility.
+
+## Screenshots
+
+A screenshot comes from `GET /v1/machine:screenshot`. On firmware without that call it is the next
+picture of the video stream (`src/lib/screenshot/c64Screenshot.ts`). Only a picture that arrives after
+the request counts, so the last picture of a stream that has stopped is never used. If no picture
+stream runs, the app starts one for the screenshot and ends it afterwards. Live View does not show
+that stream, and it stays on if the user turns Watch on in the meantime.
 
 ## Unicast over Ethernet
 

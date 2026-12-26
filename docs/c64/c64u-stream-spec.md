@@ -341,7 +341,7 @@ The block number and byte 3 say exactly how much sound is missing. The gap is fi
 2. The last period is repeated, for left and right alike, and fades to silence over 40 ms.
 3. It blends into the next sound over 2 ms.
 
-If the speaker has run dry in the meantime, the listener has already heard part of the gap as silence. That part is left out, in steps of 4 ms, so the fill adds no delay.
+If the speaker has run dry in the meantime, the listener has already heard part of the gap as silence. That part is left out, so the fill adds no delay.
 
 ## Control Commands
 

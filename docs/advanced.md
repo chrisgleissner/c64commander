@@ -39,7 +39,7 @@ Optional hardening:
 
 - JSON request bodies are capped at 64 KiB and file-carrying bodies (the FTP write and REST proxy endpoints) at 48 MiB. An oversized body is answered with 413 and the connection is closed.
 - An FTP read is capped at 32 MiB, the same limit the Android FTP plugin enforces, and a larger file is answered with 413 rather than being buffered.
-- Set `WEB_STREAM_ADDRESS` to the IPv4 address of this machine in your network if Live View over Wi-Fi does not arrive. The C64 sends its Wi-Fi streams to one address, and the server names the address from which it reaches the device. In a container without host networking that is an address inside the container, which the C64 cannot reach.
+- Set `WEB_STREAM_ADDRESS` to the IPv4 address of this machine in your network if Live View over Wi-Fi does not arrive. The C64 sends its Wi-Fi streams to one address, and the server names the address from which it reaches the device. In a container without host networking that is an address inside the container, which the C64 cannot reach. Give the address only, without a port. A host name or a multicast address is refused with a message in the server log.
 - A proxied REST request to the device is aborted after 15 seconds and answered with 504. Set `WEB_REST_PROXY_TIMEOUT_MS` to a different number of milliseconds if a device on a slow link needs longer.
 
 ### Logging
