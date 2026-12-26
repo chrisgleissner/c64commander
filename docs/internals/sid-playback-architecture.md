@@ -193,7 +193,7 @@ the process. `SidAudio.attach` frees everything a previous page lifetime left be
 ## libSidplayEZ: build, wrapper and semantics
 
 **Source.** Upstream [Toddler-Boy/libSidplayEZ](https://github.com/Toddler-Boy/libSidplayEZ) at
-commit `4c8664c80df8d363049e1a3eadf59cd9e52afd1f`, fetched as a GitHub archive and checked against
+commit `1833fff961769895839d2a7de7b14845e4101458`, fetched as a GitHub archive and checked against
 its SHA-256 before use. The revision, URL and checksum are defined once, in
 `android/app/build.gradle`, and the third-party notices read them from there.
 
@@ -252,8 +252,12 @@ outer chip on the far side. For two chips the wrapper remixes libSidplayEZ's lef
 reSIDfp's layout exactly (`blendTwoChipStereo`). Three chips cannot be remixed that way, because
 libSidplayEZ has already summed the third chip into both sides, so they are rendered as libSidplayEZ's
 mono mix at half gain on both sides (`centreThreeChipMix`); reSIDfp's two sides correlate at about
-0.97, so the difference is small. Four or more chips, which only libSidplayEZ can play, keep its
-placement.
+0.97, so the difference is small. Four to ten chips, a SID version 5 file that names a side for each
+chip, and tunes with the FM chip follow libsidplayfp's general mixer: a chip on one side plays
+there in full, a centred chip plays at -3 dB on both, and each side is scaled down by the
+square root of the power it carries, so a tune with ten chips is no louder than one with two (`balancedGain`). The FM chip is
+centred and plays at half its own output against the SIDs (`kFmLevelDb`), the level libsidplayfp
+gives it.
 
 JNI sessions are opaque ids in a registry of shared pointers with a mutex each: a destroyed id is an
 `IllegalStateException`, a destroy that races a render waits for it, and two threads can never drive
@@ -342,8 +346,9 @@ ROM is stored only after **Read from C64** in Settings has copied it with **Also
 ROM** on (off by default, `characterRomSettings.ts`), by briefly running a short routine on the C64
 (`characterRomReader.ts`; the background read takes KERNAL and BASIC only). The switch exists because
 the routine pauses the C64 and can disturb a program that uses NMIs, while KERNAL and BASIC alone
-leave one song of HVSC release 85 sounding different (Wacek, Acid_Flashback: grades 242 and 243). With
-all three images authentic this is the reference configuration, where the list restricts nothing.
+leave one song of HVSC release 86 sounding different (Wacek, Acid_Flashback: SIDLite 243,
+reSIDfp 242). With all three images authentic this is the reference configuration, where the list
+restricts nothing.
 Real C64 Ultimate playback never consults the list.
 
 **What happens** (`usePlaybackController.playItem`, `romDependencyGate.ts`). The check runs once the
@@ -395,17 +400,13 @@ tune's bytes are read and the route is known, so it costs one MD5 of the file as
   (`wouldPassOver`). The prefetch of a tune's bytes from the Ultimate needs a ready C64, which plays
   such a song itself, so it needs no such check.
 
-**The embedded files** live in `src/lib/romDependency/data/`. They are the HVSC #85 release list
-from the sidflow-data release `rom-audit-hvsc85-20261030`: 19,228 bytes listing 672 files and 1,516
-subtunes, of which 1,468 grade below the threshold of 128 in at least one lane (nearly all BASIC
-tunes, about 1% of RSIDs and 28 PSIDs without ROMs). To ship a newer list, copy the release's
-`hvsc<N>-sidromdep-1.bin` and `.manifest.json` over `hvsc85-sidromdep-1.bin` and
-`hvsc85-sidromdep-1.manifest.json` (or change the two import names in `embeddedRomDependencyList.ts`)
-and set `PINNED_MANIFEST_SHA256` to the manifest SHA-256 printed by the sidflow
-`scripts/rom-dependency-list/verify.ts`. At load the manifest is checked against that pin, the binary
-against the manifest, and the binary against every rule of the specification (§13.1); a list that
-fails, or was made from an incomplete audit, is logged as an error and ignored. Tests use a synthetic
-list encoded by the reference encoder (`tests/fixtures/romDependency/`).
+**The embedded files** live in `src/lib/romDependency/data/`. The HVSC #86 list from sidflow-data
+release `1.1.0` is 19,272 bytes and lists 674 files and 1,518 subtunes. Of those, 1,470 grade below
+the threshold of 128 in at least one lane. At load the manifest is checked against
+`PINNED_MANIFEST_SHA256`, the binary against the manifest, and the binary against every rule of
+the specification (§13.1). If validation fails or the audit is incomplete, the app logs an error
+and plays without the list. Tests also use a synthetic list encoded by the reference encoder
+(`tests/fixtures/romDependency/`).
 
 ## Platform support
 
@@ -450,7 +451,7 @@ the reference here:
 - **Start-up declick.** Until a tune's first note, libSidplayEZ re-seated the DC blocker on every
   volume or filter write, so volume steps before the first note were silent for up to 15 s. reSIDfp
   and the C64 play them; the patch makes the declick switchable and the session turns it off.
-- **Stereo placement** of two and three chips, as described under the wrapper above.
+- **Stereo placement** and the level of the FM chip, as described under the wrapper above.
 
 Each of these was found by a probe tune and is held by the CI check below.
 
@@ -666,7 +667,7 @@ about 200 KB. One library contains both chip models.
 | Layer                    | Where                                                                                     | What it covers                                                              |
 | ------------------------ | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | libSidplayEZ engine      | `android/app/src/main/cpp/sidplayez/tests/engine_test.cpp` (plain, ASan/UBSan)             | PSID/RSID parsing and rejection, song selection, 6510 arithmetic and addressing, VIC/CIA play rates, pitch on PAL and NTSC at four output rates, envelope, filter, test bit, chip models, mixer placement for 2 and 3 SIDs, jam detection, determinism, save/restore, HVSC MD5s |
-| JNI session wrapper      | `…/tests/ez_session_test.cpp` (plain, ASan/UBSan, TSan)                                   | invalid input, determinism, seek by skip, fallback model not forced, 2SID and 3SID stereo placement, RSID, concurrent sessions, repeated create/destroy |
+| JNI session wrapper      | `…/tests/ez_session_test.cpp` (plain, ASan/UBSan, TSan)                                   | invalid input, determinism, seek by skip, fallback model not forced, 2SID and 3SID stereo placement, ten chips, the FM chip and its level, RSID, concurrent sessions, repeated create/destroy |
 | JNI from the JVM         | `SidplayEzNativeTest.kt`                                                                  | the real library through every entry point, destroyed ids, bounds, concurrency |
 | Native renderer          | `SidplayEzRendererTest.kt`                                                                | chunk continuity, seek equivalence, pre-render slices, cancellation, disposal |
 | Native feed              | `LocalAudioFeedTest.kt`, `LocalAudioFeedTranscriptTest.kt`, `PcmStoreTest.kt`, `SidAudioPortTest.kt` | ordering, backpressure, flush, pause, supersession, gain, fades, crossfade mixing and tail recovery, silence, stall watchdog; replayed engine transcripts with gap and overlap checks |

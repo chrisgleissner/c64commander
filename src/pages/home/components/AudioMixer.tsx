@@ -141,7 +141,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
     audioMixerCategory,
   } = useSidData(isConnected, configOverrides);
 
-  const ultiSidConfig = ultiSidCategory as Record<string, unknown> | undefined;
+  const ultiSidConfig = ultiSidCategory;
   const ultiSid1ProfileValue = String(
     resolveConfigValue(ultiSidConfig, "UltiSID Configuration", "UltiSID 1 Filter Curve", "—"),
   );
@@ -170,11 +170,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
   );
 
   const sidEnablement = useMemo(
-    () =>
-      buildSidEnablement(
-        sidSocketsCategory as Record<string, unknown> | undefined,
-        sidAddressingCategory as Record<string, unknown> | undefined,
-      ),
+    () => buildSidEnablement(sidSocketsCategory, sidAddressingCategory),
     [sidAddressingCategory, sidSocketsCategory],
   );
 
@@ -196,11 +192,9 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
       ? masterVolumeOverride
       : resolveConfigValue(audioMixerCategory, "Audio Mixer", AUDIO_MIXER_MASTER_VOLUME_ITEM, ""),
   );
-  const masterVolumeOptions = readItemOptions(
-    audioMixerCategory as Record<string, unknown> | undefined,
-    "Audio Mixer",
-    AUDIO_MIXER_MASTER_VOLUME_ITEM,
-  ).map(String);
+  const masterVolumeOptions = readItemOptions(audioMixerCategory, "Audio Mixer", AUDIO_MIXER_MASTER_VOLUME_ITEM).map(
+    String,
+  );
   const hasMasterVolume = masterVolumeOptions.length > 0;
   const resolvedMasterVolumeOptions = masterVolumeOptions.length ? masterVolumeOptions : [masterVolumeValue];
   const masterVolumeIndex = resolveOptionIndex(resolvedMasterVolumeOptions, masterVolumeValue);
@@ -237,11 +231,9 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
     if (entry.key === "socket1" || entry.key === "socket2") {
       const socketIndex = entry.key === "socket1" ? 1 : 2;
       const socketItem = `SID Socket ${socketIndex}`;
-      const socketOptions = readItemOptions(
-        sidSocketsCategory as Record<string, unknown> | undefined,
-        "SID Sockets Configuration",
-        socketItem,
-      ).map((value) => String(value));
+      const socketOptions = readItemOptions(sidSocketsCategory, "SID Sockets Configuration", socketItem).map((value) =>
+        String(value),
+      );
       const nextValue = resolveSidSocketToggleValue(socketOptions, !enabled);
       await updateConfigValue(
         "SID Sockets Configuration",
@@ -444,11 +436,9 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             : false;
 
           // Address
-          const addressOptions = readItemOptions(
-            sidAddressingCategory as Record<string, unknown> | undefined,
-            "SID Addressing",
-            entry.addressItem,
-          ).map(String);
+          const addressOptions = readItemOptions(sidAddressingCategory, "SID Addressing", entry.addressItem).map(
+            String,
+          );
           const addressSelectValue = resolveSelectValue(String(entry.addressRaw ?? entry.address));
           const addressPending = Boolean(configWritePending[addressKey]);
 
@@ -464,11 +454,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             shapingControls.push({
               label: deviceItemLabel(resonanceItem, ultiSidPrefix),
               value: String(resolveConfigValue(ultiSidCategory, "UltiSID Configuration", resonanceItem, "—")),
-              options: readItemOptions(
-                ultiSidCategory as Record<string, unknown> | undefined,
-                "UltiSID Configuration",
-                resonanceItem,
-              ).map(String),
+              options: readItemOptions(ultiSidCategory, "UltiSID Configuration", resonanceItem).map(String),
               onChange: (val: string) =>
                 void updateConfigValue(
                   "UltiSID Configuration",
@@ -482,11 +468,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             shapingControls.push({
               label: deviceItemLabel(waveformItem, ultiSidPrefix),
               value: String(resolveConfigValue(ultiSidCategory, "UltiSID Configuration", waveformItem, "—")),
-              options: readItemOptions(
-                ultiSidCategory as Record<string, unknown> | undefined,
-                "UltiSID Configuration",
-                waveformItem,
-              ).map(String),
+              options: readItemOptions(ultiSidCategory, "UltiSID Configuration", waveformItem).map(String),
               onChange: (val: string) =>
                 void updateConfigValue(
                   "UltiSID Configuration",
@@ -500,11 +482,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             shapingControls.push({
               label: deviceItemLabel(digisItem, ultiSidPrefix),
               value: String(resolveConfigValue(ultiSidCategory, "UltiSID Configuration", digisItem, "—")),
-              options: readItemOptions(
-                ultiSidCategory as Record<string, unknown> | undefined,
-                "UltiSID Configuration",
-                digisItem,
-              ).map(String),
+              options: readItemOptions(ultiSidCategory, "UltiSID Configuration", digisItem).map(String),
               onChange: (val: string) =>
                 void updateConfigValue(
                   "UltiSID Configuration",
@@ -524,11 +502,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             shapingControls.push({
               label: deviceItemLabel(resistorItem, socketPrefix),
               value: String(resolveConfigValue(sidSocketsCategory, "SID Sockets Configuration", resistorItem, "—")),
-              options: readItemOptions(
-                sidSocketsCategory as Record<string, unknown> | undefined,
-                "SID Sockets Configuration",
-                resistorItem,
-              ).map(String),
+              options: readItemOptions(sidSocketsCategory, "SID Sockets Configuration", resistorItem).map(String),
               onChange: (val: string) =>
                 void updateConfigValue(
                   "SID Sockets Configuration",
@@ -542,11 +516,7 @@ export function AudioMixer({ forceClosed, isConnected, machineTaskBusy, runMachi
             shapingControls.push({
               label: deviceItemLabel(capacitorItem, socketPrefix),
               value: String(resolveConfigValue(sidSocketsCategory, "SID Sockets Configuration", capacitorItem, "—")),
-              options: readItemOptions(
-                sidSocketsCategory as Record<string, unknown> | undefined,
-                "SID Sockets Configuration",
-                capacitorItem,
-              ).map(String),
+              options: readItemOptions(sidSocketsCategory, "SID Sockets Configuration", capacitorItem).map(String),
               onChange: (val: string) =>
                 void updateConfigValue(
                   "SID Sockets Configuration",

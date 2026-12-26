@@ -130,7 +130,7 @@ export const LocalEngineRomsRow = ({ deviceHost }: { deviceHost: string }) => {
             Also read the character ROM
           </Label>
           <p className="text-xs text-muted-foreground">
-            Optional: only one song in HVSC release 85 sounds different without it. Reading it pauses the C64 briefly
+            Optional: only one song in HVSC release 86 sounds different without it. Reading it pauses the C64 briefly
             and may disturb a program that uses NMIs while it runs.
           </p>
         </div>

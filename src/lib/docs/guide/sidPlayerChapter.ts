@@ -34,7 +34,7 @@ export const sidPlayerChapter = ({ variantId, appMode = "full" }: GuideContext):
     },
     {
       kind: "text",
-      text: "Stored on this phone only: the mode, app settings, playlists, the music collection and its index, liked and recently played tunes, SID Radio rankings, saved devices and device passwords. The data SID Radio uses to find similar tunes ships inside the app.",
+      text: "Stored on this phone only: the mode, app settings, playlists, the music collection and its index, liked and recently played tunes, SID Radio rankings, saved devices and device passwords. The app includes similarity data for HVSC release 86 so SID Radio can find related tunes offline.",
     },
     {
       kind: "text",

@@ -28,13 +28,22 @@ namespace c64commander {
 enum class EzSidModel : int { Mos6581 = 0, Mos8580 = 1 };
 
 /** How the session places a tune's chips in stereo; see `chooseStereoPlacement`. */
-enum class StereoPlacement { AsRendered, BlendTwo, CentreThree };
+enum class StereoPlacement { AsRendered, BlendTwo, CentreThree, Balanced };
 
 /**
- * reSIDfp's placement for two or three chips, unless the tune names a side for each chip itself.
- * Four chips or more are a libSidplayEZ extension reSIDfp cannot play, so they keep its placement.
+ * reSIDfp's placement for two or three chips. A tune that names a side for each chip, has more
+ * chips or uses the FM chip keeps libSidplayEZ's placement, with each side brought to one chip's power.
  */
-StereoPlacement chooseStereoPlacement(int chips, bool tunePlacesChips);
+StereoPlacement chooseStereoPlacement(int chips, bool tunePlacesChips, bool usesFm);
+
+/** Chips that sound on one side: `full` at unity gain, `centred` at -3 dB on both sides. */
+struct SideLoad {
+  int full = 0;
+  int centred = 0;
+};
+
+/** The gain that gives a side the power of one chip, as reSIDfp's 1/sqrt(chips) does. */
+float balancedGain(const SideLoad& load);
 
 /**
  * libSidplayEZ's analogue model settings. The defaults bring its output closest to reSIDfp's in
@@ -149,6 +158,8 @@ private:
   EzSidModel fallbackModel_ = EzSidModel::Mos8580;
   int songIndex_ = 0;
   StereoPlacement stereoPlacement_ = StereoPlacement::AsRendered;
+  float leftGain_ = 1.0f;
+  float rightGain_ = 1.0f;
   AnalogueProfile profile_;
   bool ready_ = false;
 };

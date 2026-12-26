@@ -188,12 +188,9 @@ export function useVolumeOverride({ isPlaying, isPaused, resolvedDeviceId }: Use
     status.isConnected || status.isConnecting,
   );
 
-  const audioMixerItems = useMemo(
-    () => extractAudioMixerItems(audioMixerCategory as Record<string, unknown> | undefined),
-    [audioMixerCategory],
-  );
+  const audioMixerItems = useMemo(() => extractAudioMixerItems(audioMixerCategory), [audioMixerCategory]);
   const masterAudioMixerItems = useMemo(
-    () => extractAudioMixerItems(masterAudioMixerCategory as Record<string, unknown> | undefined),
+    () => extractAudioMixerItems(masterAudioMixerCategory),
     [masterAudioMixerCategory],
   );
   const masterVolumeItem = useMemo(
@@ -202,11 +199,7 @@ export function useVolumeOverride({ isPlaying, isPaused, resolvedDeviceId }: Use
   );
   const sidVolumeItems = useMemo(() => audioMixerItems.filter((item) => isSidVolumeName(item.name)), [audioMixerItems]);
   const sidEnablement = useMemo(
-    () =>
-      buildSidEnablement(
-        sidSocketsCategory as Record<string, unknown> | undefined,
-        sidAddressingCategory as Record<string, unknown> | undefined,
-      ),
+    () => buildSidEnablement(sidSocketsCategory, sidAddressingCategory),
     [sidAddressingCategory, sidSocketsCategory],
   );
   const filteredSidVolumeItems = useMemo(
@@ -674,7 +667,7 @@ export function useVolumeOverride({ isPlaying, isPaused, resolvedDeviceId }: Use
         : { __c64uIntent: "background" as const };
       try {
         const data = await getC64API().getConfigItems("Audio Mixer", AUDIO_MIXER_VOLUME_ITEMS, readOptions);
-        return extractAudioMixerItems(data as Record<string, unknown>).filter((item) => isSidVolumeName(item.name));
+        return extractAudioMixerItems(data).filter((item) => isSidVolumeName(item.name));
       } catch (error) {
         logLookupFailure("Audio mixer lookup failed", error);
         return [];
@@ -691,7 +684,7 @@ export function useVolumeOverride({ isPlaying, isPaused, resolvedDeviceId }: Use
         : { __c64uIntent: "background" as const };
       try {
         const data = await getC64API().getConfigItems("Audio Mixer", [AUDIO_MIXER_MASTER_VOLUME_ITEM], readOptions);
-        return extractAudioMixerItems(data as Record<string, unknown>).find(isExposedMasterVolumeItem) ?? null;
+        return extractAudioMixerItems(data).find(isExposedMasterVolumeItem) ?? null;
       } catch (error) {
         logLookupFailure("Master volume lookup failed", error);
         return null;

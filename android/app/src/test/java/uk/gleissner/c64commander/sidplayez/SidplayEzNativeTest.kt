@@ -49,7 +49,7 @@ class SidplayEzNativeTest {
 
   @Test
   fun reportsThePinnedRevision() {
-    assertEquals("4c8664c80df8d363049e1a3eadf59cd9e52afd1f", SidplayEzNative.nativeRevision())
+    assertEquals("1833fff961769895839d2a7de7b14845e4101458", SidplayEzNative.nativeRevision())
   }
 
   @Test

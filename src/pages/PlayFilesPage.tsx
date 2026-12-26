@@ -1754,8 +1754,8 @@ export default function PlayFilesPage() {
   // so this works for every source rather than only the ones with a metadata database behind them; a
   // tune that leaves the fields blank simply shows nothing.
   //
-  // The chip count is the authoritative one: `sidChipCount` comes from the second and third chip
-  // address bytes, which is what the player itself obeys. It is only available where the file's
+  // The chip count is the authoritative one: `sidChipCount` comes from the chip addresses of
+  // the header, which is what the player itself obeys. It is only available where the file's
   // bytes are in hand, so a tune the app has not opened yet falls back to the file-name marker.
   const [currentItemCredits, setCurrentItemCredits] = useState<{
     itemId: string | null;
@@ -1786,12 +1786,8 @@ export default function PlayFilesPage() {
           itemId: shownItem.id,
           author: header.author || null,
           released: header.released || null,
-          chipCount: header.sidChipCount === 2 || header.sidChipCount === 3 ? header.sidChipCount : 1,
-          // `sid2Model`/`sid3Model` are null unless the file actually addresses that chip, so this is
-          // one entry per real chip rather than a fixed three.
-          sidModels: [header.sid1Model, header.sid2Model, header.sid3Model].filter((model): model is SidModel =>
-            Boolean(model),
-          ),
+          chipCount: header.sidChipCount,
+          sidModels: header.sidModels,
           clock: header.clock,
         });
       } catch (error) {

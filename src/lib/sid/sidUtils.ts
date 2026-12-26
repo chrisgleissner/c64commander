@@ -29,6 +29,10 @@ export type SidHeaderMetadata = {
   sid2Adress: number | null;
   sid2Address: number | null;
   sidChipCount: number;
+  /** The address of every chip, the first at $D400. A version 5 file has up to 15. */
+  sidAddresses: number[];
+  /** The model of every chip, in the order of `sidAddresses`. */
+  sidModels: SidModel[];
   musPlayer: boolean;
   psidSpecific: boolean | null;
   c64BasicFlag: boolean | null;
@@ -126,6 +130,75 @@ export const isValidSidAddressByte = (byte: number): boolean =>
 const decodeSidAddressByte = (byte: number): number | null =>
   isValidSidAddressByte(byte) ? 0xd000 + (byte << 4) : null;
 
+const SID_V5_PRIMARY_ADDRESS = 0xd400;
+/** Byte steps between chips for the address layouts 0 to 6 of a version 5 file; two steps alternate. */
+const SID_V5_ADDRESS_STEPS: readonly (readonly number[])[] = [
+  [0x20],
+  [0x40],
+  [0x80],
+  [0x100],
+  [0x20, 0x60],
+  [0x20, 0xe0],
+  [0x100, 0x300],
+];
+
+/**
+ * The chip addresses of a version 5 file, or null when the header asks for more chips than its
+ * layout can place. `$7A` holds the chip count and the layout, `$7B` an optional start for chip 2.
+ */
+const decodeV5SidAddresses = (config: number, start: number): number[] | null => {
+  const count = Math.max(1, config & 0x0f);
+  if (count === 1) return [SID_V5_PRIMARY_ADDRESS];
+  const steps = SID_V5_ADDRESS_STEPS[config >> 4];
+  if (!steps) return null;
+  const advance = (address: number, step: number) => {
+    const next = address + step;
+    return address <= 0xd7e0 && next > 0xd7e0 ? next + 0x600 : next;
+  };
+  const addresses = [SID_V5_PRIMARY_ADDRESS];
+  let stepIndex = 0;
+  let next = isValidSidAddressByte(start)
+    ? 0xd000 + (start << 4)
+    : advance(SID_V5_PRIMARY_ADDRESS, steps[stepIndex++ % steps.length]);
+  while (addresses.length < count) {
+    if (next > 0xdfe0) return null;
+    addresses.push(next);
+    next = advance(next, steps[stepIndex++ % steps.length]);
+  }
+  return addresses;
+};
+
+const SID_TEXT_OFFSET = 22;
+const SID_TEXT_LENGTH = 96;
+
+/**
+ * Name, author and release. Version 5 packs three zero-terminated texts of any length into the area;
+ * a file that does not hold three such texts uses the fixed 32 byte fields of the earlier versions.
+ */
+const readSidTexts = (bytes: Uint8Array, version: number): [string, string, string] => {
+  const area = bytes.subarray(SID_TEXT_OFFSET, SID_TEXT_OFFSET + SID_TEXT_LENGTH);
+  if (version === 5) {
+    const fields: Uint8Array[] = [];
+    let position = 0;
+    while (fields.length < 3 && position < area.length) {
+      const end = area.indexOf(0, position);
+      if (end < 0 && fields.length < 2) break;
+      const stop = end < 0 ? area.length : end;
+      fields.push(area.subarray(position, stop));
+      position = stop;
+      while (position < area.length && area[position] === 0) position += 1;
+    }
+    if (fields.length === 3 && position >= area.length && fields.every((field) => field.length > 0)) {
+      return [decodeWindows1252(fields[0]), decodeWindows1252(fields[1]), decodeWindows1252(fields[2])];
+    }
+  }
+  return [
+    decodeWindows1252(area.subarray(0, 32)),
+    decodeWindows1252(area.subarray(32, 64)),
+    decodeWindows1252(area.subarray(64, 96)),
+  ];
+};
+
 const getBytes = (buffer: Uint8Array | ArrayBuffer) => (buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
 
 export const parseSidHeaderMetadata = (buffer: Uint8Array | ArrayBuffer): SidHeaderMetadata => {
@@ -150,27 +223,40 @@ export const parseSidHeaderMetadata = (buffer: Uint8Array | ArrayBuffer): SidHea
   const startSong = startSongRaw > 0 ? Math.min(startSongRaw, songs) : 1;
   const speedBits = view.getUint32(18, false);
 
-  const name = withoutUnknownPlaceholder(decodeWindows1252(bytes.subarray(22, 54)));
-  const author = withoutUnknownPlaceholder(decodeWindows1252(bytes.subarray(54, 86)));
-  const released = withoutUnknownPlaceholder(decodeWindows1252(bytes.subarray(86, 118)));
+  const [name, author, released] = readSidTexts(bytes, version).map(withoutUnknownPlaceholder);
 
   const flags = version >= 2 && view.byteLength >= 120 ? view.getUint16(118, false) : null;
   const clockBits = flags !== null ? (flags >> 2) & 0b11 : 0;
   const sid1ModelBits = flags !== null ? (flags >> 4) & 0b11 : 0;
   const sid2ModelBits = flags !== null ? (flags >> 6) & 0b11 : 0;
   const sid3ModelBits = flags !== null ? (flags >> 8) & 0b11 : 0;
-  const sid2Adress = version >= 3 && view.byteLength >= 123 ? view.getUint8(122) : null;
-  const sid3Adress = version >= 4 && view.byteLength >= 124 ? view.getUint8(123) : null;
+  const sid2Adress = (version === 3 || version === 4) && view.byteLength >= 123 ? view.getUint8(122) : null;
+  const sid3Adress = version === 4 && view.byteLength >= 124 ? view.getUint8(123) : null;
 
   const sid2Address = sid2Adress !== null ? decodeSidAddressByte(sid2Adress) : null;
   const hasSid2 = sid2Address !== null;
   const hasSid3 = hasSid2 && sid3Adress !== null && isValidSidAddressByte(sid3Adress) && sid3Adress !== sid2Adress;
 
-  const sid2Model = hasSid2 ? decodeSidModel(sid2ModelBits) : null;
-  const sid3Model = hasSid3 ? decodeSidModel(sid3ModelBits) : null;
-  const sidChipCount = 1 + Number(hasSid2) + Number(hasSid3);
-
   const parserWarnings: string[] = [];
+  let sidAddresses = [SID_V5_PRIMARY_ADDRESS];
+  let sidModels = [decodeSidModel(sid1ModelBits)];
+  if (version === 5) {
+    const placed = decodeV5SidAddresses(view.getUint8(122), view.getUint8(123));
+    if (placed) sidAddresses = placed;
+    else parserWarnings.push("SID v5 header asks for more chips than its address layout holds");
+    // One model for all chips: the later model bits hold the stereo placement in version 5.
+    sidModels = sidAddresses.map(() => decodeSidModel(sid1ModelBits));
+  } else {
+    if (hasSid2) {
+      sidAddresses.push(sid2Address);
+      sidModels.push(decodeSidModel(sid2ModelBits));
+    }
+    if (hasSid3) {
+      sidAddresses.push(0xd000 + (sid3Adress << 4));
+      sidModels.push(decodeSidModel(sid3ModelBits));
+    }
+  }
+  const sidChipCount = sidAddresses.length;
   let rsidValid: boolean | null = null;
   if (magic === "RSID") {
     const warnings: string[] = [];
@@ -194,11 +280,13 @@ export const parseSidHeaderMetadata = (buffer: Uint8Array | ArrayBuffer): SidHea
     flags,
     clock: decodeClock(clockBits),
     sid1Model: decodeSidModel(sid1ModelBits),
-    sid2Model,
-    sid3Model,
+    sid2Model: sidModels[1] ?? null,
+    sid3Model: sidModels[2] ?? null,
     sid2Adress,
-    sid2Address,
+    sid2Address: sidAddresses[1] ?? null,
     sidChipCount,
+    sidAddresses,
+    sidModels,
     musPlayer: flags !== null ? Boolean(flags & 0b1) : false,
     psidSpecific: flags !== null ? Boolean((flags >> 1) & 0b1) : null,
     c64BasicFlag: flags !== null ? Boolean((flags >> 1) & 0b1) : null,
