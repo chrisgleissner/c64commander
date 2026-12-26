@@ -31,10 +31,10 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 export const SIDCORR_RELEASE = {
   repo: "chrisgleissner/sidflow-data",
-  tag: "1.1.0",
+  tag: "1.2.0",
   bundleAsset: "sidcorr-hvsc-full-sidcorr-tiny-1.sidcorr",
   manifestAsset: "sidcorr-hvsc-full-sidcorr-tiny-1.manifest.json",
-  bundleSha256: "c78d610a628dcc3cc7c3f7fd960871d18fc4b7f72809ff45082854090c782e4e",
+  bundleSha256: "568bb529b2ef15223541be81dbbf0090e2b06bf18580e231339dbab66a6541b3",
   publicPath: "data/sidcorr/hvsc-tiny.sidcorr",
   expected: {
     fileCount: 61721,
