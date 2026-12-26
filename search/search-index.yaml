@@ -294,6 +294,18 @@ entries:
     icon: zap
     target: { kind: section, path: /, scope: home, id: quick-actions }
 
+  - id: home.control.screenshot
+    title_key: search.home.screenshot
+    title: Screenshot
+    subtitle_key: search.home.screenshot.subtitle
+    subtitle: Take, share or save a picture of the C64 screen
+    keywords: [photo, picture, share, save, camera, png, gallery]
+    group: action
+    icon: camera
+    target: { kind: control, path: /, scope: home, sectionId: quick-actions, testId: home-machine-inline-screenshot }
+    requires:
+      - { kind: device }
+
   - id: home.section.live-view
     title_key: search.home.liveView
     title: Live View
@@ -721,6 +733,16 @@ entries:
       { kind: control, path: /settings, scope: settings, sectionId: play-and-disk, testId: settings-boot-menu-answer }
     requires:
       - { kind: flag, flag: launch_safety_enabled }
+
+  - id: settings.control.stream-link
+    title_key: search.settings.streamLink
+    title: Connection for Live View
+    subtitle_key: search.settings.streamLink.subtitle
+    subtitle: Ethernet or Wi-Fi, and what is sent over Wi-Fi
+    keywords: [wifi, wi-fi, ethernet, cable, stream, stereo, mono, link]
+    group: setting
+    icon: wifi
+    target: { kind: control, path: /settings, scope: settings, sectionId: play-and-disk, testId: settings-stream-link }
 
   - id: settings.control.stream-video-port
     title_key: search.settings.streamVideoPort

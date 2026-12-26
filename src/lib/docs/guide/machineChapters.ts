@@ -210,7 +210,7 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "**Screenshot**, in the card and in **Quick actions**, takes a picture of the C64's screen, also while Live View is off. Then choose **Save** to put it into the gallery, or **Share** to send it.",
+      text: "**Screenshot** in the card, or **Photo** in **Quick actions**, takes a picture of the C64's screen, also while Live View is off. You see it first, and then choose **Save** or **Share**.",
     },
   ],
 });

@@ -1008,7 +1008,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "",
     "Live View, the picture and sound of your C64 on your " +
       appDeviceName(variant) +
-      ", leaves your C64 only through its network cable, never over Wi-Fi. If you want it, plug a cable from your C64 into your router. Your " +
+      ", travels over the network cable of your C64 or over its Wi-Fi. Wi-Fi needs C64 firmware that can stream over it. With older firmware, plug a cable from your C64 into your router; your " +
       appDeviceName(variant) +
       " can stay on Wi-Fi.",
     "",
@@ -1119,6 +1119,14 @@ export const renderManualMarkdown = ({ variant, features }) => {
           "",
         ]
       : []),
+    "**Photo** takes a picture of the C64 screen.",
+    "",
+    "#### Screenshots",
+    "",
+    "**Photo** shows you the picture first. It is the whole screen of your C64 at its own size, whatever you have zoomed in on. Then **Share** hands it to another app through the share sheet, and **Save** puts it into an album of its own in your gallery. In a browser, **Save** downloads it as a PNG file.",
+    "",
+    "The camera buttons on the **Live View** card and in **Remote Input** do the same. Older C64 firmware cannot take a picture by itself. The app then takes it from Live View, and starts Live View for that one picture if it is off.",
+    "",
     "**Power** opens a sheet with **Reboot** and, where your device supports it, **Power Off**. Those, and **Reset**, ask you to confirm first.",
     "",
     features.home_telnet_power_cycle_enabled?.enabled && features.home_telnet_clear_ram_reboot_enabled?.enabled
@@ -1550,7 +1558,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
     "- **C64**: your C64 plays it on its own SID chip.",
     "- **Both**: your C64 plays it and also sends the sound across your network, so you hear it in both places.",
     "",
-    "**Both** is offered when the **Live View** and **Audio Mirror** features are on in Settings, as they are to begin with, and the machine can stream. It disappears if your C64 declines to send the sound. The sound leaves the machine over its **Ethernet** connection, so a C64 on Wi-Fi alone cannot send it.",
+    "**Both** is offered when the **Live View** and **Audio Mirror** features are on in Settings, as they are to begin with, and the machine can stream. It disappears if your C64 declines to send the sound. A C64 on Wi-Fi alone needs firmware that can stream over Wi-Fi.",
     "",
     "The output button is for SID tunes only. Programs and disks always run on the C64.",
     "",
@@ -1805,9 +1813,24 @@ export const renderManualMarkdown = ({ variant, features }) => {
           "",
           "Live View uses the same remote control as the rest of the app, so **Web Remote Control Service** must be on in your C64's network settings and saved to Flash.",
           "",
-          "When the card reports a problem, it shows this list under its explanation. If your C64's firmware is too old to stream, the card says so and asks you to update it. If a stream stops arriving, the card names the likely causes in order: the network cable, the Wi-Fi network or the router's client isolation, and the screen of your " +
+          "When the card reports a problem, it shows this list under its explanation. If your C64's firmware is too old to stream, the card says so and asks you to update it. If a stream stops arriving, the card names the likely causes in order: the network cable of your C64, the Wi-Fi network or the router's client isolation, and the screen of your " +
             appDeviceName(variant) +
             " going off.",
+          "",
+          "#### Cable or Wi-Fi",
+          "",
+          "Your C64 can send its picture and sound over its network cable or over its own Wi-Fi. Live View uses the cable when there is one, and Wi-Fi otherwise. A small label beside **Listen** and **Watch** says which one is in use. Wi-Fi needs C64 firmware that can stream over it; with older firmware the card says so, and the cable works as always.",
+          "",
+          "**Settings → Play and disk → Connection for Live View** offers **Automatic**, **Ethernet** and **Wi-Fi**, in case you want to choose yourself. The settings below it matter only over Wi-Fi, and you can leave them as they are:",
+          "",
+          "| Setting | What it does |",
+          "| --- | --- |",
+          "| **Pictures over Wi-Fi** | Sends every picture, or only every second, third and so on. Fewer pictures leave more room for the sound on a weak Wi-Fi. |",
+          "| **Send the C64's colors over Wi-Fi** | Shows a color change on the C64 at once, while the screen colors in the app follow the C64. |",
+          "| **Sound over Wi-Fi** | **Automatic** sends one channel while left and right are the same, and stereo otherwise. **Stereo** and **Mono** fix it. |",
+          "| **Sound quality over Wi-Fi** | **24 kHz** needs less data than **48 kHz** and loses the highest tones. |",
+          "",
+          "Over Wi-Fi your C64 serves one receiver. If another device or program is using that stream, the card asks before it takes the stream over. If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.",
           "",
           "The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.",
           "",
@@ -1827,9 +1850,7 @@ export const renderManualMarkdown = ({ variant, features }) => {
                 "",
                 "A small map in the corner shows which part you are looking at; drag its rectangle to jump elsewhere. Switch on **Follow**, and the view drifts by itself to wherever the action is. That keeps the cursor in sight as you type.",
                 "",
-                `The camera button saves a picture of your C64's screen. It is the whole screen at its own size, however far you have zoomed in. On a ${appDeviceName(
-                  variant,
-                )} the picture goes to the share sheet, and in a browser it downloads as a PNG file. With a keypad, open the controls menu with the right soft key or the menu key and choose **Save screenshot**. The entry appears once the picture is live.`,
+                "The camera button takes a picture of your C64's screen: see [Screenshots](#screenshots). With a keypad, open the controls menu with the right soft key or the menu key and choose **Screenshot**.",
                 "",
                 "You can also lock the view onto your character. Press and hold the character on the screen. With no touchscreen, use the direction keys to line up the crosshair in the middle of the view, then press **OK**.",
                 "",

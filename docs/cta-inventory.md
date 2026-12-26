@@ -277,6 +277,10 @@ not-connected / empty / single-device).
   follows the DOM: frequent and safe first, destructive last in increasing severity)
   - Live — button — `home-tile-home.section.live-view` — R✅ I✅ _(flag `live_view_enabled`; needs a connected, streaming-capable device)_ — opens the **Live View** card
   - Game Mode — button — `home-machine-inline-openGameMode` — R✅ I✅ _(flag `remote_input_enabled`; shown only when the device supports streaming, the same gate as Live View, so not on a U2; disabled while disconnected)_ — starts the remembered picture/sound and opens the **Remote Input sheet** in Game Mode (§5)
+  - Photo — button — `home-machine-inline-screenshot` — R✅ I✅ — accessible name "Photo of the C64 screen"; between Live
+    and Radio; opens the **screenshot dialog** (`screenshot-dialog`) with a preview, **Share** (`screenshot-share`, where
+    the platform can share a file) and **Save** (`screenshot-save`, not on iOS, whose share sheet saves) — both R✅ I✅;
+    `screenshot-notice` reports the outcome and is display-only
   - Input — button — `home-machine-inline-openRemoteInput` — R✅ I✅ _(flag `remote_input_enabled`; stable, enabled and visible by default in C64 Commander, disabled+hidden in C64U Remote)_ — opens the **Remote Input sheet** (§5)
   - Radio — button — `home-tile-action.sid-radio` — R✅ I✅ _(app setting `sid_radio_enabled`)_ — needs no C64
   - Last — button — `home-tile-action.resume-session` — R✅ I✅ _(needs a restorable playback session)_ — needs no C64
@@ -368,7 +372,12 @@ not-connected / empty / single-device).
   - Enable toggle — switch — `home-sid-toggle-*` — R✅ I✅
   - Type / Address / Shaping ×N — select — `home-sid-type-*`, `home-sid-address-*`, `home-sid-shaping-*` — R✅ I✅ — a value with no listed options is plain text, not a select.
   - Volume, Pan — slider ×2 — `home-sid-volume-*`, `home-sid-pan-*` — R✅ I✅ — one mixer option per Left/Right press, like Master volume.
-- **Streams** (`home-stream-status`) — per VIC / Audio / Debug:
+- **Streams** (`home-stream-status`) — Connection for streams and Live View — select —
+  `home-stream-link` — R✅ I✅ ; _(hidden while Ethernet is chosen)_ Pictures over Wi-Fi — select —
+  `home-stream-wifi-frame-interval` ; Send the C64's colors over Wi-Fi — switch — `home-stream-wifi-palette` ; Sound over
+  Wi-Fi — select — `home-stream-wifi-channel-mode` ; Sound quality over Wi-Fi — select — `home-stream-wifi-sample-rate`
+  — all R✅ I✅ — the same
+  setting as in Settings, Play and disk. Then per VIC / Audio / Debug:
   - Edit target — button — `home-stream-edit-toggle-*` — R✅ I✅
   - Start — button — `home-stream-start-*` — R✅ I✅
   - Stop — button — `home-stream-stop-*` — R✅ I✅
@@ -378,6 +387,10 @@ not-connected / empty / single-device).
   - Stop — button — `live-view-stop` — R✅ I✅ `[visible while a feed is live or has failed]` — the card header's own action, so it is reachable while the card is collapsed. Labelled "Stop", not "Reset", because it sits under Home's machine Reset and leaves the C64 alone; the accessible name is "Stop Live View" — it stops both feeds, releasing the multicast receiver and the audio track
   - Audio — Listen / Listening toggle — button — `av-audio-toggle` — R✅ I✅ _(flag `audio_mirror_enabled`; controls the shared app-wide session; the live dot is display-only)_
   - Video — Watch / Watching toggle — button — `av-video-toggle` — R✅ I✅ _(flag `video_mirror_enabled`; the check-preview canvas and fps badge are display-only)_
+  - Take over — button — `av-mirror-take-over` — R✅ I✅ `[only while the Wi-Fi stream goes to another receiver]` — the
+    device sends a Wi-Fi stream to one receiver, so the app asks before it takes the stream. `av-mirror-link` beside
+    the toggles names the link in use (Ethernet or Wi-Fi) and is display-only
+  - Screenshot — button — `live-view-screenshot` — R✅ I✅ `[only while a picture is live]` — opens the screenshot dialog
   - Adopt this sender — button — `av-mirror-adopt-sender` `[only while packets arrive from a
 sender the session is filtering out]` — the mirror pins one sender, so a second Ultimate in
     the same multicast group is dropped rather than blended; this retargets the session at it.
@@ -807,7 +820,11 @@ stays offline and says Demo Mode could not start]`
   Answer cartridge boot menu after reset — switch — `settings-boot-menu-answer`
   — R✅ I✅ _(flag `launch_safety_enabled`, default on, so visible by default)_ —
   when checked reveals Menu key — select — `settings-boot-menu-key` — R✅ I✅ and
-  Boot settle (ms) — number — `settings-boot-settle` — R✅ I✅ ; Video stream port
+  Boot settle (ms) — number — `settings-boot-settle` — R✅ I✅ ; Connection for Live View — select —
+  `settings-stream-link` — R✅ I✅ ; _(hidden while Ethernet is chosen)_ Pictures over Wi-Fi — select —
+  `settings-stream-wifi-frame-interval` ; Send the C64's colors over Wi-Fi — switch — `settings-stream-wifi-palette` ; Sound over
+  Wi-Fi — select — `settings-stream-wifi-channel-mode` ; Sound quality over Wi-Fi — select — `settings-stream-wifi-sample-rate`
+  — all R✅ I✅ ; Video stream port
   / Audio stream port — number ×2 — `settings-stream-video-port` /
   `settings-stream-audio-port` — R✅ I✅ ; Audio network buffer (ms) — number —
   `settings-stream-network-buffer` — R✅ I✅ ; Fast video (native assembly) —
@@ -953,7 +970,7 @@ reached by the focus ring, and toggled by OK. Testids are unchanged by the conve
 | Home, Printer                                            | `home-printer-toggle`                                                                                                                                                                                                                                                                                                                                                                                                                                       | ON/OFF button                     | switch                                                           |
 | Disks                                                    | `drive-status-toggle-a                                                                                                                                                                                                                                                                                                                                                                                                                                      | b                                 | soft-iec`                                                        | ON/OFF button | switch |
 | Config                                                   | Enabled/Disabled and On/Off items                                                                                                                                                                                                                                                                                                                                                                                                                           | checkbox (name "<item> checkbox") | switch (name "<item>")                                           |
-| Settings                                                 | `settings-show-section-descriptions`, `settings-hide-status-bar`, `settings-hide-navigation-bar`, `demo-mode-enabled`, `debug-logging`, `settings-friendly-sid-names`, `settings-skip-rom-dependent-songs`, `settings-search-inside-disks`, `settings-boot-menu-answer`, `settings-stream-*` (4), `settings-show-autofire`, `feature-flag-*`, `settings-persist-config-to-flash`, `settings-allow-circuit-override`, `settings-game-mode-on-launch`, `settings-follow-marker`, SID Radio toggles | checkbox or switch                | switch                                                           |
+| Settings                                                 | `settings-show-section-descriptions`, `settings-hide-status-bar`, `settings-hide-navigation-bar`, `demo-mode-enabled`, `debug-logging`, `settings-friendly-sid-names`, `settings-skip-rom-dependent-songs`, `settings-search-inside-disks`, `settings-boot-menu-answer`, `settings-stream-*` (5), `home-stream-wifi-palette`, `settings-show-autofire`, `feature-flag-*`, `settings-persist-config-to-flash`, `settings-allow-circuit-override`, `settings-game-mode-on-launch`, `settings-follow-marker`, SID Radio toggles | checkbox or switch                | switch                                                           |
 | Settings (already switches)                              | `settings-roms-auto`, `settings-roms-read-chargen`                                                                                                                                                                                                                                                                                                                                                                                                                                        | switch                            | switch                                                           |
 | Lighting Studio, Remote Input, Config solo               | `lighting-*-toggle`, joystick port, solo                                                                                                                                                                                                                                                                                                                                                                                                                    | switch                            | switch                                                           |
 | Play, playlist                                           | `playlist-type-*`                                                                                                                                                                                                                                                                                                                                                                                                                                           | checkbox                          | checkbox (filter)                                                |
@@ -1268,13 +1285,11 @@ throughout.
     video standard and frame rate, so the row reads e.g. `C64 … PAL 50 fps`)
   - Zoom out / Zoom in / Fit — buttons — `av-immersive-zoom-out`,
     `av-immersive-zoom-in`, `av-immersive-fit` — R✅ I✅
-  - Save screenshot — button — `av-immersive-screenshot` — R✅ I✅ — between Fit and Follow motion in the control row;
-    encodes the decoded frame at its native size (384 pixels wide), not the zoomed size it is drawn at, as a PNG named
-    `c64-screen-<date>-<time>.png`. A browser downloads it and toasts "Screenshot saved"; a phone opens the system
-    share sheet. Shown only while a video stream is live, which Remote Input already requires of a device that streams.
-    The row is six 44 px controls and still fits inside 320 px. Keypad: the Remote Input controls menu (soft right or
-    menu key) has a **Save screenshot** entry (`remote-input-menu-screenshot`) after **Adjust view**, shown only while
-    a live picture is on screen (not while the stream is connecting or has failed), like the on-screen button
+  - Screenshot — button — `av-immersive-screenshot` — R✅ I✅ — between Fit and Follow motion in the control row; opens
+    the screenshot dialog (under Home) with the whole picture at its native size (384 pixels wide), not the zoomed part.
+    Shown only while a video stream is live. The row is six 44 px controls and fits inside 320 px. Keypad: the Remote
+    Input controls menu (soft right or menu key) has a **Screenshot** entry (`remote-input-menu-screenshot`) after
+    **Adjust view**, shown only while a live picture is on screen, like the on-screen button
   - Follow motion — toggle button — `av-immersive-follow` — R✅ I✅ (off by default)
   - Lock on — press and hold the picture — no testid of its own (the gesture is on
     `av-mirror-immersive-stage`); while following with nothing locked, the hint

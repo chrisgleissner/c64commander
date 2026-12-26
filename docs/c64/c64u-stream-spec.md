@@ -4,7 +4,7 @@ Source: https://1541u-documentation.readthedocs.io/en/latest/data_streams.html#d
 
 ## Overview
 
-The C64 Ultimate provides three primary real-time data streams over its built-in Ethernet interface:
+The C64 Ultimate provides three primary real-time data streams. All three leave through its built-in Ethernet interface. Firmware with Wi-Fi streams also sends the video and audio streams over Wi-Fi, in the formats that [Streams over Wi-Fi](#streams-over-wi-fi) describes; the sections before it describe the Ethernet streams.
 
 1. VIC Video Stream (ID 0)
 2. Audio Stream (ID 1)
@@ -71,7 +71,6 @@ Cropping details:
 - Horizontal cropping: 8 pixels removed from each side (400 → 384)
 - Vertical cropping (PAL): 8 lines removed top and bottom (288 → 272)
 - Vertical cropping (NTSC): no vertical cropping
-
 
 ### Frame Structure
 
@@ -243,6 +242,106 @@ Supported combinations:
 - `grab_debug.py` for capture
 - `dump_bus_trace.c` for VCD conversion
 - Compatible with GTKWave and similar viewers
+
+## Streams over Wi-Fi
+
+`PUT /v1/streams/{video|audio}:start_wifi` starts them (see [c64u-rest-api.md](c64u-rest-api.md)). The Wi-Fi link of the C64 Ultimate carries a fraction of what Ethernet does, so both streams are packed without loss, and they go to one host only: there is no multicast, no broadcast, and no debug stream. Everything is little-endian.
+
+A stream starts at packet number 0, or block number 0 for sound. A change between PAL and NTSC restarts the video stream. The frame number goes on.
+
+`wifiPictureCollector.ts`, `wifiPictureDecoder.ts`, `wifiSoundStream.ts` and `lostSoundFiller.ts` in `src/lib/streams`, and the Kotlin files of the same names, implement this section. `tests/fixtures/streams/wifiStreamVectors.txt` holds pictures and sound packets with the hash of what they decode to.
+
+### Video packets
+
+| Offset | Field                                                                                                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0–1    | Packet number                                                                                                                                                               |
+| 2–3    | Frame number. A step of more than one means that the device left frames out, as it does with a frame interval.                                                              |
+| 4–5    | Number of this packet within the picture, from 0. Bit 15 marks the last one.                                                                                                |
+| 6–7    | 384                                                                                                                                                                         |
+| 8      | Last packet only: half the number of lines that the device stored in time, 136 for a complete PAL picture and 120 for NTSC. With 0, the packet repeats an old frame number. |
+| 9      | 4                                                                                                                                                                           |
+| 10–11  | Encoding: 2                                                                                                                                                                 |
+| 12–    | Code. Every packet but the last has 1,440 bytes of it.                                                                                                                      |
+
+A picture is complete when the packets 0 to the last one have arrived. It depends on no other picture. Lines that the device did not store keep their old content. A picture of 240 lines is NTSC, unless a taller one came since the start of the stream.
+
+### Picture code
+
+Pixels are decoded from left to right, lines from top to bottom, always 272 lines. A pixel is four bits, the highest first. `W`, `N`, `NW` and `NE` are the decoded colors around it, 0 outside the picture.
+
+Two tables of 4,096 entries hold the share, of 512, that the next bit is 1. All entries start at 256 in every picture. With `rot(c, k)` as a rotation of 12 bits to the left, `node` as 1 followed by the bits of this pixel that are decoded, and
+
+```
+a = W | N << 4 | NW << 8        first table:   a ^ rot(a, 1) ^ rot(a, 9)  ^ node
+b = W | N << 4 | NE << 8        second table:  b ^ rot(b, 3) ^ rot(b, 11) ^ node
+```
+
+the two entries `p` and `q` give the share `(p + q) >> 1`. An entry of 256 counts as unused, and a start value takes its place. `N` agrees for bit `s` when `(16 | N) >> (s + 1) == node`, and `W` in the same way:
+
+| First condition that holds                   | Start value                  |
+| -------------------------------------------- | ---------------------------- |
+| `N` and `W` agree, and their bit `s` differs | 300 if `N` has a 1, else 212 |
+| `N` agrees                                   | 480 if `N` has a 1, else 32  |
+| `W` agrees                                   | 480 if `W` has a 1, else 32  |
+| none                                         | 256                          |
+
+After a 1, an entry grows by `max(1, (511 - p) >> 3)` up to 511. After a 0, it shrinks by `max(1, p >> 3)` down to 1.
+
+The arithmetic decoder starts with `range = 0xFFFFFF` and the first three bytes of the code, the first one highest, as `value`. Bytes past the end are 0.
+
+```
+bound = (range >> 9) * share
+if value < bound:  bit = 1; range = bound
+else:              bit = 0; value -= bound; range -= bound
+while range < 0x10000:  value = value << 8 | next byte; range <<= 8
+```
+
+### Palette packets
+
+With `palette=1` the device also sends its 16 colors to the port of the video stream, after every change and once a second. The packet has 60 bytes: the value 239 in bytes 4–5, encoding 1 in bytes 10–11, and from byte 12 one byte each for red, green and blue. Its bytes 0–1 are not a packet number, so it does not count when packets are missing.
+
+### Sound packets
+
+A block is 8 ms of sound: 384 pairs at 48 kHz, or 192 at 24 kHz. It takes one packet, or two when it does not fit.
+
+| Offset | Field                                                                                                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0–1    | Block number. Both packets of a divided block have the same one.                                                               |
+| 2      | Bit 0 and 1: straight line prediction for channel 0 and 1. Bit 2: mono. Bit 3: 24 kHz. Bits 4–7: sound format, 0 for this one. |
+| 3      | Half the number of the first pair of this packet within the block                                                              |
+| 4–     | Bits, the lowest of each byte first                                                                                            |
+
+Every other sound format is unknown: the receiver plays silence for the block and says so. In stereo, channel 0 is left and channel 1 is right minus left. In mono, channel 0 is played on both sides. The device can change between the two with every block.
+
+For each pair, one value per channel follows. A channel starts every packet with the value and the difference 0 and `mean = 1024`.
+
+1. `k` is the number of bits of `mean >> 4`.
+2. `q` is the number of 1 bits up to the first 0, at most 8. Below 8, `k` more bits follow and `u = q << k | bits`. At 8, `u` is the next 20 bits.
+3. The error is `u / 2` for an even `u`, and `-(u + 1) / 2` for an odd one.
+4. The difference is the error, plus the difference before it if the channel uses prediction and this is not one of its first two values. The value is the one before plus the difference.
+5. `mean += u - (mean >> 3)`.
+
+A packet ends with the block, or after an even number of pairs once it has 1,424 complete bytes.
+
+### Lost sound
+
+`d` is the block number minus the newest one seen, modulo 65536.
+
+| `d`            | The packet is                                                                           |
+| -------------- | --------------------------------------------------------------------------------------- |
+| 0              | the second half of a divided block, or a repeated packet                                |
+| 1 to 250       | of the next block, or of a later one after a gap                                        |
+| 65520 to 65535 | late, and dropped                                                                       |
+| anything else  | of a stream that has started again. Nothing is filled, and the sound goes on from here. |
+
+The block number and byte 3 say exactly how much sound is missing. The gap is filled to its full length, so sound and picture stay together:
+
+1. The last 20 ms before the gap, left plus right, are compared with the sound 2 to 80 ms before them. The distance with the largest normalized correlation is the period.
+2. The last period is repeated, for left and right alike, and fades to silence over 40 ms.
+3. It blends into the next sound over 2 ms.
+
+If the speaker has run dry in the meantime, the listener has already heard part of the gap as silence. That part is left out, in steps of 4 ms, so the fill adds no delay.
 
 ## Control Commands
 
