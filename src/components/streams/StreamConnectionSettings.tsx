@@ -152,7 +152,8 @@ export function StreamConnectionSettings({ idPrefix, label, picture, sound }: St
                 Send the C64&apos;s colors over Wi-Fi
               </Label>
               <HelperText>
-                When you change the colors on the C64, Live View changes with them right away. This works only while Screen colors is set to Follow the C64.
+                When you change the colors on the C64, Live View changes with them right away. This works only while
+                Screen colors is set to Follow the C64.
               </HelperText>
             </div>
             <Switch
