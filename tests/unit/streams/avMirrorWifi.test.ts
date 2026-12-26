@@ -63,7 +63,6 @@ const setUp = () => {
     stop: async () => undefined,
     playChunk: (chunk: Uint8Array) => played.push(chunk),
     bufferedMs: 100,
-    silentMs: 0,
     underrunCount: 0,
   };
   const session = new AvMirrorSession({

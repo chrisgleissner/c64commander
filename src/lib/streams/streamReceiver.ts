@@ -90,8 +90,6 @@ export interface StreamReceiver {
   setExpectedSource?(host: string | null): Promise<void>;
   /** Names the link of the packets that follow. A sound packet over Wi-Fi has another format and does not say so. */
   setLink?(link: StreamLink): Promise<void>;
-  /** For how many milliseconds the output has been silent for want of sound, which decides how much of a gap is filled. */
-  setSilenceProbe?(probe: () => number): void;
   /** What unpacking a Wi-Fi sound stream here has found; null on a stream that is not unpacked here. */
   readonly soundStats?: WifiSoundStats | null;
   /** The host:port the device should stream to (the receiver's own address). */
@@ -232,10 +230,6 @@ export class WebSocketStreamReceiver implements StreamReceiver {
 
   async setLink(link: StreamLink): Promise<void> {
     await this.router.setLink(link);
-  }
-
-  setSilenceProbe(probe: () => number): void {
-    this.router.setSilenceProbe(probe);
   }
 
   get soundStats(): WifiSoundStats | null {

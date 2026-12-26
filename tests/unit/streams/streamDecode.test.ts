@@ -20,7 +20,7 @@ import {
 } from "@/lib/streams/vicDecode";
 import { VIC_BYTES_PER_LINE, VIC_HEADER_BYTES, VicStreamAssembler, parseVicHeader } from "@/lib/streams/vicStream";
 import { AudioBatcher, bytesToInt16LE, deinterleaveStereo, parseAudioPacket } from "@/lib/streams/audioStream";
-import { AudioMirrorPlayer, nextStartTime } from "@/lib/streams/audioPlayer";
+import { AudioMirrorPlayer, type MinimalAudioContext } from "@/lib/streams/audioPlayer";
 
 describe("vicDecode", () => {
   it("decodes a known frame to the expected RGBA (low nibble = left, high = right)", () => {
@@ -241,10 +241,46 @@ describe("audioStream", () => {
 });
 
 describe("audioPlayer", () => {
-  it("nextStartTime never goes backwards or overlaps", () => {
-    expect(nextStartTime(0, 0, 0.08)).toBeCloseTo(0.08, 5);
-    expect(nextStartTime(1, 5, 0.08)).toBe(5); // previous end wins
-    expect(nextStartTime(10, 5, 0.08)).toBeCloseTo(10.08, 5); // lead-in wins
+  it("leaves out what should have been heard before a chunk arrived, and starts anew when that does not help", async () => {
+    let now = 0;
+    const started: number[][] = [];
+    const channels: Float32Array[] = [];
+    const context = {
+      get currentTime() {
+        return now;
+      },
+      destination: {} as AudioNode,
+      createBuffer: (_channels: number, length: number) => ({
+        getChannelData: () => channels[channels.push(new Float32Array(length)) - 1],
+      }),
+      createBufferSource: () => ({ connect: () => undefined, start: (...at: number[]) => started.push(at) }),
+    };
+    const player = new AudioMirrorPlayer(() => context as unknown as MinimalAudioContext, 0.08, 48000);
+    await player.start();
+    // One chunk is 100 ms of a constant level.
+    const chunk = new Int16Array(2 * 4800).fill(16384);
+    const playAt = (time: number) => {
+      now = time;
+      player.playChunk(chunk);
+      return started.at(-1)!.map((value) => Math.round(value * 1000));
+    };
+    expect(playAt(0)).toEqual([80, 0]);
+    expect(playAt(0.15)).toEqual([180, 0]);
+    expect(playAt(0.32)).toEqual([320, 40]);
+    const fresh = channels.at(-1)!;
+    expect(fresh[1920]).toBeCloseTo(0, 1);
+    expect(fresh[1944]).toBeCloseTo(0.25, 1);
+    expect(fresh[1968]).toBe(0.5);
+    expect(player.underrunCount).toBe(1);
+    expect(playAt(0.35)).toEqual([380, 0]);
+    // 480 to 680 ms has passed as a whole, and 680 to 780 ms in part.
+    [0.7, 0.7].forEach(playAt);
+    expect(player.scheduledChunks).toBe(4);
+    expect(playAt(0.7)).toEqual([700, 20]);
+    expect(player.underrunCount).toBe(2);
+    // No less late than the chunk before.
+    expect(playAt(0.85)).toEqual([930, 0]);
+    expect(player.underrunCount).toBe(2);
   });
 
   it("schedules chunks back-to-back through an injected context", async () => {

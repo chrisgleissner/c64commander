@@ -288,7 +288,6 @@ export class AudioMirrorController {
 
     const receiver = (this.deps.createReceiver ?? createStreamReceiver)({ name: "audio" });
     this.receiver = receiver;
-    receiver.setSilenceProbe?.(() => this.player?.silentMs ?? 0);
 
     receiver.onStateChange((connection) => {
       if (this.receiver !== receiver) return;

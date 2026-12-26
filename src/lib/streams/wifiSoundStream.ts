@@ -13,7 +13,8 @@
  * app reads one format only, so every packet becomes 48 kHz stereo here. `WifiSoundStream.kt` is the native twin.
  *
  * A lost packet leaves a gap of known length, which is filled with the method that docs/c64/c64u-stream-spec.md
- * gives for lost sound. The gap keeps its length, so sound and picture stay together.
+ * gives for lost sound. The gap keeps its length, so sound and picture stay together. The player leaves out what
+ * should have been heard before the packet after the gap arrived.
  */
 
 import { HalfbandUpsampler } from "./halfbandUpsampler";
@@ -126,12 +127,6 @@ export class WifiSoundStream {
   private readonly upsampler = new HalfbandUpsampler();
   private readonly filler = new LostSoundFiller();
 
-  /**
-   * `silentPairs` tells for how many pairs the output has been silent because this stream did not deliver. That
-   * part of a gap has been heard as silence, so only the rest is filled and the next sound is on time.
-   */
-  constructor(private readonly silentPairs: () => number = () => 0) {}
-
   /** The sound to play after this packet, with the gap before it filled, or null when the packet adds nothing. */
   ingest(packet: Uint8Array): Int16Array | null {
     if (packet.length < HEADER_BYTES) {
@@ -197,10 +192,7 @@ export class WifiSoundStream {
     if (missing === 0) return continues ? this.filler.append(next) : this.filler.join(next);
     this.lostPairs += missing;
     this.lostPackets = Math.ceil(this.lostPairs / PAIRS_PER_LOSS);
-    // Whole packets only, so that the sound after the gap keeps its place in the packets that are made of it.
-    const heard = Math.floor(this.silentPairs() / PAIRS_PER_LOSS) * PAIRS_PER_LOSS;
-    const skip = Math.min(missing, Math.max(0, heard));
-    this.filledPairs += missing - skip;
-    return this.filler.fill(missing, next, skip);
+    this.filledPairs += missing;
+    return this.filler.fill(missing, next);
   }
 }

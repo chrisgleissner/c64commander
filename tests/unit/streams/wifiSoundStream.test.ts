@@ -201,17 +201,6 @@ describe("WifiSoundStream", () => {
     }
   });
 
-  it("does not play the part of a gap that has already passed in silence", () => {
-    const stream = new WifiSoundStream(() => 1000);
-    const parts: (Int16Array | null)[] = [];
-    for (let block = 0; block < 13; block++) parts.push(stream.ingest(toneBlock(block)[0]));
-    const late = stream.ingest(toneBlock(17)[0])!;
-    // 1000 pairs are five packets of 192 pairs and a rest, and only whole packets are left out.
-    expect(late.length / 2).toBe(4 * BLOCK - 5 * 192 + BLOCK);
-    expect(Math.abs(late[0])).toBeLessThan(200);
-    expect(largestStep(late, 0)).toBeLessThan(1.6 * TONE_STEP);
-  });
-
   it("drops late packets and starts afresh, unfilled, when the block numbers start again", () => {
     const stream = new WifiSoundStream();
     stream.ingest(toneBlock(1000)[0]);

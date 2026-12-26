@@ -18,7 +18,6 @@ import { WifiSoundStream } from "./wifiSoundStream";
 
 const PACKET_SAMPLES = 2 * AUDIO_FRAMES_PER_PACKET;
 const PACKET_MS = 4;
-const PAIRS_PER_MS = 48;
 
 /** What the unpacking of a Wi-Fi sound stream knows and the packets after it do not show. */
 export interface WifiSoundStats {
@@ -71,8 +70,6 @@ export class WifiDatagramRouter {
   constructor(
     private readonly name: "audio" | "video",
     private readonly handlers: WifiDatagramRouterHandlers,
-    /** For how many milliseconds the output has been silent for want of sound. */
-    private readonly silentMs: () => number,
   ) {}
 
   get soundStats(): WifiSoundStats | null {
@@ -107,7 +104,7 @@ export class WifiDatagramRouter {
   }
 
   private routeSound(packet: Uint8Array, arrivalMs: number): void {
-    this.sound ??= new WifiSoundStream(() => this.silentMs() * PAIRS_PER_MS);
+    this.sound ??= new WifiSoundStream();
     const samples = this.sound.ingest(packet);
     if (!samples) return;
     const packets = this.packetizer.push(samples);

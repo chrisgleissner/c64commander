@@ -16,7 +16,6 @@ import type { WifiDatagramRouter, WifiDatagramRouterHandlers, WifiSoundStats } f
 export class StreamLinkRouter {
   private link: StreamLink | null = "ethernet";
   private wifi: WifiDatagramRouter | null = null;
-  private silentMs: () => number = () => 0;
 
   constructor(
     private readonly name: "audio" | "video",
@@ -30,12 +29,7 @@ export class StreamLinkRouter {
     this.leaveWifi();
     if (link !== "wifi") return;
     const { WifiDatagramRouter } = await import("./wifiDatagramRouter");
-    if (this.link === "wifi") this.wifi = new WifiDatagramRouter(this.name, this.handlers, () => this.silentMs());
-  }
-
-  /** `probe` tells for how many milliseconds the output has been silent for want of sound. */
-  setSilenceProbe(probe: () => number): void {
-    this.silentMs = probe;
+    if (this.link === "wifi") this.wifi = new WifiDatagramRouter(this.name, this.handlers);
   }
 
   get soundStats(): WifiSoundStats | null {

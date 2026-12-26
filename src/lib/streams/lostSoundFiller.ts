@@ -50,11 +50,8 @@ export class LostSoundFiller {
     return this.append(this.withoutStep(next, this.lastSample(0), this.lastSample(1)));
   }
 
-  /**
-   * The sound for `missing` pairs, followed by `next`. The first `skip` pairs of the gap are left out because they
-   * have been heard as silence.
-   */
-  fill(missing: number, next: Int16Array, skip = 0): Int16Array {
+  /** The sound for `missing` pairs, followed by `next`. */
+  fill(missing: number, next: Int16Array): Int16Array {
     const out = new Int16Array(2 * missing + next.length);
     out.set(next, 2 * missing);
     const period = this.period();
@@ -75,7 +72,7 @@ export class LostSoundFiller {
         }
       }
     }
-    return this.append(skip > 0 ? this.withoutStep(out.subarray(2 * skip), 0, 0) : out);
+    return this.append(out);
   }
 
   reset(): void {

@@ -41,14 +41,6 @@ describe("StreamLinkRouter", () => {
     expect(router.soundStats).toEqual({ lostPackets: 0, filledPackets: 0, unknownFormat: null });
   });
 
-  it("asks how long the output was silent before it fills a gap", async () => {
-    const { router, handlers } = makeRouter("audio");
-    await router.setLink("wifi");
-    router.setSilenceProbe(() => 8);
-    sendSound(router, [0, 1, 2, 4]);
-    expect(handlers.onDatagram).toHaveBeenCalledTimes(8);
-  });
-
   it("starts anew when the link changes", async () => {
     const { router, handlers } = makeRouter("audio");
     await router.setLink("wifi");

@@ -22,9 +22,9 @@ const WIRED_SOUND_BYTES = 770;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const [vector, other] = pictureVectors().filter(({ code }) => code.length > 200);
 
-const makeRouter = (name: "audio" | "video", silentMs = 0) => {
+const makeRouter = (name: "audio" | "video") => {
   const handlers = { onDatagram: vi.fn(), onFrame: vi.fn(), onPalette: vi.fn() };
-  return { router: new WifiDatagramRouter(name, handlers, () => silentMs), handlers };
+  return { router: new WifiDatagramRouter(name, handlers), handlers };
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,15 +89,6 @@ describe("WifiDatagramRouter", () => {
     }
     expect(handlers.onDatagram).toHaveBeenCalledTimes(10);
     expect(router.soundStats).toEqual({ lostPackets: 2, filledPackets: 2, unknownFormat: null });
-  });
-
-  it("does not fill what was already heard as silence", () => {
-    const { router, handlers } = makeRouter("audio", 8);
-    for (const block of [0, 1, 2, 4]) {
-      soundPackets(block, tone(block * 384, 384)).forEach((packet) => router.route(packet, 0));
-    }
-    expect(handlers.onDatagram).toHaveBeenCalledTimes(8);
-    expect(router.soundStats?.lostPackets).toBe(2);
   });
 });
 

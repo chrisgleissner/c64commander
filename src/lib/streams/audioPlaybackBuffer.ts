@@ -25,7 +25,6 @@
  */
 
 import {
-  AUDIO_CONCEAL_MAX_PACKETS,
   AUDIO_TIMELINE_PACKET_BYTES,
   AudioTimeline,
   concealFillPacket,
@@ -114,8 +113,8 @@ export class AudioPlaybackBuffer {
         nextLeft: readInt16LE(packet.body, 0),
         nextRight: readInt16LE(packet.body, 2),
       };
-      const count = Math.min(result.gap, AUDIO_CONCEAL_MAX_PACKETS);
-      for (let k = 0; k < count; k++) {
+      // The whole gap, so that the player knows when the next packet is due. It is silent after the fade.
+      for (let k = 0; k < result.gap; k++) {
         this.emit(concealFillPacket(fill, k, result.gap));
       }
     }
