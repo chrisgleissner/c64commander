@@ -588,6 +588,7 @@ export class AvMirrorSession {
   exportDiagnostics(meta: Record<string, unknown> = {}): Record<string, unknown> {
     return this.telemetry.export({
       ...meta,
+      links: { video: this.getSnapshot().links.video.link, audio: this.getSnapshot().links.audio.link },
       governor: this.governor.state,
       governorTransitions: this.governor.getTransitions(),
     });

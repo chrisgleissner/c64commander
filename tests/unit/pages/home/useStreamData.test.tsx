@@ -38,6 +38,7 @@ vi.mock("@/lib/uiErrors", () => ({
 }));
 
 import { useC64ConfigItems } from "@/hooks/useC64Connection";
+import { StreamInUseError } from "@/lib/streams/streamLinkErrors";
 import { useStreamData } from "@/pages/home/hooks/useStreamData";
 import type { StreamKey } from "@/lib/config/homeStreams";
 
@@ -178,7 +179,7 @@ describe("useStreamData", () => {
     });
 
     expect(mockStartStream).toHaveBeenCalledWith("video", "192.0.2.10:11000");
-    expect(mockToast).toHaveBeenCalledWith({ title: "VIC start command sent" });
+    expect(mockToast).toHaveBeenCalledWith({ title: "VIC start command sent", description: "Over Ethernet" });
   });
 
   // 6. handleStreamStart with invalid host shows error
@@ -282,6 +283,24 @@ describe("useStreamData", () => {
     );
   });
 
+  it("says who has the Wi-Fi stream and how to take it over", async () => {
+    withStreamConfig("192.0.2.10", "11000");
+    mockStartStream.mockRejectedValueOnce(new StreamInUseError("video", "192.0.2.77"));
+    const { result } = renderHook(() =>
+      useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
+    );
+
+    await act(async () => {
+      await result.current.handleStreamStart("vic");
+    });
+
+    expect(mockReportUserError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringMatching(/192\.0\.2\.77.*Press Stop and then Start to take it over\.$/),
+      }),
+    );
+  });
+
   // HARD12-016: when startStream throws because the firmware returned a
   // 200-with-`errors[]`, the handler must NOT toast success. The shared
   // assertActionAccepted helper surfaces the firmware rejection as a thrown
@@ -297,7 +316,7 @@ describe("useStreamData", () => {
       await result.current.handleStreamStart("vic");
     });
 
-    expect(mockToast).not.toHaveBeenCalledWith({ title: "VIC start command sent" });
+    expect(mockToast).not.toHaveBeenCalled();
     expect(mockReportUserError).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "STREAM_START", title: "Stream start failed" }),
     );

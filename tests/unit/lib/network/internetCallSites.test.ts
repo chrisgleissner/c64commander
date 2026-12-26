@@ -414,6 +414,7 @@ const NOT_INTERNET: Allowance[] = [
   },
   { file: "lib/sidRadio/sidRadio.worker.ts", symbols: { fetch: 1 }, reason: "A bundled asset served by the app." },
   { file: "lib/native/secureStorage.web.ts", symbols: { fetch: 1 }, reason: "The app's own web server." },
+  { file: "lib/streams/wifiStreamDestination.ts", symbols: { fetch: 1 }, reason: "The app's own web server." },
   { file: "lib/native/ftpClient.web.ts", symbols: { fetch: 1 }, reason: "The app's own web server bridge." },
   {
     file: "lib/streams/streamReceiver.ts",

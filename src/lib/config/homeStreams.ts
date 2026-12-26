@@ -14,7 +14,7 @@ export type StreamControlEntry = {
   key: StreamKey;
   label: string;
   itemName: string;
-  restName: string;
+  restName: "video" | "audio" | "debug";
   enabled: boolean;
   ip: string;
   port: string;
@@ -26,7 +26,7 @@ export const STREAM_LAYOUT: Array<{
   label: string;
   itemName: string;
   defaultPort: string;
-  restName: string;
+  restName: "video" | "audio" | "debug";
 }> = [
   {
     key: "vic",

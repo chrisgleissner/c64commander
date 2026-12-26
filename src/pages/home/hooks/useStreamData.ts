@@ -7,7 +7,6 @@
  */
 
 import { useState, useMemo, useEffect } from "react";
-import { getC64API } from "@/lib/c64api";
 import { useC64ConfigItems } from "@/hooks/useC64Connection";
 import { useActionTrace } from "@/hooks/useActionTrace";
 import { toast } from "@/hooks/use-toast";
@@ -23,6 +22,10 @@ import {
   type StreamKey,
   STREAM_ITEMS,
 } from "@/lib/config/homeStreams";
+import { STREAM_LINK_LABELS } from "@/lib/streams/streamLink";
+import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
+import { describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
+import { startStreamTo, stopStreamOnEveryLink } from "@/lib/streams/streamToAddress";
 import { buildConfigKey } from "@/pages/home/utils/HomeConfigUtils";
 
 export function useStreamData(
@@ -37,7 +40,6 @@ export function useStreamData(
     options?: { suppressToast?: boolean; refreshDrives?: boolean; clearPendingOnSuccess?: boolean },
   ) => Promise<boolean>,
 ) {
-  const api = getC64API();
   const trace = useActionTrace("useStreamData");
 
   const { data: streamCategory } = useC64ConfigItems(
@@ -99,13 +101,19 @@ export function useStreamData(
     const ipPort = `${draft.ip.trim()}:${draft.port.trim()}`;
     setStreamActionPending((prev) => ({ ...prev, [key]: true }));
     try {
-      await api.startStream(entry.restName, ipPort);
-      toast({ title: `${entry.label} start command sent` });
+      const link = await startStreamTo(entry.restName, ipPort);
+      toast({ title: `${entry.label} start command sent`, description: `Over ${STREAM_LINK_LABELS[link]}` });
     } catch (error) {
+      const stream = key === "audio" ? "audio" : "video";
       reportUserError({
         operation: "STREAM_START",
         title: "Stream start failed",
-        description: (error as Error).message,
+        description:
+          error instanceof StreamInUseError
+            ? `${describeStreamStartFailure(error, stream)} Press Stop and then Start to take it over.`
+            : error instanceof WifiStreamError
+              ? describeStreamStartFailure(error, stream)
+              : (error as Error).message,
         error,
         context: { stream: key, ip: ipPort },
       });
@@ -120,7 +128,7 @@ export function useStreamData(
     setStreamEditorError(null);
     setStreamActionPending((prev) => ({ ...prev, [key]: true }));
     try {
-      await api.stopStream(entry.restName);
+      await stopStreamOnEveryLink(entry.restName);
       toast({ title: `${entry.label} stop command sent` });
     } catch (error) {
       reportUserError({
