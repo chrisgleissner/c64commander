@@ -80,7 +80,7 @@ interface Harness {
   httpPort: number;
   udp: { video: number; audio: number };
   openClient: (name: "video" | "audio") => Promise<Client>;
-  sendUdp: (port: number, packet: Buffer) => Promise<void>;
+  sendUdp: (port: number, packet: Buffer, from?: string) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -125,11 +125,11 @@ const startHarness = async (): Promise<Harness> => {
     return client;
   };
 
-  const sendUdp = (port: number, packet: Buffer): Promise<void> =>
+  const sendUdp = (port: number, packet: Buffer, from = "127.0.0.1"): Promise<void> =>
     new Promise((resolve, reject) => {
       const sender = dgram.createSocket("udp4");
       udpSenders.push(sender);
-      sender.send(packet, port, "127.0.0.1", (err) => (err ? reject(err) : resolve()));
+      sender.bind(0, from, () => sender.send(packet, port, "127.0.0.1", (err) => (err ? reject(err) : resolve())));
     });
 
   return {
@@ -223,6 +223,41 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
     await a.waitForMessages(1);
     await b.waitForMessages(1);
     expect(a.messages[0][0]).toBe(b.messages[0][0]);
+  });
+
+  it("leaves out the packets of other senders once the wanted one sends", async () => {
+    harness = await startHarness();
+    const { audio } = harness.udp;
+    const client = await harness.openClient("audio");
+    const other = await harness.openClient("audio");
+    const seqs = (messages: Uint8Array[]) => messages.map((message) => message[0]);
+    // The bridge does not answer, so it gets time to read the message.
+    const choose = async (text: string) => {
+      client.ws.send(text);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    const send = async (seq: number, from: string) => {
+      await harness!.sendUdp(audio, makeAudioPacket(seq, 0), from);
+      await other.waitForMessages(seq);
+    };
+
+    await choose(JSON.stringify({ source: "127.0.0.2" }));
+    // A container network can hide the sender, so nothing is left out until the wanted sender shows up.
+    await send(1, "127.0.0.3");
+    await send(2, "127.0.0.2");
+    await send(3, "127.0.0.3");
+    await send(4, "127.0.0.2");
+    await client.waitForMessages(3);
+    expect(seqs(client.messages)).toEqual([1, 2, 4]);
+
+    // What is not an address changes nothing.
+    for (const text of ["no json", "null", "7", '{"source":7}', '{"source":"a.b"}']) await choose(text);
+    await send(5, "127.0.0.3");
+    await choose(JSON.stringify({ source: null }));
+    await send(6, "127.0.0.3");
+    await client.waitForMessages(4);
+    expect(seqs(client.messages)).toEqual([1, 2, 4, 6]);
+    expect(seqs(other.messages)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it("drops a client from the count once its socket closes", async () => {

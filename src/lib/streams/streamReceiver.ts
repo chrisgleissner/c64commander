@@ -158,6 +158,7 @@ export interface WebSocketLike {
   onclose: ((event?: unknown) => void) | null;
   onerror: ((event?: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
+  send(data: string): void;
   close(): void;
 }
 
@@ -195,6 +196,8 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   private frameHandler: FrameHandler | null = null;
   private readonly router: StreamLinkRouter;
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
+  private isOpen = false;
+  private expectedSource: string | null = null;
   readonly destination: string;
 
   constructor(options: StreamReceiverOptions) {
@@ -211,8 +214,15 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     const factory = options.socketFactory ?? defaultSocketFactory;
     this.socket = factory(url);
     this.socket.binaryType = "arraybuffer";
-    this.socket.onopen = () => this.stateHandler?.("open");
-    this.socket.onclose = () => this.stateHandler?.("closed");
+    this.socket.onopen = () => {
+      this.isOpen = true;
+      if (this.expectedSource) this.sendExpectedSource();
+      this.stateHandler?.("open");
+    };
+    this.socket.onclose = () => {
+      this.isOpen = false;
+      this.stateHandler?.("closed");
+    };
     this.socket.onerror = () => this.stateHandler?.("error");
     this.socket.onmessage = (event) => {
       const bytes = toUint8(event.data);
@@ -229,7 +239,19 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   }
 
   async setLink(link: StreamLink): Promise<void> {
+    // The Ethernet and the Wi-Fi interface of a C64 have different addresses.
+    if (this.expectedSource) await this.setExpectedSource(null);
     await this.router.setLink(link);
+  }
+
+  /** The bridge then leaves out the packets that others send to the same port. */
+  async setExpectedSource(host: string | null): Promise<void> {
+    this.expectedSource = host;
+    if (this.isOpen) this.sendExpectedSource();
+  }
+
+  private sendExpectedSource(): void {
+    this.socket.send(JSON.stringify({ source: this.expectedSource }));
   }
 
   get soundStats(): WifiSoundStats | null {

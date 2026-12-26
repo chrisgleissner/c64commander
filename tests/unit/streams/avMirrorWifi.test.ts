@@ -55,7 +55,7 @@ const setUp = () => {
     new WebSocketStreamReceiver({
       ...options,
       bridgeUrl: "ws://bridge:1",
-      socketFactory: () => (sockets[options.name] = { close: vi.fn() } as unknown as WebSocketLike),
+      socketFactory: () => (sockets[options.name] = { close: vi.fn(), send: vi.fn() } as unknown as WebSocketLike),
     });
   const played: Uint8Array[] = [];
   const player = {

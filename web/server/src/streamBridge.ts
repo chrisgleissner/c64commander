@@ -17,6 +17,9 @@
  * `WebSocketStreamReceiver` consumes it; the payload stays byte-identical so the app's
  * existing VIC/audio decoders assemble frames exactly as they would from the device.
  *
+ * A client can name the C64 whose packets it wants with a text message such as `{"source":"192.0.2.64"}`. Then the
+ * packets of other senders on the same port are left out for it.
+ *
  * Deliberately dependency-free: a minimal RFC 6455 server (handshake + unmasked binary
  * frames out, close/ping handling in) over Node's own `http` upgrade + `dgram`, so the
  * web server keeps its lean, un-bundled footprint.
@@ -26,6 +29,7 @@ import type http from "node:http";
 import type { Duplex } from "node:stream";
 import dgram from "node:dgram";
 import crypto from "node:crypto";
+import { isIPv4 } from "node:net";
 
 export const DEFAULT_STREAM_VIDEO_PORT = 11000;
 export const DEFAULT_STREAM_AUDIO_PORT = 11001;
@@ -35,6 +39,7 @@ export const DEFAULT_STREAM_VIDEO_GROUP = "239.0.1.64";
 export const DEFAULT_STREAM_AUDIO_GROUP = "239.0.1.65";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const OPCODE_TEXT = 0x1;
 const OPCODE_CLOSE = 0x8;
 const OPCODE_PING = 0x9;
 const OPCODE_PONG = 0xa;
@@ -60,10 +65,16 @@ export interface StreamBridgeOptions {
   maxBufferedBytes?: number;
 }
 
+/** The sender that a client wants, and whether a packet of it has arrived since the client named it. */
+interface WantedSender {
+  address: string | null;
+  seen: boolean;
+}
+
 interface StreamChannel {
   name: StreamName;
   socket: dgram.Socket;
-  clients: Set<Duplex>;
+  clients: Map<Duplex, WantedSender>;
   port: number;
   group: string;
 }
@@ -132,8 +143,8 @@ export class StreamBridge {
 
   private makeChannel(name: StreamName, port: number, group: string): StreamChannel {
     const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
-    const channel: StreamChannel = { name, socket, clients: new Set(), port, group };
-    socket.on("message", (msg: Buffer) => this.broadcast(channel, msg));
+    const channel: StreamChannel = { name, socket, clients: new Map(), port, group };
+    socket.on("message", (msg: Buffer, sender: dgram.RemoteInfo) => this.broadcast(channel, msg, sender.address));
     socket.on("error", (error) => this.log("warn", `Stream bridge ${name} UDP error`, { error: String(error) }));
     return channel;
   }
@@ -223,7 +234,8 @@ export class StreamBridge {
     (socket as unknown as { setNoDelay?: (value: boolean) => void }).setNoDelay?.(true);
 
     const channel = this.channels[name];
-    channel.clients.add(socket);
+    const wanted: WantedSender = { address: null, seen: false };
+    channel.clients.set(socket, wanted);
     this.log("debug", `A/V mirror ${name} client connected`, { clients: channel.clients.size });
 
     const drop = () => {
@@ -233,7 +245,7 @@ export class StreamBridge {
       socket.destroy();
     };
 
-    this.readClientFrames(socket, drop);
+    this.readClientFrames(socket, drop, (text) => this.chooseSender(wanted, text));
     socket.on("close", () => channel.clients.delete(socket));
     socket.on("error", drop);
     return true;
@@ -241,9 +253,9 @@ export class StreamBridge {
 
   /**
    * Minimal inbound frame reader: the browser never sends stream data, so we only
-   * honour Close (reply Close, drop) and Ping (reply Pong); other frames are ignored.
+   * honour Close (reply Close, drop), Ping (reply Pong) and short text messages; other frames are ignored.
    */
-  private readClientFrames(socket: Duplex, drop: () => void): void {
+  private readClientFrames(socket: Duplex, drop: () => void, onText: (text: string) => void): void {
     let buffer: Buffer = Buffer.alloc(0);
     socket.on("data", (chunk: Buffer) => {
       buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
@@ -264,6 +276,8 @@ export class StreamBridge {
         }
         if (masked) offset += 4;
         if (buffer.length < offset + len) return; // wait for the rest
+        const payload = Buffer.from(buffer.subarray(offset, offset + len));
+        if (masked) for (let i = 0; i < len; i++) payload[i] ^= buffer[offset - 4 + (i % 4)];
         buffer = buffer.subarray(offset + len);
 
         if (opcode === OPCODE_CLOSE) {
@@ -272,14 +286,39 @@ export class StreamBridge {
           return;
         }
         if (opcode === OPCODE_PING) socket.write(controlFrame(OPCODE_PONG));
+        if (opcode === OPCODE_TEXT) onText(payload.toString("utf8"));
       }
     });
   }
 
-  private broadcast(channel: StreamChannel, payload: Buffer): void {
+  private chooseSender(wanted: WantedSender, text: string): void {
+    let source: unknown;
+    try {
+      source = (JSON.parse(text) as { source?: unknown } | null)?.source;
+    } catch (error) {
+      this.log("debug", "Stream bridge ignored a message that is not JSON", { error: String(error) });
+      return;
+    }
+    if (source !== null && (typeof source !== "string" || !isIPv4(source))) return;
+    wanted.address = source;
+    wanted.seen = false;
+  }
+
+  /**
+   * Whether a packet of `sender` is for this client. Other senders are left out only after the wanted one has been
+   * seen, because a container network can put its own address in place of the sender's.
+   */
+  private wants(wanted: WantedSender, sender: string): boolean {
+    if (wanted.address === null) return true;
+    if (sender === wanted.address) wanted.seen = true;
+    return !wanted.seen || sender === wanted.address;
+  }
+
+  private broadcast(channel: StreamChannel, payload: Buffer, sender: string): void {
     if (channel.clients.size === 0) return;
     const frame = encodeBinaryFrame(payload);
-    for (const socket of channel.clients) {
+    for (const [socket, wanted] of channel.clients) {
+      if (!this.wants(wanted, sender)) continue;
       // Realtime: if a slow client backs up, drop this frame rather than buffer without bound.
       if (socket.writableLength > this.maxBufferedBytes) continue;
       socket.write(frame);
@@ -288,7 +327,7 @@ export class StreamBridge {
 
   async close(): Promise<void> {
     for (const channel of Object.values(this.channels)) {
-      for (const socket of channel.clients) socket.destroy();
+      for (const socket of channel.clients.keys()) socket.destroy();
       channel.clients.clear();
       await new Promise<void>((resolve) => channel.socket.close(() => resolve()));
     }

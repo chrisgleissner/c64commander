@@ -18,7 +18,11 @@ class MockSocket implements WebSocketLike {
   onerror: ((e?: unknown) => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   closed = false;
+  readonly sent: string[] = [];
   constructor(readonly url: string) {}
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {
     this.closed = true;
   }
@@ -63,6 +67,28 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
       socketFactory: (url) => new MockSocket(url),
     });
     expect(receiver.destination).toBe("239.0.1.65:11001");
+  });
+
+  it("names the sender of a Wi-Fi stream to the bridge, as soon as that is connected", async () => {
+    let socket: MockSocket | null = null;
+    const receiver = new WebSocketStreamReceiver({
+      name: "audio",
+      bridgeUrl: "ws://h:1",
+      socketFactory: (url) => (socket = new MockSocket(url)),
+    });
+    await receiver.setLink("wifi");
+    await receiver.setExpectedSource("192.0.2.7");
+    expect(socket!.sent).toEqual([]);
+    socket!.onopen?.();
+    expect(socket!.sent).toEqual(['{"source":"192.0.2.7"}']);
+    await receiver.setLink("ethernet");
+    await receiver.setLink("wifi");
+    await receiver.setExpectedSource("192.0.2.8");
+    expect(socket!.sent.slice(1)).toEqual(['{"source":null}', '{"source":"192.0.2.8"}']);
+    socket!.onclose?.();
+    await receiver.setExpectedSource("192.0.2.9");
+    expect(socket!.sent).toHaveLength(3);
+    receiver.close();
   });
 
   it("forwards typed-array datagrams too", () => {
