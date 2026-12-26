@@ -38,7 +38,9 @@ beside Listen and Watch names the link in use.
 4. The sender filter accepts the `source_ip` that the stream list names.
 
 A refusal is reported once and not retried: 404 means firmware without Wi-Fi streams, 501 hardware
-without them, 503 no Wi-Fi link. Demo Mode always uses the Ethernet calls.
+without them, 503 no Wi-Fi link. If Ethernet could not find the phone and the device then refuses
+Wi-Fi too, the app reports the Ethernet answer, because that device has a cable and only the way to
+the phone is missing. Demo Mode always uses the Ethernet calls.
 
 ### The packets over Wi-Fi
 
