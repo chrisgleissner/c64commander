@@ -76,14 +76,14 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
       bridgeUrl: "ws://h:1",
       socketFactory: (url) => (socket = new MockSocket(url)),
     });
-    await receiver.setLink("wifi", { address: "192.0.2.7", isOnlyLink: true });
+    await receiver.setLink("wifi", "192.0.2.7");
     expect(socket!.sent).toEqual([]);
     socket!.onopen?.();
-    expect(socket!.sent).toEqual(['{"source":"192.0.2.7","relay":true}']);
-    await receiver.setLink("ethernet", { address: "192.0.2.8", isOnlyLink: false });
-    expect(socket!.sent.slice(1)).toEqual(['{"source":"192.0.2.8","relay":false}']);
+    expect(socket!.sent).toEqual(['{"link":"wifi","source":"192.0.2.7"}']);
+    await receiver.setLink("ethernet", "192.0.2.8");
+    expect(socket!.sent.slice(1)).toEqual(['{"link":"ethernet","source":"192.0.2.8"}']);
     socket!.onclose?.();
-    await receiver.setLink("wifi", { address: "192.0.2.9", isOnlyLink: true });
+    await receiver.setLink("wifi", "192.0.2.9");
     expect(socket!.sent).toHaveLength(2);
     receiver.close();
   });

@@ -18,14 +18,20 @@ vi.mock("@/lib/connection/connectionManager", () => ({
   getConnectionSnapshot: () => ({ state: "REAL_CONNECTED", lastTransitionAtMs: 0 }),
 }));
 vi.mock("@/lib/streams/wifiStreamDestination", () => ({
-  wifiStreamDestination: async (destination: string) => `192.0.2.20:${destination.split(":")[1]}`,
+  wifiStreamDestination: async (destination: string) => `192.0.2.20:${Number(destination.split(":")[1]) + 10}`,
 }));
 
 import { saveStreamLinkMode, saveWifiStreamOptions } from "@/lib/config/streamLinkSettings";
 import { SoundGate } from "@/lib/streams/soundGate";
-import { createLiveView, loadOnDemandModules } from "./liveViewDriver";
+import { createLiveView, loadOnDemandModules, PORTS } from "./liveViewDriver";
 import { TICK_MS, TONE_LEVEL, network, type Link, type SimulatedC64 } from "./simulatedC64";
-import { ethernetSoundPacket, picturePackets, soundPackets, tone } from "./wifiStreamTestData";
+import {
+  ethernetSoundPacket,
+  picturePackets,
+  soundPackets,
+  tone,
+  wifiSoundOfEthernetLength,
+} from "./wifiStreamTestData";
 
 /** Only the filter for 24 kHz sound adds a little level, where a block of another rate or channel mode comes before. */
 const LOUDEST = 1.05 * TONE_LEVEL;
@@ -126,27 +132,50 @@ describe("a quiet tone stays quiet", () => {
     await playing(view);
   });
 
-  it("when a router hides which link the packets come from, and says so", async () => {
+  it.each(["ethernet", "wifi"] as const)(
+    "when both links of the C64 have one address, and late packets of the other one arrive (%s)",
+    async (to) => {
+      const from = to === "wifi" ? "ethernet" : "wifi";
+      const view = createLiveView();
+      c64.hasOneAddress = true;
+      saveStreamLinkMode(from);
+      void view.session.startAudio();
+      await playing(view);
+      const late = [...Array(40)].map((_, number) =>
+        from === "wifi"
+          ? wifiSoundOfEthernetLength(number)
+          : ethernetSoundPacket(number, [...tone(0, 192, { level: 30_000, period: 9 })]),
+      );
+      // Without a new stream, nothing but the late packets could be heard.
+      saveStreamLinkMode(to);
+      void view.session.applyLinkMode();
+      await view.run(200);
+      expect(view.session.getSnapshot().links.audio.link).toBe(to);
+      delete c64.running[`audio/${to}`];
+      await quiet(view, 400);
+      for (const packet of late) {
+        view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[from]}`, packet });
+        await view.run(TICK_MS);
+        expect(view.heard).toEqual({ chunks: 0, peak: 0 });
+      }
+    },
+  );
+
+  it.each([["another-format"], [null], ["pcm"]])("when the C64 names the format %s for Wi-Fi", async (encoding) => {
     const view = createLiveView();
-    c64.lateMs = 3_000;
+    c64.encoding = encoding;
     saveStreamLinkMode("wifi");
     void view.session.startAudio();
-    await playing(view);
-    c64.relay = "172.17.0.1";
-    saveStreamLinkMode("ethernet");
-    void view.session.applyLinkMode();
-    await view.run(100);
-    await view.run(9_400);
+    await view.run(2_000);
     expect(view.heard).toEqual({ chunks: 0, peak: 0 });
-    expect(view.session.getSnapshot().audio.error).toContain("172.17.0.1");
-    // The next start can take the packets, because none of the other link arrives any more.
-    await quiet(view, 3_000);
-    await playing(view);
+    expect(view.session.getSnapshot().audio.error).toContain("format that this app cannot read");
+    expect(c64.receivers()).toEqual({});
   });
 
-  it("when a router hides the C64, but only one link can be the source", async () => {
+  it.each(["ethernet", "wifi"] as const)("when a router hides the C64 (%s)", async (link) => {
     const view = createLiveView();
     c64.relay = "172.17.0.1";
+    saveStreamLinkMode(link);
     void view.session.startAudio();
     await playing(view);
   });
@@ -162,7 +191,11 @@ describe.each(["ethernet", "wifi"] as const)("packets that are no sound (%s)", (
     let peak = 0;
     let chunks = 0;
     for (let tick = 0; tick < ticks; tick++) {
-      view.deliver("audio", c64.addressOf(link), atOddPlace(make(tick)));
+      view.deliver("audio", {
+        sender: c64.addressOf(link),
+        to: `192.0.2.20:${PORTS.audio[link]}`,
+        packet: atOddPlace(make(tick)),
+      });
       await view.run(TICK_MS);
       peak = Math.max(peak, view.heard.peak);
       chunks += view.heard.chunks;

@@ -48,7 +48,13 @@ import type { StreamKey } from "@/lib/config/homeStreams";
 
 const mockedUseC64ConfigItems = vi.mocked(useC64ConfigItems);
 
-const wiredStream = (stream: string, ip: string) => ({ stream, interface: "ethernet", source_ip: "192.0.2.64", ip });
+const wiredStream = (stream: string, ip: string) => ({
+  stream,
+  interface: "ethernet",
+  source_ip: "192.0.2.64",
+  ip,
+  encoding: stream === "audio" ? "pcm" : "raw",
+});
 
 const defaultProps = {
   isConnected: true,

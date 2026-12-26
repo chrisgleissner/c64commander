@@ -180,15 +180,20 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
 
   it("takes a port of its own for each start, unless the user has set one", async () => {
     streamUdp.prepareUnicast.mockResolvedValue({ address: "192.0.2.206", reachable: true });
-    streamUdp.bind.mockResolvedValue({ localIp: "192.0.2.206", port: 40123 });
-    const free = new NativeUdpStreamReceiver({ name: "audio", port: 11001, unicastHost: "192.0.2.64", anyPort: true });
+    streamUdp.bind.mockImplementation(async ({ port }) => ({ localIp: "192.0.2.206", port: port || 40123 }));
+    const free = new NativeUdpStreamReceiver({ name: "audio", port: 11001, unicastHost: "192.0.2.64", unicastPort: 0 });
     await free.ready();
     expect(streamUdp.bind).toHaveBeenLastCalledWith(expect.objectContaining({ port: 0 }));
     expect(free.destination).toBe("192.0.2.206:40123");
-    const set = new NativeUdpStreamReceiver({ name: "audio", port: 12001, unicastHost: "192.0.2.64", anyPort: true });
+    const set = new NativeUdpStreamReceiver({
+      name: "audio",
+      port: 12001,
+      unicastHost: "192.0.2.64",
+      unicastPort: 12011,
+    });
     await set.ready();
-    expect(streamUdp.bind).toHaveBeenLastCalledWith(expect.objectContaining({ port: 12001 }));
-    expect(set.destination).toBe("192.0.2.206:12001");
+    expect(streamUdp.bind).toHaveBeenLastCalledWith(expect.objectContaining({ port: 12011 }));
+    expect(set.destination).toBe("192.0.2.206:12011");
   });
 
   it("reports a refused native keep-fraction, so the caller decimates in JS", async () => {

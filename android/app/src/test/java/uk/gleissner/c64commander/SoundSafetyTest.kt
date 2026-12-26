@@ -26,6 +26,9 @@ import kotlin.math.sin
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,7 +51,7 @@ import uk.gleissner.c64commander.WifiStreamTestData.soundPackets
 class SoundSafetyTest {
   private val plugin = StreamUdpPlugin()
   private val random = Random(1)
-  private val sockets = mapOf("ethernet" to socketAt("127.0.0.1"), "wifi" to socketAt("127.0.0.2"))
+  private var sockets = mapOf("ethernet" to socketAt("127.0.0.1"), "wifi" to socketAt("127.0.0.2"))
   private lateinit var pipeline: AudioPipeline
   private var port = 0
 
@@ -80,7 +83,11 @@ class SoundSafetyTest {
     pipeline = AudioPipeline(RATE, 40, trackFactory = { _, _ -> track })
     StreamUdpPlugin::class.java.getDeclaredField("audioPipeline").apply { isAccessible = true }.set(plugin, pipeline)
     pipeline.start()
+    bind()
+  }
 
+  /** Opens a socket for the sound, as each start does, and closes the one before. */
+  private fun bind() {
     val bind = call("name" to "audio")
     `when`(bind.getInt("port")).thenReturn(0)
     doAnswer { port = it.getArgument<JSObject>(0).getInteger("port")!!; null }.`when`(bind).resolve(any())
@@ -109,8 +116,8 @@ class SoundSafetyTest {
   private fun peak(data: ByteArray, offset: Int, length: Int): Int =
       (offset until offset + length - 1 step 2).maxOfOrNull { abs(PcmS16.read(data, it).toInt()) } ?: 0
 
-  private fun send(link: String, packet: ByteArray) =
-      sockets.getValue(link).send(DatagramPacket(packet, packet.size, InetAddress.getByName("127.0.0.1"), port))
+  private fun send(link: String, packet: ByteArray, to: Int = port) =
+      sockets.getValue(link).send(DatagramPacket(packet, packet.size, InetAddress.getByName("127.0.0.1"), to))
 
   private fun tone(from: Int, pairs: Int, level: Int = TONE_LEVEL, frequency: Double = 440.0): ShortArray =
       ShortArray(2 * pairs) { (level * sin(2 * PI * frequency * (from + it / 2) / RATE)).toInt().toShort() }
@@ -167,6 +174,55 @@ class SoundSafetyTest {
         toneOver(other, block).forEach { send(other, it) }
       }
     }
+  }
+
+  @Test
+  fun `late packets are not heard when both links of the C64 have one address`() {
+    sockets.getValue("wifi").close()
+    sockets = mapOf("ethernet" to sockets.getValue("ethernet"), "wifi" to sockets.getValue("ethernet"))
+    val longBlocks = (0 until 40).map { WifiStreamTestData.blockOfEthernetLength(it) }
+    for (link in listOf("wifi", "ethernet", "wifi", "ethernet")) {
+      val before = port
+      bind()
+      assertNotEquals(before, port)
+      setLink(link)
+      heardPeak = 0
+      webPackets = 0
+      // Nothing but late packets comes, so nothing at all may be heard.
+      for (number in longBlocks.indices) {
+        send(link, if (link == "ethernet") longBlocks[number] else wired(number, tone(0, 192, level = 30_000)), before)
+        Thread.sleep(1)
+      }
+      Thread.sleep(40)
+      assertEquals(0, webPackets)
+      assertEquals(0, heardPeak)
+      play(link) { block -> send(link, longBlocks[block % longBlocks.size], before) }
+    }
+  }
+
+  @Test
+  fun `a filled gap is not louder on either side than the last 20 ms`() {
+    for (round in 0 until 200) {
+      val filler = LostSoundFiller()
+      filler.append(ShortArray(96 * (10 + random.nextInt(80))) { (random.nextInt(64_000) - 32_000).toShort() })
+      val levels = intArrayOf(1 + random.nextInt(3_000), 1 + random.nextInt(300))
+      val recent = ShortArray(2 * 960) { (random.nextInt(2 * levels[it % 2]) - levels[it % 2]).toShort() }
+      filler.append(recent)
+      val filled = filler.fill(48 * (1 + random.nextInt(60)), ShortArray(2 * BLOCK))
+      for (side in 0..1) {
+        val loudest = { sound: ShortArray -> sound.filterIndexed { at, _ -> at % 2 == side }.maxOf { abs(it.toInt()) } }
+        assertTrue("round $round, side $side", loudest(filled) <= loudest(recent))
+      }
+    }
+  }
+
+  @Test
+  fun `a second packet that ends before its block does is refused`() {
+    val (first, second) = soundPackets(0, ShortArray(2 * BLOCK) { (random.nextInt(60_000) - 30_000).toShort() })
+    assertNotNull(WifiSoundPacket.decode(first, 0, first.size))
+    assertNotNull(WifiSoundPacket.decode(second, 0, second.size))
+    first[3] = 1
+    assertNull(WifiSoundPacket.decode(first, 0, first.size))
   }
 
   @Test

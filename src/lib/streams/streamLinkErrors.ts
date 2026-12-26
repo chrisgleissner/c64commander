@@ -61,10 +61,11 @@ export class StreamInUseError extends Error {
 
 /**
  * Why a stream over Wi-Fi could not start: the firmware has no such stream, the hardware image has none, the C64 is
- * not on Wi-Fi, it cannot reach this app, this app does not know its own address, or the network password is wrong.
+ * not on Wi-Fi, it cannot reach this app, this app does not know its own address, the network password is wrong, or the
+ * C64 sends a format that this app cannot read, which can happen over Ethernet as well.
  */
 export type WifiStreamRefusal =
-  "firmware" | "hardware" | "not-connected" | "unreachable" | "no-address" | "password" | "other";
+  "firmware" | "hardware" | "not-connected" | "unreachable" | "no-address" | "password" | "format" | "other";
 
 export class WifiStreamError extends Error {
   /** Read by the connection help, which looks at the status of the refusal. */

@@ -793,7 +793,7 @@ class MockC64UServer(
   private fun listStreams(): HttpResponse {
     val streams = JSONArray()
     for ((name, ip) in runningStreams.toSortedMap()) {
-      streams.put(JSONObject().put("stream", name).put("interface", "ethernet").put("source_ip", "127.0.0.1").put("ip", ip))
+      streams.put(JSONObject().put("stream", name).put("interface", "ethernet").put("source_ip", "127.0.0.1").put("ip", ip).put("encoding", if (name == "audio") "pcm" else "raw"))
     }
     return jsonResponse(200, JSONObject().put("streams", streams).put("errors", JSONArray()))
   }

@@ -11,9 +11,9 @@
 import { getC64API } from "@/lib/c64api";
 import { addLog } from "@/lib/logging";
 import { StreamInUseError, WifiStreamError, logDetails } from "./streamLinkErrors";
-import type { PacketSource, StreamName } from "./streamReceiver";
+import type { StreamName } from "./streamReceiver";
 import { wifiStreamDestination } from "./wifiStreamDestination";
-import { findHolder, findStreams, hasNoStreamList, holderName, listStreams, sameAddress } from "./streamHolder";
+import { findHolder, findStreams, hasNoStreamList, holderName, listStreams } from "./streamHolder";
 import type { StreamLink } from "./streamLink";
 import { isMulticastDestination } from "./unicastStart";
 
@@ -87,6 +87,9 @@ export const hasEnded = async (stream: StreamName, receiver: string): Promise<bo
   }
 };
 
+/** The formats that this app can read. Another one, or none, is not played. */
+const ENCODINGS = { ethernet: { video: "raw", audio: "pcm" }, wifi: { video: "context", audio: "rice" } } as const;
+
 const CONFIRM_ATTEMPTS = 3;
 const CONFIRM_DELAY_MS = 300;
 
@@ -95,7 +98,7 @@ const CONFIRM_DELAY_MS = 300;
  * the start. Returns the address that the packets come from, which differs between the links, or null from firmware that
  * cannot tell. That has Ethernet streams only.
  */
-export const confirmStart = async ({ stream, link, target }: WantedStream): Promise<PacketSource | null> => {
+export const confirmStart = async ({ stream, link, target }: WantedStream): Promise<string | null> => {
   let cause: unknown;
   for (let attempt = 0; attempt < CONFIRM_ATTEMPTS; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CONFIRM_DELAY_MS));
@@ -107,14 +110,14 @@ export const confirmStart = async ({ stream, link, target }: WantedStream): Prom
         throw new StreamInUseError(stream, holderName(holder.ip, target), link, { sending: holder.stream });
       }
       if (holder) {
-        const otherLink = link === "wifi" ? "ethernet" : "wifi";
-        const other = stream === "debug" ? null : findHolder(streams, stream, otherLink);
-        const canArriveHere = other !== null && (isMulticastDestination(other.ip) || sameAddress(other.ip, target));
-        return { address: holder.source_ip, isOnlyLink: !canArriveHere };
+        if (stream !== "debug" && (holder.encoding !== ENCODINGS[link][stream] || !holder.source_ip)) {
+          throw new WifiStreamError("format", false, new Error(`${stream} over ${link} is ${holder.encoding}`));
+        }
+        return holder.source_ip;
       }
       cause = new Error("The C64 does not list the stream that it was told to start");
     } catch (error) {
-      if (error instanceof StreamInUseError) throw error;
+      if (error instanceof StreamInUseError || error instanceof WifiStreamError) throw error;
       cause = error;
     }
   }

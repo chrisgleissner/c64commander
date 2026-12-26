@@ -46,6 +46,15 @@ export const soundVectors = (): SoundVector[] => {
   return vectors;
 };
 
+/** The format that the list of streams names for a stream. The debug stream has none. */
+export const encodingOf = (stream: string, link: string): string | undefined =>
+  ({
+    "video/ethernet": "raw",
+    "audio/ethernet": "pcm",
+    "video/wifi": "context",
+    "audio/wifi": "rice",
+  })[`${stream}/${link}`];
+
 /** One byte per pixel, as the hashes of the vectors are made. */
 export const colorNumbers = (frame: Uint8Array): Uint8Array => {
   const pixels = new Uint8Array(frame.length * 2);

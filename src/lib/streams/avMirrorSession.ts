@@ -49,6 +49,7 @@ import { claimPhoneAudio, releasePhoneAudio } from "@/lib/audio/phoneAudioOwners
 import { StreamLossRestarter } from "./streamLossRecovery";
 import type { AudioMirrorPlayer } from "./audioPlayer";
 import { hasStreamList, tellsItsStreams } from "./streamHolder";
+import { nextStreamPort } from "./streamPort";
 import { AudioLossGuard } from "./audioLossGuard";
 import { loadStreamTransport } from "./streamTransport";
 import { chooseAudioBufferSignals } from "./audioBufferSignals";
@@ -238,8 +239,7 @@ export class AvMirrorSession {
         port: loadStreamAudioPort(),
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-        // A port that changes needs firmware that says who has its streams.
-        anyPort: tellsItsStreams(getC64API().getDeviceHost()),
+        unicastPort: nextStreamPort("audio", loadStreamAudioPort(), getC64API().getDeviceHost()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.audio = new AudioMirrorController({
@@ -283,8 +283,7 @@ export class AvMirrorSession {
         // multicast group, so a second one streaming into it is assembled into our frames.
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-        // A port that changes needs firmware that says who has its streams.
-        anyPort: tellsItsStreams(getC64API().getDeviceHost()),
+        unicastPort: nextStreamPort("video", loadStreamVideoPort(), getC64API().getDeviceHost()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.video = new VideoMirrorController({

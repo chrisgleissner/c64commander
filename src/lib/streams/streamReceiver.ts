@@ -35,14 +35,6 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 export type StreamName = "audio" | "video";
 export type StreamConnectionState = "connecting" | "open" | "closed" | "error";
 
-/** Where the packets of a stream come from. */
-export interface PacketSource {
-  /** The address of the network interface of the C64 that sends the stream. */
-  address: string;
-  /** No packet of the other link can arrive, so one with an address that a container network has changed is taken too. */
-  isOnlyLink: boolean;
-}
-
 export interface StreamReceiver {
   /**
    * `arrivalMs` is a monotonic wire-arrival timestamp (ms). Native supplies the plugin's
@@ -100,7 +92,7 @@ export interface StreamReceiver {
    * Names the link of the packets that follow, and the address that the C64 sends them from, when it has told that. A
    * sound packet over Wi-Fi has another format and does not say so, so without a link no packet is taken.
    */
-  setLink?(link: StreamLink | null, source?: PacketSource): Promise<void>;
+  setLink?(link: StreamLink | null, source?: string): Promise<void>;
   /** What unpacking a Wi-Fi sound stream here has found; null on a stream that is not unpacked here. */
   readonly soundStats?: WifiSoundStats | null;
   /** The host:port the device should stream to (the receiver's own address). */
@@ -145,11 +137,8 @@ export interface StreamReceiverOptions {
    * falls back to the multicast group.
    */
   unicastHost?: string | null;
-  /**
-   * Lets the system choose the port of a unicast stream, unless the user has set one. Each start then has a port of its
-   * own, which no late packet of an earlier stream reaches.
-   */
-  anyPort?: boolean;
+  /** The port of a unicast stream when that is not {@link port}. 0 lets the system choose one. */
+  unicastPort?: number;
   /**
    * Demo Mode: receive from the mock stream server on loopback instead of joining the real
    * multicast group. Joining a multicast group needs a live network interface ({@link
@@ -192,7 +181,7 @@ export const DEFAULT_AUDIO_PORT = 11001;
  */
 export const MULTICAST_GROUP: Record<StreamName, string> = { video: "239.0.1.64", audio: "239.0.1.65" };
 
-const defaultPortFor = (name: StreamName) => (name === "audio" ? DEFAULT_AUDIO_PORT : DEFAULT_VIDEO_PORT);
+export const defaultPortFor = (name: StreamName) => (name === "audio" ? DEFAULT_AUDIO_PORT : DEFAULT_VIDEO_PORT);
 const multicastDestination = (name: StreamName, port: number) => `${MULTICAST_GROUP[name]}:${port}`;
 
 /** Monotonic clock for wire-arrival stamps; falls back to Date.now where performance is absent. */
@@ -214,7 +203,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
   private isOpen = false;
   /** The link and source that take effect once the bridge has confirmed the source. */
-  private wanted: { link: StreamLink; source: PacketSource } | null = null;
+  private wanted: { link: StreamLink; source: string } | null = null;
   private refused: SenderFilterDiagnostics | null = null;
   readonly destination: string;
 
@@ -234,7 +223,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     this.socket.binaryType = "arraybuffer";
     this.socket.onopen = () => {
       this.isOpen = true;
-      if (this.wanted) this.sendSource(this.wanted.source);
+      this.sendWanted();
       this.stateHandler?.("open");
     };
     this.socket.onclose = () => {
@@ -259,24 +248,24 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   }
 
   /**
-   * The bridge leaves out the packets of other senders from the message on that it answers. So what arrives after the
-   * answer is from the source, and nothing before it is taken.
+   * The bridge has a port for each link. From its answer on it sends the packets of the named link and source only, and
+   * nothing before the answer is taken.
    */
-  async setLink(link: StreamLink | null, source?: PacketSource): Promise<void> {
+  async setLink(link: StreamLink | null, source?: string): Promise<void> {
     this.wanted = link && source ? { link, source } : null;
     this.refused = null;
     await this.router.setLink(source ? null : link);
-    if (source && this.isOpen) this.sendSource(source);
+    if (this.isOpen) this.sendWanted();
   }
 
-  private sendSource({ address, isOnlyLink }: PacketSource): void {
-    this.socket.send(JSON.stringify({ source: address, relay: isOnlyLink }));
+  private sendWanted(): void {
+    if (this.wanted) this.socket.send(JSON.stringify(this.wanted));
   }
 
   private onBridgeMessage(text: string): void {
     const { source, refused, packets } = JSON.parse(text) as { source?: string; refused?: string; packets?: number };
     if (refused) this.refused = { rejectedPackets: packets ?? 0, lastRejectedSource: refused, isFixed: true };
-    if (this.wanted && source === this.wanted.source.address) {
+    if (this.wanted && source === this.wanted.source) {
       const { link } = this.wanted;
       this.wanted = null;
       this.router.setLink(link).catch((error: unknown) => {
@@ -329,7 +318,7 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   private readonly listeners: Promise<PluginListenerHandle | undefined>[] = [];
   private readonly readyPromise: Promise<void>;
   /** The address that the C64 has named, which the plugin holds on to. */
-  private source: PacketSource | null = null;
+  private source: string | null = null;
 
   constructor(options: StreamReceiverOptions) {
     this.name = options.name;
@@ -387,15 +376,15 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     }
     this.readyPromise = this.resolveUnicastAddress(unicastHost)
       .then((address) => {
-        const anyPort = address && options.anyPort && port === defaultPortFor(this.name);
+        const wanted = address ? (options.unicastPort ?? port) : port;
         return StreamUdp.bind({
           name: this.name,
-          port: anyPort ? 0 : port,
+          port: wanted,
           group: address ? undefined : multicastGroup,
           assemble: this.assemble,
           source: options.expectedSource ?? undefined,
         }).then((bound) => {
-          if (address) this.destination = `${address}:${anyPort ? bound.port : port}`;
+          if (address) this.destination = `${address}:${wanted || bound.port}`;
         });
       })
       .then(() => {
@@ -454,9 +443,9 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     this.frameHandler = handler;
   }
 
-  async setLink(link: StreamLink | null, source?: PacketSource): Promise<void> {
+  async setLink(link: StreamLink | null, source?: string): Promise<void> {
     this.source = source ?? null;
-    await StreamUdp.setStreamLink({ name: this.name, link: link ?? undefined, source: source?.address });
+    await StreamUdp.setStreamLink({ name: this.name, link: link ?? undefined, source });
     if (this.name === "video") await this.router.setLink(link);
   }
 

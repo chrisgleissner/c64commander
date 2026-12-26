@@ -10,7 +10,8 @@
  * Fills the gaps that lost packets leave in 48 kHz stereo sound.
  *
  * The sound of the last 20 ms goes on with the period, from 2 to 80 ms, that matches it best. It fades to silence
- * over 40 ms and blends into the next sound over 2 ms. A gap keeps its length. `LostSoundFiller.kt` is the native
+ * over 40 ms and blends into the next sound over 2 ms, and no side of it gets louder than it was in those 20 ms. A gap
+ * keeps its length. `LostSoundFiller.kt` is the native
  * twin.
  */
 
@@ -61,6 +62,7 @@ export class LostSoundFiller {
       out.set(this.withoutStep(next, fade[fade.length - 2], fade[fade.length - 1]), fade.length);
     } else {
       const from = HISTORY_PAIRS - period;
+      const peaks = [this.peak(0), this.peak(1)];
       const end = missing + Math.min(BLEND_PAIRS, next.length / 2);
       for (let pair = 0; pair < end; pair++) {
         const level = Math.max(0, 1 - pair / FADE_PAIRS);
@@ -68,7 +70,8 @@ export class LostSoundFiller {
         const nextShare = pair < missing ? 0 : (pair - missing) / (end - missing - 1);
         for (let channel = 0; channel < 2; channel++) {
           const at = 2 * pair + channel;
-          out[at] = clampSample(out[at] * nextShare + this.history[source + channel] * level * (1 - nextShare));
+          const before = Math.max(-peaks[channel], Math.min(peaks[channel], this.history[source + channel]));
+          out[at] = clampSample(out[at] * nextShare + before * level * (1 - nextShare));
         }
       }
     }
@@ -84,20 +87,29 @@ export class LostSoundFiller {
     return this.known > 0 ? this.history[2 * (HISTORY_PAIRS - 1) + channel] : 0;
   }
 
+  /** The highest level of one side in the last 20 ms. */
+  private peak(channel: number): number {
+    let peak = 0;
+    for (let at = this.history.length - 2 * MATCH_PAIRS + channel; at < this.history.length; at += 2) {
+      peak = Math.max(peak, Math.abs(this.history[at]));
+    }
+    return peak;
+  }
+
   private withoutStep(samples: Int16Array, left: number, right: number): Int16Array {
     const out = samples.slice();
-    const steps = [left - samples[0], right - samples[1]];
     const joined = Math.min(JOIN_PAIRS, samples.length / 2);
-    // The correction must not make the sound louder than what is on both sides of the step.
-    let peak = Math.max(Math.abs(left), Math.abs(right));
-    for (let at = 0; at < 2 * joined; at++) peak = Math.max(peak, Math.abs(samples[at]));
-    for (let pair = 0; pair < joined; pair++) {
-      const share = 1 - (pair + 1) / JOIN_PAIRS;
-      for (let channel = 0; channel < 2; channel++) {
+    [left, right].forEach((last, channel) => {
+      const step = last - samples[channel];
+      // The correction must not make the side louder than it is before and after the step.
+      let peak = Math.abs(last);
+      for (let pair = 0; pair < joined; pair++) peak = Math.max(peak, Math.abs(samples[2 * pair + channel]));
+      for (let pair = 0; pair < joined; pair++) {
         const at = 2 * pair + channel;
-        out[at] = clampSample(Math.max(-peak, Math.min(peak, samples[at] + steps[channel] * share)));
+        const share = 1 - (pair + 1) / JOIN_PAIRS;
+        out[at] = clampSample(Math.max(-peak, Math.min(peak, samples[at] + step * share)));
       }
-    }
+    });
     return out;
   }
 

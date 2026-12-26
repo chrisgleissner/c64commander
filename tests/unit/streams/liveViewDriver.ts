@@ -13,8 +13,13 @@ import { AudioMirrorPlayer, type MinimalAudioContext } from "@/lib/streams/audio
 import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import { WebSocketStreamReceiver, type StreamReceiverOptions, type WebSocketLike } from "@/lib/streams/streamReceiver";
 import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
-import { PICTURE, TICK_MS, network, type Stream } from "./simulatedC64";
+import { PICTURE, TICK_MS, network, type Datagram, type Link, type Stream } from "./simulatedC64";
 
+/** The ports of the bridge: one for each stream and link. */
+export const PORTS: Record<Stream, Record<Link, number>> = {
+  video: { ethernet: 11000, wifi: 11010 },
+  audio: { ethernet: 11001, wifi: 11011 },
+};
 const STREAMS: Stream[] = ["audio", "video"];
 
 /** Simulated time does not wait for a file, so what Live View loads on demand has to be there before. */
@@ -63,7 +68,8 @@ export const speaker = (heard: { chunks: number; peak: number }): MinimalAudioCo
 interface Bridge {
   socket: WebSocketLike;
   source: string | null;
-  relay: boolean;
+  link: Link;
+  isUnseen: boolean;
   refused: number;
 }
 
@@ -77,14 +83,14 @@ export const createLiveView = () => {
       socketFactory: () => {
         const socket = {
           send: (text: string) => {
-            Object.assign(bridge, { relay: false, refused: 0 }, JSON.parse(text));
+            Object.assign(bridge, { isUnseen: true, refused: 0 }, JSON.parse(text));
             socket.onmessage?.({ data: JSON.stringify({ source: bridge.source }) });
           },
           close: () => {
             if (bridges[options.name] === bridge) delete bridges[options.name];
           },
         } as unknown as WebSocketLike;
-        const bridge: Bridge = { socket, source: null, relay: false, refused: 0 };
+        const bridge: Bridge = { socket, source: null, link: "ethernet", isUnseen: true, refused: 0 };
         bridges[options.name] = bridge;
         setTimeout(() => socket.onopen?.({} as Event), 0);
         return socket;
@@ -93,11 +99,11 @@ export const createLiveView = () => {
   /** What came out of the speaker and the screen since {@link run} was called last. */
   const heard = { chunks: 0, peak: 0 };
   const seen = { pictures: 0, broken: 0 };
-  const deliver = (name: Stream, sender: string, packet: Uint8Array) => {
+  const deliver = (name: Stream, { sender, to, packet }: Datagram) => {
     const bridge = bridges[name];
-    if (!bridge) return;
-    if (sender === bridge.source) bridge.relay = false;
-    else if (bridge.source !== null && !bridge.relay) {
+    if (!bridge || Number(to.split(":")[1]) !== PORTS[name][bridge.link]) return;
+    if (sender === bridge.source) bridge.isUnseen = false;
+    else if (bridge.source !== null && !bridge.isUnseen) {
       bridge.refused += 1;
       if (bridge.refused === 100)
         bridge.socket.onmessage?.({ data: JSON.stringify({ refused: sender, packets: 100 }) });
@@ -123,7 +129,7 @@ export const createLiveView = () => {
     for (let at = 0; at < ms; at += TICK_MS) {
       for (const stream of STREAMS) {
         for (const device of network.devices.values()) {
-          for (const { sender, packet } of device.tick(stream)) deliver(stream, sender, packet);
+          for (const datagram of device.tick(stream)) deliver(stream, datagram);
         }
       }
       await vi.advanceTimersByTimeAsync(TICK_MS);

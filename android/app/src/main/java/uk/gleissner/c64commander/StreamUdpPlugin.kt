@@ -57,6 +57,9 @@ import uk.gleissner.c64commander.dsp.AudioFxHub
 @CapacitorPlugin(name = "StreamUdp")
 class StreamUdpPlugin : Plugin() {
   private val sockets = ConcurrentHashMap<String, DatagramSocket>()
+
+  /** The port of the last unicast socket of each stream. */
+  private val lastPorts = ConcurrentHashMap<String, Int>()
   private val executor = Executors.newCachedThreadPool()
 
   /**
@@ -377,10 +380,7 @@ class StreamUdpPlugin : Plugin() {
           }
         } else {
           wifiLocks.acquireLowLatency()
-          DatagramSocket(null).also { openedSocket = it }.apply {
-            reuseAddress = true
-            bind(InetSocketAddress(port))
-          }
+          openUnicastSocket(name, port).also { openedSocket = it }
         }
       // Enlarge the OS receive buffer so a scheduling gap or GC pause can't silently drop packets:
       // video is ~3400 pkt/s × ~780 B ≈ 2.6 MB/s, so the small default SO_RCVBUF can overflow under
@@ -409,6 +409,21 @@ class StreamUdpPlugin : Plugin() {
       Log.w(logTag, "bind failed for $name:$port (group=$group, assemble=$assemble)", error)
       call.reject("bind failed: ${error.message}", error)
     }
+  }
+
+  /** With [port] 0 the system chooses a port, which must not be the one that packets of the last stream still come to. */
+  private fun openUnicastSocket(name: String, port: Int): DatagramSocket {
+    val socket = DatagramSocket(null)
+    try {
+      socket.reuseAddress = true
+      socket.bind(InetSocketAddress(port))
+      if (port == 0 && lastPorts[name] == socket.localPort) return openUnicastSocket(name, port).also { socket.close() }
+    } catch (error: Exception) {
+      socket.close()
+      throw error
+    }
+    lastPorts[name] = socket.localPort
+    return socket
   }
 
   @PluginMethod
@@ -789,7 +804,7 @@ class StreamUdpPlugin : Plugin() {
         // Before any sequence or loss accounting: a foreign packet must not enter this stream's
         // state at all, or it is counted as our sender's loss and mixed into our playback.
         // Read once, because the link and the address belong together.
-        val expected = sources[name] ?: continue
+        val expected = sources[name]?.takeIf { sockets[name] === socket } ?: continue
         if (senderFilter.isForeign(name, source, expected.sender)) continue
         // PLAYBACK FIRST, telemetry second — the order matters on this thread.
         //
@@ -804,7 +819,7 @@ class StreamUdpPlugin : Plugin() {
         if (name == "video" && EthernetPacket.isPicture(packet.data, packet.offset, packet.length) == expected.isWifi) continue
         if (name == "audio") {
           synchronized(soundLock) {
-            if (sources[name] === expected) {
+            if (sources[name] === expected && sockets[name] === socket) {
               val wifi = expected.wifiSound
               if (wifi != null) {
                 wifi.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
@@ -905,7 +920,7 @@ class StreamUdpPlugin : Plugin() {
           }
         }
         // Read once, because the link and the address belong together.
-        val expected = sources[name] ?: continue
+        val expected = sources[name]?.takeIf { sockets[name] === socket } ?: continue
         if (senderFilter.isForeign(name, source, expected.sender)) continue
         val data = packet.data
         val off = packet.offset

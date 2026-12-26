@@ -15,8 +15,8 @@ import uk.gleissner.c64commander.HalfbandUpsampler.Companion.clampSample
  * Fills the gaps that lost packets leave in 48 kHz stereo sound.
  *
  * The sound of the last 20 ms goes on with the period, from 2 to 80 ms, that matches it best. It fades to silence
- * over 40 ms and blends into the next sound over 2 ms. A gap keeps its length. `lostSoundFiller.ts` is the TypeScript
- * twin.
+ * over 40 ms and blends into the next sound over 2 ms, and no side of it gets louder than it was in those 20 ms. A gap
+ * keeps its length. `lostSoundFiller.ts` is the TypeScript twin.
  *
  * [AudioPipeline.concealLostPackets] serves the Ethernet stream, whose gaps are mostly one packet of 4 ms. It looks
  * for a period of at most 12 ms in what the ring still holds, which is too little for the 8 ms and more that a lost
@@ -58,6 +58,7 @@ internal class LostSoundFiller {
       System.arraycopy(start, 0, out, fade.size, start.size)
     } else {
       val from = HISTORY_PAIRS - period
+      val peaks = intArrayOf(peak(0), peak(1))
       val end = missing + minOf(BLEND_PAIRS, next.size / 2)
       for (pair in 0 until end) {
         val level = maxOf(0.0, 1.0 - pair.toDouble() / FADE_PAIRS)
@@ -65,7 +66,8 @@ internal class LostSoundFiller {
         val nextShare = if (pair < missing) 0.0 else (pair - missing).toDouble() / (end - missing - 1)
         for (channel in 0 until 2) {
           val at = 2 * pair + channel
-          out[at] = clampSample(out[at] * nextShare + history[source + channel] * level * (1 - nextShare))
+          val before = history[source + channel].toInt().coerceIn(-peaks[channel], peaks[channel])
+          out[at] = clampSample(out[at] * nextShare + before * level * (1 - nextShare))
         }
       }
     }
@@ -74,18 +76,22 @@ internal class LostSoundFiller {
 
   private fun lastSample(channel: Int): Int = if (known > 0) history[2 * (HISTORY_PAIRS - 1) + channel].toInt() else 0
 
+  /** The highest level of one side in the last 20 ms. */
+  private fun peak(channel: Int): Int =
+      (history.size - 2 * MATCH_PAIRS + channel until history.size step 2).maxOf { abs(history[it].toInt()) }
+
   private fun withoutStep(samples: ShortArray, left: Int, right: Int): ShortArray {
     val out = samples.copyOf()
-    val steps = intArrayOf(left - samples[0], right - samples[1])
     val joined = minOf(JOIN_PAIRS, samples.size / 2)
-    // The correction must not make the sound louder than what is on both sides of the step.
-    var peak = maxOf(abs(left), abs(right))
-    for (at in 0 until 2 * joined) peak = maxOf(peak, abs(samples[at].toInt()))
-    for (pair in 0 until joined) {
-      val share = 1 - (pair + 1).toDouble() / JOIN_PAIRS
-      for (channel in 0 until 2) {
+    for ((channel, last) in intArrayOf(left, right).withIndex()) {
+      val step = last - samples[channel]
+      // The correction must not make the side louder than it is before and after the step.
+      var peak = abs(last)
+      for (pair in 0 until joined) peak = maxOf(peak, abs(samples[2 * pair + channel].toInt()))
+      for (pair in 0 until joined) {
         val at = 2 * pair + channel
-        out[at] = clampSample((samples[at] + steps[channel] * share).coerceIn(-peak.toDouble(), peak.toDouble()))
+        val share = 1 - (pair + 1).toDouble() / JOIN_PAIRS
+        out[at] = clampSample((samples[at] + step * share).coerceIn(-peak.toDouble(), peak.toDouble()))
       }
     }
     return out

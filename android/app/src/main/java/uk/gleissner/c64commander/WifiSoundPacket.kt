@@ -57,6 +57,8 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
         pairs++
         if (pairs and 1 == 0 && bits.at >= FULL_PACKET_BITS) break
       }
+      // A block is divided into two packets at most.
+      if (first > 0 && pairs < size - first) return null
       if ((bits.at + 7) shr 3 != length || !bits.restIsZero()) return null
       return WifiSoundPacket(first, if (2 * pairs == samples.size) samples else samples.copyOf(2 * pairs), mono, scale)
     }

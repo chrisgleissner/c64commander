@@ -41,6 +41,7 @@ import { getLeftoverDeviceStreamsForTests } from "@/lib/streams/leftoverDeviceSt
 import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
 import { describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
 import type { StreamReceiver } from "@/lib/streams/streamReceiver";
+import { encodingOf } from "./wifiStreamTestData";
 
 const PHONE = "192.0.2.20:11000";
 
@@ -52,13 +53,20 @@ const refusal = (status: number, message: string) =>
   });
 const NO_ETHERNET = refusal(503, "Wired Ethernet link is down or has no IP address");
 const own = (link: "ethernet" | "wifi") => expect.objectContaining({ link, target: PHONE });
-const wifiStream = (ip: string) => ({ stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip });
+const wifiStream = (ip: string) => ({
+  stream: "video",
+  interface: "wifi",
+  source_ip: "192.0.2.65",
+  ip,
+  encoding: "context",
+});
 
 const wiredStream = (ip: string, stream = "video") => ({
   stream,
   interface: "ethernet",
   source_ip: "192.0.2.64",
   ip,
+  encoding: encodingOf(stream, "ethernet"),
 });
 
 type Entry = ReturnType<typeof wifiStream>;
@@ -111,7 +119,7 @@ describe("the choice of the link", () => {
     await control.start("video", "239.0.1.64:11000");
     expect(api.startStream).toHaveBeenCalledWith("video", "239.0.1.64:11000");
     expect(api.startWifiStream).not.toHaveBeenCalled();
-    expect(receiver.setLink.mock.calls).toEqual([[null], ["ethernet", { address: "192.0.2.64", isOnlyLink: true }]]);
+    expect(receiver.setLink.mock.calls).toEqual([[null], ["ethernet", "192.0.2.64"]]);
     expect(control.linkOf("video")).toBe("ethernet");
   });
 
@@ -123,11 +131,7 @@ describe("the choice of the link", () => {
     api.startStream.mockRejectedValue(error);
     const { control, receiver } = setUp();
     await control.start("video", PHONE);
-    expect(receiver.setLink.mock.calls).toEqual([
-      [null],
-      [null],
-      ["wifi", { address: "192.0.2.65", isOnlyLink: true }],
-    ]);
+    expect(receiver.setLink.mock.calls).toEqual([[null], [null], ["wifi", "192.0.2.65"]]);
     expect(api.startWifiStream).toHaveBeenCalledWith("video", PHONE, {
       channelMode: "auto",
       sampleRate: 48000,
@@ -197,7 +201,7 @@ describe("a Wi-Fi start", () => {
   it("expects the packets from the Wi-Fi address of the C64", async () => {
     const { control, receiver } = setUp();
     await control.start("video", PHONE);
-    expect(receiver.setLink).toHaveBeenLastCalledWith("wifi", { address: "192.0.2.65", isOnlyLink: true });
+    expect(receiver.setLink).toHaveBeenLastCalledWith("wifi", "192.0.2.65");
   });
 
   it("takes no packet when the C64 does not list the stream after the start", async () => {
@@ -205,16 +209,6 @@ describe("a Wi-Fi start", () => {
     const { control, receiver } = setUp();
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
     expect(receiver.setLink.mock.calls).toEqual([[null]]);
-  });
-
-  it("takes packets of one address only while those of the other link can still arrive", async () => {
-    saveStreamLinkMode("ethernet");
-    const { control, receiver } = setUp();
-    await control.start("video", PHONE);
-    await control.stop("video", null);
-    saveStreamLinkMode("wifi");
-    await control.start("video", PHONE);
-    expect(receiver.setLink).toHaveBeenLastCalledWith("wifi", { address: "192.0.2.65", isOnlyLink: false });
   });
 
   it("does not take a stream from another receiver", async () => {
@@ -332,6 +326,15 @@ describe("a Wi-Fi start", () => {
       expect(api.stopStream).not.toHaveBeenCalled();
     },
   );
+
+  it("does not turn from Wi-Fi to Ethernet at the same port while the Wi-Fi start is unanswered", async () => {
+    saveStreamLinkMode("auto");
+    api.startWifiStream.mockRejectedValue(new Error("timed out"));
+    const { control } = setUp();
+    control.skipEthernet("video");
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    expect(api.startStream).not.toHaveBeenCalled();
+  });
 
   it("tries Ethernet again after a Wi-Fi start without an answer", async () => {
     saveStreamLinkMode("auto");

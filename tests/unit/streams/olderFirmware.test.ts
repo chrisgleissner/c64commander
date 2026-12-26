@@ -20,7 +20,7 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn(), addErrorLog: vi.fn() }));
 vi.mock("@/lib/connection/connectionManager", () => ({ getConnectionSnapshot: () => ({ ...connection }) }));
 vi.mock("@/lib/streams/wifiStreamDestination", async () => {
   const { APP } = await import("./simulatedC64");
-  return { wifiStreamDestination: async (destination: string) => `${APP}:${destination.split(":")[1]}` };
+  return { wifiStreamDestination: async (destination: string) => `${APP}:${Number(destination.split(":")[1]) + 10}` };
 });
 vi.mock("@/lib/screenshot/framePng", async (original) => ({
   ...(await original<typeof import("@/lib/screenshot/framePng")>()),

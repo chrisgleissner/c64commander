@@ -26,7 +26,7 @@ vi.mock("@/lib/c64api", () => ({ getC64API: () => api, C64API: class {} }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn(), addErrorLog: vi.fn() }));
 vi.mock("@/lib/connection/connectionManager", () => ({ getConnectionSnapshot: () => ({ state: "REAL_CONNECTED" }) }));
 vi.mock("@/lib/streams/wifiStreamDestination", () => ({
-  wifiStreamDestination: vi.fn(async (destination: string) => `192.0.2.20:${destination.split(":")[1]}`),
+  wifiStreamDestination: vi.fn(async (destination: string) => `192.0.2.20:${Number(destination.split(":")[1]) + 10}`),
 }));
 
 vi.mock("@/lib/screenshot/framePng", async (original) => ({
@@ -40,7 +40,7 @@ import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import { DEVICE_VIC_PALETTE_ID, activeVicPalette, setActiveVicPalette } from "@/lib/streams/vicPalette";
 import type { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
 import { WebSocketStreamReceiver, type StreamReceiverOptions, type WebSocketLike } from "@/lib/streams/streamReceiver";
-import { picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
+import { encodingOf, picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
 
 const refused = (status: number, message: string) =>
   Object.assign(new Error(message), {
@@ -91,11 +91,11 @@ const setUp = () => {
 const [picture] = pictureVectors();
 
 /** What the C64 sends. */
-let running: { stream: string; interface: string; source_ip: string; ip: string }[] = [];
+let running: { stream: string; interface: string; source_ip: string; ip: string; encoding?: string }[] = [];
 const give = (stream: string, link: "ethernet" | "wifi", ip: string) => {
   const source_ip = link === "wifi" ? "192.0.2.65" : "192.0.2.64";
   const others = running.filter((entry) => entry.stream !== stream || entry.interface !== link);
-  running = [...others, { stream, interface: link, source_ip, ip }];
+  running = [...others, { stream, interface: link, source_ip, ip, encoding: encodingOf(stream, link) }];
 };
 const startsOverEthernet = async (stream: string, ip: string) => give(stream, "ethernet", ip);
 

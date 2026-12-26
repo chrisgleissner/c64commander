@@ -256,29 +256,42 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
       const { client, send, choose, seqs } = await setUp();
       await send("127.0.0.3");
       await client.waitForMessages(1);
-      await choose({ source: "127.0.0.2", relay: false });
+      await choose({ source: "127.0.0.2" });
       expect(client.texts).toEqual([{ text: { source: "127.0.0.2" }, after: 1 }]);
-      await send("127.0.0.3");
       await send("127.0.0.2");
       await send("127.0.0.3");
       await send("127.0.0.2");
       await client.waitForMessages(3);
-      expect(seqs()).toEqual([1, 3, 5]);
+      expect(seqs()).toEqual([1, 2, 4]);
 
       // What is not an address changes nothing, and gets no answer.
       for (const text of ["no json", "null", "7", '{"source":7}', '{"source":"a.b"}']) client.ws.send(text);
       await choose({ source: "127.0.0.2" });
       expect(client.texts).toHaveLength(2);
-      await send("127.0.0.3");
       await choose({ source: null });
       await send("127.0.0.3");
       await client.waitForMessages(4);
-      expect(seqs()).toEqual([1, 3, 5, 7]);
+      expect(seqs()).toEqual([1, 2, 4, 5]);
+    });
+
+    it("sends the packets of the chosen link only, each of which has a port", async () => {
+      const { client, choose, seqs } = await setUp();
+      const ports = { ethernet: harness!.udp.audio, wifi: harness!.bridge.boundPorts("wifi").audio };
+      let seq = 0;
+      for (const link of ["wifi", "ethernet", "wifi"] as const) {
+        await choose({ source: "127.0.0.2", link });
+        // The same address sends over both, and the packets of the other link come first.
+        for (const to of link === "wifi" ? (["ethernet", "wifi"] as const) : (["wifi", "ethernet"] as const)) {
+          await harness!.sendUdp(ports[to], makeAudioPacket(++seq, 0), "127.0.0.2");
+        }
+        await waitFor(() => seqs().includes(seq));
+      }
+      expect(seqs()).toEqual([2, 4, 6]);
     });
 
     it("takes the sender that a container network puts there, until the named one shows up", async () => {
       const { client, send, choose, seqs } = await setUp();
-      await choose({ source: "127.0.0.2", relay: true });
+      await choose({ source: "127.0.0.2" });
       await send("127.0.0.3");
       await send("127.0.0.2");
       await send("127.0.0.3");
@@ -289,11 +302,12 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
 
     it("tells the client of a sender that it keeps refusing", async () => {
       const { client, send, choose } = await setUp();
-      await choose({ source: "127.0.0.2", relay: false });
+      await choose({ source: "127.0.0.2" });
+      await send("127.0.0.2");
       for (let count = 0; count < 100; count++) await send("127.0.0.3");
       await waitFor(() => client.texts.length === 2);
       expect(client.texts[1].text).toEqual({ refused: "127.0.0.3", packets: 100 });
-      expect(client.messages).toHaveLength(0);
+      expect(client.messages).toHaveLength(1);
     });
   });
 

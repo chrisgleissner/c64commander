@@ -8,7 +8,7 @@
 
 import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
 import { isNativePlatform } from "@/lib/native/platform";
-import { StreamUdp } from "@/lib/native/streamUdp";
+import { OTHER_PORT_STEP } from "./streamPort";
 import { isMulticastDestination } from "./unicastStart";
 
 /**
@@ -19,11 +19,10 @@ import { isMulticastDestination } from "./unicastStart";
  */
 export const wifiStreamDestination = async (destination: string, deviceHost: string): Promise<string | null> => {
   if (destination && !isMulticastDestination(destination)) return destination;
-  const port = destination.split(":")[1];
-  const host = splitNormalizedDeviceHost(deviceHost).host;
-  const address = isNativePlatform()
-    ? (await StreamUdp.prepareUnicast({ host })).address
-    : await readServerAddress(host);
+  // The phone waits in the group because it does not know its own address.
+  if (isNativePlatform()) return null;
+  const port = Number(destination.split(":")[1]) + OTHER_PORT_STEP;
+  const address = await readServerAddress(splitNormalizedDeviceHost(deviceHost).host);
   return address ? `${address}:${port}` : null;
 };
 

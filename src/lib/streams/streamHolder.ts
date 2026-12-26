@@ -37,7 +37,11 @@ const lists = new Map<string, { of: string; refusal: unknown }>();
 /** The first request to each C64. Others wait for it, so that two streams do not ask older firmware twice. */
 const firstRequests = new Map<string, Promise<unknown>>();
 
+/** The C64s that have listed their streams since the app was opened, with the firmware that did it. */
+const listed = new Map<string, string | undefined>();
+
 export const forgetStreamListsForTests = (): void => {
+  listed.clear();
   lists.clear();
   firstRequests.clear();
 };
@@ -48,7 +52,15 @@ const stateOfC64 = (): string => {
   return `${lastTransitionAtMs} ${deviceInfo?.firmware_version}`;
 };
 
-/** The streams that run. A C64 without such a list is asked once, and its refusal is thrown again after that. */
+const firmware = (): string | undefined => getConnectionSnapshot().deviceInfo?.firmware_version;
+
+/** Whether the C64 has listed its streams since the app was opened, so that it can have Wi-Fi streams. */
+export const hasListedStreams = (host: string): boolean => listed.has(host);
+
+/**
+ * The streams that run. A C64 without such a list is asked once, and its refusal is thrown again after that. A list that
+ * was there before cannot be missing because of old firmware, so that is a failed request and not an answer.
+ */
 export const listStreams = async (api: StreamsApi, options?: StopStreamOptions) => {
   const host = api.getDeviceHost();
   const first = firstRequests.get(host);
@@ -57,10 +69,24 @@ export const listStreams = async (api: StreamsApi, options?: StopStreamOptions) 
   if (known?.of === stateOfC64() && known.refusal) throw known.refusal;
   const request = api.listStreams(options);
   const answered = request.then(
-    () => lists.set(host, { of: stateOfC64(), refusal: null }),
-    (error) => hasNoStreamList(error) && lists.set(host, { of: stateOfC64(), refusal: error }),
+    () => {
+      listed.set(host, firmware());
+      lists.set(host, { of: stateOfC64(), refusal: null });
+    },
+    (error) => {
+      if (!hasNoStreamList(error)) return;
+      if (listed.has(host) && listed.get(host) === firmware()) {
+        throw new Error("The C64 did not list its streams", { cause: error });
+      }
+      listed.delete(host);
+      lists.set(host, { of: stateOfC64(), refusal: error });
+    },
   );
-  if (known?.of !== stateOfC64()) firstRequests.set(host, answered);
+  if (known?.of !== stateOfC64())
+    firstRequests.set(
+      host,
+      answered.catch(() => undefined),
+    );
   await answered;
   return request;
 };

@@ -233,11 +233,21 @@ export async function createMockC64Server(
   const keyInput = options.keyInput ?? true;
   let ethernetLink = options.ethernetLink !== false;
   const wifiStreams = options.wifiStreams ?? "supported";
-  const runningStreams = new Map<string, Record<"stream" | "interface" | "source_ip" | "ip", string>>();
+  const encodingOf = (stream: string, link: string): string => {
+    if (stream === "audio") return link === "wifi" ? "rice" : "pcm";
+    return link === "wifi" ? "context" : "raw";
+  };
+  const runningStreams = new Map<string, Record<"stream" | "interface" | "source_ip" | "ip" | "encoding", string>>();
   if (options.wifiStreamsHeldBy) {
     for (const [stream, port] of Object.entries({ video: 11000, audio: 11001 })) {
       const ip = `${options.wifiStreamsHeldBy}:${port}`;
-      runningStreams.set(`${stream}/wifi`, { stream, interface: "wifi", source_ip: "127.0.0.1", ip });
+      runningStreams.set(`${stream}/wifi`, {
+        stream,
+        interface: "wifi",
+        source_ip: "127.0.0.1",
+        ip,
+        encoding: encodingOf(stream, "wifi"),
+      });
     }
   }
   let latencyMs: number | null = null;
@@ -900,7 +910,13 @@ export async function createMockC64Server(
       if (link === "ethernet" && stream !== "audio") {
         runningStreams.delete(`${stream === "video" ? "debug" : "video"}/ethernet`);
       }
-      runningStreams.set(`${stream}/${link}`, { stream, interface: link, source_ip: "127.0.0.1", ip });
+      runningStreams.set(`${stream}/${link}`, {
+        stream,
+        interface: link,
+        source_ip: "127.0.0.1",
+        ip,
+        encoding: encodingOf(stream, link),
+      });
       return sendJson(200, { errors: [] });
     }
 

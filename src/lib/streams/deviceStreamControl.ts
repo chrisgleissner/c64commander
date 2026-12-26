@@ -33,10 +33,10 @@ import {
   logDetails,
   wifiStreamRefusal,
 } from "./streamLinkErrors";
-import type { PacketSource, StreamName, StreamReceiver } from "./streamReceiver";
+import type { StreamName, StreamReceiver } from "./streamReceiver";
 import { cancelStopRetry, retryStop } from "./streamStopRetry";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
-import { holderName, stopOwnStream, type OwnStream } from "./streamHolder";
+import { hasListedStreams, holderName, stopOwnStream, type OwnStream } from "./streamHolder";
 
 /** Which way a stream comes. `heldBy` names the receiver that has the stream, while the user is asked about it. */
 export interface DeviceStreamLinkState {
@@ -54,10 +54,9 @@ interface StartedStream extends OwnStream {
   retrying?: boolean;
   /** Another client has the stream now, and a stop would end it for that client. */
   elsewhere?: boolean;
+  /** The C64 did not answer the start, and can carry it out later. */
+  isUnanswered?: boolean;
 }
-
-/** For so long packets of a stream that has ended can still arrive. */
-const LATE_PACKETS_MS = 5_000;
 
 const isDemo = (): boolean => getConnectionSnapshot().state === "DEMO_ACTIVE";
 
@@ -91,8 +90,6 @@ export class DeviceStreamControl {
   private started: StartedStream[] = [];
   /** What the last start asked for, while the C64 has refused it. */
   private readonly refused = new Map<StreamName, StartedStream>();
-  /** When the last stream of a kind ended, by stream and link. */
-  private readonly endedAt = new Map<string, number>();
   /** The C64 whose Ethernet stream brought no packet, so that the next start tries Wi-Fi first. */
   private readonly silentEthernet = new Map<StreamName, string>();
 
@@ -182,7 +179,9 @@ export class DeviceStreamControl {
       await this.startOverWifi(order, null, false);
       return true;
     } catch (error) {
-      if (!(error instanceof WifiStreamError)) throw error;
+      // A start without an answer can still run, and an Ethernet stream must not come to the same port.
+      const wasRefused = error instanceof WifiStreamError && (error.c64uHttpStatus || error.refusal === "no-address");
+      if (!wasRefused) throw error;
       addLog(
         "info",
         `Live View: the ${order.stream} stream did not arrive over Ethernet and could not start over Wi-Fi`,
@@ -240,6 +239,8 @@ export class DeviceStreamControl {
       throw error;
     }
     this.forgetStarted(entry);
+    // The C64 can still carry out a start that it has not answered, so the list is read once more.
+    if (entry.isUnanswered && hasListedStreams(entry.host)) retryStop(entry, null);
   }
 
   private async startOverEthernet({ stream, destination, host }: StartOrder, mayEnd: string | null): Promise<void> {
@@ -273,7 +274,7 @@ export class DeviceStreamControl {
       throw error;
     }
     const source = await this.confirm(entry, isRunning, confirmStart);
-    if (source) await this.takeFrom(receiver, entry, source);
+    if (source) await receiver?.setLink?.("ethernet", source);
     await this.leaveLink(stream, "wifi");
     this.noteStarted(entry, isRunning);
   }
@@ -314,35 +315,23 @@ export class DeviceStreamControl {
       const endedReceiver = ends !== null && (await hasEnded(stream, ends)) ? holderName(ends, target) : null;
       throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error, endedReceiver);
     }
-    let source: PacketSource | null;
+    let source: string | null;
     try {
       source = await this.confirm(entry, false, confirmStart);
     } catch (error) {
-      if (error instanceof StreamInUseError) throw error;
+      if (error instanceof StreamInUseError || error instanceof WifiStreamError) throw error;
       throw new WifiStreamError("other", noEthernet, error);
     }
-    if (source) await this.takeFrom(receiver, entry, source);
+    if (source) await receiver?.setLink?.("wifi", source);
     this.noteStarted(entry);
-  }
-
-  /** Lets the packets through that the C64 sends from `source`. */
-  private async takeFrom(
-    receiver: StreamReceiver | undefined,
-    { stream, link }: StartedStream,
-    source: PacketSource,
-  ): Promise<void> {
-    const other = link === "wifi" ? "ethernet" : "wifi";
-    const isLate = Date.now() - (this.endedAt.get(`${stream}/${other}`) ?? -Infinity) < LATE_PACKETS_MS;
-    const isOnlyLink = source.isOnlyLink && !isLate && this.runningOn(stream, other) === undefined;
-    await receiver?.setLink?.(link, { ...source, isOnlyLink });
   }
 
   /** Asks the C64 where the packets come from. It may send without having said so, and then a stop has to reach it. */
   private async confirm(
     entry: StartedStream,
     isOfOthers: boolean,
-    ask: (entry: StartedStream) => Promise<PacketSource | null>,
-  ): Promise<PacketSource | null> {
+    ask: (entry: StartedStream) => Promise<string | null>,
+  ): Promise<string | null> {
     // The simulated device of Demo Mode sends from this device.
     if (isDemo()) return null;
     try {
@@ -364,7 +353,9 @@ export class DeviceStreamControl {
 
   /** A start without an answer may have reached the C64, and then a stop has to reach it too. */
   private noteUnanswered(entry: StartedStream, error: unknown): void {
-    if (getHttpStatusFromError(error) === null && !isHostResolveError(error)) this.remember(entry);
+    if (getHttpStatusFromError(error) !== null || isHostResolveError(error)) return;
+    entry.isUnanswered = true;
+    this.remember(entry);
   }
 
   private remember(entry: StartedStream): void {
@@ -377,7 +368,6 @@ export class DeviceStreamControl {
 
   private forgetStarted(entry: StartedStream): void {
     this.started = this.started.filter((other) => other !== entry);
-    this.endedAt.set(`${entry.stream}/${entry.link}`, Date.now());
     this.updateRecord(entry.stream);
   }
 

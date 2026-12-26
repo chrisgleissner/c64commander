@@ -14,12 +14,14 @@
  */
 
 import { WifiPictureDecoder } from "@/lib/streams/wifiPictureDecoder";
-import { picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
+import { encodingOf, picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
 
 export type Stream = "audio" | "video";
 type AnyStream = Stream | "debug";
 export interface Datagram {
   sender: string;
+  /** The receiver, as `address:port`. */
+  to: string;
   packet: Uint8Array;
 }
 export type Link = "ethernet" | "wifi";
@@ -75,12 +77,18 @@ export class SimulatedC64 {
   makesScreenshots = true;
   answers = true;
   answerMs = 0;
+  /** The next start gets no answer, and the C64 carries it out after this time. */
+  startsLateMs = 0;
   /** How many of the next stops fail without reaching the C64. */
   lostStops = 0;
   /** For how long the packets of a stream that has ended still arrive. */
   lateMs = 0;
   /** Makes the packets of a block of 8 ms over Wi-Fi. */
   packSound: (number: number, samples: Int16Array) => Uint8Array[] = (number, samples) => soundPackets(number, samples);
+  /** Both network interfaces are set to one address. */
+  hasOneAddress = false;
+  /** The format that the list names, if it is not the one of the link. */
+  encoding: string | null | undefined = undefined;
   /** An address that a router puts in place of the sender's. */
   relay: string | null = null;
   readonly running: Partial<Record<`${AnyStream}/${Link}`, { ip: string; ticks: number }>> = {};
@@ -107,9 +115,11 @@ export class SimulatedC64 {
     delete this.running[`${stream}/${link}`];
   }
 
-  /** The two network interfaces of a C64 have two addresses. */
+  /** The two network interfaces of a C64 have two addresses, unless somebody has given them the same one. */
   addressOf(link: Link): string {
-    return link === "ethernet" ? this.host : this.host.replace(/\d+$/, (last) => String(Number(last) + 100));
+    return link === "ethernet" || this.hasOneAddress
+      ? this.host
+      : this.host.replace(/\d+$/, (last) => String(Number(last) + 100));
   }
 
   private async answer<T>(request: string, act: () => T): Promise<T> {
@@ -119,20 +129,28 @@ export class SimulatedC64 {
     return act();
   }
 
+  private giveNowOrLater(stream: Stream, link: Link, ip: string) {
+    if (this.startsLateMs > 0) {
+      setTimeout(() => this.give(stream, link, ip), this.startsLateMs);
+      this.startsLateMs = 0;
+      throw new Error("Request timed out");
+    }
+    this.give(stream, link, ip);
+    return { errors: [] };
+  }
+
   startStream = (stream: Stream, ip: string) =>
     this.answer(`start ${stream} ${ip}`, () => {
       if (this.ethernet === "down") throw refusal(503, "Wired Ethernet link is down or has no IP address");
       if (this.ethernet === "unresolved") throw refusal(404, "Network Host Resolve Error");
-      this.give(stream, "ethernet", ip);
-      return { errors: [] };
+      return this.giveNowOrLater(stream, "ethernet", ip);
     });
 
   startWifiStream = (stream: Stream, ip: string) =>
     this.answer(`start_wifi ${stream} ${ip}`, () => {
       if (!this.wifiFirmware) throw refusal(404, "Could not read start_wifi");
       if (this.wifi === "down") throw refusal(503, "WiFi link is down or has no IP address");
-      this.give(stream, "wifi", ip);
-      return { errors: [] };
+      return this.giveNowOrLater(stream, "wifi", ip);
     });
 
   stopStream = (stream: Stream, options: { link?: Link } = {}) =>
@@ -150,7 +168,8 @@ export class SimulatedC64 {
       if (!this.wifiFirmware) throw refusal(404, "Could not read streams");
       return Object.entries(this.running).map(([key, { ip }]) => {
         const [stream, link] = key.split("/");
-        return { stream, interface: link, source_ip: this.addressOf(link as Link), ip };
+        const encoding = this.encoding === undefined ? encodingOf(stream, link) : this.encoding;
+        return { stream, interface: link, source_ip: this.addressOf(link as Link), ip, encoding };
       });
     });
 
@@ -174,10 +193,14 @@ export class SimulatedC64 {
       const late = this.late.filter((entry) => entry.stream === stream && entry.link === link);
       for (const entry of late) entry.leftMs -= TICK_MS;
       return [...late, ...(running ? [running] : [])].flatMap((entry) =>
-        this.packetsOf(stream, link, entry).map((packet) => ({ sender: this.addressOf(link), packet })),
+        this.packetsOf(stream, link, entry).map((packet) => ({
+          sender: this.addressOf(link),
+          to: entry.ip,
+          packet,
+        })),
       );
     });
-    return this.relay ? sent.map(({ packet }) => ({ sender: this.relay!, packet })) : sent;
+    return this.relay ? sent.map((datagram) => ({ ...datagram, sender: this.relay! })) : sent;
   }
 
   private packetsOf(stream: Stream, link: Link, entry: { ip: string; ticks: number }): Uint8Array[] {

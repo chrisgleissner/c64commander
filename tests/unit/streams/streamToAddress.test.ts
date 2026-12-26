@@ -22,21 +22,34 @@ import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
 import { StreamInUseError } from "@/lib/streams/streamLinkErrors";
 import { recordDeviceStreamStarted } from "@/lib/streams/leftoverDeviceStreams";
 import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
+import { encodingOf } from "./wifiStreamTestData";
 import { startStreamTo, stopStreamOnEveryLink } from "@/lib/streams/streamToAddress";
 
 const TARGET = "192.0.2.8:11000";
 const refused = (status: number, message: string) =>
   Object.assign(new Error(message), { c64uHttpStatus: status, c64uFirmwareErrors: [message] });
 const NO_ETHERNET = refused(503, "Wired Ethernet link is down or has no IP address");
-const overEthernet = (ip: string, stream = "video") => ({ stream, interface: "ethernet", source_ip: "192.0.2.64", ip });
-const overWifi = (ip: string) => ({ stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip });
+const overEthernet = (ip: string, stream = "video") => ({
+  stream,
+  interface: "ethernet",
+  source_ip: "192.0.2.64",
+  ip,
+  encoding: encodingOf(stream, "ethernet"),
+});
+const overWifi = (ip: string, stream = "video") => ({
+  stream,
+  interface: "wifi",
+  source_ip: "192.0.2.65",
+  ip,
+  encoding: encodingOf(stream, "wifi"),
+});
 
 /** The list of the C64: what others receive, and then what it was told to send. */
 const listing = (others: ReturnType<typeof overEthernet>[]) =>
   api.listStreams.mockImplementation(async () => [
     ...others,
     ...api.startStream.mock.calls.map(([stream, ip]) => overEthernet(ip, stream)),
-    ...api.startWifiStream.mock.calls.map(([stream, ip]) => ({ ...overWifi(ip), stream })),
+    ...api.startWifiStream.mock.calls.map(([stream, ip]) => overWifi(ip, stream)),
   ]);
 
 beforeEach(() => {

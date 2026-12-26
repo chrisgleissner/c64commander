@@ -20,7 +20,7 @@ vi.mock("@/lib/connection/connectionManager", () => ({
 }));
 vi.mock("@/lib/streams/wifiStreamDestination", async () => {
   const { APP } = await import("./simulatedC64");
-  return { wifiStreamDestination: async (destination: string) => `${APP}:${destination.split(":")[1]}` };
+  return { wifiStreamDestination: async (destination: string) => `${APP}:${Number(destination.split(":")[1]) + 10}` };
 });
 vi.mock("@/lib/screenshot/framePng", async (original) => ({
   ...(await original<typeof import("@/lib/screenshot/framePng")>()),
@@ -124,7 +124,7 @@ const events: Record<string, (card: Card) => unknown> = {
       const sender = new (c64.constructor as new (host: string) => SimulatedC64)(c64.host);
       sender.give(stream, link, "192.0.2.20:11000");
       for (let tick = 0; tick < 40; tick++) {
-        for (const packet of sender.tick(stream)) deliver(stream, packet.sender, packet.packet);
+        for (const datagram of sender.tick(stream)) deliver(stream, datagram);
         await run(8);
       }
     }
@@ -309,4 +309,58 @@ describe("with another client", () => {
     expect(card.session.getSnapshot().video.error).toContain("debug");
     expect(c64.receivers()).toEqual({ "debug/ethernet": `${OTHER_CLIENT}:11002` });
   });
+});
+
+describe.each(["ethernet", "wifi"] as const)(
+  "a start over %s that the C64 does not answer but carries out later",
+  (link) => {
+    const lateStart = async () => {
+      saveStreamLinkMode(link);
+      const card = open("video");
+      // The app knows the list of streams of this C64, as after any earlier stream.
+      card.start();
+      await card.run(500);
+      card.stop();
+      await card.run(500);
+      c64.startsLateMs = 1_000;
+      card.start();
+      await card.run(900);
+      expect(describeOutcome(card)).toBe("nothing | error");
+      return card;
+    };
+
+    it("is ended when nobody wants the stream any more", async () => {
+      const card = await lateStart();
+      card.stop();
+      await card.run(600);
+      expect(Object.keys(c64.receivers())).toEqual([`video/${link}`]);
+      await card.run(1_500);
+      expect(c64.receivers()).toEqual({});
+    });
+
+    it("does not end the stream of another client", async () => {
+      const card = await lateStart();
+      await card.run(600);
+      others("video", link);
+      const before = c64.receivers();
+      await card.run(5_000);
+      expect(c64.receivers()).toEqual(before);
+    });
+  },
+);
+
+it("takes a missing list for a failure when the C64 has listed its streams before", async () => {
+  const card = open("video");
+  card.start();
+  await card.run(500);
+  card.stop();
+  await card.run(500);
+  others("video", "ethernet");
+  const before = c64.receivers();
+  c64.wifiFirmware = false;
+  card.start();
+  await card.run(5_000);
+  // Older firmware would have been told to start, which ends the stream of the other client.
+  expect(c64.receivers()).toEqual(before);
+  expect(card.session.getSnapshot().video.state).toBe("error");
 });

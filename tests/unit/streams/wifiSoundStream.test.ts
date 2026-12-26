@@ -76,6 +76,18 @@ describe("decodeWifiSoundPacket", () => {
     expect(decodeWifiSoundPacket(Uint8Array.from([...good, 0]))).toBeNull();
   });
 
+  it("refuses a second packet that ends before its block does", () => {
+    const [first, second] = soundPackets(
+      0,
+      Int16Array.from({ length: 768 }, (_, at) => (((at + 1) * 48271 * (at + 7)) % 60_013) - 30_000),
+    );
+    expect(second[3]).toBeGreaterThan(0);
+    expect(decodeWifiSoundPacket(first)).not.toBeNull();
+    expect(decodeWifiSoundPacket(second)).not.toBeNull();
+    first[3] = 1;
+    expect(decodeWifiSoundPacket(first)).toBeNull();
+  });
+
   it("refuses samples that do not fit in 16 bits", () => {
     const packet = new Uint8Array(200).fill(0xff);
     packet.set([0, 0, 4, 0]);

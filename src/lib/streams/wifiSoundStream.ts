@@ -104,6 +104,8 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
     pairs++;
     if ((pairs & 1) === 0 && at >= FULL_PACKET_BITS) break;
   }
+  // A block is divided into two packets at most.
+  if (first > 0 && pairs < size - first) return null;
   // The packet has to end here, and the unused bits of its last byte are 0.
   if ((at + 7) >> 3 !== packet.length || ((at & 7) !== 0 && packet[at >> 3] >> (at & 7) !== 0)) return null;
   return { first, samples: samples.subarray(0, 2 * pairs), mono, scale };

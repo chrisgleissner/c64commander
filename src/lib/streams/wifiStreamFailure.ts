@@ -17,6 +17,8 @@ const WIFI_REFUSALS: Record<Exclude<WifiStreamRefusal, "other">, string> = {
   unreachable:
     "The C64 did not find this device on the Wi-Fi. Check that both are on the same network, then try again.",
   password: PASSWORD_REFUSED,
+  format:
+    "The C64 sends the stream in a format that this app cannot read. Update the app, and then the C64's firmware.",
   "no-address":
     "The app does not know its own address on the Wi-Fi, which the C64 needs. Check the Wi-Fi of this device.",
 };

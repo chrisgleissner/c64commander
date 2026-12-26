@@ -47,6 +47,8 @@ export interface RunningStream {
   source_ip: string;
   /** Receiver as `address:port`. */
   ip: string;
+  /** The format of the packets: `raw` or `context` for the picture, `pcm` or `rice` for the sound. */
+  encoding?: string;
 }
 
 /** The start request for a stream over Wi-Fi, with the options that this stream has. */
