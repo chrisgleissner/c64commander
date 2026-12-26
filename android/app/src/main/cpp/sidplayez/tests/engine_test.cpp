@@ -362,6 +362,19 @@ void loaderTests() {
     CHECK(tune.getInfo()->sidChips() == 2);
   });
 
+  test("reads the chips of a version 5 file from its count and layout", [] {
+    Psid p;
+    p.version = 5;
+    p.sid2 = 0x48;  // eight chips, $20 and $60 apart in turn
+    SidTune tune(p.bytes().data(), uint32_t(p.bytes().size()));
+    CHECK(tune.getStatus());
+    const auto* info = tune.getInfo();
+    CHECK(info->sidChips() == 8);
+    CHECK(info->sidChipBase(1) == 0xd420);
+    CHECK(info->sidChipBase(2) == 0xd480);
+    CHECK(info->sidChipBase(7) == 0xd5a0);
+  });
+
   test("rejects what is not a valid SID file", [] {
     auto rejects = [](std::vector<uint8_t> bytes) {
       SidTune tune(bytes.data(), uint32_t(bytes.size()));
@@ -372,9 +385,9 @@ void loaderTests() {
     Psid magic;
     magic.magic = "XSID";
     CHECK(rejects(magic.bytes()));
-    Psid v5;
-    v5.version = 5;
-    CHECK(rejects(v5.bytes()));
+    Psid v6;
+    v6.version = 6;
+    CHECK(rejects(v6.bytes()));
     Psid rsidV1;
     rsidV1.magic = "RSID";
     rsidV1.version = 1;
