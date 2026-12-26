@@ -70,7 +70,8 @@ So these rules hold before anything is played:
    chooses when another app has the next one (`src/lib/streams/streamPort.ts`). In a browser each link
    has a port: the one that is set for Ethernet, and the one 10 above it for Wi-Fi. An app that was
    closed can leave a stream running, so when the list shows a stream on the other link that comes to the
-   new port, the app takes the next one.
+   new port, the app takes the next one. Picture and sound never share a port. All browsers of one web
+   server share its ports, so a browser joins a stream that another one has started and does not end it.
 2. **List.** The receiver takes no packet until a start has succeeded and the list shows the stream of this
    app, with the `encoding` that belongs to the link: `raw` or `pcm` over Ethernet, `context` or `rice`
    over Wi-Fi. With another encoding, or none, nothing is played and Live View says why.
