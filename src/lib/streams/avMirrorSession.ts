@@ -75,6 +75,8 @@ const WIFI_LOSS_ADVICE =
   "If that does not help, update the C64's Wi-Fi module, because older module software loses packets.";
 
 const STREAM_RESTART_PROBE_TIMEOUT_MS = 3000;
+/** A picture older than this can be from before the stream stalled. The lowest automatic frame rate brings one every 200 ms. */
+export const FRESH_FRAME_MS = 500;
 
 const isLiveState = (state: AudioMirrorState | VideoMirrorState) => state === "connecting" || state === "live";
 
@@ -138,7 +140,7 @@ export class AvMirrorSession {
   /** Whether the native receiver is currently forwarding audio packets to JS for analysis. */
   private nativeAudioAnalysis = false;
   private readonly statsListeners = new Set<AvStatsListener>();
-  private latestFrame: { frame: Uint8Array; height: number; arrivalMs: number } | null = null;
+  private latestFrame: { frame: Uint8Array; height: number; arrivalMs: number; shownMs: number } | null = null;
   private readonly audio: AudioMirrorController;
   private readonly video: VideoMirrorController;
   private readonly governor: StreamGovernor;
@@ -425,7 +427,7 @@ export class AvMirrorSession {
   }
 
   private emitFrame(frame: Uint8Array, height: number, arrivalMs: number) {
-    this.latestFrame = { frame, height, arrivalMs };
+    this.latestFrame = { frame, height, arrivalMs, shownMs: this.now() };
     this.frameListeners.forEach((handler) => handler(frame, height, arrivalMs));
   }
 
@@ -439,6 +441,12 @@ export class AvMirrorSession {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /** The picture on screen, or null when Live View is off or its stream has stalled. */
+  get freshFrame(): { frame: Uint8Array; height: number } | null {
+    const latest = this.videoLive ? this.latestFrame : null;
+    return latest && this.now() - latest.shownMs <= FRESH_FRAME_MS ? latest : null;
   }
 
   /** Subscribe to decoded-ready video frames (a canvas surface). Replays the last frame. */

@@ -6,16 +6,12 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-/** Every packet of an Ethernet stream has this length. Those of a Wi-Fi stream can have it by chance. */
-const PACKET_BYTES = { audio: 770, video: 780 };
+/** Wi-Fi sound reserves this length for Ethernet PCM. */
+export const ETHERNET_SOUND_BYTES = 770;
 
 /** The last two bytes of the header of a picture packet name its encoding, which is 0 over Ethernet. */
 const PICTURE_ENCODING_AT = 10;
 
-/**
- * Whether a packet has the form of an Ethernet stream. `EthernetPacket.kt` is the native twin. A sound packet does not
- * say what it is, so there the address of the sender has to tell the links apart.
- */
-export const isEthernetPacket = (name: "audio" | "video", packet: Uint8Array): boolean =>
-  packet.length === PACKET_BYTES[name] &&
-  (name === "audio" || (packet[PICTURE_ENCODING_AT] === 0 && packet[PICTURE_ENCODING_AT + 1] === 0));
+/** `EthernetPacket.kt` has the native twin. */
+export const isEthernetPicture = (packet: Uint8Array): boolean =>
+  packet.length === 780 && packet[PICTURE_ENCODING_AT] === 0 && packet[PICTURE_ENCODING_AT + 1] === 0;

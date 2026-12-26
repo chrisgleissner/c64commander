@@ -24,6 +24,7 @@ vi.mock("@/lib/screenshot/framePng", async (original) => ({
 
 import { FIRST_FRAME_TIMEOUT_MS, takeC64Screenshot } from "@/lib/screenshot/c64Screenshot";
 import { AvMirrorBackgroundPolicy } from "@/lib/streams/avMirrorBackgroundPolicy";
+import { FRESH_FRAME_MS } from "@/lib/streams/avMirrorSession";
 import { createLiveView, loadOnDemandModules } from "./liveViewDriver";
 import { network, type SimulatedC64 } from "./simulatedC64";
 
@@ -44,6 +45,7 @@ const waitingScreenshot = async () => {
   await view.run(500);
   expect(view.session.videoLive).toBe(true);
   c64.ethernet = "silent";
+  await view.run(FRESH_FRAME_MS + 100);
   const result = { picture: null as string | null };
   void takeC64Screenshot(view.session).then(
     ({ filename }) => (result.picture = filename),

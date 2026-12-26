@@ -12,9 +12,7 @@ import java.net.InetAddress
 import kotlin.math.abs
 
 /**
- * What a socket takes: the packets of one link, in the format of that link. Two links of a C64 have two addresses, so
- * [sender] keeps out what the other link still sends. It is null for firmware that cannot name it, which has Ethernet
- * streams only.
+ * The selected link and its sound state. When known, [sender] identifies the C64 sending the stream.
  */
 internal class StreamSource(val sender: InetAddress?, val wifiSound: WifiSoundReceiver?, val isWifi: Boolean) {
   val wiredSound = NumberedPackets()

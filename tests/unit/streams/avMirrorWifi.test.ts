@@ -36,7 +36,7 @@ vi.mock("@/lib/screenshot/framePng", async (original) => ({
 
 import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
 import { takeC64Screenshot } from "@/lib/screenshot/c64Screenshot";
-import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
+import { AvMirrorSession, FRESH_FRAME_MS } from "@/lib/streams/avMirrorSession";
 import { DEVICE_VIC_PALETTE_ID, activeVicPalette, setActiveVicPalette } from "@/lib/streams/vicPalette";
 import type { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
 import { WebSocketStreamReceiver, type StreamReceiverOptions, type WebSocketLike } from "@/lib/streams/streamReceiver";
@@ -394,6 +394,7 @@ describe("a screenshot from the stream", () => {
     await made.session.startVideo();
     await made.open("video");
     show(made, 0);
+    await vi.advanceTimersByTimeAsync(FRESH_FRAME_MS + 1);
     const result = await take(made);
     expect(result.done).toBe(false);
     show(made, 1);

@@ -17,7 +17,7 @@ import {
   pictureVectors,
   soundPackets,
   tone,
-  wifiSoundOfEthernetLength,
+  paddedWifiSound,
 } from "./wifiStreamTestData";
 
 const WIRED_SOUND_BYTES = 770;
@@ -49,16 +49,20 @@ describe("StreamLinkRouter", () => {
     const { router, handlers } = makeRouter("audio");
     await router.setLink("ethernet");
     sendSound(router, [0, 1]);
-    router.route(new Uint8Array(WIRED_SOUND_BYTES + 1), 0);
+    router.route(paddedWifiSound(2), 0);
     router.route(new Uint8Array(WIRED_SOUND_BYTES - 1), 0);
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     await router.setLink("wifi");
     router.route(ethernetSoundPacket(3, [-20000, 20000]), 0);
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     expect(router.soundStats).toBeNull();
-    [2, 3, 4].forEach((block) => router.route(wifiSoundOfEthernetLength(block), 0));
+    for (const seq of [2, 3, 4]) {
+      const pcm = ethernetSoundPacket(seq, [-20_000, 20_000]);
+      pcm[2] = 0x10; // This would signal an unknown encoding to the Wi-Fi decoder.
+      router.route(pcm, 0);
+    }
     expect(handlers.onDatagram).not.toHaveBeenCalled();
-    sendSound(router, [5, 6, 7]);
+    [5, 6, 7].forEach((block) => router.route(paddedWifiSound(block), 0));
     expect(handlers.onDatagram).toHaveBeenCalledTimes(6);
   });
 

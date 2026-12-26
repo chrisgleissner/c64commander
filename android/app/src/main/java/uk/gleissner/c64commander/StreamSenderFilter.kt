@@ -86,7 +86,7 @@ class StreamSenderFilter(
   fun isForeign(name: String, source: InetAddress?, known: InetAddress? = null): Boolean {
     val accepted = known ?: expected[name] ?: return false
     if (source === accepted || source == accepted) {
-      // The named address sends, so what was refused before was the rest of the stream on the other link.
+      // The named sender is delivering packets, so the stream is not blocked by this filter.
       if (known != null) rejected[name]?.set(0)
       return false
     }

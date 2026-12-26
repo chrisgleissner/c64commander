@@ -32,7 +32,6 @@ import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
-import uk.gleissner.c64commander.WifiStreamTestData.blockOfEthernetLength
 import uk.gleissner.c64commander.WifiStreamTestData.picturePackets
 import uk.gleissner.c64commander.WifiStreamTestData.toneBlock
 
@@ -167,20 +166,35 @@ class StreamUdpPluginWifiTest {
     val port = bind("audio")
     val pipeline = speaker()
     setLink("ethernet")
-    // The Wi-Fi interface of the C64 has another address, and its packets are cut to the length of the Ethernet stream.
-    send(port, listOf(blockOfEthernetLength(3), blockOfEthernetLength(4), blockOfEthernetLength(5)), from = "127.0.0.2")
     send(port, listOf(toneBlock(0), wiredSound(5), toneBlock(2), wiredSound(6), wiredSound(7)))
     waitFor("the Ethernet packets") { datagrams.size == 3 }
     assertArrayEquals(wiredSound(5), datagrams[0])
     assertEquals(listOf(0x22, 0x22, 0x22), offered(pipeline))
 
-    setLink("wifi", source = "127.0.0.2")
+    setLink("wifi")
     datagrams.clear()
-    send(port, listOf(wiredSound(8), wiredSound(9), wiredSound(10)))
-    send(port, listOf(toneBlock(0), toneBlock(1), toneBlock(2)), from = "127.0.0.2")
+    send(port, (8..10).map { wiredSound(it).apply { this[2] = 0x10 } })
+    send(port, listOf(toneBlock(0), toneBlock(1), toneBlock(2)))
     waitFor("the Wi-Fi sound") { datagrams.size == 6 }
     assertTrue(datagrams.none { it[4].toInt() == 0x22 && it[5].toInt() == 0x22 })
     assertEquals(null, audioStats().opt("unknownSoundFormat"))
+  }
+
+  @Test
+  fun `Wi-Fi sound plays without a named sender`() {
+    val port = bind("audio")
+    setLink("wifi", source = null)
+    send(port, (0..2).map { toneBlock(it) }, from = "127.0.0.2")
+    waitFor("the Wi-Fi sound") { datagrams.size == 6 }
+  }
+
+  @Test
+  fun `isolated Ethernet sized packets do not establish a sound stream`() {
+    val port = bind("audio")
+    setLink("ethernet")
+    send(port, listOf(10, 11, 20, 21, 22).map(::wiredSound))
+    waitFor("the consecutive Ethernet packets") { datagrams.size >= 3 }
+    assertEquals(listOf(20, 21, 22), datagrams.map { it[0].toInt() })
   }
 
   @Test

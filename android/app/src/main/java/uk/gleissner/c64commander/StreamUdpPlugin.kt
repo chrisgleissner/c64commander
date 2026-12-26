@@ -266,9 +266,8 @@ class StreamUdpPlugin : Plugin() {
   }
 
   /**
-   * Names the link of the packets that follow, and the address that the C64 sends them from. Packets of the other link
-   * can still arrive, for example while a lost stream is started again, and read in the wrong format they are noise.
-   * Without a link the stream takes no packet. The sound that waits for the speaker is dropped.
+   * Selects the link and, when known, the sender. Without a link the stream takes no packets.
+   * Clears the sound waiting for the speaker.
    */
   @PluginMethod
   fun setStreamLink(call: PluginCall) {
@@ -825,9 +824,8 @@ class StreamUdpPlugin : Plugin() {
         if (name == "audio") {
           synchronized(soundLock) {
             if (sources[name] === expected && sockets[name] === socket) {
-              val wifi = expected.wifiSound
-              if (wifi != null) {
-                wifi.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
+              if (expected.isWifi) {
+                expected.wifiSound?.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
               } else if (packet.length == EthernetPacket.SOUND_BYTES) {
                 expected.wiredSound.admit(packet.data, packet.offset, packet.length, arrivalNanos, playWiredSound)
               }

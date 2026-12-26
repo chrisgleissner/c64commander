@@ -111,8 +111,8 @@ export const ethernetSoundPacket = (seq: number, samples: number[] = []): Uint8A
   return packet;
 };
 
-/** A Wi-Fi block that is cut to the length of a sound packet of the Ethernet stream. No complete one has it. */
-export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
+/** A Wi-Fi sound packet with the extra zero byte. */
+export const paddedWifiSound = (number: number): Uint8Array => {
   let state = 1;
   for (let level = 20; level < 400; level++) {
     const noise = Int16Array.from({ length: 768 }, () => {
@@ -120,7 +120,7 @@ export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
       return (state % level) - (level >> 1);
     });
     const packets = soundPackets(number, noise);
-    if (packets.length === 1 && packets[0].length === 771) return packets[0].subarray(0, 770);
+    if (packets.length === 1 && packets[0].length === 771) return packets[0];
   }
   throw new Error("No block of this length was found");
 };

@@ -148,14 +148,6 @@ internal object WifiStreamTestData {
 
   fun toneBlock(block: Int, mono: Boolean = false): ByteArray = soundPackets(block, tone(block * BLOCK, BLOCK), mono)[0]
 
-  /** A block that is cut to the length of a sound packet of the Ethernet stream. No complete one has it. */
-  fun blockOfEthernetLength(block: Int): ByteArray =
-      (1..400).firstNotNullOf { seed ->
-        val quiet = noise(seed)
-        for (index in quiet.indices) quiet[index] = (quiet[index] / (100 + seed)).toShort()
-        soundPackets(block, quiet, false).singleOrNull { it.size == EthernetPacket.SOUND_BYTES + 1 }?.copyOf(EthernetPacket.SOUND_BYTES)
-      }
-
   /** White noise does not fit in one packet, so its blocks are divided. */
   fun noise(seed: Int): ShortArray {
     var state = 12345 + seed

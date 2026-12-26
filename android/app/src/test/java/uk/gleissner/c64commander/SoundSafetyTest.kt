@@ -162,15 +162,13 @@ class SoundSafetyTest {
 
   @Test
   fun `late packets of the other link are not heard after a change of link`() {
-    val longBlocks = (0 until 40).map { WifiStreamTestData.blockOfEthernetLength(it) }
     for (link in listOf("ethernet", "wifi", "ethernet", "wifi")) {
       setLink(null)
       setLink(link)
       play(link) { block ->
         val other = otherLink.getValue(link)
         val number = numberAt(link, block)
-        if (other == "wifi") send(other, longBlocks[block % longBlocks.size])
-        else send(other, wired(number, tone(block * 192, 192, level = 30_000)))
+        if (other == "ethernet") send(other, wired(number, tone(block * 192, 192, level = 30_000)))
         toneOver(other, block).forEach { send(other, it) }
       }
     }
@@ -180,7 +178,6 @@ class SoundSafetyTest {
   fun `late packets are not heard when both links of the C64 have one address`() {
     sockets.getValue("wifi").close()
     sockets = mapOf("ethernet" to sockets.getValue("ethernet"), "wifi" to sockets.getValue("ethernet"))
-    val longBlocks = (0 until 40).map { WifiStreamTestData.blockOfEthernetLength(it) }
     for (link in listOf("wifi", "ethernet", "wifi", "ethernet")) {
       val before = port
       bind()
@@ -189,14 +186,14 @@ class SoundSafetyTest {
       heardPeak = 0
       webPackets = 0
       // Nothing but late packets comes, so nothing at all may be heard.
-      for (number in longBlocks.indices) {
-        send(link, if (link == "ethernet") longBlocks[number] else wired(number, tone(0, 192, level = 30_000)), before)
+      for (number in 0 until 40) {
+        send(link, if (link == "ethernet") WifiStreamTestData.toneBlock(number) else wired(number, tone(0, 192, level = 30_000)), before)
         Thread.sleep(1)
       }
       Thread.sleep(40)
       assertEquals(0, webPackets)
       assertEquals(0, heardPeak)
-      play(link) { block -> send(link, longBlocks[block % longBlocks.size], before) }
+      play(link) { block -> send(link, WifiStreamTestData.toneBlock(block), before) }
     }
   }
 

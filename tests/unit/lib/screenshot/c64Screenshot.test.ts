@@ -30,10 +30,11 @@ const FROM_C64 = new Blob([new Uint8Array([...PNG_START, 1, 2, 3, ...PNG_END])],
 const FROM_STREAM = new Blob(["stream"], { type: "image/png" });
 const NOW = new Date(2026, 10, 12, 18, 30, 0);
 
-const fakeSession = (options: { live?: boolean; startError?: string } = {}) => {
+const fakeSession = (options: { live?: boolean; stalled?: boolean; startError?: string } = {}) => {
   const handlers = new Set<AvMirrorFrameHandler>();
   const session = {
     videoLive: options.live ?? false,
+    freshFrame: options.live && !options.stalled ? { frame: new Uint8Array(52224), height: 200 } : null,
     borrowVideo: vi.fn(async () => options.startError ?? null),
     releaseVideo: vi.fn(async () => undefined),
     // The session hands every new subscriber the latest picture, which can be an old one.
@@ -108,7 +109,7 @@ describe("takeC64Screenshot", () => {
 
   it("takes the picture from Live View when the C64 does not answer the request", async () => {
     takeScreenshot.mockRejectedValue(new Error("timed out"));
-    const { session, emit } = fakeSession({ live: true });
+    const { session, emit } = fakeSession({ live: true, stalled: true });
     const taking = takeC64Screenshot(session, NOW);
     await vi.advanceTimersByTimeAsync(100);
     emit();

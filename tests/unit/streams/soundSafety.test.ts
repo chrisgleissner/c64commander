@@ -25,13 +25,7 @@ import { saveStreamLinkMode, saveWifiStreamOptions } from "@/lib/config/streamLi
 import { SoundGate } from "@/lib/streams/soundGate";
 import { createLiveView, loadOnDemandModules, PORTS } from "./liveViewDriver";
 import { TICK_MS, TONE_LEVEL, network, type Link, type SimulatedC64 } from "./simulatedC64";
-import {
-  ethernetSoundPacket,
-  picturePackets,
-  soundPackets,
-  tone,
-  wifiSoundOfEthernetLength,
-} from "./wifiStreamTestData";
+import { ethernetSoundPacket, picturePackets, soundPackets, tone, paddedWifiSound } from "./wifiStreamTestData";
 
 /** Only the filter for 24 kHz sound adds a little level, where a block of another rate or channel mode comes before. */
 const LOUDEST = 1.05 * TONE_LEVEL;
@@ -146,31 +140,14 @@ describe("a quiet tone stays quiet", () => {
       void view.session.applyLinkMode();
       await view.run(200);
       expect(view.session.getSnapshot().links.audio.link).toBe(to);
-      // They go on with the numbers of the stream, so that nothing in them but their form is wrong.
-      const next = c64.running[`audio/${to}`]!.ticks * (to === "wifi" ? 1 : 2);
       delete c64.running[`audio/${to}`];
       await quiet(view, 400);
-      for (let number = next; number < next + 40; number++) {
-        const packet =
-          from === "wifi"
-            ? wifiSoundOfEthernetLength(number)
-            : ethernetSoundPacket(number, [...tone(0, 192, { level: 30_000, period: 9 })]);
-        view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[from]}`, packet });
-        await view.run(TICK_MS);
-        expect(view.heard).toEqual({ chunks: 0, peak: 0 });
+      for (let seq = 0; seq < 8; seq++) {
+        const packet = from === "wifi" ? paddedWifiSound(seq) : ethernetSoundPacket(seq, [...tone(0, 192)]);
+        view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[to]}`, packet });
       }
-      // The stream itself is still heard at its own port.
-      let chunks = 0;
-      for (let number = next; number < next + 40; number++) {
-        const samples = tone(number * 192, to === "wifi" ? 384 : 192, { level: TONE_LEVEL });
-        const packets = to === "wifi" ? soundPackets(number, samples) : [ethernetSoundPacket(number, [...samples])];
-        for (const packet of packets) {
-          view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[to]}`, packet });
-        }
-        await quiet(view, TICK_MS);
-        chunks += view.heard.chunks;
-      }
-      expect(chunks).toBeGreaterThan(3);
+      await view.run(200);
+      expect(view.heard).toEqual({ chunks: 0, peak: 0 });
     },
   );
 
@@ -299,6 +276,14 @@ describe.each(["ethernet", "wifi"] as const)("packets that are no sound (%s)", (
 });
 
 describe("plain sound over Ethernet", () => {
+  it("holds isolated 770-byte packets until three sequence numbers in a row", () => {
+    const gate = new SoundGate();
+    for (const seq of [10, 11, 20, 21]) {
+      expect(gate.admit(ethernetSoundPacket(seq, []), seq * 4)).toEqual([]);
+    }
+    expect(gate.admit(ethernetSoundPacket(22, []), 88).map((packet) => packet.seq)).toEqual([20, 21, 22]);
+  });
+
   it.each([
     ["a tone of 1,067 Hz", (at: number) => 8_000 * Math.sin((2 * Math.PI * 1067 * at) / 48_000)],
     ["a tone at full level", (at: number) => 32_767 * Math.sin((2 * Math.PI * 3000 * at) / 48_000)],

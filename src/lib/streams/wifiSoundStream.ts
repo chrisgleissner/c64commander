@@ -17,14 +17,13 @@
  * should have been heard before the packet after the gap arrived.
  */
 
+import { ETHERNET_SOUND_BYTES } from "./ethernetPacket";
 import { HalfbandUpsampler } from "./halfbandUpsampler";
 import { LostSoundFiller } from "./lostSoundFiller";
 
 export const WIFI_SOUND_BLOCK_PAIRS = 384;
-const MAX_PACKET_BYTES = 1440;
-/** A Wi-Fi packet that would have the length of an Ethernet sound packet ends with one more byte of 0. */
-const ETHERNET_PACKET_BYTES = 770;
-const HEADER_BYTES = 4;
+export const WIFI_SOUND_MAX_BYTES = 1440;
+export const WIFI_SOUND_HEADER_BYTES = 4;
 /** A packet ends after an even number of pairs once it has this many complete bytes. */
 const FULL_PACKET_BITS = 1424 * 8;
 const BLOCKS_AHEAD = 250;
@@ -46,7 +45,12 @@ const bitLength = (value: number): number => 32 - Math.clz32(value);
 
 /** Decodes one packet of a known format, or returns null when it breaks the rules of the format. */
 export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | null => {
-  if (packet.length <= HEADER_BYTES || packet.length > MAX_PACKET_BYTES) return null;
+  if (
+    packet.length <= WIFI_SOUND_HEADER_BYTES ||
+    packet.length > WIFI_SOUND_MAX_BYTES ||
+    packet.length === ETHERNET_SOUND_BYTES
+  )
+    return null;
   const flags = packet[2];
   if (flags >> 4 !== 0 || (flags & 6) === 6) return null;
   const mono = (flags & 4) !== 0;
@@ -61,7 +65,7 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
   const value = [0, 0];
   const difference = [0, 0];
   const mean = [1024, 1024];
-  let at = HEADER_BYTES * 8;
+  let at = WIFI_SOUND_HEADER_BYTES * 8;
   let pairs = 0;
 
   const readBits = (count: number): number => {
@@ -110,7 +114,8 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
   if (first > 0 && pairs < size - first) return null;
   // The packet has to end here, and the unused bits of its last byte are 0.
   const used = (at + 7) >> 3;
-  const padded = used === ETHERNET_PACKET_BYTES;
+  // Wi-Fi sound adds a zero byte to avoid the Ethernet length.
+  const padded = used === ETHERNET_SOUND_BYTES;
   if (used + (padded ? 1 : 0) !== packet.length || (padded && packet[used] !== 0)) return null;
   if ((at & 7) !== 0 && packet[at >> 3] >> (at & 7) !== 0) return null;
   return { first, samples: samples.subarray(0, 2 * pairs), mono, scale };
@@ -138,7 +143,7 @@ export class WifiSoundStream {
 
   /** The sound to play after this packet, with the gap before it filled, or null when the packet adds nothing. */
   ingest(packet: Uint8Array): Int16Array | null {
-    if (packet.length < HEADER_BYTES) {
+    if (packet.length < WIFI_SOUND_HEADER_BYTES) {
       this.ignored += 1;
       return null;
     }

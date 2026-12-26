@@ -17,14 +17,14 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
   companion object {
     const val BLOCK_PAIRS = 384
     const val HEADER_BYTES = 4
-    private const val MAX_PACKET_BYTES = 1440
+    const val MAX_PACKET_BYTES = 1440
 
     /** A packet ends after an even number of pairs once it has this many complete bytes. */
     private const val FULL_PACKET_BITS = 1424 * 8
 
     /** Decodes one packet of a known format, or returns null when it breaks the rules of the format. */
     fun decode(data: ByteArray, offset: Int, length: Int): WifiSoundPacket? {
-      if (length <= HEADER_BYTES || length > MAX_PACKET_BYTES) return null
+      if (length <= HEADER_BYTES || length > MAX_PACKET_BYTES || length == EthernetPacket.SOUND_BYTES) return null
       val flags = data[offset + 2].toInt() and 0xFF
       if (flags shr 4 != 0 || flags and 6 == 6) return null
       val mono = flags and 4 != 0

@@ -40,7 +40,7 @@ internal class WifiSoundReceiver(
     get() = stream.unknownFormat
 
   fun ingest(data: ByteArray, offset: Int, length: Int, arrivalNanos: Long, webListens: Boolean) {
-    if (length < WifiSoundPacket.HEADER_BYTES) return
+    if (length == EthernetPacket.SOUND_BYTES || length !in WifiSoundPacket.HEADER_BYTES..WifiSoundPacket.MAX_PACKET_BYTES) return
     this.webListens = webListens
     blocks.admit(data, offset, length, arrivalNanos, takeBlock)
   }

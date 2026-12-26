@@ -59,38 +59,32 @@ again after an outage or a change of the firmware.
 
 ### Which packets are accepted
 
-A sound packet has no mark that tells the two formats apart. Packed Wi-Fi sound that is played as plain
-samples is noise at full volume, and the packets of a stream that has ended can arrive for a while. The
-content of a packet cannot settle it, and both network interfaces of a device can be set to one address.
-So these rules hold before anything is played:
+Ethernet sound packets have exactly 770 bytes. Wi-Fi sound packets use other lengths. A Wi-Fi
+packet that would have 770 bytes gets an extra zero byte. The receiver drops sound packets whose
+length belongs to the other link, even when both links use the same address.
 
-1. **Port.** Packets of an earlier stream never reach the socket of the next one. On Android the system
-   chooses a new port for each start, and the app closes the old socket. If the user has set a port, the
-   app uses that port and those 10, 20 and so on up to 90 above it in turn, or a free port that the system
-   chooses when another app has the next one (`src/lib/streams/streamPort.ts`). In a browser each link
-   has a port: the one that is set for Ethernet, and the one 10 above it for Wi-Fi. An app that was
-   closed can leave a stream running, so when the list shows a stream on the other link that comes to the
-   new port, the app takes the next one. Picture and sound never share a port. All browsers of one web
-   server share its ports, so a browser joins a stream that another one has started and does not end it.
-2. **List.** The receiver takes no packet until a start has succeeded and the list shows the stream of this
-   app, with the `encoding` that belongs to the link: `raw` or `pcm` over Ethernet, `context` or `rice`
-   over Wi-Fi. With another encoding, or none, nothing is played and Live View says why.
-3. **Sender.** Then it takes packets from the `source_ip` in that entry only, in the format of that link
-   only. When a router or a container network puts another address there, nothing is played, and Live View
-   names that address.
-4. **Length.** Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A sound packet
-   over Wi-Fi never has 770 bytes: one that would is sent with one more byte of 0. A packet over Wi-Fi has
-   to decode to exactly its last bit, with every sample in the range of 16 bits.
-5. **Last check.** Directly before the outputs, packets are held back until three numbers in a row prove a
-   stream, and a loud packet whose samples have no relation to each other is left out (`soundGate.ts` in
-   front of the web audio player and the analysis, `SoundGate.kt` in front of the `AudioTrack`).
+1. **Port.** Android uses a fresh unicast port to keep late packets from an earlier stream out. The
+   system chooses a free port, or the app cycles through the configured port and the next nine ports
+   in steps of ten (`src/lib/streams/streamPort.ts`). The web bridge listens on the configured port
+   for Ethernet and ten ports higher for Wi-Fi. The app avoids a port that already receives a stream
+   of the other link. Picture and sound use separate ports. Browsers
+   sharing a web server can join a stream that another browser started.
+2. **List.** The app checks that a listed stream is going to the intended receiver and declares a
+   supported encoding. Ethernet uses `raw` for picture and `pcm` for sound. Wi-Fi uses `context` for
+   picture and `rice` for sound.
+3. **Sender.** The app takes packets from the `source_ip` in that entry only. This keeps a second
+   Ultimate on the same multicast group out. When a router or a container network puts another
+   address there, nothing is played, and Live View names that address.
+4. **Packet checks.** Ethernet picture packets have 780 bytes and an encoding field set to zero.
+   The Wi-Fi sound decoder checks the payload length, padding, and sample range. The sound gate
+   waits for three numbered packets to establish a stream. It also rejects loud packets whose
+   samples have little in common (`soundGate.ts` and `SoundGate.kt`).
 
 What is left out is handled as lost sound. A gap is filled only from sound that was heard, not from sound
 that was left out, came too late, found a full queue or was muted. Each change of the link clears the sound
 that waits for the speaker and the sound that gaps are filled from.
 
-Firmware without the stream list has no Wi-Fi streams, so there every packet of 770 bytes is plain sound,
-and the port stays the same. A device that has listed its streams once and then answers 404 has failed to
+Firmware without the stream list uses Ethernet and keeps the same port. A device that has listed its streams once and then answers 404 has failed to
 answer; the app does not take that for older firmware.
 
 In a browser, the filter is in the bridge of the web server (`web/server/src/streamBridge.ts`). The app

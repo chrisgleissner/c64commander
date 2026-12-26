@@ -12,11 +12,11 @@
  */
 
 import { AUDIO_FRAMES_PER_PACKET, AUDIO_SEQ_BYTES, AUDIO_STEREO_FRAME_BYTES } from "./audioStream";
-import { isEthernetPacket } from "./ethernetPacket";
+import { ETHERNET_SOUND_BYTES, isEthernetPicture } from "./ethernetPacket";
 import { NumberedPackets } from "./soundGate";
 import { isWifiPicturePacket, parsePalettePacket } from "./wifiPictureCollector";
 import { WifiPictureStream, type WifiPictureHandler } from "./wifiPictureStream";
-import { WifiSoundStream } from "./wifiSoundStream";
+import { WIFI_SOUND_HEADER_BYTES, WIFI_SOUND_MAX_BYTES, WifiSoundStream } from "./wifiSoundStream";
 
 const PACKET_SAMPLES = 2 * AUDIO_FRAMES_PER_PACKET;
 const PACKET_MS = 4;
@@ -85,8 +85,10 @@ export class WifiDatagramRouter {
   }
 
   route(packet: Uint8Array, arrivalMs: number): void {
-    if (this.name === "video") this.routeVideo(packet, arrivalMs);
-    else for (const block of this.blocks.admit(packet, arrivalMs)) this.routeSound(block.packet, block.arrivalMs);
+    if (this.name === "video") return this.routeVideo(packet, arrivalMs);
+    const length = packet.length;
+    if (length === ETHERNET_SOUND_BYTES || length < WIFI_SOUND_HEADER_BYTES || length > WIFI_SOUND_MAX_BYTES) return;
+    for (const block of this.blocks.admit(packet, arrivalMs)) this.routeSound(block.packet, block.arrivalMs);
   }
 
   forgetSound(): void {
@@ -99,7 +101,7 @@ export class WifiDatagramRouter {
   }
 
   private routeVideo(packet: Uint8Array, arrivalMs: number): void {
-    if (isEthernetPacket(this.name, packet)) return;
+    if (isEthernetPicture(packet)) return;
     const colors = parsePalettePacket(packet);
     if (colors) {
       this.handlers.onPalette(colors);
