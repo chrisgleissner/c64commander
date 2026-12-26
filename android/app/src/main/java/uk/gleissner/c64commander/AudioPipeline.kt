@@ -356,9 +356,8 @@ internal class AudioPipeline(
   }
 
   override fun offer(data: ByteArray, offset: Int, length: Int): Boolean {
-    if (length <= 0 || !running) return false
+    if (length < BYTES_PER_FRAME || !running) return false
     val frames = length / BYTES_PER_FRAME
-    if (frames <= 0) return false
     synchronized(producerLock) {
       if (!running) return false
       val free = ringFrames - (writeFrames - readFrames).toInt()
@@ -475,20 +474,11 @@ internal class AudioPipeline(
         val src = ((from + (i % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = ((writeFrames + i) % ringFrames).toInt() * BYTES_PER_FRAME
         val gain =
-            if (isMuted) 0.0
-            else if (i <= fadeFrom) 1.0
+            if (isMuted) 0.0 else if (i <= fadeFrom) 1.0
             else maxOf(0.0, 1.0 - (i - fadeFrom).toDouble() / maxOf(1, fill - fadeFrom))
         for (c in 0 until CHANNELS) {
           val o = c * 2
-          if (gain >= 1.0) {
-            ring[dst + o] = ring[src + o]
-            ring[dst + o + 1] = ring[src + o + 1]
-          } else {
-            val sample = ((ring[src + o].toInt() and 0xFF) or (ring[src + o + 1].toInt() shl 8)).toShort()
-            val faded = (sample * gain).toInt().coerceIn(-32768, 32767)
-            ring[dst + o] = (faded and 0xFF).toByte()
-            ring[dst + o + 1] = ((faded shr 8) and 0xFF).toByte()
-          }
+          PcmS16.write(ring, dst + o, PcmS16.read(ring, src + o) * gain)
         }
       }
       writeFrames += fill.toLong()
@@ -504,8 +494,7 @@ internal class AudioPipeline(
         val src = ((from + ((fill + i) % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = i * BYTES_PER_FRAME
         for (c in 0 until CHANNELS) {
-          blendTail[dst + c * 2] = if (isMuted) 0 else ring[src + c * 2]
-          blendTail[dst + c * 2 + 1] = if (isMuted) 0 else ring[src + c * 2 + 1]
+          PcmS16.write(blendTail, dst + c * 2, if (isMuted) 0.0 else PcmS16.read(ring, src + c * 2).toDouble())
         }
       }
     }
