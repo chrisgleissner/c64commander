@@ -159,6 +159,18 @@ describe("a quiet tone stays quiet", () => {
         await view.run(TICK_MS);
         expect(view.heard).toEqual({ chunks: 0, peak: 0 });
       }
+      // The stream itself is still heard at its own port.
+      let chunks = 0;
+      for (let number = next; number < next + 40; number++) {
+        const samples = tone(number * 192, to === "wifi" ? 384 : 192, { level: TONE_LEVEL });
+        const packets = to === "wifi" ? soundPackets(number, samples) : [ethernetSoundPacket(number, [...samples])];
+        for (const packet of packets) {
+          view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[to]}`, packet });
+        }
+        await quiet(view, TICK_MS);
+        chunks += view.heard.chunks;
+      }
+      expect(chunks).toBeGreaterThan(3);
     },
   );
 

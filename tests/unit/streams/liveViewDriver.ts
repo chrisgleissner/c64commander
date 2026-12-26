@@ -99,7 +99,7 @@ export const createLiveView = () => {
   /** What came out of the speaker and the screen since {@link run} was called last. */
   const heard = { chunks: 0, peak: 0 };
   const seen = { pictures: 0, broken: 0 };
-  const deliver = (name: Stream, { sender, to, packet }: Datagram) => {
+  const receive = (name: Stream, { sender, to, packet }: Datagram) => {
     const bridge = bridges[name];
     if (!bridge || Number(to.split(":")[1]) !== PORTS[name][bridge.link]) return;
     if (sender === bridge.source) bridge.isUnseen = false;
@@ -122,14 +122,19 @@ export const createLiveView = () => {
     if (!PICTURE.every((byte, index) => frame[index] === byte)) seen.broken += 1;
   });
 
+  const extra: [Stream, Datagram][] = [];
+  /** Adds a packet to those that arrive when time passes next. */
+  const deliver = (stream: Stream, datagram: Datagram) => void extra.push([stream, datagram]);
+
   /** Lets time pass, with the packets that the C64s send to this app in it. */
   const run = async (ms: number) => {
     Object.assign(heard, { chunks: 0, peak: 0 });
     Object.assign(seen, { pictures: 0, broken: 0 });
+    for (const [stream, datagram] of extra.splice(0)) receive(stream, datagram);
     for (let at = 0; at < ms; at += TICK_MS) {
       for (const stream of STREAMS) {
         for (const device of network.devices.values()) {
-          for (const datagram of device.tick(stream)) deliver(stream, datagram);
+          for (const datagram of device.tick(stream)) receive(stream, datagram);
         }
       }
       await vi.advanceTimersByTimeAsync(TICK_MS);
