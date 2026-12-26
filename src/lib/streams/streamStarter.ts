@@ -60,6 +60,9 @@ export interface StreamStartContext {
 }
 
 export class StreamStarter {
+  /** Ethernet packets can be on their way to the port of the receiver, so it cannot be used for Wi-Fi any more. */
+  private hasStartedEthernet = false;
+
   constructor(private readonly control: StreamStartContext) {}
 
   async start(order: StartOrder, consent: Holder | null, ethernetIsSilent: boolean): Promise<void> {
@@ -75,7 +78,7 @@ export class StreamStarter {
     } catch (error) {
       const noEthernet = isNoEthernetError(error);
       const wifiMayHelp = noEthernet || isHostResolveError(error) || error instanceof StreamInUseError;
-      if (mode === "ethernet" || !wifiMayHelp) throw error;
+      if (mode === "ethernet" || this.hasStartedEthernet || !wifiMayHelp) throw error;
       addLog("info", `Live View: starting the ${order.stream} stream over Wi-Fi, because Ethernet is not available`, {
         ...logDetails(error),
         stack: undefined,
@@ -138,6 +141,7 @@ export class StreamStarter {
       if (wasSent) this.noteUnanswered(entry, error);
       throw error;
     }
+    this.hasStartedEthernet = wasSent;
     const source = await this.confirm(entry, isRunning);
     if (source) await receiver?.setLink?.("ethernet", source);
     await this.control.leaveLink(stream, "wifi");

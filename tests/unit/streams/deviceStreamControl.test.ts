@@ -327,6 +327,14 @@ describe("a Wi-Fi start", () => {
     },
   );
 
+  it("does not turn to Wi-Fi at the same port when another client took the Ethernet stream at once", async () => {
+    saveStreamLinkMode("auto");
+    api.startStream.mockImplementation(async () => void take(wiredStream("192.0.2.99:11000")));
+    const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.99", link: "ethernet" });
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+  });
+
   it("does not turn from Wi-Fi to Ethernet at the same port while the Wi-Fi start is unanswered", async () => {
     saveStreamLinkMode("auto");
     api.startWifiStream.mockRejectedValue(new Error("timed out"));
