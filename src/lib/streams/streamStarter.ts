@@ -183,6 +183,7 @@ export class StreamStarter {
     const receiver = this.control.receivers.get(stream);
     await receiver?.setLink?.(null);
     let ends: string | null = null;
+    let isRunning = false;
     let wasSent = false;
     try {
       await startStreamResolvingHost(
@@ -194,7 +195,9 @@ export class StreamStarter {
             this.control.cancelRetry(stream, "wifi");
           }
           ends = effect.ends ?? ends;
+          isRunning = effect.isRunning;
           requireSelected(host);
+          if (isRunning) return;
           wasSent = true;
           await api.startWifiStream(stream, target, loadWifiStreamOptions());
         },
@@ -209,13 +212,13 @@ export class StreamStarter {
     }
     let source: string | null;
     try {
-      source = await this.confirm(entry, false);
+      source = await this.confirm(entry, isRunning);
     } catch (error) {
       if (error instanceof StreamInUseError || error instanceof WifiStreamError) throw error;
       throw new WifiStreamError("other", noEthernet, error);
     }
     if (source) await receiver?.setLink?.("wifi", source);
-    this.control.noteStarted(entry);
+    this.control.noteStarted(entry, isRunning);
   }
 
   /** Asks the C64 where the packets come from. It may send without having said so, and then a stop has to reach it. */

@@ -10,6 +10,7 @@
 
 import { getC64API } from "@/lib/c64api";
 import { addLog } from "@/lib/logging";
+import { isNativePlatform } from "@/lib/native/platform";
 import { StreamInUseError, WifiStreamError, isNoEthernetError, logDetails } from "./streamLinkErrors";
 import type { StreamName } from "./streamReceiver";
 import { wifiStreamDestination } from "./wifiStreamDestination";
@@ -63,7 +64,7 @@ export const checkStart = async ({
   target,
   own,
   mayEnd,
-  isReceivedHere,
+  isReceivedHere = false,
 }: WantedStream): Promise<StartEffect> => {
   const nothing: StartEffect = { ends: null, isRunning: false };
   let streams: Awaited<ReturnType<typeof listStreams>>;
@@ -79,8 +80,10 @@ export const checkStart = async ({
   const holder = findHolder(streams, stream, link);
   if (!holder) return nothing;
   if (holder.stream === stream && (holder.ip === target || holder.ip === own)) {
-    // Somebody else asked for the stream to this group, and a new start and a later stop would disturb them.
-    return { ends: null, isRunning: own === undefined && isMulticastDestination(target) };
+    // Somebody else asked for the stream to this group or to the web server, which receives for all of its browsers. A
+    // new start and a later stop would disturb them. A phone receives for itself, so an earlier run of the app asked.
+    const isShared = isMulticastDestination(target) || (isReceivedHere && !isNativePlatform());
+    return { ends: null, isRunning: own === undefined && isShared };
   }
   const name = holderName(holder.ip, target);
   if (name !== mayEnd) {

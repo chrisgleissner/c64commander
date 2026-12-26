@@ -18,7 +18,9 @@ const api = {
 const connection = { state: "REAL_CONNECTED" };
 const stopStreamAtHost = vi.fn();
 const destinationOf = vi.fn();
+const isNative = vi.hoisted(() => vi.fn(() => false));
 
+vi.mock("@/lib/native/platform", () => ({ isNativePlatform: () => isNative() }));
 vi.mock("@/lib/c64api", () => ({ getC64API: () => api }));
 vi.mock("@/lib/connection/connectionManager", () => ({ getConnectionSnapshot: () => connection }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
@@ -112,6 +114,7 @@ beforeEach(() => {
     running.set(api.getDeviceHost(), left);
   });
   api.listStreams.mockReset().mockImplementation(async () => entries());
+  isNative.mockReset().mockReturnValue(false);
   destinationOf.mockReset().mockImplementation(async (to: string) => (to.startsWith("239.") ? PHONE : to));
 });
 
@@ -870,5 +873,34 @@ describe("a stream that another client has", () => {
     expect(await describeStreamStartFailure(failure, "video")).toBe(
       "The C64 is sending its picture to other devices: over Ethernet to 192.0.2.99, and over Wi-Fi to 192.0.2.98. Only the one over Ethernet would end.",
     );
+  });
+});
+
+describe("two browsers of one web server, which receives for both", () => {
+  it.each(["ethernet", "wifi"] as const)("leaves the stream that the other browser started over %s", async (link) => {
+    saveStreamLinkMode(link);
+    await setUp().control.start("video", "239.0.1.64:11000");
+    // The other browser has a storage of its own.
+    localStorage.clear();
+    saveStreamLinkMode(link);
+    const { control, receiver } = setUp();
+    await control.start("video", "239.0.1.64:11000");
+    expect(api.startStream.mock.calls.length + api.startWifiStream.mock.calls.length).toBe(1);
+    expect(receiver.setLink).toHaveBeenLastCalledWith(link, expect.any(String));
+    expect(control.linkOf("video")).toBe(link);
+    await control.stop("video", null);
+    expect(api.stopStream).not.toHaveBeenCalled();
+    expect(entries()).toHaveLength(1);
+  });
+
+  it("starts a Wi-Fi stream again that an earlier run of the Android app has left", async () => {
+    isNative.mockReturnValue(true);
+    saveStreamLinkMode("wifi");
+    take(wifiStream(PHONE));
+    const { control } = setUp();
+    await control.start("video", PHONE);
+    expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+    await control.stop("video", null);
+    expect(entries()).toHaveLength(0);
   });
 });
