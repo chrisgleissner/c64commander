@@ -29,7 +29,9 @@ export const wifiStreamDestination = async (destination: string, deviceHost: str
 
 const readServerAddress = async (host: string): Promise<string | null> => {
   const response = await fetch(`/api/streams/address?host=${encodeURIComponent(host)}`);
-  if (!response.ok) throw new Error(`The web server did not name its address: HTTP ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`The web server did not name its address: HTTP ${response.status} ${await response.text()}`);
+  }
   const { address } = (await response.json()) as { address?: unknown };
   return typeof address === "string" ? address : null;
 };

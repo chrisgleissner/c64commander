@@ -29,7 +29,7 @@ import {
 import { createStaticAssetServer } from "./staticAssets.js";
 import { createAuthState } from "./authState.js";
 import { variant } from "./variant.generated.js";
-import { findStreamAddress } from "./streamAddress.js";
+import { findStreamAddress, StreamAddressError } from "./streamAddress.js";
 import { createStreamBridge, DEFAULT_STREAM_VIDEO_PORT, DEFAULT_STREAM_AUDIO_PORT } from "./streamBridge.js";
 
 type AppConfig = {
@@ -839,7 +839,8 @@ export const startWebServer = async () => {
           writeJson(res, 200, { address: await findStreamAddress(host, process.env.WEB_STREAM_ADDRESS) });
         } catch (error) {
           log("warn", "No address for a Wi-Fi stream", errorDetails(error));
-          writeJson(res, 502, { error: "The device host could not be resolved" });
+          if (error instanceof StreamAddressError) writeJson(res, 500, { error: error.message });
+          else writeJson(res, 502, { error: "The device host could not be resolved" });
         }
         return;
       }

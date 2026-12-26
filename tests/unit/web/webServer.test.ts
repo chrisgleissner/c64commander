@@ -130,6 +130,15 @@ describe("web server platform runtime", () => {
     const contained = await startWebServer({ ...env, WEB_STREAM_ADDRESS: "192.0.2.5" });
     const configured = await fetch(`${contained.baseUrl}/api/streams/address?host=127.0.0.1`);
     expect(await configured.json()).toEqual({ address: "192.0.2.5" });
+    await contained.close();
+
+    for (const wrong of ["my-server", "192.0.2.5:11000", "2001:db8::5", "0.0.0.0", "127.0.0.1", "239.0.1.64"]) {
+      const server = await startWebServer({ ...env, WEB_STREAM_ADDRESS: wrong });
+      const answer = await fetch(`${server.baseUrl}/api/streams/address?host=127.0.0.1`);
+      expect(answer.status).toBe(500);
+      expect((await answer.json()).error).toContain(`WEB_STREAM_ADDRESS must be the IPv4 address`);
+      await server.close();
+    }
   });
 
   it("applies the production header matrix through the running web server", async () => {
