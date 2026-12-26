@@ -1118,6 +1118,48 @@ class AudioPipelineTest {
     }
   }
 
+  /** The delay in ms once every 2.4 s, of a stream with nine gaps of [lostBlocks] blocks of 8 ms in its first 24 s. */
+  private fun delaysWithNineGaps(lostBlocks: Int, wifi: Boolean): List<Double> {
+    val clock = VirtualClock()
+    val speaker = FakeSpeaker(48000, clock = clock)
+    val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+    val receiver = WifiSoundReceiver(StreamArrivalMonitor(), { pipeline }) { _, _ -> }
+    val delays = mutableListOf<Double>()
+    val sound = ByteArray(WifiStreamTestData.BLOCK * bytesPerFrame)
+    for (block in 0 until 25000) {
+      val sinceGap = if (block in 300 until 3000) block % 300 - 50 else -1
+      if (sinceGap in 0 until lostBlocks) continue
+      clock.at((block + 1) * 8_000_000L) {
+        if (wifi) {
+          val data = WifiStreamTestData.toneBlock(block)
+          receiver.ingest(data, 0, data.size, clock.nanoTime(), false)
+        } else {
+          // The plugin fills up to 50 lost Ethernet packets, which are 25 blocks.
+          if (sinceGap == lostBlocks && lostBlocks <= 25) pipeline.concealLostPackets(lostBlocks * WifiStreamTestData.BLOCK)
+          pipeline.offer(sound, 0, sound.size)
+        }
+        if (block % 300 == 299) delays += pipeline.stats().bufferedMs
+      }
+    }
+    while (clock.elapsedNanos < 200_000_000_000L) pipeline.step()
+    pipeline.close()
+    return delays
+  }
+
+  @Test
+  fun `long gaps do not add to the delay`() {
+    for (wifi in listOf(true, false)) {
+      val undisturbed = delaysWithNineGaps(0, wifi).max()
+      for (lostBlocks in listOf(3, 17, 125)) {
+        val delays = delaysWithNineGaps(lostBlocks, wifi)
+        val text = "Wi-Fi $wifi, nine gaps of ${8 * lostBlocks} ms: $delays against $undisturbed"
+        // The deeper buffer after a gap is there for the next gap. It is not the length of the gaps, and it is given back.
+        assertTrue(text, delays.max() < undisturbed + 60)
+        assertTrue(text, delays.last() < undisturbed + 20)
+      }
+    }
+  }
+
   @Test
   fun `a concealed high tone does not leave a click`() {
     // The same click gate as below, but on a tone whose period is short. At 1350 Hz one period is 35

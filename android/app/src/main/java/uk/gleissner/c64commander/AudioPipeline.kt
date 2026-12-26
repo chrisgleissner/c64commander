@@ -423,7 +423,9 @@ internal class AudioPipeline(
    * smudge. Deliberately naive: for the 4 ms a single packet carries, a fading repeat is
    * indistinguishable from proper interpolation and costs a memcpy.
    */
-  fun concealLostPackets(frames: Int) {
+  fun concealLostPackets(lostFrames: Int) {
+    // What the speaker has already played as silence would only add to the delay.
+    val frames = (lostFrames - silentPairs).toInt()
     if (frames <= 0 || !running) return
     synchronized(producerLock) {
       val available = (writeFrames - readFrames).toInt()
