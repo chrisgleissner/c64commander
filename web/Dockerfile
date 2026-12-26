@@ -44,6 +44,8 @@ ENV WEB_DIST_DIR=/app/dist
 ENV WEB_STREAM_BRIDGE=1
 ENV WEB_STREAM_VIDEO_PORT=11000
 ENV WEB_STREAM_AUDIO_PORT=11001
+# A stream over Wi-Fi goes to one address. With host networking the server finds its own; behind a
+# container network, set WEB_STREAM_ADDRESS to the address of the host.
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --chown=node:node --from=build /app/dist ./dist
