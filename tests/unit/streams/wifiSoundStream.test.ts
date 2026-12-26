@@ -136,6 +136,15 @@ describe("WifiSoundStream", () => {
     }
   });
 
+  it("fills a gap with silence when the sound before it was not played", () => {
+    const stream = new WifiSoundStream();
+    for (let block = 0; block < 20; block++) stream.ingest(toneBlock(block)[0]);
+    stream.forgetSound();
+    const sound = stream.ingest(toneBlock(22)[0])!;
+    expect(sound.length).toBe(2 * 3 * BLOCK);
+    expect(peak(sound.subarray(0, 2 * 2 * BLOCK))).toBe(0);
+  });
+
   it("fades out and in when a packet is lost right after the start", () => {
     const stream = new WifiSoundStream();
     const sound = joined([stream.ingest(toneBlock(0)[0]), stream.ingest(toneBlock(3)[0])]);

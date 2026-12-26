@@ -1077,6 +1077,10 @@ paths:
                             ip:
                               type: string
                               description: Receiver as address and port.
+                            encoding:
+                              type: string
+                              enum: [raw, context, pcm, rice]
+                              description: Format of the packets. The video stream is raw over Ethernet and context over Wi-Fi, the audio stream pcm and rice. The debug stream has none.
   /v1/streams/video:start_wifi:
     put:
       summary: Start the video stream over Wi-Fi

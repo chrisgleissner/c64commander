@@ -572,6 +572,34 @@ describe("AudioMirrorController", () => {
     expect(controller.getSnapshot().chunks).toBe(1);
   });
 
+  it("lets no gap be filled from sound that was left out or came too late", async () => {
+    const receiver = Object.assign(new FakeReceiver(), { forgetSound: vi.fn() });
+    const player = fakePlayer(true);
+    const controller = new AudioMirrorController({
+      createReceiver: () => receiver,
+      createPlayer: () => player,
+      startStream: vi.fn(async () => ({ errors: [] })),
+      stopStream: vi.fn(async () => ({ errors: [] })),
+      onChange: () => undefined,
+      networkBufferMs: 0,
+    });
+    await controller.start();
+    receiver.emitState("open");
+    vi.mocked(player.playChunk).mockReturnValue(true);
+    for (let i = 0; i < 8; i += 1) receiver.emit(audioPacket(i));
+    expect(receiver.forgetSound).not.toHaveBeenCalled();
+    let state = 1;
+    const noise = Array.from(
+      { length: 384 },
+      () => ((state = (Math.imul(state, 48271) + 11) & 0x7fffffff) % 60_000) - 30_000,
+    );
+    receiver.emit(ethernetSoundPacket(8, noise));
+    expect(receiver.forgetSound).toHaveBeenCalledTimes(1);
+    vi.mocked(player.playChunk).mockReturnValue(false);
+    for (let i = 9; i < 17; i += 1) receiver.emit(audioPacket(i));
+    expect(receiver.forgetSound).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the native sink (not WebAudio) when one is offered and opens; JS drives no playback", async () => {
     const receiver = new FakeReceiver();
     const native = fakeNativeSink(true);

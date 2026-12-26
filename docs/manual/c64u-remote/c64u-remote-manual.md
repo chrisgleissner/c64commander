@@ -849,7 +849,7 @@ Your C64 can send its picture and sound over its network cable or over its own W
 
 If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.
 
-The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.
+The device sends to network ports that the app chooses. With older firmware, and in a browser, these are 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**. The app then uses your port and those 10, 20 and so on up to 90 above it in turn.
 
 Your C64 can send each stream to two devices at once: one over its network cable and one over Wi-Fi. If another device or program has the stream on one of them, Live View uses the other and leaves it alone. If neither is free, or the one you have chosen is in use, the card says who has it and asks before it takes the stream over. Older firmware cannot say who has a stream: there, starting Live View on a second phone takes the stream from the first.
 

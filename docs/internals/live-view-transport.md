@@ -60,33 +60,46 @@ again after an outage or a change of the firmware.
 ### Which packets are accepted
 
 A sound packet has no mark that tells the two formats apart. Packed Wi-Fi sound that is played as plain
-samples is noise at full volume, and the packets of a stream that has ended can arrive for a while. So
-the receiver decides by the address of the sender. The two network interfaces of the device have two
-addresses, and the stream list names the one of each stream as `source_ip`.
+samples is noise at full volume, and the packets of a stream that has ended can arrive for a while. The
+content of a packet cannot settle it, and both network interfaces of a device can be set to one address.
+So these rules hold before anything is played:
 
-1. The receiver takes no packet until a start has succeeded and the list shows the stream of this app.
-   Then it takes packets from that `source_ip` only, in the format of that link only.
-2. Each change of the link clears the sound that waits for the speaker and the sound that gaps are
-   filled from. Where the port is free to choose, each start gets a port of its own.
-3. Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A packet over Wi-Fi has
-   to decode to exactly its last bit, with every sample in the range of 16 bits.
-4. Directly before the outputs, packets are held back until three numbers in a row prove a stream, and
-   a loud packet whose samples have no relation to each other is left out (`soundGate.ts` in front of
-   the web audio player and the analysis, `SoundGate.kt` in front of the `AudioTrack`).
+1. **Port.** Packets of an earlier stream never reach the socket of the next one. On Android the system
+   chooses a new port for each start, and the app closes the old socket. If the user has set a port, the
+   app uses that port and those 10, 20 and so on up to 90 above it in turn, or a free port that the system
+   chooses when another app has the next one (`src/lib/streams/streamPort.ts`). In a browser each link
+   has a port: the one that is set for Ethernet, and the one 10 above it for Wi-Fi.
+2. **List.** The receiver takes no packet until a start has succeeded and the list shows the stream of this
+   app, with the `encoding` that belongs to the link: `raw` or `pcm` over Ethernet, `context` or `rice`
+   over Wi-Fi. With another encoding, or none, nothing is played and Live View says why.
+3. **Sender.** Then it takes packets from the `source_ip` in that entry only, in the format of that link
+   only. When a router or a container network puts another address there, nothing is played, and Live View
+   names that address.
+4. **Length.** Over Ethernet a sound packet has exactly 770 bytes and a picture packet 780. A packet over
+   Wi-Fi has to decode to exactly its last bit, with every sample in the range of 16 bits.
+5. **Last check.** Directly before the outputs, packets are held back until three numbers in a row prove a
+   stream, and a loud packet whose samples have no relation to each other is left out (`soundGate.ts` in
+   front of the web audio player and the analysis, `SoundGate.kt` in front of the `AudioTrack`).
 
-What is left out is handled as lost sound. Firmware without the stream list has no Wi-Fi streams, so
-there every packet of 770 bytes is plain sound.
+What is left out is handled as lost sound. A gap is filled only from sound that was heard, not from sound
+that was left out, came too late, found a full queue or was muted. Each change of the link clears the sound
+that waits for the speaker and the sound that gaps are filled from.
 
-In a browser the filter is in the bridge of the web server (`web/server/src/streamBridge.ts`). The app
-names the address in a text message on the WebSocket, and reads packets only after the bridge has
-answered. A container network can put its own address in place of the sender's. The bridge accepts that
-only while the packets cannot come from the other link; otherwise the sound stays silent and Live View
-names the address that the packets come from.
+Firmware without the stream list has no Wi-Fi streams, so there every packet of 770 bytes is plain sound,
+and the port stays the same. A device that has listed its streams once and then answers 404 has failed to
+answer; the app does not take that for older firmware.
+
+In a browser, the filter is in the bridge of the web server (`web/server/src/streamBridge.ts`). The app
+names the link and the address in a text message on the WebSocket, and reads packets only after the bridge
+has answered.
+
+If the app is set to multicast on Android, which only the hardware gate does, it has no port of its own and
+starts no stream over Wi-Fi.
 
 ### The start over Wi-Fi
 
 1. The destination is one address, never a multicast group. On a phone it is the address that
-   `prepareUnicast` returns. In a browser the receiver is the web server of the app, which names its
+   `prepareUnicast` returns, with the port of the receiver. In a browser the receiver is the web server of the app, which names its
    own address at `GET /api/streams/address` (`WEB_STREAM_ADDRESS` overrides it, see
    [advanced.md](../advanced.md)).
 2. `PUT /v1/streams/<name>:start_wifi` carries the options of the user: `frame_interval` and
@@ -98,7 +111,8 @@ other stream has ended. The app then reads the list again and says whether that 
 A stop that fails is repeated for about a minute, also after a device switch, and a start on the same
 link cancels the repetition (`src/lib/streams/streamStopRetry.ts`). What is left then is stopped at
 the next launch, if the list still names this app as the receiver. Firmware without the list gets one
-stop and no repetition. A start that fails is not repeated.
+stop and no repetition. A start that fails is not repeated. The device can still carry out a start that it
+has not answered, so the app reads the list again 2 seconds later and stops the stream if it is its own.
 
 The app keeps the device, the link and the destination of every stream that it has started, until the
 stop has succeeded. A stop therefore reaches the device that sends the stream, also when the user has
