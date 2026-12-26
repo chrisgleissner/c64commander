@@ -12,14 +12,21 @@ import { getScreenshotState, subscribeScreenshot } from "@/lib/screenshot/screen
 const Dialog = lazy(async () => ({
   default: (await import("@/components/screenshot/ScreenshotDialog")).ScreenshotDialog,
 }));
+const Notice = lazy(async () => ({
+  default: (await import("@/components/screenshot/ScreenshotNotice")).ScreenshotNotice,
+}));
 
-/** Shows a screenshot over whatever surface it was taken from. Loaded with the first one. */
+/** Shows the notice and the dialog of a screenshot over any surface. Loaded with the first one. */
 export const LazyScreenshotDialog = () => {
-  const { screenshot } = useSyncExternalStore(subscribeScreenshot, getScreenshotState, getScreenshotState);
-  if (!screenshot) return null;
+  const { notice, screenshot, savedPlace } = useSyncExternalStore(
+    subscribeScreenshot,
+    getScreenshotState,
+    getScreenshotState,
+  );
   return (
     <Suspense fallback={null}>
-      <Dialog screenshot={screenshot} />
+      {notice && <Notice key={notice.screenshot.filename} notice={notice} />}
+      {screenshot && <Dialog screenshot={screenshot} savedPlace={savedPlace} />}
     </Suspense>
   );
 };

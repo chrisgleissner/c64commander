@@ -55,6 +55,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("takeC64Screenshot", () => {
+  it("takes the picture on screen at the tap while Live View runs, not a later answer of the C64", async () => {
+    takeScreenshot.mockResolvedValue(FROM_C64);
+    const { session, raw, emit } = fakeSession({ live: true });
+    const taken = takeC64Screenshot(session, NOW);
+    emit();
+    await expect(taken).resolves.toMatchObject({ png: FROM_STREAM });
+    // The frame that was shown at the call is 200 lines high; the one that arrived after it is 272.
+    expect(encode).toHaveBeenCalledWith(expect.any(Uint8Array), 200);
+    expect(takeScreenshot).not.toHaveBeenCalled();
+    expect(raw.borrowVideo).not.toHaveBeenCalled();
+  });
+
   it("takes the picture that the C64 makes, without touching the stream", async () => {
     takeScreenshot.mockResolvedValue(FROM_C64);
     const { session, raw } = fakeSession();

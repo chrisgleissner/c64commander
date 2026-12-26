@@ -81,6 +81,7 @@ Connect your phone, tablet, or web host and Ultimate-family device to the same l
 
    <img src="docs/img/app/launch/welcome/01-intro.png" alt="Welcome to C64 Commander, setup step 1 of 3" width="280"/>
    <img src="docs/img/app/launch/welcome/02-choices.png" alt="The welcome guide’s three ways to start" width="280"/>
+
 2. If the guide shows **Found your C64**, choose **Use it**. Otherwise select **Connect a C64** and follow the connection steps. Enter the device's network password if prompted.
 3. The guide keeps checking while this step is open. **Try again** remains available in the footer to check now; choose **Enter address** to supply the name or address shown in the C64's network settings.
 4. After connecting, choose **Next** to start the tour. A green badge in the top right confirms that your C64 is answering.
@@ -97,16 +98,15 @@ In the welcome guide, choose **Play C64 music** for [SID Player](#sid-player), o
 
 Choose **Skip** to open Home offline and skip the tour. You can connect real hardware later from **Settings > Device > Connection**.
 
-
 ## Pages
 
 ### Home
 
-The home page is your central dashboard and offers often used controls in one place. 
+The home page is your central dashboard and offers often used controls in one place.
 
 It opens on an app-wide search and is followed by **Quick Actions**: watch, listen, operate, and reset or reboot your C64U.
 
-Fürther below you find LED control, CPU speed adjustments and various other useful features. 
+Fürther below you find LED control, CPU speed adjustments and various other useful features.
 
 <table>
   <tr>
@@ -178,7 +178,7 @@ Stream audio and video from the running machine. Use **Listen** for audio only, 
 <table>
   <tr>
     <td><img src="docs/img/app/home/content-explorer/profiles/medium/01-live-view.png" alt="Live View on Home: Listen and Watch toggles with a small live preview" width="300"/></td>
-    <td><img src="docs/img/app/home/content-explorer/02-live-view-expanded.png" alt="Live View expanded to a larger inline preview of the C64 screen" width="300"/></td>
+    <td><img src="docs/img/app/home/content-explorer/02-live-view-expanded.png" alt="Live View full screen with the C64 picture" width="300"/></td>
   </tr>
 </table>
 
@@ -190,7 +190,7 @@ Live View prioritises continuous audio and can reduce the video frame rate when 
 
 The C64 sends the streams over its Ethernet port or over its Wi-Fi. **Automatic**, the default, uses Ethernet when the C64 has it and Wi-Fi otherwise, and a label on the card names the one in use. The C64 can serve one receiver on each at the same time. If another device has the stream, the app uses the other connection or asks, and never interrupts it by itself. Choose a connection, the picture rate, stereo or mono, and the sample rate under **Settings > Play and disk > Connection for Live View**. Wi-Fi needs C64 firmware with Wi-Fi streams ([GideonZ/1541ultimate#1223](https://github.com/GideonZ/1541ultimate/pull/1223)).
 
-**Photo** on Home, or the camera button in Live View and Remote Input, takes a screenshot of the C64. Look at it, then **Share** it with another app or **Save** it to the gallery. The C64 makes the picture itself if its firmware can. Otherwise the app takes it from the video stream.
+**Photo** on Home, or the camera button in Live View and Remote Input, takes a screenshot of the C64 and saves it to the gallery. **Share** on the thumbnail that appears sends it to another app. The C64 makes the picture itself if its firmware can. Otherwise the app takes it from the video stream.
 
 Enable **Audio Mirror** and **Video Mirror** under **Settings > Features**. Video is more demanding and disabled by default. Stream ports can be changed under **Settings > Play and disk behaviour**.
 
@@ -216,7 +216,7 @@ Under Settings > Audio processing you can also normalize volume, adjust bass, mi
 
 ### SID Radio
 
-Create an endless playlist of similar SID tunes from HVSC. Radio keeps the newest 200 queued tunes by default. Start with the current song, choose a mood, or build from your liked tunes. Use ♥ and ✕ to shape future selections. 
+Create an endless playlist of similar SID tunes from HVSC. Radio keeps the newest 200 queued tunes by default. Start with the current song, choose a mood, or build from your liked tunes. Use ♥ and ✕ to shape future selections.
 
 Collections play a fixed list instead, taken from the HVSC tune notes (STIL): competition winners, movie and TV themes, music from games on other machines, electronic pioneers, synth-pop, classical, C64 remixes, and Christmas songs in season. A collection plays only its own tunes, each once, and your likes decide which come first.
 

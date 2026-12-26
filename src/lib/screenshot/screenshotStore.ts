@@ -6,23 +6,34 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { addLog } from "@/lib/logging";
 import { reportUserError } from "@/lib/uiErrors";
 import type { C64Screenshot } from "./c64Screenshot";
 
-/** The screenshot that the dialog shows. `taking` covers the time until there is one. */
-export interface ScreenshotState {
-  taking: boolean;
-  screenshot: C64Screenshot | null;
+/** A screenshot that was just taken. `place` says where it was saved, and is null when saving failed. */
+export interface ScreenshotNoticeState {
+  screenshot: C64Screenshot;
+  place: string | null;
 }
 
-let state: ScreenshotState = { taking: false, screenshot: null };
+export interface ScreenshotState {
+  taking: boolean;
+  /** The short notice with the thumbnail and Share. */
+  notice: ScreenshotNoticeState | null;
+  /** The screenshot that the dialog shows. */
+  screenshot: C64Screenshot | null;
+  savedPlace: string | null;
+}
+
+let state: ScreenshotState = { taking: false, notice: null, screenshot: null, savedPlace: null };
 const listeners = new Set<() => void>();
 
-const update = (next: ScreenshotState) => {
-  state = next;
+const update = (next: Partial<ScreenshotState>) => {
+  state = { ...state, ...next };
   listeners.forEach((listener) => listener());
 };
+
+/** For the flow that takes and saves, which is loaded on demand. */
+export const publishScreenshot = (next: Partial<ScreenshotState>): void => update(next);
 
 export const getScreenshotState = (): ScreenshotState => state;
 
@@ -33,16 +44,13 @@ export const subscribeScreenshot = (listener: () => void): (() => void) => {
   };
 };
 
-/** Takes a screenshot and shows it with Share and Save. A second press while one is on its way changes nothing. */
+/** Takes a screenshot and saves it. A second press while one is on its way changes nothing. */
 export const requestScreenshot = async (): Promise<void> => {
   if (state.taking) return;
-  update({ taking: true, screenshot: null });
-  let screenshot: C64Screenshot | null = null;
+  update({ taking: true });
   try {
-    // Loaded with the first screenshot, to keep the main bundle small.
-    const { takeC64Screenshot } = await import("./c64Screenshot");
-    screenshot = await takeC64Screenshot();
-    addLog("info", "Screenshot taken", { filename: screenshot.filename, bytes: screenshot.png.size });
+    const { takeAndSave } = await import("./screenshotFlow");
+    await takeAndSave();
   } catch (error) {
     reportUserError({
       operation: "SCREENSHOT_TAKE",
@@ -52,7 +60,12 @@ export const requestScreenshot = async (): Promise<void> => {
       error,
     });
   }
-  update({ taking: false, screenshot });
+  update({ taking: false });
 };
 
-export const dismissScreenshot = (): void => update({ ...state, screenshot: null });
+export const openScreenshot = ({ screenshot, place }: ScreenshotNoticeState): void =>
+  update({ notice: null, screenshot, savedPlace: place });
+
+export const dismissScreenshotNotice = (): void => update({ notice: null });
+
+export const dismissScreenshot = (): void => update({ screenshot: null });

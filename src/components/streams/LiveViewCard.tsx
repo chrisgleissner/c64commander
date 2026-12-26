@@ -6,8 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useState } from "react";
-import { Camera, MonitorPlay, ChevronDown, ChevronUp } from "lucide-react";
+import { Suspense, lazy, useState } from "react";
+import { Camera, Maximize2, MonitorPlay } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useScreenshotTaking } from "@/hooks/useScreenshotTaking";
@@ -18,6 +18,10 @@ import { AvMirrorControls } from "./AvMirrorControls";
 import { AvMirrorPreview } from "./AvMirrorPreview";
 import { AvSyncPanel } from "./AvSyncPanel";
 import { StreamStatsPanel } from "./StreamStatsPanel";
+
+const LiveViewFullScreen = lazy(async () => ({
+  default: (await import("./LiveViewFullScreen")).LiveViewFullScreen,
+}));
 
 export interface LiveViewCardProps {
   /**
@@ -36,8 +40,7 @@ export interface LiveViewCardProps {
 /**
  * The compact "Live View" control for Home / Play: Audio + Video toggles and a
  * collapsible small "check" preview of the running machine. Deliberately small —
- * audio-only shows just the lit toggle; video shows a thumbnail that can expand.
- * The full zoom/pan experience lives in Remote Input game mode (see 06-av-mirror-ux).
+ * audio-only shows just the lit toggle; video shows a thumbnail that opens full screen on a tap.
  */
 export function LiveViewCard({
   forceClosed,
@@ -48,7 +51,7 @@ export function LiveViewCard({
 }: LiveViewCardProps) {
   const { video, anyLive, anyStoppable, stopAll } = useAvMirror();
   const takingScreenshot = useScreenshotTaking();
-  const [expanded, setExpanded] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const showPreview = videoEnabled && video.state !== "off";
 
   return (
@@ -96,27 +99,31 @@ export function LiveViewCard({
             {takingScreenshot ? "Taking…" : "Screenshot"}
           </Button>
         )}
-        {showPreview && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="ml-auto h-11 w-11"
-            aria-label={expanded ? "Collapse preview" : "Expand preview"}
-            aria-pressed={expanded}
-            onClick={() => setExpanded((value) => !value)}
-            data-testid="live-view-expand"
-          >
-            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </Button>
-        )}
       </div>
 
       <LiveViewConnectionHelpCard />
 
       {showPreview && (
         <div className="flex justify-center">
-          <AvMirrorPreview size={expanded ? "immersive" : "check"} />
+          <button
+            type="button"
+            className="relative w-full max-w-[220px] rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Show the picture full screen"
+            onClick={() => setFullScreen(true)}
+            data-testid="live-view-full-screen-open"
+          >
+            <AvMirrorPreview />
+            <span className="pointer-events-none absolute bottom-1 right-1 rounded-sm bg-media-scrim/60 p-1 text-media-on-scrim">
+              <Maximize2 className="h-4 w-4" aria-hidden />
+            </span>
+          </button>
         </div>
+      )}
+
+      {fullScreen && (
+        <Suspense fallback={null}>
+          <LiveViewFullScreen onClose={() => setFullScreen(false)} />
+        </Suspense>
       )}
 
       {anyLive && <StreamStatsPanel />}

@@ -29,7 +29,13 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { LazyScreenshotDialog } from "@/components/screenshot/LazyScreenshotDialog";
 import { ScreenshotError } from "@/lib/screenshot/c64Screenshot";
-import { dismissScreenshot, getScreenshotState, requestScreenshot } from "@/lib/screenshot/screenshotStore";
+import {
+  dismissScreenshot,
+  dismissScreenshotNotice,
+  getScreenshotState,
+  openScreenshot,
+  requestScreenshot,
+} from "@/lib/screenshot/screenshotStore";
 
 const shot = { png: new Blob(["png"], { type: "image/png" }), filename: "c64-screen-20261112-183000.png" };
 
@@ -37,7 +43,10 @@ const shot = { png: new Blob(["png"], { type: "image/png" }), filename: "c64-scr
 beforeAll(() => import("@/components/screenshot/ScreenshotDialog"));
 
 beforeEach(() => {
-  act(() => dismissScreenshot());
+  act(() => {
+    dismissScreenshot();
+    dismissScreenshotNotice();
+  });
   taker.take.mockReset().mockResolvedValue(shot);
   output.canSave = true;
   output.canShare = true;
@@ -51,7 +60,7 @@ beforeEach(() => {
 const open = async () => {
   render(<LazyScreenshotDialog />);
   expect(screen.queryByTestId("screenshot-dialog")).not.toBeInTheDocument();
-  await act(() => requestScreenshot());
+  act(() => openScreenshot({ screenshot: shot, place: null }));
   await screen.findByTestId("screenshot-dialog");
 };
 
@@ -119,7 +128,7 @@ describe("requestScreenshot", () => {
     finish(shot);
     await first;
     expect(taker.take).toHaveBeenCalledTimes(1);
-    expect(getScreenshotState()).toEqual({ taking: false, screenshot: shot });
+    expect(getScreenshotState()).toMatchObject({ taking: false, notice: { screenshot: shot }, screenshot: null });
   });
 
   it.each([
@@ -129,6 +138,6 @@ describe("requestScreenshot", () => {
     taker.take.mockRejectedValue(error);
     await requestScreenshot();
     expect(reportUserError).toHaveBeenCalledWith(expect.objectContaining({ description, error }));
-    expect(getScreenshotState()).toEqual({ taking: false, screenshot: null });
+    expect(getScreenshotState()).toMatchObject({ taking: false, notice: null, screenshot: null });
   });
 });

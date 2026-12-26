@@ -55,7 +55,21 @@ const NEEDS_NEWER_FIRMWARE =
   "On this device the C64 has to make the picture itself, which needs newer firmware. Update the C64.";
 const NO_PICTURE_MADE = "The C64 could not make the picture. Try again.";
 
+/** The picture that Live View shows at this moment, or null without one. */
+const liveFrame = (session: AvMirrorSession): { frame: Uint8Array; height: number } | null => {
+  if (!session.videoLive) return null;
+  let shown: { frame: Uint8Array; height: number } | null = null;
+  // The latest picture is handed over inside the subscribe call.
+  session.subscribeFrames((frame, height) => {
+    shown ??= { frame: frame.slice(), height };
+  })();
+  return shown;
+};
+
 const takePng = async (session: AvMirrorSession): Promise<Blob> => {
+  // With Live View running, the picture is the one on screen at the tap, not a later answer of the C64.
+  const shown = liveFrame(session);
+  if (shown) return frameToPngBlob(shown.frame, shown.height);
   let screenshotIsMissing = false;
   try {
     const png = await getC64API().takeScreenshot();
