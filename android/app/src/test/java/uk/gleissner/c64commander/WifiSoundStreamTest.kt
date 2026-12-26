@@ -168,6 +168,17 @@ class WifiSoundStreamTest {
   }
 
   @Test
+  fun `the part of a gap that has passed in silence fills no later gap`() {
+    val random = java.util.Random(1)
+    val before = ShortArray(2 * 9_600) { (random.nextInt(600) - 300).toShort() }
+    val next = ShortArray(2 * 384) { (random.nextInt(600) - 300).toShort() }
+    val filler = LostSoundFiller().apply { append(before) }
+    val heard = filler.fill(1_152, next, 960)
+    val sameSound = LostSoundFiller().apply { append(before) }.apply { append(heard) }
+    assertArrayEquals(sameSound.fill(768, next), filler.fill(768, next))
+  }
+
+  @Test
   fun `drops late packets and starts afresh when the block numbers start again`() {
     val stream = WifiSoundStream()
     stream.take(toneBlock(1000))
