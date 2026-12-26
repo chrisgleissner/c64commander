@@ -186,7 +186,7 @@ describe("Live View over Wi-Fi", () => {
     expect(api.startWifiStream.mock.calls.map(([stream]) => stream)).toEqual(["audio"]);
   });
 
-  it("paints with the colours that come beside the picture while the app follows the C64", async () => {
+  it("paints with the colors that come beside the picture while the app follows the C64", async () => {
     setActiveVicPalette(DEVICE_VIC_PALETTE_ID);
     localStorage.setItem("c64u_vic_palette", DEVICE_VIC_PALETTE_ID);
     const { session, open, feed } = setUp();

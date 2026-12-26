@@ -39,7 +39,7 @@ export interface WifiPictureCode {
 export const isWifiPicturePacket = (packet: Uint8Array): boolean =>
   packet.length > VIC_HEADER_BYTES && packet[10] === WIFI_PICTURE_ENCODING && packet[11] === 0;
 
-/** The 16 colours of a palette packet as RGB triples, or null for any other packet. */
+/** The 16 colors of a palette packet as RGB triples, or null for any other packet. */
 export const parsePalettePacket = (packet: Uint8Array): Uint8Array | null => {
   if (packet.length !== PALETTE_PACKET_BYTES) return null;
   const header = parseVicHeader(packet);

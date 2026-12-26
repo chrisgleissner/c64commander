@@ -27,7 +27,7 @@ export interface WifiStreamOptions {
   sampleRate: WifiSampleRate;
   /** Send every nth picture. */
   frameInterval: number;
-  /** Send the colours of the C64 beside the picture. */
+  /** Send the colors of the C64 beside the picture. */
   palette: boolean;
 }
 

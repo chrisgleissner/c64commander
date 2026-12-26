@@ -16,12 +16,12 @@
 import { VIC_BYTES_PER_FRAME, VIC_FRAME_WIDTH, VIC_PAL_HEIGHT } from "./vicDecode";
 
 const TABLE_SIZE = 4096;
-/** Pictures are decoded with a border of colour 0 above, to the left and to the right. */
+/** Pictures are decoded with a border of color 0 above, to the left and to the right. */
 const STRIDE = VIC_FRAME_WIDTH + 2;
 
 const rotate = (value: number, by: number): number => ((value << by) | (value >> (12 - by))) & (TABLE_SIZE - 1);
 
-/** The value of an unused entry, from the colour above, the colour to the left and the bits decoded so far. */
+/** The value of an unused entry, from the color above, the color to the left and the bits decoded so far. */
 const startValue = (above: number, left: number, node: number): number => {
   const bit = Math.clz32(node) - 28;
   const aboveAgrees = (16 | above) >> (bit + 1) === node;

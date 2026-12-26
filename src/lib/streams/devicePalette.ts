@@ -9,8 +9,8 @@
 import { DEVICE_VIC_PALETTE_ID, setActiveVicPaletteDefinition } from "./vicPalette";
 import { loadVicPaletteId } from "@/lib/config/appSettings";
 
-/** Paints with the colours the C64 sends beside a Wi-Fi picture, if the user follows the colours of the device. */
-export const showPaletteOfDevice = (colours: Uint8Array): void => {
+/** Paints with the colors the C64 sends beside a Wi-Fi picture, if the user follows the colors of the device. */
+export const showPaletteOfDevice = (colors: Uint8Array): void => {
   if (loadVicPaletteId() !== DEVICE_VIC_PALETTE_ID) return;
   setActiveVicPaletteDefinition({
     id: "device-stream",
@@ -18,7 +18,7 @@ export const showPaletteOfDevice = (colours: Uint8Array): void => {
     description: "The colors that the C64 sends with its picture",
     rgb: Array.from(
       { length: 16 },
-      (_, index) => [colours[3 * index], colours[3 * index + 1], colours[3 * index + 2]] as const,
+      (_, index) => [colors[3 * index], colors[3 * index + 1], colors[3 * index + 2]] as const,
     ),
   });
 };

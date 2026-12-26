@@ -47,7 +47,7 @@ export const soundVectors = (): SoundVector[] => {
 };
 
 /** One byte per pixel, as the hashes of the vectors are made. */
-export const colourNumbers = (frame: Uint8Array): Uint8Array => {
+export const colorNumbers = (frame: Uint8Array): Uint8Array => {
   const pixels = new Uint8Array(frame.length * 2);
   frame.forEach((pair, index) => {
     pixels[2 * index] = pair & 15;

@@ -16,7 +16,7 @@ import { WifiDatagramRouter } from "@/lib/streams/wifiDatagramRouter";
 import { WifiPictureDecoder } from "@/lib/streams/wifiPictureDecoder";
 import { WifiPictureStream, type PictureWorker } from "@/lib/streams/wifiPictureStream";
 import { addLog } from "@/lib/logging";
-import { colourNumbers, picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
+import { colorNumbers, picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
 
 const WIRED_SOUND_BYTES = 770;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -48,12 +48,12 @@ describe("WifiDatagramRouter", () => {
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     expect(handlers.onFrame).toHaveBeenCalledTimes(1);
     const [frame, height, arrivalMs, dropped, lost] = handlers.onFrame.mock.calls[0];
-    expect(sha256(colourNumbers(frame))).toBe(vector.sha256);
+    expect(sha256(colorNumbers(frame))).toBe(vector.sha256);
     expect([height, arrivalMs, dropped, lost]).toEqual([272, 100, 0, 0]);
     router.close();
   });
 
-  it("reports the colours that come beside the picture", () => {
+  it("reports the colors that come beside the picture", () => {
     const packet = new Uint8Array(12 + 48);
     packet.set([0, 0, 0, 0, 239, 0, 16, 0, 1, 24, 1, 0]);
     packet.set(
@@ -151,7 +151,7 @@ describe("WifiPictureStream", () => {
     worker.finish();
     worker.finish();
     expect(onPicture.mock.calls.map(([, , arrivalMs]) => arrivalMs)).toEqual([1, 3]);
-    expect(onPicture.mock.calls.map(([frame]) => sha256(colourNumbers(frame)))).toEqual([vector.sha256, other.sha256]);
+    expect(onPicture.mock.calls.map(([frame]) => sha256(colorNumbers(frame)))).toEqual([vector.sha256, other.sha256]);
     expect(stream.skipped).toBe(1);
     expect(onPicture.mock.calls[1][4]).toBe(0);
   });

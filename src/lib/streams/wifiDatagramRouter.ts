@@ -60,8 +60,8 @@ export class SoundPacketizer {
 export interface WifiDatagramRouterHandlers {
   onDatagram: (packet: Uint8Array, arrivalMs: number) => void;
   onFrame: WifiPictureHandler;
-  /** The 16 colours that the device sends beside the picture, as RGB triples. */
-  onPalette: (colours: Uint8Array) => void;
+  /** The 16 colors that the device sends beside the picture, as RGB triples. */
+  onPalette: (colors: Uint8Array) => void;
 }
 
 export class WifiDatagramRouter {
@@ -109,9 +109,9 @@ export class WifiDatagramRouter {
   }
 
   private routeVideo(packet: Uint8Array, arrivalMs: number): void {
-    const colours = parsePalettePacket(packet);
-    if (colours) {
-      this.handlers.onPalette(colours);
+    const colors = parsePalettePacket(packet);
+    if (colors) {
+      this.handlers.onPalette(colors);
     } else if (isWifiPicturePacket(packet)) {
       this.pictures ??= new WifiPictureStream(this.handlers.onFrame);
       this.pictures.ingest(packet, arrivalMs);

@@ -122,7 +122,7 @@ export class LostSoundFiller {
   }
 }
 
-/** The distance from `low` to `high` with the largest normalised correlation, the shortest of about equal ones. */
+/** The distance from `low` to `high` with the largest normalized correlation, the shortest of about equal ones. */
 const bestDistance = (sound: Float64Array, span: number, low: number, high: number): number => {
   const start = sound.length - span;
   const energy = new Float64Array(sound.length + 1);
