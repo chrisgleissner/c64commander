@@ -202,7 +202,11 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "The C64 sends over its Ethernet cable when it has one, and over Wi-Fi otherwise. The card says which one is in use. To choose yourself, open Settings → **Play and disk** → **Connection for Live View**, where you also find the picture rate and the sound of a Wi-Fi stream. Wi-Fi needs C64 firmware that can stream over it.",
+      text: "The C64 sends over its Ethernet cable when it has one, and over Wi-Fi otherwise. The card says which one is in use.",
+    },
+    {
+      kind: "text",
+      text: "To choose yourself, open Settings → **Play and disk** → **Connection for Live View**, where you also find the picture rate and the sound of a Wi-Fi stream. Wi-Fi needs C64 firmware that can stream over it.",
     },
     {
       kind: "text",
