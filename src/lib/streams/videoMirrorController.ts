@@ -33,6 +33,7 @@ import { addLog } from "@/lib/logging";
 import { VicStreamAssembler, parseVicHeader } from "./vicStream";
 import { videoStandardForHeight, type VideoStandard } from "./vicDecode";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
+import type { StreamLink } from "./streamLink";
 import { StreamArrivalWatchdog } from "./streamArrivalWatchdog";
 import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } from "./senderMismatch";
 import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/connectionHelpState";
@@ -199,6 +200,7 @@ export class VideoMirrorController {
   private prevDroppedPackets = 0;
   private prevFramesLost = 0;
   private maxResidenceMs = 0;
+  private wholePicturesOnly = false;
   /** The governor's requested keep-fraction (0,1]. Realised natively when the transport supports it. */
   private requestedKeepFraction: number;
   /** JS-side keep-fraction, (0,1]. 1 when the native transport decimates; else = requested. */
@@ -216,6 +218,11 @@ export class VideoMirrorController {
     // Default scheduler is synchronous: present immediately, preserving the historical per-frame path.
     this.schedulePresent = deps.schedulePresent ?? ((present) => present());
     this.now = deps.now ?? perfNow;
+  }
+
+  /** Over Wi-Fi a picture arrives whole or not at all, so a lost packet costs the picture before the one that arrives. */
+  setLink(link: StreamLink | null): void {
+    this.wholePicturesOnly = link === "wifi";
   }
 
   getSnapshot(): VideoMirrorSnapshot {
@@ -314,7 +321,7 @@ export class VideoMirrorController {
     this.prevFramesLost = framesLost;
     this.prevDroppedPackets = droppedPackets;
     this.repeatedFrames += deltaLost;
-    if (deltaDropped > 0) this.partialConcealed += 1;
+    if (deltaDropped > 0 && !this.wholePicturesOnly) this.partialConcealed += 1;
     else this.completeFrames += 1;
 
     // Native decimation: the transport already decided to skip this frame (payload elided). Count it

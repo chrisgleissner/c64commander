@@ -202,7 +202,15 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "The machine sends the stream from its Ethernet port, so a C64 on Wi-Fi alone cannot send it.",
+      text: "The C64 sends over its Ethernet cable when it has one, and over Wi-Fi otherwise. The card says which one is in use. To choose yourself, open Settings → **Play and disk** → **Connection for Live View**, where you also find the picture rate and the sound of a Wi-Fi stream. Wi-Fi needs C64 firmware that can stream over it.",
+    },
+    {
+      kind: "text",
+      text: "Over Wi-Fi the C64 serves one device. When another one is watching, the card says so and offers **Take over**.",
+    },
+    {
+      kind: "text",
+      text: "**Screenshot**, in the card and in **Quick actions**, takes a picture of the C64's screen, also while Live View is off. Then choose **Save** to put it into the gallery, or **Share** to send it.",
     },
   ],
 });

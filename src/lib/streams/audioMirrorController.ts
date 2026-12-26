@@ -86,6 +86,8 @@ export interface AudioMirrorSignals {
    * `streams/senderMismatch`.
    */
   audioRejectedPackets: number;
+  /** The number of a Wi-Fi sound format that this app cannot decode, while the C64 sends it. */
+  unknownSoundFormat?: number | null;
 }
 
 export interface AudioMirrorDeps {
@@ -183,6 +185,7 @@ export class AudioMirrorController {
     // wrong, because every packet arrives in order from each sender. Catch it by origin IP.
     void this.noteForeignSenders();
     const nativeStats = this.nativeSink?.getStats();
+    const unpacked = this.receiver?.soundStats;
     return {
       audioBufferMs: nativeStats?.bufferedMs ?? this.player?.bufferedMs ?? 0,
       // Only the native sink reports a nominal depth; WebAudio leaves it undefined (default thresholds).
@@ -196,11 +199,12 @@ export class AudioMirrorController {
       // streaming, because the two multicast streams share the air.
       audioConcealed: this.nativeSink
         ? Math.round(nativeStats?.concealedMs ?? 0)
-        : (this.playbackBuffer?.stats.concealed ?? 0),
+        : (this.playbackBuffer?.stats.concealed ?? 0) + (unpacked?.filledPackets ?? 0),
       audioLostPackets: this.nativeSink
         ? (nativeStats?.arrival?.lostPackets ?? this.nativeLostPackets)
-        : (this.playbackBuffer?.stats.packetsLost ?? 0),
+        : (this.playbackBuffer?.stats.packetsLost ?? 0) + (unpacked?.lostPackets ?? 0),
       audioRejectedPackets: nativeStats?.rejectedPackets ?? 0,
+      unknownSoundFormat: nativeStats?.unknownSoundFormat ?? unpacked?.unknownFormat ?? null,
     };
   }
 
@@ -267,7 +271,7 @@ export class AudioMirrorController {
             this.player?.playChunk(batch);
             this.update({
               chunks: this.player?.scheduledChunks ?? this.snapshot.chunks + 1,
-              droppedPackets: buffer.stats.packetsLost,
+              droppedPackets: buffer.stats.packetsLost + (this.receiver?.soundStats?.lostPackets ?? 0),
             });
           }
         },
@@ -284,6 +288,7 @@ export class AudioMirrorController {
 
     const receiver = (this.deps.createReceiver ?? createStreamReceiver)({ name: "audio" });
     this.receiver = receiver;
+    receiver.setSilenceProbe?.(() => this.player?.silentMs ?? 0);
 
     receiver.onStateChange((connection) => {
       if (this.receiver !== receiver) return;

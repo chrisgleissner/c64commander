@@ -315,7 +315,7 @@ describe("AvMirrorSession", () => {
       ).startStream("audio", "192.168.1.247:11001");
       await vi.advanceTimersByTimeAsync(1000);
 
-      await expect(starting).resolves.toEqual({ errors: [] });
+      await expect(starting).resolves.toBeUndefined();
       expect(start).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -329,6 +329,8 @@ describe("AvMirrorSession", () => {
     const unsubscribe = session.subscribe((snap) => seen.push(snap));
     expect(seen).toHaveLength(1);
     expect(session.getSnapshot()).toEqual({
+      links: { audio: { link: null, heldBy: null }, video: { link: null, heldBy: null } },
+      soundFormatNotice: null,
       videoPausedForAudio: null,
       audio: { state: "off", droppedPackets: 0, error: null, foreignSenderNotice: null, senderMismatch: null },
       video: {

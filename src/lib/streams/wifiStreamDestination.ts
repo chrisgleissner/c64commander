@@ -1,0 +1,35 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
+import { isNativePlatform } from "@/lib/native/platform";
+import { StreamUdp } from "@/lib/native/streamUdp";
+import { isMulticastDestination } from "./unicastStart";
+
+/**
+ * The address that a stream over Wi-Fi has to go to, or null when it is unknown. The C64 sends Wi-Fi streams to one
+ * address only, never to a multicast group, so a receiver that waits in a group needs its own address as well.
+ *
+ * In a browser the receiver is the web server of the app, which is the only side that knows its address.
+ */
+export const wifiStreamDestination = async (destination: string, deviceHost: string): Promise<string | null> => {
+  if (destination && !isMulticastDestination(destination)) return destination;
+  const port = destination.split(":")[1];
+  const host = splitNormalizedDeviceHost(deviceHost).host;
+  const address = isNativePlatform()
+    ? (await StreamUdp.prepareUnicast({ host })).address
+    : await readServerAddress(host);
+  return address ? `${address}:${port}` : null;
+};
+
+const readServerAddress = async (host: string): Promise<string | null> => {
+  const response = await fetch(`/api/streams/address?host=${encodeURIComponent(host)}`);
+  if (!response.ok) throw new Error(`The web server did not name its address: HTTP ${response.status}`);
+  const { address } = (await response.json()) as { address?: unknown };
+  return typeof address === "string" ? address : null;
+};

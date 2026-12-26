@@ -1,0 +1,200 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+/**
+ * Live View over Wi-Fi from the start request to the shown picture and the played sound: the session and its
+ * controllers are real, and a socket hands them the packets of a Wi-Fi stream.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  startStream: vi.fn(),
+  startWifiStream: vi.fn(),
+  stopStream: vi.fn(),
+  listStreams: vi.fn(),
+  getInfo: vi.fn(async () => ({})),
+  getDeviceHost: () => "192.0.2.64",
+}));
+vi.mock("@/lib/c64api", () => ({ getC64API: () => api, C64API: class {} }));
+vi.mock("@/lib/logging", () => ({ addLog: vi.fn(), addErrorLog: vi.fn() }));
+vi.mock("@/lib/connection/connectionManager", () => ({ getConnectionSnapshot: () => ({ state: "REAL_CONNECTED" }) }));
+vi.mock("@/lib/streams/wifiStreamDestination", () => ({
+  wifiStreamDestination: vi.fn(async (destination: string) => `192.0.2.20:${destination.split(":")[1]}`),
+}));
+
+import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
+import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
+import { DEVICE_VIC_PALETTE_ID, activeVicPalette, setActiveVicPalette } from "@/lib/streams/vicPalette";
+import type { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
+import { WebSocketStreamReceiver, type StreamReceiverOptions, type WebSocketLike } from "@/lib/streams/streamReceiver";
+import { picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
+
+const refused = (status: number, message: string) =>
+  Object.assign(new Error(message), {
+    c64uHttpStatus: status,
+    c64uFirmwareErrors: [message],
+    c64uResponseBodyIsJson: true,
+  });
+
+const setUp = () => {
+  const sockets: Partial<Record<"audio" | "video", WebSocketLike>> = {};
+  const createReceiver = (options: StreamReceiverOptions) =>
+    new WebSocketStreamReceiver({
+      ...options,
+      bridgeUrl: "ws://bridge:1",
+      socketFactory: () => (sockets[options.name] = { close: vi.fn() } as unknown as WebSocketLike),
+    });
+  const played: Uint8Array[] = [];
+  const player = {
+    start: async () => true,
+    stop: async () => undefined,
+    playChunk: (chunk: Uint8Array) => played.push(chunk),
+    bufferedMs: 100,
+    silentMs: 0,
+    underrunCount: 0,
+  };
+  const session = new AvMirrorSession({
+    createAudioReceiver: createReceiver,
+    createVideoReceiver: createReceiver,
+    createPlayer: () => player as unknown as AudioMirrorPlayer,
+    schedulePresent: (present) => present(),
+  });
+  const open = (stream: "audio" | "video") => sockets[stream]!.onopen?.();
+  const feed = (stream: "audio" | "video", packets: Uint8Array[]) =>
+    packets.forEach((packet) => sockets[stream]!.onmessage?.({ data: packet }));
+  return { session, open, feed, played };
+};
+
+const [picture] = pictureVectors();
+
+beforeEach(() => {
+  localStorage.clear();
+  api.startStream.mockReset().mockRejectedValue(refused(503, "Wired Ethernet link is down or has no IP address"));
+  api.startWifiStream.mockReset().mockResolvedValue(undefined);
+  api.stopStream.mockReset().mockResolvedValue({ errors: [] });
+  api.listStreams.mockReset().mockResolvedValue([]);
+});
+
+describe("Live View over Wi-Fi", () => {
+  it("shows the picture of a C64 without Ethernet and says which link is in use", async () => {
+    const { session, open, feed } = setUp();
+    const frames: number[] = [];
+    session.subscribeFrames((_frame, height) => frames.push(height));
+    await session.startVideo();
+    open("video");
+    feed("video", picturePackets(picture.code, { seq: 0, frame: 0, lines: 272 }));
+    expect(frames).toEqual([272]);
+    expect(session.getSnapshot()).toMatchObject({
+      video: { state: "live", standard: "PAL" },
+      links: { video: { link: "wifi", heldBy: null }, audio: { link: null } },
+    });
+    await session.stopVideo();
+    expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
+    expect(session.getSnapshot().links.video.link).toBeNull();
+  });
+
+  it("counts a picture lost over Wi-Fi once, and the next one as whole", async () => {
+    const { session, open, feed } = setUp();
+    await session.startVideo();
+    open("video");
+    const big = pictureVectors().find(({ code }) => code.length > 1440)!.code;
+    let seq = 0;
+    for (const frame of [0, 1, 2]) {
+      const packets = picturePackets(big, { seq, frame, lines: 272 });
+      seq += packets.length;
+      feed("video", frame === 1 ? packets.slice(1) : packets);
+    }
+    expect(session.getStatsSnapshot().live).toMatchObject({
+      completeFrames: 2,
+      partialConcealed: 0,
+      repeatedFrames: 1,
+      framesLost: 1,
+      droppedPackets: 1,
+    });
+  });
+
+  it("plays the sound and reports what was lost and filled", async () => {
+    const { session, open, feed, played } = setUp();
+    await session.startAudio();
+    open("audio");
+    for (let block = 0; block < 60; block++) {
+      if (block !== 30) feed("audio", soundPackets(block, tone(block * 384, 384)));
+    }
+    expect(played.length).toBeGreaterThan(0);
+    expect(session.getStatsSnapshot().live).toMatchObject({ audioLostPackets: 2, audioConcealed: 2 });
+  });
+
+  it("says that a sound format is unknown and asks for an update", async () => {
+    const { session, open, feed } = setUp();
+    await session.startAudio();
+    open("audio");
+    const [packet] = soundPackets(0, tone(0, 384));
+    packet[2] |= 0x10;
+    feed("audio", [packet]);
+    session.tick(1000);
+    expect(session.getSnapshot().soundFormatNotice).toMatch(/Update the app/);
+    feed("audio", soundPackets(1, tone(0, 384)));
+    session.tick(1250);
+    expect(session.getSnapshot().soundFormatNotice).toBeNull();
+  });
+
+  it("asks before it takes the stream from another device", async () => {
+    const other = { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" };
+    api.listStreams.mockResolvedValue([other]);
+    const { session, open } = setUp();
+    await session.startVideo();
+    expect(session.getSnapshot()).toMatchObject({
+      video: { state: "error", error: expect.stringContaining("192.0.2.99") },
+      links: { video: { heldBy: "192.0.2.99" } },
+    });
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+    await session.takeOver("video");
+    open("video");
+    expect(session.getSnapshot()).toMatchObject({ video: { state: "live" }, links: { video: { heldBy: null } } });
+  });
+
+  it("moves running streams to the link the user chooses", async () => {
+    api.startStream.mockReset().mockResolvedValue({ errors: [] });
+    const { session, open } = setUp();
+    await session.startVideo();
+    open("video");
+    expect(session.getSnapshot().links.video.link).toBe("ethernet");
+    saveStreamLinkMode("ethernet");
+    await session.applyLinkMode();
+    expect(api.stopStream).not.toHaveBeenCalled();
+    saveStreamLinkMode("wifi");
+    await session.applyLinkMode();
+    expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    expect(session.getSnapshot().links.video.link).toBe("wifi");
+    expect(session.getSnapshot().links.audio.link).toBeNull();
+  });
+
+  it("starts only the Wi-Fi stream again whose options changed", async () => {
+    const { session, open } = setUp();
+    await session.startVideo();
+    open("video");
+    await session.startAudio();
+    open("audio");
+    api.startWifiStream.mockClear();
+    await session.applyWifiOptions("audio");
+    expect(api.startWifiStream.mock.calls.map(([stream]) => stream)).toEqual(["audio"]);
+  });
+
+  it("paints with the colours that come beside the picture while the app follows the C64", async () => {
+    setActiveVicPalette(DEVICE_VIC_PALETTE_ID);
+    localStorage.setItem("c64u_vic_palette", DEVICE_VIC_PALETTE_ID);
+    const { session, open, feed } = setUp();
+    await session.startVideo();
+    open("video");
+    const packet = new Uint8Array(60);
+    packet.set([0, 0, 0, 0, 239, 0, 16, 0, 1, 24, 1, 0, 1, 2, 3]);
+    feed("video", [packet]);
+    expect(activeVicPalette().rgb[0]).toEqual([1, 2, 3]);
+  });
+});

@@ -18,6 +18,7 @@
  */
 
 import { getC64API } from "@/lib/c64api";
+import { loadStreamLinkMode } from "@/lib/config/streamLinkSettings";
 import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { Capacitor } from "@capacitor/core";
@@ -35,116 +36,42 @@ import {
   type StreamVideoFrameRateMode,
 } from "@/lib/config/appSettings";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
-import { stopStreamAtHost } from "./foreignSenderStop";
-import { forgetDeviceStream, recordDeviceStreamStarted, recordDeviceStreamStopped } from "./leftoverDeviceStreams";
+import { DeviceStreamControl } from "./deviceStreamControl";
+import { forgetDeviceStream } from "./leftoverDeviceStreams";
 import { NativeAudioSink } from "./audioNativeSink";
-import type { SenderMismatch } from "./senderMismatch";
 import { judgeStreamSender, type SenderVerdict } from "./sameDeviceSender";
 import { AudioMirrorController, type AudioMirrorSignals, type AudioMirrorState } from "./audioMirrorController";
 import { VideoMirrorController, type VideoMirrorState } from "./videoMirrorController";
 import { readLocalAudioHealth } from "@/lib/streams/localAudioHealthSignal";
-import { StreamGovernor, type FrameRateMode, type GovernorState, type GovernorTransition } from "./streamGovernor";
-import { StreamTelemetry, type TelemetryBucket, type TelemetrySessionSummary } from "./streamTelemetry";
+import { StreamGovernor, type FrameRateMode } from "./streamGovernor";
+import { StreamTelemetry, type TelemetryBucket } from "./streamTelemetry";
 import { onInputActivity } from "./inputActivitySignal";
 import { claimPhoneAudio, releasePhoneAudio } from "@/lib/audio/phoneAudioOwnership";
 import { StreamLossRestarter } from "./streamLossRecovery";
-import type { VideoStandard } from "./vicDecode";
 import type { AudioMirrorPlayer } from "./audioPlayer";
 import { AudioLossGuard } from "./audioLossGuard";
 import { loadStreamTransport } from "./streamTransport";
-import { makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
+import { chooseAudioBufferSignals } from "./audioBufferSignals";
+import { rafPresentScheduler } from "./framePresentScheduler";
+import {
+  INITIAL_AV_MIRROR_SNAPSHOT,
+  type AvMirrorAudioHandler,
+  type AvMirrorFrameHandler,
+  type AvMirrorListener,
+  type AvMirrorSnapshot,
+  type AvStatsListener,
+  type AvStatsSnapshot,
+} from "./avMirrorSnapshot";
 
-export interface AvMirrorSnapshot {
-  /** Why the video was stopped to protect the sound, or null while it was not. Cleared when video starts again. */
-  videoPausedForAudio: string | null;
-  audio: {
-    state: AudioMirrorState;
-    droppedPackets: number;
-    error: string | null;
-    /** A second Ultimate is streaming into our group and would not stop when asked. */
-    foreignSenderNotice: string | null;
-    /** The stream is arriving from an address the native sender filter refuses. */
-    senderMismatch: SenderMismatch | null;
-    reconnecting?: boolean;
-  };
-  video: {
-    state: VideoMirrorState;
-    fps: number;
-    droppedPackets: number;
-    framesLost: number;
-    standard: VideoStandard;
-    error: string | null;
-    /** The stream is arriving from an address the native sender filter refuses. */
-    senderMismatch: SenderMismatch | null;
-    /** The stream was lost and is being restarted. */
-    reconnecting?: boolean;
-  };
-}
+export type * from "./avMirrorSnapshot";
+export { chooseAudioBufferSignals } from "./audioBufferSignals";
 
-export type AvMirrorFrameHandler = (frame: Uint8Array, height: number, arrivalMs: number) => void;
-export type AvMirrorAudioHandler = (samples: Int16Array, arrivalMs: number) => void;
-export type AvMirrorListener = (snapshot: AvMirrorSnapshot) => void;
+const UNKNOWN_SOUND_FORMAT_NOTICE = "The C64 sends its sound in a format that this app does not know. Update the app.";
 
-/**
- * Live Stats snapshot (governor + telemetry) — a SEPARATE channel from {@link AvMirrorSnapshot} so
- * existing surfaces keep their lightweight state/health payload and only the Stats screen pays for
- * the richer view. Produced on the low-rate {@link AvMirrorSession.tick} (~4 Hz).
- */
-export interface AvStatsSnapshot {
-  governor: GovernorState;
-  transitions: readonly GovernorTransition[];
-  summary: TelemetrySessionSummary;
-  /** Instantaneous values captured at the last tick. */
-  live: {
-    fps: number;
-    audioBufferMs: number;
-    audioUnderruns: number;
-    audioConcealed: number;
-    renderResidenceMs: number;
-    maxResidenceMs: number;
-    presented: number;
-    decimated: number;
-    backlogReplacements: number;
-    completeFrames: number;
-    partialConcealed: number;
-    repeatedFrames: number;
-    framesLost: number;
-    /** Video packets lost on the wire, counted from sequence gaps by the VIC assembler. */
-    droppedPackets: number;
-    /**
-     * Audio packets lost on the wire.
-     *
-     * Separate from `droppedPackets`, and not derivable from it: the two mirrors are separate
-     * multicast streams with separate sequence spaces, and video streaming is what costs the audio
-     * stream its packets, so the numbers move in opposite directions.
-     */
-    audioLostPackets: number;
-    /**
-     * Audio packets the native sender filter refused because they came from another address.
-     *
-     * Reported beside the loss counters because it is the number that separates a stream that is
-     * not arriving from one that is arriving and being thrown away.
-     */
-    audioRejectedPackets: number;
-    standard: VideoStandard;
-  };
-}
-
-export type AvStatsListener = (snapshot: AvStatsSnapshot) => void;
-
-const INITIAL: AvMirrorSnapshot = {
-  videoPausedForAudio: null,
-  audio: { state: "off", droppedPackets: 0, error: null, foreignSenderNotice: null, senderMismatch: null },
-  video: {
-    state: "off",
-    fps: 0,
-    droppedPackets: 0,
-    framesLost: 0,
-    standard: "PAL",
-    error: null,
-    senderMismatch: null,
-  },
-};
+/** The module version of a C64 is not readable, so an old module is only named as a possible cause. */
+const WIFI_LOSS_ADVICE =
+  "Move the C64 closer to the router, or show fewer pictures in the Live View settings. " +
+  "If that does not help, update the C64's Wi-Fi module, because older module software loses packets.";
 
 const STREAM_RESTART_PROBE_TIMEOUT_MS = 3000;
 
@@ -156,36 +83,6 @@ const warnAudioFocusFailure = (action: "pause" | "resume", error: unknown) => {
     error: error instanceof Error ? error.message : String(error),
     stack: error instanceof Error ? error.stack : undefined,
   });
-};
-
-/**
- * Which audio buffer the governor is judged on, and the nominal depth that describes it.
- *
- * Whichever path is closer to running dry is the one to protect — and the nominal has to come from
- * THAT path, or the governor scales its health thresholds for one buffer while reading another. A
- * reported nominal moves the "critical" bar from 25 ms to 0, because a small native buffer is expected
- * rather than starvation; so dropping it while feeding the mirror's shallow depth is exactly how a
- * healthy native buffer gets read as starving.
- *
- * Not academic: the two depths differ by three orders of magnitude by design. On-device playback holds
- * seconds so a busy JS thread cannot starve it; the native mirror sink holds tens of milliseconds so
- * input stays in step. The minimum is therefore almost always the mirror's — which is precisely the
- * case where the nominal used to be dropped.
- *
- * Exported so a test can exercise this decision directly. It was previously inline, and the tests for
- * it reimplemented the arithmetic, which left them green against the unfixed wiring.
- */
-export const chooseAudioBufferSignals = (input: {
-  localActive: boolean;
-  localBufferedMs: number;
-  mirrorLive: boolean;
-  mirrorBufferedMs: number;
-  mirrorNominalBufferMs?: number;
-}): { audioBufferMs: number; audioNominalBufferMs?: number } => {
-  const mirrorIsTighter = !input.localActive || (input.mirrorLive && input.mirrorBufferedMs <= input.localBufferedMs);
-  return mirrorIsTighter
-    ? { audioBufferMs: input.mirrorBufferedMs, audioNominalBufferMs: input.mirrorNominalBufferMs }
-    : { audioBufferMs: input.localBufferedMs, audioNominalBufferMs: undefined };
 };
 
 export interface AvMirrorSessionDeps {
@@ -201,47 +98,6 @@ export interface AvMirrorSessionDeps {
   /** Whether a sender the address filter refused is the selected device on another of its addresses. */
   judgeStreamSender?: (source: string, selectedHost: string) => Promise<SenderVerdict>;
 }
-
-/**
- * A device switch resets the shared REST queue, which drops a stop still waiting behind another
- * request, and retargets the shared client, which abandons one in flight. Either way the stop never
- * reaches the device, so it is sent again to that device by address.
- */
-const stopStreamAtStopAllHost = async (host: string, name: "audio" | "video"): Promise<unknown> => {
-  if (host !== getC64API().getDeviceHost()) return stopStreamAtHost(host, name);
-  try {
-    return await getC64API().stopStream(name);
-  } catch (error) {
-    if (host === getC64API().getDeviceHost()) throw error;
-    addLog("info", "Live View: resending a stream stop dropped by the device switch", {
-      service: "streams",
-      host,
-      stream: name,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return stopStreamAtHost(host, name);
-  }
-};
-
-/**
- * Present on the next animation frame, so the video mirror's depth-one present queue can actually
- * coalesce.
- *
- * `VideoMirrorController` is built around a drop-late queue: a frame that arrives while another is
- * still waiting REPLACES it, so only the newest survives. That only works if presentation is
- * deferred. With the controller's synchronous default every arriving frame is decoded and drawn
- * inline, `pending` is consumed before the next frame can supersede it, and the queue never drops
- * anything — `backlogReplacements` is structurally always 0.
- *
- * That is not academic. Capacitor queues `videoframe` events across the bridge while the JS thread
- * is busy (the on-device SID engine, a GC pause, a heavy route), so a stall is followed by a burst
- * of every buffered frame. Measured on a Pixel 4 against a c64u: a 2.5 s stall made the mirror
- * present at 174 fps from a 50 Hz source — ~125 stale frames decoded and painted, one after another,
- * extending the very stall that caused them. Deferring to rAF collapses that burst to the single
- * newest frame, which is the only one anybody can see.
- */
-const rafPresentScheduler = (): ((present: () => void) => void) | undefined =>
-  typeof requestAnimationFrame === "function" ? (present) => void requestAnimationFrame(() => present()) : undefined;
 
 const FRAME_RATE_MODE: Record<StreamVideoFrameRateMode, FrameRateMode> = {
   auto: "auto",
@@ -267,7 +123,7 @@ export const INPUT_PRIORITY_TAIL_MS = 350;
 export const DEFAULT_INPUT_PRIORITY_FRACTION = 0.2;
 
 export class AvMirrorSession {
-  private snapshot: AvMirrorSnapshot = INITIAL;
+  private snapshot: AvMirrorSnapshot = INITIAL_AV_MIRROR_SNAPSHOT;
   private readonly listeners = new Set<AvMirrorListener>();
   private readonly frameListeners = new Set<AvMirrorFrameHandler>();
   private readonly audioListeners = new Set<AvMirrorAudioHandler>();
@@ -314,7 +170,7 @@ export class AvMirrorSession {
       forgetDeviceStream("audio");
       this.audio.reportStreamingElsewhere();
     },
-    otherClientCanTakeStream: () => loadStreamTransport() !== "multicast",
+    otherClientCanTakeStream: () => this.otherClientCanTake("audio"),
     // Mirrored audio keeps playing with the page hidden (see avMirrorBackgroundPolicy), so its restart must not wait for it.
     isPageHidden: () => false,
   });
@@ -334,38 +190,26 @@ export class AvMirrorSession {
       forgetDeviceStream("video");
       this.video.reportStreamingElsewhere();
     },
-    otherClientCanTakeStream: () => loadStreamTransport() !== "multicast",
+    otherClientCanTakeStream: () => this.otherClientCanTake("video"),
     isPageHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
   });
 
+  /** Asks the device for its streams, over Ethernet or over Wi-Fi. */
+  private readonly control = new DeviceStreamControl(
+    () => this.expectedSender(),
+    (stream, state) => {
+      if (stream === "video" && typeof this.video.setLink === "function") this.video.setLink(state.link);
+      this.update({ links: { ...this.snapshot.links, [stream]: state } });
+    },
+  );
+
   constructor(deps: AvMirrorSessionDeps = {}) {
-    // Record which machine is streaming to this phone across the two default transports, so a
-    // process death with Live View on can be cleaned up at the next launch — see
-    // [stopLeftoverDeviceStreams]. Injected transports (tests, the web bridge) keep their own
-    // behaviour and record nothing.
-    const recordStarted = (name: "audio" | "video") => recordDeviceStreamStarted(name, getC64API().getDeviceHost());
-    const startStream =
-      deps.startStream ??
-      (async (name, destination) => {
-        const result = await startStreamResolvingHost(
-          () => getC64API().startStream(name, destination),
-          destination,
-          () => makeUnicastPathReady(this.expectedSender()),
-        );
-        recordStarted(name);
-        return result;
-      });
+    // Injected transports (tests) replace the control of the device, and with it the record of what it sends.
+    const startStream = deps.startStream ?? ((name, destination) => this.control.start(name, destination));
+    const stopStream = deps.stopStream ?? ((name) => this.control.stop(name, this.stopAllHost));
     const recordReclaimed = (name: "audio" | "video") => {
-      if (!deps.startStream) recordStarted(name);
+      if (!deps.startStream) this.control.noteReclaimed(name);
     };
-    const stopStream =
-      deps.stopStream ??
-      (async (name) => {
-        const host = this.stopAllHost;
-        const result = host === null ? await getC64API().stopStream(name) : await stopStreamAtStopAllHost(host, name);
-        recordDeviceStreamStopped(name);
-        return result;
-      });
     this.now = deps.now ?? (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
     this.judgeStreamSender = deps.judgeStreamSender ?? judgeStreamSender;
     // The stored frame-rate mode is applied when a session starts (see beginSessionIfIdle), NOT at
@@ -373,6 +217,14 @@ export class AvMirrorSession {
     // settings are safe to read under test, so reading here would couple every importer to the setting.
     this.governor = new StreamGovernor("auto");
 
+    const createAudioReceiver = (opts: StreamReceiverOptions) =>
+      createStreamReceiver({
+        ...opts,
+        port: loadStreamAudioPort(),
+        expectedSource: this.expectedSender(),
+        unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
+        demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
+      });
     this.audio = new AudioMirrorController({
       startStream: (_name, destination) => startStream("audio", destination),
       stopStream: () => stopStream("audio"),
@@ -389,16 +241,7 @@ export class AvMirrorSession {
         }),
       onStreamLost: (liveForMs) => this.audioLossRestarter.onLost(liveForMs),
       onStreamReclaimed: () => recordReclaimed("audio"),
-      createReceiver:
-        deps.createAudioReceiver ??
-        ((opts) =>
-          createStreamReceiver({
-            ...opts,
-            port: loadStreamAudioPort(),
-            expectedSource: this.expectedSender(),
-            unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-            demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
-          })),
+      createReceiver: (opts) => this.control.attach("audio", (deps.createAudioReceiver ?? createAudioReceiver)(opts)),
       createPlayer: deps.createPlayer,
       // Native low-latency audio when the setting is on AND we're on a device with the plugin;
       // evaluated at start (not import) so the live setting wins. Returns null → WebAudio fallback.
@@ -414,6 +257,17 @@ export class AvMirrorSession {
         (await this.judgeStreamSender(host, getC64API().getDeviceHost())) === "different",
     });
 
+    const createVideoReceiver = (opts: StreamReceiverOptions) =>
+      createStreamReceiver({
+        ...opts,
+        port: loadStreamVideoPort(),
+        nativeVideoAssembly: loadStreamNativeVideoAssembly(),
+        // Accept video only from the selected machine. Every Ultimate defaults to the same
+        // multicast group, so a second one streaming into it is assembled into our frames.
+        expectedSource: this.expectedSender(),
+        unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
+        demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
+      });
     this.video = new VideoMirrorController({
       startStream: (_name, destination) => startStream("video", destination),
       stopStream: () => stopStream("video"),
@@ -433,19 +287,7 @@ export class AvMirrorSession {
       onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs),
       onStreamReclaimed: () => recordReclaimed("video"),
       expectedSenderHost: () => this.expectedSender(),
-      createReceiver:
-        deps.createVideoReceiver ??
-        ((opts) =>
-          createStreamReceiver({
-            ...opts,
-            port: loadStreamVideoPort(),
-            nativeVideoAssembly: loadStreamNativeVideoAssembly(),
-            // Accept video only from the selected machine. Every Ultimate defaults to the same
-            // multicast group, so a second one streaming into it is assembled into our frames.
-            expectedSource: this.expectedSender(),
-            unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
-            demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
-          })),
+      createReceiver: (opts) => this.control.attach("video", (deps.createVideoReceiver ?? createVideoReceiver)(opts)),
       renderFrame: (frame, height, arrivalMs) => this.emitFrame(frame, height, arrivalMs),
       // Start at the governor's effective divisor (from the saved frame-rate mode); the tick keeps it live.
       frameThrottle: deps.videoFrameThrottle ?? 1,
@@ -463,6 +305,44 @@ export class AvMirrorSession {
     this.listeners.forEach((listener) => listener(this.snapshot));
     const refused = patch.audio?.senderMismatch?.source ?? patch.video?.senderMismatch?.source;
     if (refused) this.adoptIfSelectedDevice(refused);
+  }
+
+  /**
+   * An Ethernet stream that stops can have been asked for by another client, which nothing tells. The C64 lists who
+   * has a Wi-Fi stream, and that is checked before each start.
+   */
+  private otherClientCanTake(stream: "audio" | "video"): boolean {
+    return loadStreamTransport() !== "multicast" && this.control.linkOf(stream) !== "wifi";
+  }
+
+  /** Starts a stream that goes to another receiver over Wi-Fi, which loses it. Only ever asked for by the user. */
+  takeOver(stream: "audio" | "video"): Promise<void> {
+    this.control.allowTakeOver(stream);
+    return stream === "audio" ? this.startAudio() : this.startVideo();
+  }
+
+  /** Starts the streams again that are wanted and that a changed connection setting may bring over the other link. */
+  applyLinkMode(): Promise<void> {
+    const mode = loadStreamLinkMode();
+    return this.restartWanted((stream) => this.control.linkOf(stream) !== mode);
+  }
+
+  /** Lets a running Wi-Fi stream follow changed options. */
+  applyWifiOptions(stream: "audio" | "video"): Promise<void> {
+    return this.restartWanted((name) => name === stream && this.control.linkOf(name) === "wifi");
+  }
+
+  private restartWanted(affected: (stream: "audio" | "video") => boolean): Promise<void> {
+    return this.serialize(async () => {
+      if (this.audioWanted && affected("audio")) {
+        await this.stopAudioNow();
+        await this.startAudioNow();
+      }
+      if (this.videoWanted && affected("video")) {
+        await this.stopVideoNow();
+        await this.startVideoNow();
+      }
+    });
   }
 
   /** Senders being checked right now; a negative answer is not kept, so a later refusal is checked again. */
@@ -628,6 +508,8 @@ export class AvMirrorSession {
       nowMs,
     );
     this.lastAudioUnderruns = signals.audioUnderruns;
+    const soundFormatNotice = signals.unknownSoundFormat == null ? null : UNKNOWN_SOUND_FORMAT_NOTICE;
+    if (soundFormatNotice !== this.snapshot.soundFormatNotice) this.update({ soundFormatNotice });
     this.protectAudioFromVideo(nowMs, signals.audioLostPackets);
     // Input priority caps the governor's target while the user is actively driving the C64, so the
     // telemetry records the fraction the video path ACTUALLY runs at (not just the governor's target).
@@ -790,7 +672,9 @@ export class AvMirrorSession {
     const percent = Math.round(loss * 100);
     addLog("warn", "Video stopped to protect the audio", { audioLossPercent: percent });
     this.update({
-      videoPausedForAudio: `Video paused to keep the sound clean: ${percent}% of the audio was lost on this Wi-Fi link. A 5 GHz link can carry both.`,
+      videoPausedForAudio:
+        `Video paused to keep the sound clean: ${percent}% of the audio was lost on this Wi-Fi link. ` +
+        (this.control.linkOf("audio") === "wifi" ? WIFI_LOSS_ADVICE : "A 5 GHz link can carry both."),
     });
     this.stopVideo().catch((error: unknown) =>
       addErrorLog("Could not stop the video that was costing the audio its packets", {
@@ -905,11 +789,13 @@ export class AvMirrorSession {
   startVideo(): Promise<void> {
     this.videoWanted = true;
     this.videoLossRestarter.cancel();
-    return this.serialize(async () => {
-      this.beginSessionIfIdle();
-      if (this.snapshot.videoPausedForAudio !== null) this.update({ videoPausedForAudio: null });
-      await this.video.start();
-    });
+    return this.serialize(() => this.startVideoNow());
+  }
+
+  private async startVideoNow(): Promise<void> {
+    this.beginSessionIfIdle();
+    if (this.snapshot.videoPausedForAudio !== null) this.update({ videoPausedForAudio: null });
+    await this.video.start();
   }
 
   stopVideo(): Promise<void> {

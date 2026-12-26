@@ -112,6 +112,12 @@ export class AudioMirrorPlayer {
     return Math.max(0, (this.nextTime - this.ctx.currentTime) * 1000);
   }
 
+  /** How long the output has been silent since the last scheduled sound ended (ms). */
+  get silentMs(): number {
+    if (!this.ctx || this.nextTime === 0) return 0;
+    return Math.max(0, (this.ctx.currentTime - this.nextTime) * 1000);
+  }
+
   /** Cumulative player underruns (output ran dry between chunks) since {@link start}. */
   get underrunCount(): number {
     return this.underruns;

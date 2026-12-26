@@ -6,19 +6,41 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { getHttpStatusFromError } from "@/lib/c64api/transportErrors";
+import { StreamInUseError, WifiStreamError, isNoEthernetError, type WifiStreamRefusal } from "./streamLinkErrors";
+
 /** The firmware's status for "No Operational Network Interface": its Ethernet port has no link or no address. */
 const NO_ETHERNET_STATUS = 500;
 
-/**
- * The sentence the Live View card shows when the device refused to start a stream.
- *
- * Streams leave only through the Ethernet port, so a device reached over Wi-Fi with no cable plugged
- * in answers every other request and refuses this one. Saying so is the only way the user finds out.
- */
+const WIFI_REFUSALS: Record<Exclude<WifiStreamRefusal, "other">, string> = {
+  firmware: "The C64's firmware cannot send Live View over Wi-Fi yet. Update the firmware, or use an Ethernet cable.",
+  hardware: "This C64 cannot send Live View over Wi-Fi. Use an Ethernet cable.",
+  "not-connected": "The C64 is not on Wi-Fi. Connect it to Wi-Fi, or use an Ethernet cable.",
+  unreachable:
+    "The C64 did not find this device on the Wi-Fi. Check that both are on the same network, then try again.",
+  "no-address":
+    "The app does not know its own address on the Wi-Fi, which the C64 needs. Check the Wi-Fi of this device.",
+};
+
+const WIFI_REFUSALS_WITHOUT_ETHERNET: Partial<typeof WIFI_REFUSALS> = {
+  firmware:
+    "The C64 has no Ethernet connection, and its firmware cannot send Live View over Wi-Fi. Connect a cable, or update the firmware.",
+  hardware: "The C64 has no Ethernet connection, and it cannot send Live View over Wi-Fi. Connect an Ethernet cable.",
+  "not-connected": "The C64 has neither an Ethernet nor a Wi-Fi connection that Live View can use.",
+};
+
+/** The sentence the Live View card shows when the device refused to start a stream. */
 export const describeStreamStartFailure = (error: unknown, stream: "audio" | "video"): string => {
-  const status = (error as { c64uHttpStatus?: unknown } | null)?.c64uHttpStatus;
-  if (status === NO_ETHERNET_STATUS) {
-    return "The device's Ethernet port is not connected, and Live View streams leave only through it.";
+  if (error instanceof StreamInUseError) {
+    return `The C64 is sending its ${stream === "video" ? "picture" : "sound"} over Wi-Fi to another device (${error.receiver}), and it can serve only one.`;
+  }
+  if (error instanceof WifiStreamError) {
+    if (error.refusal === "other")
+      return `Could not tell the C64 to send its ${stream === "video" ? "picture" : "sound"} over Wi-Fi.`;
+    return (error.noEthernet && WIFI_REFUSALS_WITHOUT_ETHERNET[error.refusal]) || WIFI_REFUSALS[error.refusal];
+  }
+  if (isNoEthernetError(error) || getHttpStatusFromError(error) === NO_ETHERNET_STATUS) {
+    return "The C64's Ethernet port is not connected. Connect a cable, or allow Wi-Fi in the Live View settings.";
   }
   return `Could not tell the device to start streaming ${stream}.`;
 };

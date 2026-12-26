@@ -8,11 +8,13 @@
 
 import { useCallback, useState } from "react";
 import { Volume2, VolumeX, Tv, TvMinimal } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAvMirror } from "@/hooks/useAvMirror";
 import type { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import { saveMirrorC64Audio, saveMirrorC64Video } from "@/lib/config/appSettings";
+import { describeLinksInUse } from "@/lib/streams/streamLink";
 import { describeSenderAdoption } from "@/lib/streams/senderMismatch";
 
 /** A subtle pulsing "live" dot, so an active-but-invisible stream isn't ambiguous. */
@@ -53,8 +55,15 @@ export function AvMirrorControls({
     videoPausedForAudio,
     toggleAudio,
     toggleVideo,
+    links,
+    soundFormatNotice,
+    takeOver,
     session: mirror,
   } = useAvMirror(session);
+  const linkInUse = describeLinksInUse(videoLive ? links.video.link : null, audioLive ? links.audio.link : null);
+  const heldStreams = (["video", "audio"] as const).filter(
+    (stream) => links[stream].heldBy !== null && (stream === "video" ? video : audio).state === "error",
+  );
 
   // The session reports the failures it knows how to describe (a blocked route, a refused
   // start) through its own snapshot, but a toggle can still reject — a socket that will not
@@ -139,6 +148,11 @@ export function AvMirrorControls({
           {videoLive && <LiveDot className={iconOnly ? "ml-0.5" : "ml-1.5"} />}
         </Button>
       )}
+      {linkInUse && (
+        <Badge variant="outline" aria-label={`Connection: ${linkInUse}`} data-testid="av-mirror-link">
+          {linkInUse}
+        </Badge>
+      )}
       {error && (
         <span
           role="alert"
@@ -147,6 +161,20 @@ export function AvMirrorControls({
         >
           {error}
         </span>
+      )}
+      {heldStreams.length > 0 && (
+        <Button
+          size={size}
+          variant="outline"
+          onClick={() =>
+            runToggle(async () => {
+              for (const stream of heldStreams) await takeOver(stream);
+            })
+          }
+          data-testid="av-mirror-take-over"
+        >
+          Take over
+        </Button>
       )}
       {mismatch && (
         <Button
@@ -161,6 +189,11 @@ export function AvMirrorControls({
       {videoPausedForAudio && (
         <span role="status" className="text-xs text-muted-foreground" data-testid="av-mirror-video-paused-notice">
           {videoPausedForAudio}
+        </span>
+      )}
+      {soundFormatNotice && (
+        <span role="status" className="text-xs text-muted-foreground" data-testid="av-mirror-sound-format-notice">
+          {soundFormatNotice}
         </span>
       )}
       {audio.foreignSenderNotice && (

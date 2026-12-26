@@ -228,7 +228,7 @@ export const audioOutputChapter = ({ variantId }: GuideContext): GuideChapter =>
     },
     {
       kind: "text",
-      text: "**Both** needs Live View and a C64 on Ethernet: the machine plays the tune and also sends its sound across the network.",
+      text: "**Both** needs Live View, over Ethernet or over Wi-Fi: the machine plays the tune and also sends its sound across the network.",
     },
     {
       kind: "text",

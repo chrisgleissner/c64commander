@@ -35,6 +35,7 @@ const streamUdp = vi.hoisted(() => {
     readStreamDiagnostics: vi.fn().mockResolvedValue({ rejectedPackets: 0 }),
     setExpectedSource: vi.fn().mockResolvedValue(undefined),
     setKeepFraction: vi.fn().mockResolvedValue(undefined),
+    setStreamLink: vi.fn().mockResolvedValue(undefined),
     addListener: vi.fn((event: string, listener: (event: Record<string, unknown>) => void) => {
       listeners[event] = listener;
       return Promise.resolve({ remove });
@@ -55,11 +56,14 @@ vi.mock("@/lib/native/streamUdp", () => ({
     readStreamDiagnostics: streamUdp.readStreamDiagnostics,
     setExpectedSource: streamUdp.setExpectedSource,
     setKeepFraction: streamUdp.setKeepFraction,
+    setStreamLink: streamUdp.setStreamLink,
   },
 }));
 
 import { addLog } from "@/lib/logging";
 import { createStreamReceiver, NativeUdpStreamReceiver } from "@/lib/streams/streamReceiver";
+
+import { picturePackets, pictureVectors } from "./wifiStreamTestData";
 
 const b64 = (...bytes: number[]) => btoa(String.fromCharCode(...bytes));
 
@@ -72,6 +76,26 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     streamUdp.setExpectedSource.mockClear().mockResolvedValue(undefined);
     streamUdp.bind.mockResolvedValue({ localIp: "192.0.2.206", port: 11000 });
     streamUdp.prepareUnicast.mockClear().mockResolvedValue({ address: "192.168.1.247", reachable: true });
+  });
+
+  it("names the link of a sound stream to the plugin, which unpacks Wi-Fi sound itself", async () => {
+    await new NativeUdpStreamReceiver({ name: "audio" }).setLink("wifi");
+    await new NativeUdpStreamReceiver({ name: "video" }).setLink("wifi");
+    expect(streamUdp.setStreamLink.mock.calls).toEqual([[{ name: "audio", link: "wifi" }]]);
+  });
+
+  it("unpacks a Wi-Fi picture that the plugin hands on packet by packet", async () => {
+    const receiver = new NativeUdpStreamReceiver({ name: "video", nativeVideoAssembly: false });
+    const onFrame = vi.fn();
+    receiver.onFrame(onFrame);
+    await receiver.ready();
+    const [{ code }] = pictureVectors();
+    for (const packet of picturePackets(code, { seq: 0, frame: 0, lines: 272 })) {
+      streamUdp.emit({ name: "video", data: b64(...packet) });
+    }
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    expect(onFrame.mock.calls[0][1]).toBe(272);
+    expect(onFrame.mock.calls[0][5]).toBe(true);
   });
 
   describe("asking for a stream sent straight to this phone", () => {

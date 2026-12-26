@@ -279,8 +279,11 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
     case "live-view-needs-cable":
       return {
         title: "Live View needs a network cable",
-        lead: "Your C64 sends picture and sound only through its network cable, not over Wi-Fi.",
-        steps: ["Plug a network cable from your C64 into your router.", `Your ${phone} can stay on Wi-Fi.`],
+        lead: "Your C64 has no network cable, and it cannot send picture and sound over Wi-Fi right now.",
+        steps: [
+          `Plug a network cable from your C64 into your router. Your ${phone} can stay on Wi-Fi.`,
+          "Or connect your C64 to Wi-Fi and update it to firmware that can stream over Wi-Fi.",
+        ],
         notes: [],
         primary: action("retry"),
       };
@@ -305,7 +308,7 @@ export const getConnectionHelpCopy = (id: SituationId, context: ConnectionHelpCo
         title: "Live View stopped",
         lead: "Picture or sound stopped arriving from your C64. The likely causes, most likely first:",
         steps: [
-          "Check that the network cable is plugged into your C64 and your router.",
+          "Check that your C64 is still connected, by its network cable or to your Wi-Fi.",
           `Check that your ${phone} is on the same local network as your C64. Guest Wi-Fi can block access.`,
           `Keep the app open and your ${phone}'s screen on. Live View stops when the screen goes off.`,
         ],

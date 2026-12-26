@@ -11,6 +11,7 @@ import { subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
 import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
 import { isTransientConnectivityFailure } from "@/lib/uiErrors";
 import { stopStreamAtHost } from "./foreignSenderStop";
+import type { StreamLink } from "./streamLink";
 
 /**
  * Stop a stream the *device* was still sending when this app last went away.
@@ -21,17 +22,19 @@ import { stopStreamAtHost } from "./foreignSenderStop";
  * — a low-memory kill, a crash, "Force stop" — the stop never runs and the machine keeps
  * multicasting video and audio into the LAN indefinitely, at ~2.6 MB/s for video.
  *
- * The firmware has no endpoint that reports its current stream targets (`/v1/streams/{s}:start` and
- * `:stop` are the whole surface), so the app cannot ask. It has to remember instead: record the host
- * a stream was started on, clear the record when the stop succeeds, and sweep whatever is left at
- * the next launch.
+ * Not every firmware lists its running streams, and a list does not tell whose they are. So the app
+ * remembers: it records the host and the link a stream was started on, clears the record when the
+ * stop succeeds, and sweeps whatever is left at the next launch.
  */
 
 const LEFTOVER_STREAMS_KEY = "c64u_device_streams_running";
 
 export type LeftoverStreamName = "audio" | "video";
 
-type LeftoverRecord = Partial<Record<LeftoverStreamName, string>>;
+/** The host of each stream, and which of the streams run over Wi-Fi. */
+type LeftoverRecord = Partial<Record<LeftoverStreamName, string>> & { wifi?: LeftoverStreamName[] };
+
+const STREAM_NAMES = ["audio", "video"] as const;
 
 const readRecord = (): LeftoverRecord => {
   if (typeof localStorage === "undefined") return {};
@@ -41,10 +44,12 @@ const readRecord = (): LeftoverRecord => {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
     const record: LeftoverRecord = {};
-    for (const name of ["audio", "video"] as const) {
+    for (const name of STREAM_NAMES) {
       const host = (parsed as Record<string, unknown>)[name];
       if (typeof host === "string" && host.trim()) record[name] = host.trim();
     }
+    const overWifi = (parsed as Record<string, unknown>).wifi;
+    if (Array.isArray(overWifi)) record.wifi = STREAM_NAMES.filter((name) => record[name] && overWifi.includes(name));
     return record;
   } catch (error) {
     // An unreadable record means the sweep cannot run this launch, which is the difference between
@@ -60,7 +65,7 @@ const readRecord = (): LeftoverRecord => {
 const writeRecord = (record: LeftoverRecord): void => {
   if (typeof localStorage === "undefined") return;
   try {
-    if (Object.keys(record).length === 0) localStorage.removeItem(LEFTOVER_STREAMS_KEY);
+    if (!STREAM_NAMES.some((name) => record[name])) localStorage.removeItem(LEFTOVER_STREAMS_KEY);
     else localStorage.setItem(LEFTOVER_STREAMS_KEY, JSON.stringify(record));
   } catch (error) {
     // A full or unavailable localStorage must never break starting or stopping a stream, but a
@@ -76,10 +81,21 @@ const writeRecord = (record: LeftoverRecord): void => {
 const isLoopbackHost = (host: string) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$/i.test(host);
 
 /** Called after `streams:{name}:start` succeeds against `host`. */
-export const recordDeviceStreamStarted = (name: LeftoverStreamName, host: string | null | undefined): void => {
+export const recordDeviceStreamStarted = (
+  name: LeftoverStreamName,
+  host: string | null | undefined,
+  link: StreamLink = "ethernet",
+): void => {
   const trimmed = host?.trim();
   if (!trimmed || isLoopbackHost(trimmed)) return;
-  writeRecord({ ...readRecord(), [name]: trimmed });
+  const others = withoutStream(readRecord(), name);
+  writeRecord({ ...others, [name]: trimmed, ...(link === "wifi" ? { wifi: [...(others.wifi ?? []), name] } : {}) });
+};
+
+const withoutStream = (record: LeftoverRecord, name: LeftoverStreamName): LeftoverRecord => {
+  const { [name]: _host, wifi, ...rest } = record;
+  const others = wifi?.filter((other) => other !== name) ?? [];
+  return others.length > 0 ? { ...rest, wifi: others } : rest;
 };
 
 /**
@@ -97,8 +113,7 @@ export const recordDeviceStreamStopped = (name: LeftoverStreamName): void => for
 export const forgetDeviceStream = (name: LeftoverStreamName): void => {
   const record = readRecord();
   if (!(name in record)) return;
-  delete record[name];
-  writeRecord(record);
+  writeRecord(withoutStream(record, name));
 };
 
 /** A sweep is already waiting for the network; launch and every reconnect while offline share it. */
@@ -116,9 +131,10 @@ export const getLeftoverDeviceStreamsForTests = (): LeftoverRecord => readRecord
  */
 export const stopLeftoverDeviceStreams = async (): Promise<void> => {
   const record = readRecord();
-  const entries = (Object.entries(record) as [LeftoverStreamName, string][]).filter(
-    ([, host]) => !isLoopbackHost(host),
-  );
+  const entries = STREAM_NAMES.flatMap((name) => {
+    const host = record[name];
+    return host && !isLoopbackHost(host) ? [{ name, host }] : [];
+  });
   if (entries.length === 0) {
     writeRecord({});
     return;
@@ -138,9 +154,9 @@ export const stopLeftoverDeviceStreams = async (): Promise<void> => {
   }
   writeRecord({});
   await Promise.all(
-    entries.map(async ([name, host]) => {
+    entries.map(async ({ name, host }) => {
       try {
-        await stopStreamAtHost(host, name);
+        await (record.wifi?.includes(name) ? stopStreamAtHost(host, name, "wifi") : stopStreamAtHost(host, name));
         addLog("info", `Live View: stopped the ${name} stream left running on the device`, {
           service: "streams",
           host,
