@@ -101,7 +101,7 @@ describe("while a screenshot waits for a picture", () => {
     void policy.handleVisible();
     await run(1_000);
     expect(session.videoLive).toBe(true);
-    expect(seen.pictures).toBeGreaterThan(5);
+    expect(seen.pictures).toBeGreaterThan(3);
     expect(Object.keys(c64.receivers())).toEqual(["video/ethernet"]);
   });
 });

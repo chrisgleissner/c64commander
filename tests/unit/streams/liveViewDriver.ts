@@ -119,7 +119,7 @@ export const createLiveView = () => {
   });
   session.subscribeFrames((frame) => {
     seen.pictures += 1;
-    if (!PICTURE.every((byte, index) => frame[index] === byte)) seen.broken += 1;
+    if (Buffer.compare(PICTURE, frame) !== 0) seen.broken += 1;
   });
 
   const extra: [Stream, Datagram][] = [];

@@ -126,7 +126,7 @@ describe.each(["audio", "video"] as const)("%s", (stream) => {
     await start(view, stream);
     expectClean(view, stream, "ethernet");
     await view.run(1_000);
-    expect(arrived(view)).toBeGreaterThan(5);
+    expect(arrived(view)).toBeGreaterThan(3);
     expectClean(view, stream, "ethernet");
   });
 

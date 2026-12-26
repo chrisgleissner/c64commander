@@ -31,7 +31,8 @@ export const APP = "192.0.2.20";
 export const OTHER_CLIENT = "192.0.2.99";
 export const TONE_LEVEL = 300;
 export const TICK_MS = 8;
-const PICTURE_TICKS = 5;
+/** Five pictures a second are enough for these tests, and decoding more takes too long with coverage. */
+const PICTURE_TICKS = 25;
 
 const pictureCode = pictureVectors().find(({ code }) => code.length > 1440)!.code;
 /** The picture that every stream of these C64s carries. */
