@@ -1289,7 +1289,8 @@ throughout.
     the screenshot dialog (under Home) with the whole picture at its native size (384 pixels wide), not the zoomed part.
     Shown only while a video stream is live. The row is six 44 px controls and fits inside 320 px. Keypad: the Remote
     Input controls menu (soft right or menu key) has a **Screenshot** entry (`remote-input-menu-screenshot`) after
-    **Adjust view**, shown only while a live picture is on screen, like the on-screen button
+    **Adjust view**. It is shown whenever the app can show the picture of this C64, also while no stream runs, because
+    a screenshot needs none
   - Follow motion — toggle button — `av-immersive-follow` — R✅ I✅ (off by default)
   - Lock on — press and hold the picture — no testid of its own (the gesture is on
     `av-mirror-immersive-stage`); while following with nothing locked, the hint

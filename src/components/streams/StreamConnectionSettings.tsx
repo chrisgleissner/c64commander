@@ -95,7 +95,7 @@ const applyToRunningStreams = (apply: () => Promise<void>) => {
   apply().catch((error: unknown) =>
     reportUserError({
       operation: "STREAM_LINK_APPLY",
-      title: "Live View could not take over the change",
+      title: "Live View could not use the new setting",
       description: "Stop Live View and start it again.",
       error,
     }),
@@ -152,7 +152,7 @@ export function StreamConnectionSettings({ idPrefix, label, picture, sound }: St
                 Send the C64&apos;s colors over Wi-Fi
               </Label>
               <HelperText>
-                Shows a color change on the C64 at once, while Screen colors follow the C64. Other apps can need it.
+                When you change the colors on the C64, Live View changes with them right away. This works only while Screen colors is set to Follow the C64.
               </HelperText>
             </div>
             <Switch
@@ -169,7 +169,7 @@ export function StreamConnectionSettings({ idPrefix, label, picture, sound }: St
           <Choice
             id={`${idPrefix}-wifi-channel-mode`}
             label="Sound over Wi-Fi"
-            help="Automatic sends one channel while left and right are the same, and stereo otherwise."
+            help="Mono sends left and right as one and needs less data. Automatic uses Mono while both are the same, and Stereo otherwise."
             value={options.channelMode}
             values={WIFI_CHANNEL_MODES}
             labelOf={(value) => CHANNEL_MODE_LABELS[value]}
@@ -178,7 +178,7 @@ export function StreamConnectionSettings({ idPrefix, label, picture, sound }: St
           <Choice
             id={`${idPrefix}-wifi-sample-rate`}
             label="Sound quality over Wi-Fi"
-            help="24 kHz drops the highest treble and leaves more room for the picture."
+            help="24 kHz sounds a little duller and leaves more room for the picture on a weak Wi-Fi."
             value={options.sampleRate}
             values={WIFI_SAMPLE_RATES}
             labelOf={(value) => SAMPLE_RATE_LABELS[value]}

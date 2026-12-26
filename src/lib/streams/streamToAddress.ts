@@ -48,7 +48,7 @@ export const startStreamTo = async (stream: "video" | "audio" | "debug", destina
 
 const startOverWifi = async (stream: "video" | "audio", destination: string, noEthernet: boolean) => {
   if (isMulticastDestination(destination)) {
-    throw new Error("Over Wi-Fi the C64 sends to one receiver only. Enter the address of the receiver.");
+    throw new Error("Over Wi-Fi the C64 sends to one device only. Enter the address of that device.");
   }
   try {
     const receiver = await findReceiver(stream);

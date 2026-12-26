@@ -35,7 +35,7 @@ const WIFI_REFUSALS_WITHOUT_ETHERNET: Partial<typeof WIFI_REFUSALS> = {
 /** The sentence the Live View card shows when the device refused to start a stream. */
 export const describeStreamStartFailure = (error: unknown, stream: "audio" | "video"): string => {
   if (error instanceof StreamInUseError) {
-    return `The C64 is sending its ${stream === "video" ? "picture" : "sound"} over Wi-Fi to another receiver (${error.receiver}), and it can serve only one.`;
+    return `The C64 is sending its ${stream === "video" ? "picture" : "sound"} over Wi-Fi to another device (${error.receiver}), and it can send to only one at a time.`;
   }
   if (error instanceof WifiStreamError && error.endedReceiver) {
     return `The C64 ended the stream to ${error.endedReceiver}, but could not send its ${stream === "video" ? "picture" : "sound"} here. Try again.`;

@@ -843,11 +843,11 @@ Your C64 can send its picture and sound over its network cable or over its own W
 | Setting | What it does |
 | --- | --- |
 | **Pictures over Wi-Fi** | Sends every picture, or only every second, third and so on. Fewer pictures leave more room for the sound on a weak Wi-Fi. |
-| **Send the C64's colors over Wi-Fi** | Shows a color change on the C64 at once, while the screen colors in the app follow the C64. |
-| **Sound over Wi-Fi** | **Automatic** sends one channel while left and right are the same, and stereo otherwise. **Stereo** and **Mono** fix it. |
+| **Send the C64's colors over Wi-Fi** | When you change the colors on the C64, Live View changes with them right away. This works only while **Screen colors** is set to **Follow the C64**. |
+| **Sound over Wi-Fi** | **Mono** sends left and right as one and needs less data. **Automatic** uses Mono while both are the same, and Stereo otherwise. |
 | **Sound quality over Wi-Fi** | **24 kHz** needs less data than **48 kHz** and loses the highest tones. |
 
-Over Wi-Fi your C64 serves one receiver. If another device or program is using that stream, the card asks before it takes the stream over. If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.
+Over Wi-Fi your C64 sends to one device at a time. If another device or program is using that stream, the card asks before it takes the stream over. If the sound keeps breaking up, move the C64 closer to the router or use a cable. An update of the C64's Wi-Fi module can help too.
 
 The device sends to two network ports, 11000 for the picture and 11001 for the sound. If those are already taken on your network, change them in **Settings → Play and disk**.
 
@@ -947,7 +947,7 @@ Wrong pitches, long notes, or a gap that is not silent all mean the same thing: 
 
 ### Streams
 
-Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. If the C64 sends a feed over Wi-Fi to another receiver, the app names that receiver and leaves the feed alone. Press **Stop** again to end it. The card appears when the connected device says it can stream.
+Your C64 can send what it is doing across the network. **Home → Streams** offers three feeds: **VIC**, the picture; **Audio**, the sound of the SID; and **Debug**, a low-level trace for developers. Point a feed at an address and press **Start**; **Stop** ends it. If the C64 sends a feed over Wi-Fi to another device, the app names that device and leaves the feed alone. Press **Stop** again to end it. The card appears when the connected device says it can stream.
 
 Live View uses the same **VIC** and **Audio** feeds. While it plays, it takes charge of the feed it needs: that row shows a small **Live View** badge and ignores changes, so nothing here can pull the picture or sound away from it.
 
