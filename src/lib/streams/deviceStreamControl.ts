@@ -121,7 +121,9 @@ export class DeviceStreamControl {
     ethernetIsSilent: boolean,
   ): Promise<void> {
     // The simulated device of Demo Mode has no network links.
-    const mode = getConnectionSnapshot().state === "DEMO_ACTIVE" ? "ethernet" : loadStreamLinkMode();
+    const chosen = getConnectionSnapshot().state === "DEMO_ACTIVE" ? "ethernet" : loadStreamLinkMode();
+    // The user was asked because Ethernet does not work, and has agreed to take the Wi-Fi stream.
+    const mode = chosen === "auto" && mayEnd !== null ? "wifi" : chosen;
     if (mode === "auto" && ethernetIsSilent && (await this.startInsteadOfEthernet(stream, destination))) return;
     if (mode !== "wifi") {
       try {
