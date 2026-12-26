@@ -47,10 +47,7 @@ export function useStreamData(
     HOME_SUMMARY_QUERY_OPTIONS,
   );
 
-  const streamControlEntries = useMemo(
-    () => buildStreamControlEntries(streamCategory as Record<string, unknown> | undefined),
-    [streamCategory],
-  );
+  const streamControlEntries = useMemo(() => buildStreamControlEntries(streamCategory), [streamCategory]);
 
   const [streamDrafts, setStreamDrafts] = useState<Record<string, { ip: string; port: string; endpoint: string }>>({});
   const [activeStreamEditorKey, setActiveStreamEditorKey] = useState<StreamKey | null>(null);
