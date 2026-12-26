@@ -58,7 +58,14 @@ export class AvMirrorBackgroundPolicy {
   constructor(
     private readonly session: Pick<
       AvMirrorSession,
-      "audioLive" | "audioWatched" | "videoWatched" | "stopAll" | "stopVideo" | "startAudio" | "startVideo"
+      | "audioLive"
+      | "audioWatched"
+      | "videoLive"
+      | "videoWatched"
+      | "stopAll"
+      | "stopVideo"
+      | "startAudio"
+      | "startVideo"
     >,
     private readonly conditions: AvMirrorRestoreConditions = RESTORE_ALWAYS,
   ) {}
