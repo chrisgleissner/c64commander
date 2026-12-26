@@ -47,6 +47,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 import { useDeviceVicPalette } from "@/hooks/useDeviceVicPalette";
+import { showPaletteOfDevice } from "@/lib/streams/devicePalette";
 import {
   DEVICE_VIC_PALETTE_ID,
   __resetVicPalette,
@@ -244,6 +245,16 @@ describe("useDeviceVicPalette", () => {
     } finally {
       mocks.categoriesPlaceholder.current = false;
     }
+  });
+
+  it("does not paint another C64 with the colors that a stream of the previous one brought", async () => {
+    mocks.configItem.mockReturnValue({});
+    const hook = renderHook(() => useDeviceVicPalette(), { wrapper: createWrapper() });
+    act(() => showPaletteOfDevice(new Uint8Array(48).fill(9)));
+    expect(activeVicPalette().rgb[0]).toEqual([9, 9, 9]);
+    mocks.connectionEpoch.mockReturnValue(1);
+    hook.rerender();
+    await waitFor(() => expect(activeVicPalette().description).toBe("C64 Ultimate Default Palette"));
   });
 
   it("uses the firmware fallback and records why the device configuration is unavailable", async () => {

@@ -83,7 +83,8 @@ export const useDeviceVicPalette = (): void => {
     // Following the machine with nothing selected, or a pinned file that is not readable yet or at
     // all. The machine's own built-in palette is the honest answer in every one of those cases.
     setActiveVicPaletteDefinition(U64_FIRMWARE_DEFAULT_VIC_PALETTE);
-  }, [automatic, devicePalette.data, paletteId, pinnedFilename]);
+    // Another C64 needs its palette set anew: a stream of the previous one can have changed the active one since.
+  }, [automatic, devicePalette.data, paletteId, pinnedFilename, routingEpoch]);
 
   useEffect(() => {
     if (!automatic || !config.error) return;
