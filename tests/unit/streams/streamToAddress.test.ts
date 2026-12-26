@@ -18,6 +18,8 @@ vi.mock("@/lib/c64api", () => ({ getC64API: () => api }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
+import { StreamInUseError } from "@/lib/streams/streamLinkErrors";
+import { recordDeviceStreamStarted } from "@/lib/streams/leftoverDeviceStreams";
 import { startStreamTo, stopStreamOnEveryLink } from "@/lib/streams/streamToAddress";
 
 const TARGET = "192.0.2.8:11000";
@@ -79,6 +81,8 @@ describe("startStreamTo", () => {
     api.listStreams.mockResolvedValue([overWifi("192.0.2.99:11000")]);
     await expect(startStreamTo("video", TARGET)).rejects.toMatchObject({ receiver: "192.0.2.99" });
     api.listStreams.mockResolvedValue([overWifi("192.0.2.8:12000")]);
+    await expect(startStreamTo("video", TARGET)).rejects.toMatchObject({ receiver: "192.0.2.8:12000" });
+    api.listStreams.mockResolvedValue([overWifi(TARGET)]);
     await expect(startStreamTo("video", TARGET)).resolves.toBe("wifi");
   });
 
@@ -90,16 +94,38 @@ describe("startStreamTo", () => {
 });
 
 describe("stopStreamOnEveryLink", () => {
-  it("stops the Wi-Fi stream too when one runs", async () => {
+  it("stops both links when a Wi-Fi stream runs to the same receiver", async () => {
     api.listStreams.mockResolvedValue([overWifi(TARGET)]);
-    await stopStreamOnEveryLink("video");
-    expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }], ["video"]]);
+    await stopStreamOnEveryLink("video", TARGET);
+    expect(api.stopStream.mock.calls).toEqual([["video"], ["video", { link: "wifi" }]]);
+  });
+
+  it("stops the Wi-Fi stream of Live View", async () => {
+    recordDeviceStreamStarted("video", "192.0.2.64", "192.0.2.20:11000");
+    api.listStreams.mockResolvedValue([overWifi("192.0.2.20:11000")]);
+    await stopStreamOnEveryLink("video", TARGET);
+    expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });
+  });
+
+  it("leaves the Wi-Fi stream of another receiver until the user was told about that receiver", async () => {
+    api.listStreams.mockResolvedValue([overWifi("192.0.2.99:11000")]);
+    await expect(stopStreamOnEveryLink("video", TARGET)).rejects.toMatchObject({ receiver: "192.0.2.99" });
+    await expect(stopStreamOnEveryLink("video", TARGET, "192.0.2.98")).rejects.toBeInstanceOf(StreamInUseError);
+    expect(api.stopStream.mock.calls).toEqual([["video"], ["video"]]);
+    await stopStreamOnEveryLink("video", TARGET, "192.0.2.99");
+    expect(api.stopStream).toHaveBeenLastCalledWith("video", { link: "wifi" });
+  });
+
+  it("reports that the C64 does not say who has the Wi-Fi stream", async () => {
+    api.listStreams.mockRejectedValue(new Error("timed out"));
+    await expect(stopStreamOnEveryLink("video", TARGET)).rejects.toThrow("timed out");
+    expect(api.stopStream.mock.calls).toEqual([["video"]]);
   });
 
   it("stops the Ethernet stream on firmware that cannot list its streams", async () => {
     api.listStreams.mockRejectedValue(refused(404, "no such path"));
-    await stopStreamOnEveryLink("audio");
-    await stopStreamOnEveryLink("debug");
+    await stopStreamOnEveryLink("audio", TARGET);
+    await stopStreamOnEveryLink("debug", TARGET);
     expect(api.stopStream.mock.calls).toEqual([["audio"], ["debug"]]);
   });
 });

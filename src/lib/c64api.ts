@@ -2657,8 +2657,12 @@ export class C64API {
     this.assertActionAccepted(response, `stream ${stream} start over Wi-Fi`);
   }
 
-  async listStreams(): Promise<streamsApi.RunningStream[]> {
-    return streamsApi.parseRunningStreams(await this.request<unknown>("/v1/streams", streamsApi.STREAM_LIST_REQUEST));
+  async listStreams(options: streamsApi.StopStreamOptions = {}): Promise<streamsApi.RunningStream[]> {
+    const body = await this.request<unknown>("/v1/streams", {
+      ...streamsApi.STREAM_LIST_REQUEST,
+      __c64uSuppressAuthChallenge: options.suppressAuthChallenge,
+    });
+    return streamsApi.parseRunningStreams(body);
   }
 
   async stopStream(stream: string, options: streamsApi.StopStreamOptions = {}): Promise<{ errors: string[] }> {

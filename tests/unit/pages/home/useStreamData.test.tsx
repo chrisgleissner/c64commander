@@ -3,11 +3,15 @@ import { renderHook, act } from "@testing-library/react";
 
 const mockStartStream = vi.fn();
 const mockStopStream = vi.fn();
+const mockListStreams = vi.fn();
+const selected = { host: "192.0.2.64" };
 
 vi.mock("@/lib/c64api", () => ({
   getC64API: () => ({
     startStream: mockStartStream,
     stopStream: mockStopStream,
+    listStreams: mockListStreams,
+    getDeviceHost: () => selected.host,
   }),
 }));
 
@@ -64,6 +68,8 @@ const withStreamConfig = (ip = "192.0.2.10", port = "11000") => {
 describe("useStreamData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockListStreams.mockReset().mockResolvedValue([]);
+    selected.host = "192.0.2.64";
     mockedUseC64ConfigItems.mockReturnValue({ data: undefined } as never);
     defaultProps.updateConfigValue = vi.fn().mockResolvedValue(undefined);
   });
@@ -299,6 +305,30 @@ describe("useStreamData", () => {
         description: expect.stringMatching(/192\.0\.2\.77.*Press Stop and then Start to take it over\.$/),
       }),
     );
+  });
+
+  it("ends the Wi-Fi stream of another receiver only with a second Stop, on the same C64", async () => {
+    withStreamConfig("192.0.2.10", "11000");
+    mockStopStream.mockReset().mockResolvedValue(undefined);
+    mockListStreams.mockResolvedValue([
+      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.77:11000" },
+    ]);
+    const { result } = renderHook(() =>
+      useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
+    );
+    const stop = () => act(async () => result.current.handleStreamStop("vic"));
+
+    await stop();
+    expect(mockReportUserError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringMatching(/192\.0\.2\.77.*Press Stop again to end that stream\.$/),
+      }),
+    );
+    selected.host = "192.0.2.70";
+    await stop();
+    expect(mockStopStream).not.toHaveBeenCalledWith("video", { link: "wifi" });
+    await stop();
+    expect(mockStopStream).toHaveBeenLastCalledWith("video", { link: "wifi" });
   });
 
   // HARD12-016: when startStream throws because the firmware returned a

@@ -6,7 +6,11 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { getFirmwareErrorsFromError, getHttpStatusFromError } from "@/lib/c64api/transportErrors";
+import {
+  getFirmwareErrorsFromError,
+  getHttpStatusFromError,
+  isAuthRequiredHttpStatus,
+} from "@/lib/c64api/transportErrors";
 import type { StreamName } from "./streamReceiver";
 import { isHostResolveError } from "./unicastStart";
 
@@ -25,7 +29,7 @@ export const isNoEthernetError = (error: unknown): boolean => {
 export class StreamInUseError extends Error {
   constructor(
     readonly stream: StreamName,
-    /** The address of the other receiver. */
+    /** The address of the other receiver, with its port when it is on the same device as this app. */
     readonly receiver: string,
   ) {
     super(`The ${stream} stream over Wi-Fi goes to ${receiver}`);
@@ -35,9 +39,10 @@ export class StreamInUseError extends Error {
 
 /**
  * Why a stream over Wi-Fi could not start: the firmware has no such stream, the hardware image has none, the C64 is
- * not on Wi-Fi, it cannot reach this app, or this app does not know its own address.
+ * not on Wi-Fi, it cannot reach this app, this app does not know its own address, or the network password is wrong.
  */
-export type WifiStreamRefusal = "firmware" | "hardware" | "not-connected" | "unreachable" | "no-address" | "other";
+export type WifiStreamRefusal =
+  "firmware" | "hardware" | "not-connected" | "unreachable" | "no-address" | "password" | "other";
 
 export class WifiStreamError extends Error {
   /** Read by the connection help, which looks at the status of the refusal. */
@@ -49,6 +54,8 @@ export class WifiStreamError extends Error {
     /** Ethernet was tried first and the C64 has none. */
     readonly noEthernet: boolean,
     cause: unknown,
+    /** The receiver whose stream the C64 ended for this start. */
+    readonly endedReceiver: string | null = null,
   ) {
     super(`The stream over Wi-Fi did not start (${refusal})`, { cause });
     this.name = "WifiStreamError";
@@ -69,6 +76,7 @@ export const firstAnswer = (ethernetError: unknown, wifiError: unknown): unknown
 export const wifiStreamRefusal = (error: unknown): WifiStreamRefusal => {
   const status = getHttpStatusFromError(error);
   if (isHostResolveError(error)) return "unreachable";
+  if (isAuthRequiredHttpStatus(status)) return "password";
   if (status === 404) return "firmware";
   if (status === 501) return "hardware";
   if (getFirmwareErrorsFromError(error).some((message) => /WiFi link is down/i.test(message))) return "not-connected";

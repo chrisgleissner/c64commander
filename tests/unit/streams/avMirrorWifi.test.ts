@@ -76,9 +76,11 @@ const [picture] = pictureVectors();
 beforeEach(() => {
   localStorage.clear();
   api.startStream.mockReset().mockRejectedValue(refused(503, "Wired Ethernet link is down or has no IP address"));
-  api.startWifiStream.mockReset().mockResolvedValue(undefined);
-  api.stopStream.mockReset().mockResolvedValue({ errors: [] });
   api.listStreams.mockReset().mockResolvedValue([]);
+  api.startWifiStream.mockReset().mockImplementation(async (stream: string, ip: string) => {
+    api.listStreams.mockResolvedValue([{ stream, interface: "wifi", source_ip: "192.0.2.65", ip }]);
+  });
+  api.stopStream.mockReset().mockResolvedValue({ errors: [] });
 });
 
 describe("Live View over Wi-Fi", () => {
@@ -159,6 +161,21 @@ describe("Live View over Wi-Fi", () => {
     expect(session.getSnapshot()).toMatchObject({ video: { state: "live" }, links: { video: { heldBy: null } } });
   });
 
+  it("leaves the stream alone that another device has taken, when Live View stops or pauses", async () => {
+    const { session, open } = setUp();
+    await session.startVideo();
+    open("video");
+    api.listStreams.mockResolvedValue([
+      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
+    ]);
+    await session.stopAll();
+    expect(api.stopStream).not.toHaveBeenCalled();
+    expect(session.getSnapshot().video.state).toBe("off");
+    await session.startVideo();
+    expect(session.getSnapshot().links.video.heldBy).toBe("192.0.2.99");
+    expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+  });
+
   it("moves running streams to the link the user chooses", async () => {
     api.startStream.mockReset().mockResolvedValue({ errors: [] });
     const { session, open } = setUp();
@@ -189,6 +206,7 @@ describe("Live View over Wi-Fi", () => {
   it("paints with the colors that come beside the picture while the app follows the C64", async () => {
     setActiveVicPalette(DEVICE_VIC_PALETTE_ID);
     localStorage.setItem("c64u_vic_palette", DEVICE_VIC_PALETTE_ID);
+    const [ownBlack] = activeVicPalette().rgb;
     const { session, open, feed } = setUp();
     await session.startVideo();
     open("video");
@@ -196,5 +214,8 @@ describe("Live View over Wi-Fi", () => {
     packet.set([0, 0, 0, 0, 239, 0, 16, 0, 1, 24, 1, 0, 1, 2, 3]);
     feed("video", [packet]);
     expect(activeVicPalette().rgb[0]).toEqual([1, 2, 3]);
+    await session.stopVideo();
+    await session.startVideo();
+    expect(activeVicPalette().rgb[0]).toEqual(ownBlack);
   });
 });

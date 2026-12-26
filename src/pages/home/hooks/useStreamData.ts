@@ -6,7 +6,8 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { getC64API } from "@/lib/c64api";
 import { useC64ConfigItems } from "@/hooks/useC64Connection";
 import { useActionTrace } from "@/hooks/useActionTrace";
 import { toast } from "@/hooks/use-toast";
@@ -110,7 +111,7 @@ export function useStreamData(
         title: "Stream start failed",
         description:
           error instanceof StreamInUseError
-            ? `${describeStreamStartFailure(error, stream)} Press Stop and then Start to take it over.`
+            ? `${describeStreamStartFailure(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
             : error instanceof WifiStreamError
               ? describeStreamStartFailure(error, stream)
               : (error as Error).message,
@@ -122,19 +123,32 @@ export function useStreamData(
     }
   });
 
+  /** The receiver that a message has named. The next Stop may end its stream, because the message says so. */
+  const namedHolder = useRef<{ key: StreamKey; host: string; receiver: string } | null>(null);
+  const nameHolder = (key: StreamKey, { receiver }: StreamInUseError): string => {
+    namedHolder.current = { key, host: getC64API().getDeviceHost(), receiver };
+    return "Press Stop";
+  };
+
   const handleStreamStop = trace(async function handleStreamStop(key: StreamKey) {
     const entry = streamControlEntries.find((value) => value.key === key);
     if (!entry) return;
     setStreamEditorError(null);
     setStreamActionPending((prev) => ({ ...prev, [key]: true }));
     try {
-      await stopStreamOnEveryLink(entry.restName);
+      const named = namedHolder.current;
+      namedHolder.current = null;
+      const mayEnd = named?.key === key && named.host === getC64API().getDeviceHost() ? named.receiver : null;
+      await stopStreamOnEveryLink(entry.restName, `${entry.ip}:${entry.port}`, mayEnd);
       toast({ title: `${entry.label} stop command sent` });
     } catch (error) {
       reportUserError({
         operation: "STREAM_STOP",
         title: "Stream stop failed",
-        description: (error as Error).message,
+        description:
+          error instanceof StreamInUseError
+            ? `${describeStreamStartFailure(error, error.stream)} ${nameHolder(key, error)} again to end that stream.`
+            : (error as Error).message,
         error,
         context: { stream: key },
       });

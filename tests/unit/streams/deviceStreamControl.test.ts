@@ -36,7 +36,9 @@ vi.mock("@/lib/streams/unicastStart", async (original) => ({
 
 import { saveStreamLinkMode, saveWifiStreamOptions } from "@/lib/config/streamLinkSettings";
 import { DeviceStreamControl, type DeviceStreamLinkState } from "@/lib/streams/deviceStreamControl";
+import { getLeftoverDeviceStreamsForTests } from "@/lib/streams/leftoverDeviceStreams";
 import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
+import { describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
 import type { StreamReceiver } from "@/lib/streams/streamReceiver";
 
 const PHONE = "192.0.2.20:11000";
@@ -143,6 +145,7 @@ describe("the choice of the link", () => {
     const { control } = setUp();
     api.startStream.mockRejectedValueOnce(NO_ETHERNET);
     await control.start("video", PHONE);
+    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.start("video", PHONE);
     expect(control.linkOf("video")).toBe("ethernet");
     expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
@@ -190,20 +193,164 @@ describe("a Wi-Fi start", () => {
     expect(states.at(-1)?.heldBy).toBe("192.0.2.99");
   });
 
-  it("takes the stream once after the user agreed, and asks again the next time", async () => {
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+  const refusedBy = async (receiver: string) => {
+    api.listStreams.mockResolvedValue([wifiStream(receiver)]);
     const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
+    return control;
+  };
+
+  it("takes the stream once after the user agreed, and asks again the next time", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
     control.allowTakeOver("video");
     await control.start("video", PHONE);
     expect(api.startWifiStream).toHaveBeenCalledTimes(1);
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
   });
 
-  it("replaces a stream that this device left behind without asking", async () => {
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.20:12000")]);
+  it("asks again when another receiver has the stream than the one the user agreed to", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
+    api.listStreams.mockResolvedValue([wifiStream("192.0.2.98:11000")]);
+    control.allowTakeOver("video");
+    await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.98" });
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+  });
+
+  it("asks again when the user has selected another C64 since", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
+    api.getDeviceHost.mockReturnValue("192.0.2.70");
+    control.allowTakeOver("video");
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
+  });
+
+  it("needs a new agreement after a takeover that failed, and says that the other stream has ended", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
+    // The C64 ends the running stream before it starts the new one.
+    api.startWifiStream.mockImplementationOnce(async () => {
+      api.listStreams.mockResolvedValue([]);
+      throw refusal(500, "Internal error");
+    });
+    control.allowTakeOver("video");
+    const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({ refusal: "other", endedReceiver: "192.0.2.99" });
+    expect(describeStreamStartFailure(failure, "video")).toBe(
+      "The C64 ended the stream to 192.0.2.99, but could not send its picture here. Try again.",
+    );
+    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
+  });
+
+  it("does not claim that the other stream has ended when the C64 still sends it", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
+    api.startWifiStream.mockRejectedValue(refusal(503, "WiFi link is down or has no IP address"));
+    control.allowTakeOver("video");
+    await expect(control.start("video", PHONE)).rejects.toMatchObject({
+      refusal: "not-connected",
+      endedReceiver: null,
+    });
+  });
+
+  it("drops the question when the app turns to another C64", async () => {
+    const control = await refusedBy("192.0.2.99:11000");
+    await control.stop("video", "192.0.2.64");
+    control.allowTakeOver("video");
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
+  });
+
+  it("drops the question when the stream starts over Ethernet or fails there", async () => {
+    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    const { control, states } = setUp();
+    await control.start("video", PHONE).catch(() => undefined);
+    saveStreamLinkMode("ethernet");
+    api.startStream.mockRejectedValue(NO_ETHERNET);
+    await control.start("video", PHONE).catch(() => undefined);
+    expect(states.at(-1)).toEqual({ link: null, heldBy: null });
+  });
+
+  it("starts again without asking what it started itself", async () => {
     const { control } = setUp();
     await control.start("video", PHONE);
-    expect(api.startWifiStream).toHaveBeenCalled();
+    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
+    destinationOf.mockResolvedValue("192.0.2.20:12000");
+    await control.start("video", "192.0.2.20:12000");
+    expect(api.startWifiStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks before it takes the stream from another program on the same device", async () => {
+    const control = await refusedBy("192.0.2.20:12000");
+    await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.20:12000" });
+  });
+
+  it("does not start blindly when the list of streams gets no answer, and tries Ethernet again the next time", async () => {
+    saveStreamLinkMode("auto");
+    api.startStream.mockRejectedValueOnce(NO_ETHERNET);
+    api.listStreams.mockRejectedValue(new Error("timed out"));
+    const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+    await control.start("video", PHONE);
+    expect(control.linkOf("video")).toBe("ethernet");
+  });
+
+  it("tries Ethernet again after a Wi-Fi start without an answer", async () => {
+    saveStreamLinkMode("auto");
+    api.startStream.mockRejectedValueOnce(NO_ETHERNET);
+    api.startWifiStream.mockRejectedValue(new Error("timed out"));
+    const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    await control.start("video", PHONE);
+    expect(control.linkOf("video")).toBe("ethernet");
+  });
+
+  it.each(["list", "start"])("says that the C64 refused the password (%s)", async (step) => {
+    const call = step === "list" ? api.listStreams : api.startWifiStream;
+    call.mockRejectedValue(refusal(403, "Forbidden"));
+    const { control } = setUp();
+    const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({ refusal: "password" });
+    expect(describeStreamStartFailure(failure, "video")).toContain("network password");
+    expect(describeStreamStartFailure(refusal(401, "Unauthorized"), "video")).toContain("network password");
+  });
+
+  describe("the stop of a stream", () => {
+    const started = async () => {
+      const { control } = setUp();
+      await control.start("video", PHONE);
+      return control;
+    };
+
+    it("ends the stream of this app", async () => {
+      const control = await started();
+      api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
+      await control.stop("video", null);
+      expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
+    });
+
+    it.each(["192.0.2.99:11000", "192.0.2.20:12000"])("leaves the stream that %s has taken over", async (receiver) => {
+      const control = await started();
+      api.listStreams.mockResolvedValue([wifiStream(receiver)]);
+      await control.stop("video", null);
+      expect(api.stopStream).not.toHaveBeenCalled();
+      expect(control.linkOf("video")).toBeNull();
+      expect(getLeftoverDeviceStreamsForTests()).toEqual({});
+    });
+
+    it("leaves the stream of another receiver when this app turns to Ethernet", async () => {
+      const control = await started();
+      saveStreamLinkMode("auto");
+      api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+      await control.start("video", PHONE);
+      expect(control.linkOf("video")).toBe("ethernet");
+      expect(api.stopStream).not.toHaveBeenCalled();
+    });
+
+    it("keeps the record of the stream when the C64 does not say whose stream runs", async () => {
+      const control = await started();
+      api.listStreams.mockRejectedValue(new Error("timed out"));
+      await expect(control.stop("video", null)).rejects.toThrow("timed out");
+      expect(api.stopStream).not.toHaveBeenCalled();
+      expect(getLeftoverDeviceStreamsForTests()).toEqual({ video: "192.0.2.64", wifi: { video: PHONE } });
+    });
   });
 
   it.each([
@@ -245,6 +392,7 @@ describe("a Wi-Fi start", () => {
     api.startWifiStream.mockRejectedValue(new Error("timed out"));
     const { control } = setUp();
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.stop("video", null);
     expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });
   });
@@ -265,6 +413,7 @@ describe("a stop", () => {
     saveStreamLinkMode("wifi");
     const { control, states } = setUp();
     await control.start("video", PHONE);
+    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.stop("video", null);
     expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });
     expect(states.at(-1)).toEqual({ link: null, heldBy: null });
@@ -277,7 +426,7 @@ describe("a stop", () => {
     await control.start("video", PHONE);
     api.getDeviceHost.mockReturnValue("192.0.2.70");
     await control.stop("video", "192.0.2.64");
-    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.64", "video", "wifi");
+    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.64", "video", PHONE);
   });
 
   it("is sent again by address when a device switch dropped it", async () => {

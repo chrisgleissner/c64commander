@@ -11,7 +11,6 @@ import { subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
 import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
 import { isTransientConnectivityFailure } from "@/lib/uiErrors";
 import { stopStreamAtHost } from "./foreignSenderStop";
-import type { StreamLink } from "./streamLink";
 
 /**
  * Stop a stream the *device* was still sending when this app last went away.
@@ -23,7 +22,7 @@ import type { StreamLink } from "./streamLink";
  * multicasting video and audio into the LAN indefinitely, at ~2.6 MB/s for video.
  *
  * Not every firmware lists its running streams, and a list does not tell whose they are. So the app
- * remembers: it records the host and the link a stream was started on, clears the record when the
+ * remembers: it records the host a stream was started on, and the receiver of a stream over Wi-Fi, clears the record when the
  * stop succeeds, and sweeps whatever is left at the next launch.
  */
 
@@ -31,8 +30,10 @@ const LEFTOVER_STREAMS_KEY = "c64u_device_streams_running";
 
 export type LeftoverStreamName = "audio" | "video";
 
-/** The host of each stream, and which of the streams run over Wi-Fi. */
-type LeftoverRecord = Partial<Record<LeftoverStreamName, string>> & { wifi?: LeftoverStreamName[] };
+/** The host of each stream, and the receiver of those that run over Wi-Fi. */
+type LeftoverRecord = Partial<Record<LeftoverStreamName, string>> & {
+  wifi?: Partial<Record<LeftoverStreamName, string>>;
+};
 
 const STREAM_NAMES = ["audio", "video"] as const;
 
@@ -48,8 +49,11 @@ const readRecord = (): LeftoverRecord => {
       const host = (parsed as Record<string, unknown>)[name];
       if (typeof host === "string" && host.trim()) record[name] = host.trim();
     }
-    const overWifi = (parsed as Record<string, unknown>).wifi;
-    if (Array.isArray(overWifi)) record.wifi = STREAM_NAMES.filter((name) => record[name] && overWifi.includes(name));
+    const targets = ((parsed as Record<string, unknown>).wifi ?? {}) as Record<string, unknown>;
+    for (const name of STREAM_NAMES) {
+      const target = targets[name];
+      if (record[name] && typeof target === "string") record.wifi = { ...record.wifi, [name]: target };
+    }
     return record;
   } catch (error) {
     // An unreadable record means the sweep cannot run this launch, which is the difference between
@@ -80,22 +84,22 @@ const writeRecord = (record: LeftoverRecord): void => {
 // The simulated device runs inside the app and ends with it, so nothing it streamed can be left running.
 const isLoopbackHost = (host: string) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$/i.test(host);
 
-/** Called after `streams:{name}:start` succeeds against `host`. */
+/** Called after `streams:{name}:start` succeeds against `host`. A stream over Wi-Fi names its receiver. */
 export const recordDeviceStreamStarted = (
   name: LeftoverStreamName,
   host: string | null | undefined,
-  link: StreamLink = "ethernet",
+  wifiTarget?: string,
 ): void => {
   const trimmed = host?.trim();
   if (!trimmed || isLoopbackHost(trimmed)) return;
   const others = withoutStream(readRecord(), name);
-  writeRecord({ ...others, [name]: trimmed, ...(link === "wifi" ? { wifi: [...(others.wifi ?? []), name] } : {}) });
+  writeRecord({ ...others, [name]: trimmed, ...(wifiTarget ? { wifi: { ...others.wifi, [name]: wifiTarget } } : {}) });
 };
 
 const withoutStream = (record: LeftoverRecord, name: LeftoverStreamName): LeftoverRecord => {
-  const { [name]: _host, wifi, ...rest } = record;
-  const others = wifi?.filter((other) => other !== name) ?? [];
-  return others.length > 0 ? { ...rest, wifi: others } : rest;
+  const { [name]: _host, wifi = {}, ...rest } = record;
+  const { [name]: _target, ...others } = wifi;
+  return Object.keys(others).length > 0 ? { ...rest, wifi: others } : rest;
 };
 
 /**
@@ -115,6 +119,9 @@ export const forgetDeviceStream = (name: LeftoverStreamName): void => {
   if (!(name in record)) return;
   writeRecord(withoutStream(record, name));
 };
+
+/** The receiver of the Wi-Fi stream that Live View of this app has, or left running. */
+export const wifiTargetOfLiveView = (name: LeftoverStreamName): string | null => readRecord().wifi?.[name] ?? null;
 
 /** A sweep is already waiting for the network; launch and every reconnect while offline share it. */
 let waitingForNetwork = false;
@@ -156,7 +163,8 @@ export const stopLeftoverDeviceStreams = async (): Promise<void> => {
   await Promise.all(
     entries.map(async ({ name, host }) => {
       try {
-        await (record.wifi?.includes(name) ? stopStreamAtHost(host, name, "wifi") : stopStreamAtHost(host, name));
+        const wifiTarget = record.wifi?.[name];
+        await (wifiTarget ? stopStreamAtHost(host, name, wifiTarget) : stopStreamAtHost(host, name));
         addLog("info", `Live View: stopped the ${name} stream left running on the device`, {
           service: "streams",
           host,

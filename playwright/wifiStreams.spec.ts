@@ -95,6 +95,14 @@ test.describe("Live View over Wi-Fi", () => {
     await expect(card(page).getByTestId("av-mirror-link")).toHaveText("Wi-Fi");
   });
 
+  test("a takeover that fails says that the other stream has ended", async ({ page }) => {
+    await openHome(page, { ethernetLink: false, wifiStreamsHeldBy: "192.0.2.77", wifiStartFails: true });
+    await watch(page);
+    await card(page).getByTestId("av-mirror-take-over").click();
+    await expect(card(page).getByTestId("av-mirror-error")).toContainText("ended the stream to 192.0.2.77");
+    await expect(card(page).getByTestId("av-mirror-take-over")).toHaveCount(0);
+  });
+
   for (const wifiStreams of ["unsupported", "missing"] as const) {
     test(`one message and no further attempts when Wi-Fi streams are ${wifiStreams}`, async ({ page }) => {
       await openHome(page, { ethernetLink: false, wifiStreams });

@@ -32,10 +32,21 @@ beside Listen and Watch names the link in use.
    [advanced.md](../advanced.md)).
 2. The device serves one receiver per stream. The app reads `GET /v1/streams` first. If another
    receiver has the stream, the app says so and offers **Take over**; it does nothing until the user
-   chooses that.
+   chooses that. The agreement holds for one start, on that device and for that receiver. If the
+   device does not answer the question, the app does not start the stream.
 3. `PUT /v1/streams/<name>:start_wifi` carries the options of the user: `frame_interval` and
    `palette`, or `channel_mode` and `sample_rate`. The defaults are those of the firmware.
 4. The sender filter accepts the `source_ip` that the stream list names.
+
+A stop ends the stream for whoever has it. So the app reads the list before each stop, also when it
+pauses, changes a setting or cleans up after a crash, and leaves a stream that goes to another
+receiver (`src/lib/streams/wifiStreamHolder.ts`). The firmware ends the running stream before it
+starts the new one, so a takeover can fail after the other stream has ended. The app then reads the
+list again and says whether that happened.
+
+If the app talks to the wired address of the device and the cable is pulled, the app loses the whole
+connection, not only the stream, and Automatic cannot help. The device has to be reached under its
+Wi-Fi address then, which a device search finds.
 
 A refusal is reported once and not retried: 404 means firmware without Wi-Fi streams, 501 hardware
 without them, 503 no Wi-Fi link. If Ethernet could not find the phone and the device then refuses

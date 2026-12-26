@@ -11,7 +11,7 @@ import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { addLog } from "@/lib/logging";
-import type { StreamLink } from "./streamLink";
+import { stopOwnWifiStream } from "./wifiStreamHolder";
 
 /** Compare hosts by address alone, so `192.168.1.15:80` and `192.168.1.15` are the same machine. */
 const hostKey = (value: string | null | undefined): string | null => {
@@ -53,15 +53,16 @@ export const resolveForeignSenderPassword = async (host: string): Promise<string
  *
  * The host is addressed directly rather than through the app-wide C64API because the leftover-stream
  * sweep runs at launch, before a connection to the selected device has been established.
+ *
+ * `wifiTarget` is the receiver of a stream over Wi-Fi, which is stopped only while that receiver has it.
  */
 export const stopStreamAtHost = async (
   host: string,
   name: "audio" | "video",
-  link: StreamLink = "ethernet",
+  wifiTarget?: string,
 ): Promise<unknown> => {
   const password = await resolveForeignSenderPassword(host);
-  return new C64API(undefined, password ?? undefined, host).stopStream(name, {
-    suppressAuthChallenge: true,
-    ...(link === "wifi" ? { link } : {}),
-  });
+  const api = new C64API(undefined, password ?? undefined, host);
+  const options = { suppressAuthChallenge: true };
+  return wifiTarget === undefined ? api.stopStream(name, options) : stopOwnWifiStream(api, name, wifiTarget, options);
 };

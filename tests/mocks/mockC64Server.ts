@@ -105,6 +105,8 @@ export type MockC64ServerOptions = {
   wifiStreams?: "supported" | "unsupported" | "missing";
   /** Address of another receiver that has the Wi-Fi streams when the server starts. */
   wifiStreamsHeldBy?: string;
+  /** Fails a Wi-Fi start as the firmware does when its stream block does not answer: the running stream has ended by then. */
+  wifiStartFails?: boolean;
   /** False for firmware that cannot take a screenshot. */
   screenshot?: boolean;
 };
@@ -890,6 +892,10 @@ export async function createMockC64Server(
       }
       const ip = parsed.searchParams.get("ip");
       if (!ip) return sendJson(400, { errors: ["Function requires parameter ip"] });
+      if (wifi && options.wifiStartFails) {
+        runningStreams.delete(`${stream}/wifi`);
+        return sendJson(500, { errors: ["Internal Error"] });
+      }
       runningStreams.set(`${stream}/${link}`, { stream, interface: link, source_ip: "127.0.0.1", ip });
       return sendJson(200, { errors: [] });
     }
