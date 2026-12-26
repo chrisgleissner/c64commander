@@ -151,8 +151,11 @@ describe("sidUtils", () => {
       expect(metadata.sidModels).toEqual(["mos8580", "mos8580", "mos8580"]);
     });
 
-    it("warns when the layout cannot hold the chips", () => {
-      const metadata = parseSidHeaderMetadata(v5(0x6f));
+    it.each([
+      ["cannot hold the chips", 0x6f],
+      ["is unknown", 0x72],
+    ])("warns when the layout %s", (_label, config) => {
+      const metadata = parseSidHeaderMetadata(v5(config));
       expect(metadata.sidChipCount).toBe(1);
       expect(metadata.parserWarnings).toHaveLength(1);
     });
@@ -168,6 +171,20 @@ describe("sidUtils", () => {
         released: "2025 Someone",
       });
       expect(parseSidHeaderMetadata(v5(0x02))).toMatchObject({ name: "Hello", author: "Author", released: "1986" });
+    });
+
+    it("reads a last text that fills the area to its end", () => {
+      const header = v5(0x02);
+      const released = "R".repeat(96 - "Name\0Composer\0".length);
+      header.set(new TextEncoder().encode(`Name\0Composer\0${released}`), 22);
+      expect(parseSidHeaderMetadata(header)).toMatchObject({ name: "Name", author: "Composer", released });
+    });
+
+    it("uses the fixed fields when the area has no second text", () => {
+      const header = v5(0x02);
+      header.fill(0x41, 22, 118);
+      const field = "A".repeat(32);
+      expect(parseSidHeaderMetadata(header)).toMatchObject({ name: field, author: field, released: field });
     });
   });
 
