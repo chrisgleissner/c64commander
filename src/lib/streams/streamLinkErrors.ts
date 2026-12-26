@@ -14,6 +14,12 @@ import {
 import type { StreamName } from "./streamReceiver";
 import { isHostResolveError } from "./unicastStart";
 
+export const logDetails = (error: unknown) => ({
+  service: "streams",
+  error: error instanceof Error ? error.message : String(error),
+  stack: error instanceof Error ? error.stack : undefined,
+});
+
 const NO_ETHERNET_ERRORS = [/No Operational Network Interface/i, /Wired Ethernet link is down/i];
 
 /** The C64 refused an Ethernet stream because its Ethernet port has no link or no address. */

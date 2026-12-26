@@ -342,10 +342,13 @@ export class AudioMirrorController {
       addLog("warn", socketOpen ? "Audio Mirror: device stream start failed" : "Audio Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });
+      const reason = socketOpen
+        ? await describeStreamStartFailure(error, "audio")
+        : describeReceiverOpenFailure("audio");
       await this.stop();
       this.update({
         state: "error",
-        error: socketOpen ? describeStreamStartFailure(error, "audio") : describeReceiverOpenFailure("audio"),
+        error: reason,
       });
     }
   }

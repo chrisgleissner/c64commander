@@ -31,18 +31,18 @@ const receiver = (): StreamReceiver => ({
 });
 
 describe("describeStreamStartFailure", () => {
-  it("says the Ethernet port is not connected when the device reports no operational network interface", () => {
-    expect(describeStreamStartFailure(httpError(500), "audio")).toBe(ETHERNET_MESSAGE);
+  it("says the Ethernet port is not connected when the device reports no operational network interface", async () => {
+    expect(await describeStreamStartFailure(httpError(500), "audio")).toBe(ETHERNET_MESSAGE);
   });
 
-  it("keeps the general message for any other refusal", () => {
-    expect(describeStreamStartFailure(httpError(404), "video")).toBe(
+  it("keeps the general message for any other refusal", async () => {
+    expect(await describeStreamStartFailure(httpError(404), "video")).toBe(
       "Could not tell the device to start streaming video.",
     );
-    expect(describeStreamStartFailure(new Error("timeout"), "audio")).toBe(
+    expect(await describeStreamStartFailure(new Error("timeout"), "audio")).toBe(
       "Could not tell the device to start streaming audio.",
     );
-    expect(describeStreamStartFailure(null, "audio")).toBe("Could not tell the device to start streaming audio.");
+    expect(await describeStreamStartFailure(null, "audio")).toBe("Could not tell the device to start streaming audio.");
   });
 });
 
@@ -59,14 +59,14 @@ describe("describeStreamStartFailure for a stream over Wi-Fi", () => {
     ["other", false, /Could not tell the C64 to send its picture over Wi-Fi/],
   ];
 
-  it.each(refusals)("says what helps when the refusal is %s (no Ethernet: %s)", (refusal, noEthernet, text) => {
-    const message = describeStreamStartFailure(new WifiStreamError(refusal, noEthernet, httpError(500)), "video");
+  it.each(refusals)("says what helps when the refusal is %s (no Ethernet: %s)", async (refusal, noEthernet, text) => {
+    const message = await describeStreamStartFailure(new WifiStreamError(refusal, noEthernet, httpError(500)), "video");
     expect(message).toMatch(text);
     expect(message.match(forbiddenWords)).toBeNull();
   });
 
-  it("names the device that has the stream", () => {
-    expect(describeStreamStartFailure(new StreamInUseError("audio", "192.0.2.9"), "audio")).toBe(
+  it("names the device that has the stream", async () => {
+    expect(await describeStreamStartFailure(new StreamInUseError("audio", "192.0.2.9"), "audio")).toBe(
       "The C64 is sending its sound over Wi-Fi to another device (192.0.2.9), and it can send to only one at a time.",
     );
   });

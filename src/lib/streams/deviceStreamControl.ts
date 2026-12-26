@@ -29,19 +29,13 @@ import {
   WifiStreamError,
   firstAnswer,
   isNoEthernetError,
+  logDetails,
   wifiStreamRefusal,
 } from "./streamLinkErrors";
 import type { StreamName, StreamReceiver } from "./streamReceiver";
 import { cancelStopRetry, retryStop } from "./streamStopRetry";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
-import { wifiStreamDestination } from "./wifiStreamDestination";
-import { findWifiStream, hasNoStreamList, holderName, stopOwnWifiStream, type OwnStream } from "./wifiStreamHolder";
-
-const logDetails = (error: unknown) => ({
-  service: "streams",
-  error: error instanceof Error ? error.message : String(error),
-  stack: error instanceof Error ? error.stack : undefined,
-});
+import { holderName, stopOwnWifiStream, type OwnStream } from "./wifiStreamHolder";
 
 /** Which way a stream comes. `heldBy` names the receiver that has the stream, while the user is asked about it. */
 export interface DeviceStreamLinkState {
@@ -234,9 +228,12 @@ export class DeviceStreamControl {
     mayEnd: string | null,
     noEthernet: boolean,
   ): Promise<void> {
+    // Loaded with the first Wi-Fi stream, because many devices never send one.
+    const { expectWifiSender, findDestination, hasEnded, receiverToEnd } = await import("./wifiStreamStart");
     const api = getC64API();
-    const target = await this.findDestination(destination, noEthernet);
-    const ended = await this.receiverToEnd(stream, target, mayEnd, noEthernet);
+    const target = await findDestination(destination, noEthernet);
+    const own = this.runningOn(stream, "wifi")?.target;
+    const ended = await receiverToEnd(stream, target, own, mayEnd, noEthernet);
     await this.leaveLink(stream, "ethernet");
     const receiver = this.receivers.get(stream);
     await receiver?.setLink?.("wifi");
@@ -250,68 +247,11 @@ export class DeviceStreamControl {
       );
     } catch (error) {
       this.noteUnanswered(entry, error);
-      const endedReceiver = ended !== null && (await this.hasEnded(stream, ended)) ? holderName(ended, target) : null;
+      const endedReceiver = ended !== null && (await hasEnded(stream, ended)) ? holderName(ended, target) : null;
       throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error, endedReceiver);
     }
     this.noteStarted(entry);
-    await this.expectWifiSender(stream, receiver);
-  }
-
-  private async findDestination(destination: string, noEthernet: boolean): Promise<string> {
-    let cause: unknown = null;
-    try {
-      const target = await wifiStreamDestination(destination, getC64API().getDeviceHost());
-      if (target) return target;
-    } catch (error) {
-      cause = error;
-      addLog("warn", "Live View: could not find out which address the C64 has to send to", logDetails(error));
-    }
-    throw new WifiStreamError("no-address", noEthernet, cause);
-  }
-
-  /**
-   * The other receiver that loses its stream through this start, or null. Throws unless the user agreed to that. A C64
-   * that cannot list its streams is asked to start anyway, and says itself why it cannot. One that does not answer is
-   * not, because then nobody knows whose stream the start would end.
-   */
-  private async receiverToEnd(
-    stream: StreamName,
-    target: string,
-    mayEnd: string | null,
-    noEthernet: boolean,
-  ): Promise<string | null> {
-    let receiver: string | null;
-    try {
-      receiver = (await findWifiStream(getC64API(), stream))?.ip ?? null;
-    } catch (error) {
-      if (hasNoStreamList(error)) return null;
-      throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error);
-    }
-    if (receiver === null || receiver === target || receiver === this.runningOn(stream, "wifi")?.target) return null;
-    const name = holderName(receiver, target);
-    if (name !== mayEnd) throw new StreamInUseError(stream, name);
-    return receiver;
-  }
-
-  /** Whether the C64 ended a stream for a start that then failed, which it does for some failures only. */
-  private async hasEnded(stream: StreamName, receiver: string): Promise<boolean> {
-    try {
-      return (await findWifiStream(getC64API(), stream))?.ip !== receiver;
-    } catch (error) {
-      addLog("info", "Live View: the C64 did not list its streams", { ...logDetails(error), stack: undefined });
-      return false;
-    }
-  }
-
-  /** The packets come from the Wi-Fi address of the C64, which can differ from the one the app talks to. */
-  private async expectWifiSender(stream: StreamName, receiver: StreamReceiver | undefined): Promise<void> {
-    if (!receiver?.setExpectedSource) return;
-    try {
-      const source = (await findWifiStream(getC64API(), stream))?.source_ip;
-      if (source) await receiver.setExpectedSource(source);
-    } catch (error) {
-      addLog("warn", "Live View: could not set the address that the Wi-Fi stream comes from", logDetails(error));
-    }
+    await expectWifiSender(stream, receiver);
   }
 
   private noteStarted(entry: StartedStream): void {

@@ -72,7 +72,7 @@ describe("startStreamTo", () => {
 
   it("asks for the address of one receiver when the target is a group", async () => {
     saveStreamLinkMode("wifi");
-    await expect(startStreamTo("video", "239.0.1.64:11000")).rejects.toThrow("one receiver only");
+    await expect(startStreamTo("video", "239.0.1.64:11000")).rejects.toThrow("one device only");
     expect(api.startWifiStream).not.toHaveBeenCalled();
   });
 

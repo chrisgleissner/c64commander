@@ -502,10 +502,13 @@ export class VideoMirrorController {
       addLog("warn", socketOpen ? "Video Mirror: device stream start failed" : "Video Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });
+      const reason = socketOpen
+        ? await describeStreamStartFailure(error, "video")
+        : describeReceiverOpenFailure("video");
       await this.stop();
       this.update({
         state: "error",
-        error: socketOpen ? describeStreamStartFailure(error, "video") : describeReceiverOpenFailure("video"),
+        error: reason,
       });
     }
   }

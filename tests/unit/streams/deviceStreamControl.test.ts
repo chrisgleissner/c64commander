@@ -234,7 +234,7 @@ describe("a Wi-Fi start", () => {
     control.allowTakeOver("video");
     const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
     expect(failure).toMatchObject({ refusal: "other", endedReceiver: "192.0.2.99" });
-    expect(describeStreamStartFailure(failure, "video")).toBe(
+    expect(await describeStreamStartFailure(failure, "video")).toBe(
       "The C64 ended the stream to 192.0.2.99, but could not send its picture here. Try again.",
     );
     api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
@@ -309,8 +309,8 @@ describe("a Wi-Fi start", () => {
     const { control } = setUp();
     const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
     expect(failure).toMatchObject({ refusal: "password" });
-    expect(describeStreamStartFailure(failure, "video")).toContain("network password");
-    expect(describeStreamStartFailure(refusal(401, "Unauthorized"), "video")).toContain("network password");
+    expect(await describeStreamStartFailure(failure, "video")).toContain("network password");
+    expect(await describeStreamStartFailure(refusal(401, "Unauthorized"), "video")).toContain("network password");
   });
 
   describe("the stop of a stream", () => {

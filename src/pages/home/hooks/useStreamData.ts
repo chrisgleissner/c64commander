@@ -25,7 +25,7 @@ import {
 } from "@/lib/config/homeStreams";
 import { STREAM_LINK_LABELS } from "@/lib/streams/streamLink";
 import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
-import { describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
+import { describeWifiStreamFailure } from "@/lib/streams/wifiStreamFailure";
 import { startStreamTo, stopStreamOnEveryLink } from "@/lib/streams/streamToAddress";
 import { buildConfigKey } from "@/pages/home/utils/HomeConfigUtils";
 
@@ -111,9 +111,9 @@ export function useStreamData(
         title: "Stream start failed",
         description:
           error instanceof StreamInUseError
-            ? `${describeStreamStartFailure(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
+            ? `${describeWifiStreamFailure(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
             : error instanceof WifiStreamError
-              ? describeStreamStartFailure(error, stream)
+              ? describeWifiStreamFailure(error, stream)
               : (error as Error).message,
         error,
         context: { stream: key, ip: ipPort },
@@ -147,7 +147,7 @@ export function useStreamData(
         title: "Stream stop failed",
         description:
           error instanceof StreamInUseError
-            ? `${describeStreamStartFailure(error, error.stream)} ${nameHolder(key, error)} again to end that stream.`
+            ? `${describeWifiStreamFailure(error, error.stream)} ${nameHolder(key, error)} again to end that stream.`
             : (error as Error).message,
         error,
         context: { stream: key },
