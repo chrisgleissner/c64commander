@@ -120,7 +120,7 @@ Fürther below you find LED control, CPU speed adjustments and various other use
     <td><img src="docs/img/app/home/sections/13-drives-to-printers.png" alt="Home sections from drives through printers" width="360"/></td>
   </tr>
   <tr>
-    <td><img src="docs/img/app/home/sections/13-streams.png" alt="Home Streams section with the connection and the Wi-Fi options" width="360"/></td>
+    <td><img src="docs/img/app/home/sections/15-streams-to-system-info.png" alt="Home sections from streams through system info" width="360"/></td>
     <td><img src="docs/img/app/home/dialogs/05-lighting-studio-medium.png" alt="Lighting Studio bottom sheet" width="360"/></td>
     <td><img src="docs/img/app/home/03-demo-mode-interstitial.png" alt="Demo Mode interstitial" width="360"/></td>
   </tr>
@@ -128,6 +128,11 @@ Fürther below you find LED control, CPU speed adjustments and various other use
     <td><img src="docs/img/app/home/dialogs/01-save-ram-dialog.png" alt="Backup snapshot type selection" width="360"/></td>
     <td><img src="docs/img/app/home/dialogs/02-save-ram-custom-range.png" alt="Backup custom ranges" width="360"/></td>
     <td><img src="docs/img/app/home/dialogs/03-snapshot-manager.png" alt="Restore snapshot manager" width="360"/></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/app/home/sections/13-streams.png" alt="Home Streams section with the connection and the picture options over Wi-Fi" width="360"/></td>
+    <td><img src="docs/img/app/home/sections/14-streams-part-2.png" alt="Home Streams section with the sound options over Wi-Fi and the feeds" width="360"/></td>
+    <td></td>
   </tr>
 </table>
 
