@@ -227,9 +227,10 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     expect(streamUdp.bind).toHaveBeenCalledWith({ name: "video", port: 11000, group: "239.0.1.64", assemble: false });
     expect(states).toContain("open");
 
-    streamUdp.emit({ name: "video", data: b64(1, 2, 3) });
-    expect(datagrams).toHaveLength(1);
-    expect([...datagrams[0]]).toEqual([1, 2, 3]);
+    await receiver.setLink?.("ethernet");
+    const packet = new Uint8Array(780).fill(3, 12);
+    streamUdp.emit({ name: "video", data: b64(...packet) });
+    expect(datagrams).toEqual([packet]);
 
     // A datagram for a different stream is ignored.
     streamUdp.emit({ name: "audio", data: b64(9) });

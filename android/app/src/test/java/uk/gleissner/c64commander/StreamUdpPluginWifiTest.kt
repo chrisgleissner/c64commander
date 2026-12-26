@@ -28,9 +28,11 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
+import uk.gleissner.c64commander.WifiStreamTestData.blockOfEthernetLength
 import uk.gleissner.c64commander.WifiStreamTestData.picturePackets
 import uk.gleissner.c64commander.WifiStreamTestData.toneBlock
 
@@ -76,7 +78,8 @@ class StreamUdpPluginWifiTest {
     return resolved()!!.getInteger("port")!!
   }
 
-  private fun setLink(link: String) = plugin.setStreamLink(call("name" to "audio", "link" to link).first)
+  private fun setLink(link: String, name: String = "audio") =
+      plugin.setStreamLink(call("name" to name, "link" to link).first)
 
   private fun audioStats(): JSObject {
     val (call, resolved) = call()
@@ -100,7 +103,9 @@ class StreamUdpPluginWifiTest {
   @Test
   fun `a coded picture comes out as the same frame that Ethernet delivers`() {
     val vector = WifiStreamTestData.pictures.last()
-    send(bind("video"), picturePackets(vector.code, 0, 1, 272))
+    val port = bind("video")
+    setLink("wifi", "video")
+    send(port, picturePackets(vector.code, 0, 1, 272))
     waitFor("the picture") { frames.size == 1 }
     assertEquals(vector.sha256, WifiStreamTestData.sha256(WifiStreamTestData.colorNumbers(frames[0].data)))
     assertEquals(listOf(272, 0, 0, true), frames[0].run { listOf(height, dropped, lost, present) })
@@ -109,6 +114,7 @@ class StreamUdpPluginWifiTest {
   @Test
   fun `a lost picture is counted and a palette is handed on without counting as a gap`() {
     val port = bind("video")
+    setLink("wifi", "video")
     val code = WifiStreamTestData.pictures.first().code
     send(port, picturePackets(code, 0, 1, 240))
     waitFor("the first picture") { frames.size == 1 }
@@ -124,6 +130,7 @@ class StreamUdpPluginWifiTest {
     `when`(keep.getInt("permille")).thenReturn(500)
     plugin.setKeepFraction(keep)
     val port = bind("video")
+    setLink("wifi", "video")
     val code = WifiStreamTestData.pictures.first().code
     for (number in 0 until 4) {
       send(port, picturePackets(code, number, number, 272))
@@ -131,6 +138,60 @@ class StreamUdpPluginWifiTest {
     }
     assertEquals(listOf(false, true, false, true), frames.map { it.present })
     assertTrue(frames.filter { !it.present }.all { it.data.isEmpty() })
+  }
+
+  private fun wiredSound(seq: Int) = ByteArray(770) { if (it == 0) seq.toByte() else if (it == 1) 0 else 0x22 }
+
+  private fun wiredPicture(seq: Int, encoding: Int = 0): ByteArray {
+    val packet = ByteArray(780)
+    packet[0] = seq.toByte()
+    // Line 268, the last one of a picture of 384 pixels.
+    byteArrayOf(0x0C, 0x81.toByte(), 0x80.toByte(), 1, 4, 4, encoding.toByte()).copyInto(packet, 4)
+    return packet
+  }
+
+  private fun speaker(): AudioPipeline {
+    val pipeline = mock(AudioPipeline::class.java)
+    StreamUdpPlugin::class.java.getDeclaredField("audioPipeline").apply { isAccessible = true }.set(plugin, pipeline)
+    return pipeline
+  }
+
+  private fun offered(pipeline: AudioPipeline): List<Int> =
+      mockingDetails(pipeline).invocations.filter { it.method.name == "offer" }.map { it.getArgument<ByteArray>(0)[4].toInt() }
+
+  @Test
+  fun `sound of the other link never reaches the speaker or the web layer`() {
+    val port = bind("audio")
+    val pipeline = speaker()
+    setLink("ethernet")
+    send(port, listOf(toneBlock(0), blockOfEthernetLength(1), toneBlock(2), wiredSound(5)))
+    waitFor("the Ethernet packet") { datagrams.isNotEmpty() }
+    assertArrayEquals(wiredSound(5), datagrams.single())
+    assertEquals(listOf(0x22), offered(pipeline))
+
+    setLink("wifi")
+    datagrams.clear()
+    send(port, listOf(wiredSound(6), toneBlock(0), wiredSound(7), toneBlock(1)))
+    waitFor("the Wi-Fi sound") { datagrams.size == 4 }
+    assertTrue(datagrams.none { it[4].toInt() == 0x22 && it[5].toInt() == 0x22 })
+    assertEquals(null, audioStats().opt("unknownSoundFormat"))
+  }
+
+  @Test
+  fun `pictures of the other link never reach the screen`() {
+    val port = bind("video")
+    val vector = WifiStreamTestData.pictures.last()
+    setLink("wifi", "video")
+    send(port, listOf(wiredPicture(3)) + picturePackets(vector.code, 0, 1, 272))
+    waitFor("the Wi-Fi picture") { frames.isNotEmpty() }
+    assertEquals(vector.sha256, WifiStreamTestData.sha256(WifiStreamTestData.colorNumbers(frames[0].data)))
+
+    setLink("ethernet", "video")
+    val lost = listOf(wiredPicture(1, encoding = 2)) + picturePackets(vector.code, 5, 2, 272)
+    send(port, lost + WifiStreamTestData.palettePacket() + wiredPicture(2))
+    waitFor("the Ethernet picture") { frames.size == 2 }
+    assertEquals(0, frames[1].dropped)
+    assertTrue(datagrams.isEmpty())
   }
 
   @Test

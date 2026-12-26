@@ -103,9 +103,9 @@ class StreamUdpPluginTest {
     return resolved!!.getInteger("port")!!
   }
 
-  /** A single VIC datagram: 12-byte little-endian header + 192-byte payload, all black unless [fill] says otherwise. */
+  /** A single VIC datagram: 12-byte little-endian header + 768-byte payload, all black unless [fill] says otherwise. */
   private fun vicPacket(seq: Int, frame: Int, line: Int, lastLine: Boolean, fill: Byte = 0): ByteArray {
-    val packet = ByteArray(12 + 192)
+    val packet = ByteArray(12 + 768)
     packet.fill(fill, 12)
     fun putU16(index: Int, value: Int) {
       packet[index] = (value and 0xFF).toByte()
@@ -230,7 +230,7 @@ class StreamUdpPluginTest {
     assertTrue("expected an OS-assigned port", port > 0)
 
     // Send a datagram to the bound port; the plugin must forward it base64-encoded.
-    val payload = byteArrayOf(0x01, 0x08, 0x0c, 0x7f)
+    val payload = vicPacket(seq = 7, frame = 3, line = 8, lastLine = false, fill = 0x5a)
     DatagramSocket().use { sender ->
       sender.send(DatagramPacket(payload, payload.size, InetAddress.getByName("127.0.0.1"), port))
     }
@@ -435,7 +435,7 @@ class StreamUdpPluginTest {
       val addr = InetAddress.getByName("127.0.0.1")
       sendFrame(sender, addr, port, 0, 0)
       Thread.sleep(3)
-      // Frame 1 repaints line 8 (a test packet carries one line of payload) and ends on the usual last line.
+      // Frame 1 repaints lines 8 to 11 and ends on the usual last line.
       val changed = vicPacket(seq = 2, frame = 1, line = 8, lastLine = false, fill = 0x11)
       val last = vicPacket(seq = 3, frame = 1, line = 4, lastLine = true)
       sender.send(DatagramPacket(changed, changed.size, addr, port))
@@ -447,9 +447,9 @@ class StreamUdpPluginTest {
     assertTrue("expected 3 completed frames", latch.await(5, TimeUnit.SECONDS))
     assertEquals(VicFrameDelta.WHOLE_FRAME, frames[0].lineCount)
     assertEquals(8, frames[1].firstLine)
-    assertEquals(1, frames[1].lineCount)
+    assertEquals(4, frames[1].lineCount)
     assertTrue(Base64.decode(frames[1].data, Base64.NO_WRAP).all { it == 0x11.toByte() })
-    assertEquals(192, Base64.decode(frames[1].data, Base64.NO_WRAP).size)
+    assertEquals(768, Base64.decode(frames[1].data, Base64.NO_WRAP).size)
     // Frame 2 rewrites lines 0 and 4 only; line 8 keeps frame 1's colour, so nothing differs.
     assertEquals(0, frames[2].lineCount)
     assertEquals("", frames[2].data)
@@ -899,9 +899,9 @@ class StreamUdpPluginTest {
     return port
   }
 
-  /** One audio packet: u16 LE seq + a whole stereo S16 frame (4 bytes of PCM). */
+  /** One audio packet: u16 LE seq + 192 stereo S16 frames. */
   private fun sendAudioPacket(port: Int) {
-    val packet = byteArrayOf(0, 0, 0x11, 0x22, 0x33, 0x44)
+    val packet = ByteArray(770) { if (it < 2) 0 else 0x22 }
     DatagramSocket().use { sender ->
       sender.send(DatagramPacket(packet, packet.size, InetAddress.getByName("127.0.0.1"), port))
     }

@@ -21,6 +21,7 @@ import {
 import { VIC_BYTES_PER_LINE, VIC_HEADER_BYTES, VicStreamAssembler, parseVicHeader } from "@/lib/streams/vicStream";
 import { AudioBatcher, bytesToInt16LE, deinterleaveStereo, parseAudioPacket } from "@/lib/streams/audioStream";
 import { AudioMirrorPlayer, type MinimalAudioContext } from "@/lib/streams/audioPlayer";
+import { ethernetSoundPacket } from "./wifiStreamTestData";
 
 describe("vicDecode", () => {
   it("decodes a known frame to the expected RGBA (low nibble = left, high = right)", () => {
@@ -177,34 +178,25 @@ describe("vicStream", () => {
   });
 });
 
-const buildAudioPacket = (seq: number, samples: number[]) => {
-  const packet = new Uint8Array(2 + samples.length * 2);
-  packet[0] = seq & 0xff;
-  packet[1] = (seq >> 8) & 0xff;
-  const view = new DataView(packet.buffer);
-  samples.forEach((s, i) => view.setInt16(2 + i * 2, s, true));
-  return packet;
-};
-
 describe("audioStream", () => {
-  it("parses a packet, stripping seq and trimming to whole stereo frames", () => {
-    const packet = buildAudioPacket(7, [100, -100, 200, -200]);
+  it("parses a packet, stripping seq", () => {
+    const packet = ethernetSoundPacket(7, [100, -100, 200, -200]);
     const parsed = parseAudioPacket(packet);
     expect(parsed?.seq).toBe(7);
-    expect(parsed?.body.length).toBe(8);
+    expect(parsed?.body.length).toBe(768);
   });
 
-  it("returns null for a too-short packet", () => {
-    expect(parseAudioPacket(new Uint8Array([1, 2, 3]))).toBeNull();
+  it.each([0, 3, 769, 771, 1440])("returns null for a packet of %i bytes, which is not plain sound", (length) => {
+    expect(parseAudioPacket(new Uint8Array(length))).toBeNull();
   });
 
   it("bytesToInt16LE and deinterleaveStereo round-trip", () => {
-    const packet = buildAudioPacket(0, [16384, -16384, 32767, -32768]);
+    const packet = ethernetSoundPacket(0, [16384, -16384, 32767, -32768]);
     const parsed = parseAudioPacket(packet)!;
     const int16 = bytesToInt16LE(parsed.body);
-    expect(Array.from(int16)).toEqual([16384, -16384, 32767, -32768]);
+    expect(Array.from(int16.subarray(0, 4))).toEqual([16384, -16384, 32767, -32768]);
     const { left, right, frames } = deinterleaveStereo(int16);
-    expect(frames).toBe(2);
+    expect(frames).toBe(192);
     expect(left[0]).toBeCloseTo(0.5, 3);
     expect(right[0]).toBeCloseTo(-0.5, 3);
     expect(left[1]).toBeCloseTo(32767 / 32768, 4);
@@ -213,21 +205,28 @@ describe("audioStream", () => {
 
   it("batches packets and flushes every N", () => {
     const batcher = new AudioBatcher(3);
-    expect(batcher.push(buildAudioPacket(0, [1, 2]))).toBeNull();
-    expect(batcher.push(buildAudioPacket(1, [3, 4]))).toBeNull();
-    const batch = batcher.push(buildAudioPacket(2, [5, 6]));
+    expect(batcher.push(ethernetSoundPacket(0, [1, 2]))).toBeNull();
+    expect(batcher.push(ethernetSoundPacket(1, [3, 4]))).toBeNull();
+    const batch = batcher.push(ethernetSoundPacket(2, [5, 6]));
     expect(batch).not.toBeNull();
-    expect(Array.from(batch!)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([0, 384, 768].map((at) => [...batch!.subarray(at, at + 2)])).toEqual([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ]);
     expect(batcher.stats.batches).toBe(1);
   });
 
   it("tracks dropped packets and can flush a partial batch", () => {
     const batcher = new AudioBatcher(8);
-    batcher.push(buildAudioPacket(0, [1, 2]));
-    batcher.push(buildAudioPacket(4, [3, 4]));
+    batcher.push(ethernetSoundPacket(0, [1, 2]));
+    batcher.push(ethernetSoundPacket(4, [3, 4]));
     expect(batcher.stats.droppedPackets).toBe(3);
     const partial = batcher.flush();
-    expect(Array.from(partial!)).toEqual([1, 2, 3, 4]);
+    expect([0, 384].map((at) => [...partial!.subarray(at, at + 2)])).toEqual([
+      [1, 2],
+      [3, 4],
+    ]);
     expect(batcher.flush()).toBeNull();
   });
 

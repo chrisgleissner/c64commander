@@ -316,7 +316,10 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
         StreamUdp.addListener("datagram", (event) => {
           if (event.name !== this.name) return;
           // Prefer the native wire-arrival stamp; fall back for pre-timestamp plugin builds.
-          this.router.route(base64ToBytes(event.data), typeof event.t === "number" ? event.t : nowMs());
+          const arrivalMs = typeof event.t === "number" ? event.t : nowMs();
+          // The plugin has unpacked the sound of either link already.
+          if (this.name === "audio") this.datagramHandler?.(base64ToBytes(event.data), arrivalMs);
+          else this.router.route(base64ToBytes(event.data), arrivalMs);
         }),
       ),
     );
@@ -410,8 +413,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   }
 
   async setLink(link: StreamLink): Promise<void> {
-    if (this.name === "audio") await StreamUdp.setStreamLink({ name: this.name, link });
-    else await this.router.setLink(link);
+    await StreamUdp.setStreamLink({ name: this.name, link });
+    if (this.name === "video") await this.router.setLink(link);
   }
 
   /**

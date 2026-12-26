@@ -12,6 +12,7 @@
  */
 
 import { AUDIO_FRAMES_PER_PACKET, AUDIO_SEQ_BYTES, AUDIO_STEREO_FRAME_BYTES } from "./audioStream";
+import { isEthernetPacket } from "./ethernetPacket";
 import { isWifiPicturePacket, parsePalettePacket } from "./wifiPictureCollector";
 import { WifiPictureStream, type WifiPictureHandler } from "./wifiPictureStream";
 import { WifiSoundStream } from "./wifiSoundStream";
@@ -81,7 +82,9 @@ export class WifiDatagramRouter {
     };
   }
 
+  /** Leaves out what an Ethernet stream still sends, which would be noise or an unknown sound format here. */
   route(packet: Uint8Array, arrivalMs: number): void {
+    if (isEthernetPacket(this.name, packet)) return;
     if (this.name === "video") this.routeVideo(packet, arrivalMs);
     else this.routeSound(packet, arrivalMs);
   }
@@ -98,8 +101,6 @@ export class WifiDatagramRouter {
     } else if (isWifiPicturePacket(packet)) {
       this.pictures ??= new WifiPictureStream(this.handlers.onFrame);
       this.pictures.ingest(packet, arrivalMs);
-    } else {
-      this.handlers.onDatagram(packet, arrivalMs);
     }
   }
 

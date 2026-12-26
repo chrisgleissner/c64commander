@@ -30,11 +30,11 @@ const makeRouter = (name: "audio" | "video") => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("WifiDatagramRouter", () => {
-  it("hands on a picture packet that is in the Ethernet format", () => {
+  it("leaves out a picture packet that is in the Ethernet format", () => {
     const packet = new Uint8Array(780);
     const { router, handlers } = makeRouter("video");
     router.route(packet, 5);
-    expect(handlers.onDatagram).toHaveBeenCalledWith(packet, 5);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
     expect(router.soundStats).toBeNull();
   });
 

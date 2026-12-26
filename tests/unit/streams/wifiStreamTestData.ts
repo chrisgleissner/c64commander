@@ -93,6 +93,28 @@ class BitWriter {
   }
 }
 
+/** A sound packet of the Ethernet stream that starts with `samples` and goes on in silence. */
+export const ethernetSoundPacket = (seq: number, samples: number[] = []): Uint8Array => {
+  const packet = new Uint8Array(770);
+  const view = new DataView(packet.buffer);
+  view.setUint16(0, seq & 0xffff, true);
+  samples.forEach((sample, index) => view.setInt16(2 + 2 * index, sample, true));
+  return packet;
+};
+
+/** A Wi-Fi block that is by chance as long as a sound packet of the Ethernet stream. */
+export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
+  let state = 1;
+  for (;;) {
+    const noise = Int16Array.from({ length: 768 }, () => {
+      state = (state * 48271) % 0x7fffffff;
+      return (state % 200) - 100;
+    });
+    const packets = soundPackets(number, noise);
+    if (packets.length === 1 && packets[0].length === 770) return packets[0];
+  }
+};
+
 /** Packs one block of interleaved stereo sound without prediction: one packet, or two when the block is too long. */
 export const soundPackets = (
   number: number,

@@ -25,22 +25,19 @@ export const AUDIO_SAMPLE_RATE = AUDIO_SAMPLE_RATE_PAL;
 export const AUDIO_SEQ_BYTES = 2;
 export const AUDIO_STEREO_FRAME_BYTES = 4; // 2 channels * 2 bytes
 export const AUDIO_FRAMES_PER_PACKET = 192;
+export const AUDIO_PACKET_BYTES = AUDIO_SEQ_BYTES + AUDIO_FRAMES_PER_PACKET * AUDIO_STEREO_FRAME_BYTES;
 export const AUDIO_BATCH_PACKETS = 8;
 
 export interface ParsedAudioPacket {
   seq: number;
-  /** Whole-stereo-frame PCM body (bytes), seq stripped. */
+  /** PCM body (bytes), seq stripped. */
   body: Uint8Array;
 }
 
-/** Strip the 2-byte seq and return the PCM body trimmed to whole stereo frames. */
+/** Strip the 2-byte seq and return the PCM body. A packet of any other length is not plain sound. */
 export const parseAudioPacket = (packet: Uint8Array): ParsedAudioPacket | null => {
-  if (packet.length < AUDIO_SEQ_BYTES + AUDIO_STEREO_FRAME_BYTES) return null;
-  const seq = packet[0] | (packet[1] << 8);
-  const raw = packet.subarray(AUDIO_SEQ_BYTES);
-  const usable = raw.length - (raw.length % AUDIO_STEREO_FRAME_BYTES);
-  if (usable <= 0) return null;
-  return { seq, body: raw.subarray(0, usable) };
+  if (packet.length !== AUDIO_PACKET_BYTES) return null;
+  return { seq: packet[0] | (packet[1] << 8), body: packet.subarray(AUDIO_SEQ_BYTES) };
 };
 
 /** Convert little-endian S16 bytes to a native Int16Array (platform-independent). */

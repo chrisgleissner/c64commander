@@ -11,25 +11,41 @@ import type { WifiDatagramRouter, WifiDatagramRouterHandlers, WifiSoundStats } f
 
 /**
  * Passes on the datagrams of a stream. Over Ethernet they go to the app as they are; over Wi-Fi they are unpacked
- * first. The code for that is loaded with the first Wi-Fi stream, because many devices never send one.
+ * first. The code for that is loaded with the first stream that needs it.
+ *
+ * Packets of the other link can still arrive, for example while a lost stream is started again. They are left out,
+ * because they are noise when they are read in the wrong format.
  */
 export class StreamLinkRouter {
-  private link: StreamLink | null = "ethernet";
+  /** Takes the packets of the link that was named last. Nothing comes through before that. */
+  private take: ((packet: Uint8Array, arrivalMs: number) => void) | null = null;
   private wifi: WifiDatagramRouter | null = null;
+  /** The link that was named last, because the code for an earlier one can still be loading. */
+  private link: StreamLink | null = null;
+  private closed = false;
 
   constructor(
     private readonly name: "audio" | "video",
     private readonly handlers: WifiDatagramRouterHandlers,
   ) {}
 
-  /** A sound packet does not say which link it came over, so the caller has to name the link before the start. */
+  /** The caller names the link before the start, so that no packet is read in the format of the other one. */
   async setLink(link: StreamLink): Promise<void> {
-    if (this.link === null) return;
-    this.link = link;
     this.leaveWifi();
-    if (link !== "wifi") return;
-    const { WifiDatagramRouter } = await import("./wifiDatagramRouter");
-    if (this.link === "wifi") this.wifi = new WifiDatagramRouter(this.name, this.handlers);
+    this.link = link;
+    if (link === "wifi") {
+      const { WifiDatagramRouter } = await import("./wifiDatagramRouter");
+      if (this.closed || this.link !== link) return;
+      const wifi = new WifiDatagramRouter(this.name, this.handlers);
+      this.wifi = wifi;
+      this.take = (packet, arrivalMs) => wifi.route(packet, arrivalMs);
+      return;
+    }
+    const { isEthernetPacket } = await import("./ethernetPacket");
+    if (this.closed || this.link !== link) return;
+    this.take = (packet, arrivalMs) => {
+      if (isEthernetPacket(this.name, packet)) this.handlers.onDatagram(packet, arrivalMs);
+    };
   }
 
   get soundStats(): WifiSoundStats | null {
@@ -37,16 +53,16 @@ export class StreamLinkRouter {
   }
 
   route(packet: Uint8Array, arrivalMs: number): void {
-    if (this.wifi) this.wifi.route(packet, arrivalMs);
-    else this.handlers.onDatagram(packet, arrivalMs);
+    this.take?.(packet, arrivalMs);
   }
 
   close(): void {
-    this.link = null;
+    this.closed = true;
     this.leaveWifi();
   }
 
   private leaveWifi(): void {
+    this.take = null;
     this.wifi?.close();
     this.wifi = null;
   }

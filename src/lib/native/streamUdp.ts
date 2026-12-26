@@ -252,8 +252,9 @@ export interface StreamUdpPlugin {
    */
   setExpectedSource(options: { name: string; host: string | null }): Promise<void>;
   /**
-   * Names the link of the packets that follow on a bound sound stream. Over Wi-Fi the plugin unpacks them, fills
-   * lost sound, and hands on 48 kHz stereo packets as an Ethernet stream has them.
+   * Names the link of the packets that follow on a bound stream, and those of the other link are left out. Sound over
+   * Wi-Fi is unpacked by the plugin, which fills what was lost and hands on 48 kHz stereo packets as an Ethernet stream
+   * has them.
    */
   setStreamLink(options: { name: string; link: "ethernet" | "wifi" }): Promise<void>;
   /** Ask `host`'s ident service (UDP 64) for its unique id; no password is sent. Null when nothing answers. */

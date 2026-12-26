@@ -91,7 +91,7 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     receiver.close();
   });
 
-  it("forwards typed-array datagrams too", () => {
+  it("forwards typed-array datagrams too", async () => {
     let socket: MockSocket | null = null;
     const receiver = new WebSocketStreamReceiver({
       name: "audio",
@@ -101,11 +101,12 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     const received: Uint8Array[] = [];
     receiver.onDatagram((b) => received.push(b));
     // a Uint8Array view (ArrayBuffer.isView branch)
-    socket!.onmessage?.({ data: new Uint16Array([0x0201]) });
+    await receiver.setLink("ethernet");
+    socket!.onmessage?.({ data: new Uint16Array(385).fill(0x7f01) });
     expect(received[0][0]).toBe(0x01);
     // a raw Uint8Array
-    socket!.onmessage?.({ data: new Uint8Array([9, 9]) });
-    expect(Array.from(received[1])).toEqual([9, 9]);
+    socket!.onmessage?.({ data: new Uint8Array(770).fill(99) });
+    expect(received[1]).toEqual(new Uint8Array(770).fill(99));
     // an unsupported payload is ignored
     socket!.onmessage?.({ data: "nope" });
     expect(received).toHaveLength(2);

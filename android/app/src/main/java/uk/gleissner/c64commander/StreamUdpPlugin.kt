@@ -78,6 +78,9 @@ class StreamUdpPlugin : Plugin() {
   /** Unpacks the sound while it comes over Wi-Fi; null over Ethernet. */
   @Volatile private var wifiSound: WifiSoundReceiver? = null
 
+  /** Whether the pictures come over Wi-Fi. */
+  @Volatile private var wifiPictures = false
+
   /**
    * Distinct source addresses seen on each stream.
    *
@@ -255,11 +258,16 @@ class StreamUdpPlugin : Plugin() {
     call.resolve(JSObject())
   }
 
-  /** Names the link of the sound that follows: a sound packet does not say which of the two formats it has. */
+  /**
+   * Names the link of the packets that follow. Those of the other link can still arrive, for example while a lost
+   * stream is started again, and are left out: read in the wrong format they are noise.
+   */
   @PluginMethod
   fun setStreamLink(call: PluginCall) {
     val name = call.getString("name") ?: return call.reject("name is required")
-    if (name == "audio") wifiSound = if (call.getString("link") == "wifi") openWifiSound() else null
+    val isWifi = call.getString("link") == "wifi"
+    if (name == "audio") wifiSound = if (isWifi) openWifiSound() else null
+    if (name == "video") wifiPictures = isWifi
     call.resolve(JSObject())
   }
 
@@ -741,30 +749,30 @@ class StreamUdpPlugin : Plugin() {
         // seq and keep whole stereo frames; the seq itself goes to the arrival monitor, which is
         // what makes real packet loss distinguishable from this app losing its own audio.
         val wifi = if (name == "audio") wifiSound else null
+        if (name == "audio" && EthernetPacket.isSound(packet.data, packet.offset, packet.length) == (wifi != null)) continue
+        if (name == "video" && EthernetPacket.isPicture(packet.data, packet.offset, packet.length) == wifiPictures) continue
         if (wifi != null) {
           wifi.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
           stats.record(arrivalNanos, 0, 0, 0)
           continue
         }
         if (name == "audio") {
-          val seq =
-            if (packet.length >= AUDIO_SEQ_BYTES) VicFormat.u16(packet.data, packet.offset) else -1
+          val seq = VicFormat.u16(packet.data, packet.offset)
           val lostBefore = audioArrivals.lostPackets
           audioArrivals.record(arrivalNanos, seq)
           audioPipeline?.let { pipeline ->
             val pcmOffset = packet.offset + AUDIO_SEQ_BYTES
-            val avail = packet.length - AUDIO_SEQ_BYTES
-            val pcmLen = avail - (avail % AUDIO_BYTES_PER_FRAME)
+            val pcmLen = packet.length - AUDIO_SEQ_BYTES
             // Multicast over Wi-Fi is sent once, at the basic rate, with no acknowledgement and no
             // retry, so a percent or two of it simply does not arrive — 183 packets in half a minute
             // on this rig. Splicing the next packet straight on turns each of those into a waveform
             // discontinuity, which is a click. Filling the hole with a fading repeat of what came
             // before keeps the timeline honest and makes the loss much harder to hear.
             val lost = (audioArrivals.lostPackets - lostBefore).toInt()
-            if (lost in 1..MAX_CONCEALED_PACKETS && pcmLen > 0) {
+            if (lost in 1..MAX_CONCEALED_PACKETS) {
               pipeline.concealLostPackets(lost * (pcmLen / AUDIO_BYTES_PER_FRAME))
             }
-            if (pcmLen > 0) pipeline.offer(packet.data, pcmOffset, pcmLen)
+            pipeline.offer(packet.data, pcmOffset, pcmLen)
           }
         }
         // The per-packet bridge hop is the most expensive thing on this thread, and for audio it is
@@ -873,12 +881,14 @@ class StreamUdpPlugin : Plugin() {
         if (len < VicFormat.HEADER_BYTES) {
           continue
         }
+        if (EthernetPacket.isPicture(data, off, len) == wifiPictures) continue
         // Not numbered like the picture, so it stays out of the loss count.
         if (WifiPictureCollector.isPalettePacket(data, off, len)) {
           emitDatagram(name, Base64.encodeToString(data, off, len, NO_WRAP), arrivalNanos / 1_000_000.0)
           continue
         }
-        if (WifiPictureCollector.isPicturePacket(data, off, len)) {
+        if (wifiPictures) {
+          if (!WifiPictureCollector.isPicturePacket(data, off, len)) continue
           val completed = wifiVideo.ingest(data, off, len, arrivalNanos)
           stats.record(arrivalNanos, if (completed) 1 else 0, wifiVideo.droppedPackets, wifiVideo.lostFrames)
           continue
@@ -973,6 +983,7 @@ class StreamUdpPlugin : Plugin() {
 
   private fun closeSocket(name: String) {
     if (name == "audio") wifiSound = null
+    if (name == "video") wifiPictures = false
     membershipRefresher.stop(name)
     packetCounters.reset(name)
     sockets.remove(name)?.let {

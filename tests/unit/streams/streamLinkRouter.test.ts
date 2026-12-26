@@ -11,7 +11,14 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 import { StreamLinkRouter } from "@/lib/streams/streamLinkRouter";
-import { soundPackets, tone } from "./wifiStreamTestData";
+import {
+  ethernetSoundPacket,
+  picturePackets,
+  pictureVectors,
+  soundPackets,
+  tone,
+  wifiSoundOfEthernetLength,
+} from "./wifiStreamTestData";
 
 const WIRED_SOUND_BYTES = 770;
 
@@ -24,12 +31,47 @@ const sendSound = (router: StreamLinkRouter, blocks: number[]) =>
   blocks.forEach((block) => soundPackets(block, tone(block * 384, 384)).forEach((packet) => router.route(packet, 0)));
 
 describe("StreamLinkRouter", () => {
-  it.each(["video", "audio"] as const)("hands on the Ethernet packets of the %s stream unchanged", (name) => {
-    const packet = new Uint8Array(780);
+  it.each([
+    ["video", 780],
+    ["audio", 770],
+  ] as const)("hands on the Ethernet packets of the %s stream unchanged", async (name, length) => {
+    const packet = new Uint8Array(length);
     const { router, handlers } = makeRouter(name);
+    router.route(packet, 4);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    await router.setLink("ethernet");
     router.route(packet, 5);
     expect(handlers.onDatagram).toHaveBeenCalledWith(packet, 5);
     expect(router.soundStats).toBeNull();
+  });
+
+  it("leaves out sound of the other link, whatever its length", async () => {
+    const { router, handlers } = makeRouter("audio");
+    await router.setLink("ethernet");
+    sendSound(router, [0, 1]);
+    router.route(wifiSoundOfEthernetLength(2), 0);
+    router.route(new Uint8Array(WIRED_SOUND_BYTES + 1), 0);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    await router.setLink("wifi");
+    router.route(ethernetSoundPacket(3, [-20000, 20000]), 0);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    expect(router.soundStats).toBeNull();
+    router.route(wifiSoundOfEthernetLength(2), 0);
+    expect(handlers.onDatagram).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves out pictures of the other link, whatever their length", async () => {
+    const { router, handlers } = makeRouter("video");
+    const ofWifi = new Uint8Array(780);
+    ofWifi[10] = 2;
+    await router.setLink("ethernet");
+    router.route(ofWifi, 0);
+    picturePackets(pictureVectors()[0].code, { seq: 0, frame: 0, lines: 272 }).forEach((p) => router.route(p, 0));
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    await router.setLink("wifi");
+    router.route(new Uint8Array(780), 0);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    expect(handlers.onFrame).not.toHaveBeenCalled();
   });
 
   it("unpacks sound as soon as it was told that the stream comes over Wi-Fi", async () => {
