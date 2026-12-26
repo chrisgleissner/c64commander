@@ -309,7 +309,7 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
         page,
       }) => {
         await seedConnectedApp(page, server);
-        await installLiveViewStreamStub(page, { answerStreamRequests: false });
+        await installLiveViewStreamStub(page);
         await openProfile(page, profile);
         // Firmware without Wi-Fi streams, so that the refusal of the Ethernet stream is the last word.
         server.setRouteOverrides([

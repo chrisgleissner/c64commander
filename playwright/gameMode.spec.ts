@@ -77,7 +77,10 @@ const seedLiveVideoMirror = async (page: Page) => {
           this.onopen?.({});
         }, 15);
       }
-      send() {}
+      // The bridge confirms the sender whose packets it passes on, and the app plays nothing before that.
+      send(text: string) {
+        this.onmessage?.({ data: JSON.stringify({ source: JSON.parse(text).source }) });
+      }
       close() {
         this.readyState = 3;
         this.onclose?.({});
@@ -85,9 +88,6 @@ const seedLiveVideoMirror = async (page: Page) => {
     }
     window.WebSocket = StubStreamWebSocket as unknown as typeof WebSocket;
   });
-  await page.route("**/v1/streams/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ errors: [] }) }),
-  );
 };
 
 const expectInGameMode = async (page: Page) => {

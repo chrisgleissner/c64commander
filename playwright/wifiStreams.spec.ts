@@ -19,7 +19,7 @@ test.describe("Live View over Wi-Fi", () => {
   const openHome = async (page: Page, options: MockC64ServerOptions, link: "ethernet" | "wifi" = "wifi") => {
     server = await createMockC64Server({}, {}, options);
     await seedUiMocks(page, server.baseUrl);
-    await installLiveViewStreamStub(page, { answerStreamRequests: false, link });
+    await installLiveViewStreamStub(page, { link });
     await page.goto("/");
   };
   const activeSlot = (page: Page) => page.locator('[data-slot-active="true"]');
@@ -58,7 +58,7 @@ test.describe("Live View over Wi-Fi", () => {
     await expect(card(page).getByTestId("av-mirror-link")).toHaveText("Wi-Fi");
     await expect(card(page).getByTestId("av-video-toggle")).toHaveText(/Watching/);
     expect(starts().at(-1)).toBe(
-      `/v1/streams/video:start_wifi?ip=${encodeURIComponent(`${STUB_RECEIVER}:11000`)}&frame_interval=1&palette=0`,
+      `/v1/streams/video:start_wifi?ip=${encodeURIComponent(`${STUB_RECEIVER}:11010`)}&frame_interval=1&palette=0`,
     );
     // The picture of the shared vectors has text on it, so its canvas cannot be one color.
     await expect

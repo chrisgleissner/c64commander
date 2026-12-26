@@ -128,7 +128,10 @@ export const installLiveViewAudioStub = async (page: Page) => {
           tick();
         }, 15);
       }
-      send() {}
+      // The bridge confirms the sender whose packets it passes on, and the app plays nothing before that.
+      send(text: string) {
+        this.onmessage?.({ data: JSON.stringify({ source: JSON.parse(text).source }) });
+      }
       close() {
         this.readyState = 3;
         this.onclose?.({});
@@ -136,9 +139,6 @@ export const installLiveViewAudioStub = async (page: Page) => {
     }
     window.WebSocket = StubStreamWebSocket as unknown as typeof WebSocket;
   });
-  await page.route("**/v1/streams/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ errors: [] }) }),
-  );
 };
 
 /** Turns Live View audio on from Home and moves to Play, so the app is playing sound on the phone. */

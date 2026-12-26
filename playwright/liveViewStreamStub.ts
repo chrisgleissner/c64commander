@@ -27,13 +27,10 @@ export const setStubLink = (page: Page, link: "ethernet" | "wifi" | "none", lose
  * Turns on the A/V mirror flags and feeds the app a live video stream.
  *
  * Colour-bar frames in the app's own packet format go through the real receiver, controller and
- * decoder, so the Live View stats panel renders with genuine values. The stream start/stop REST
- * calls are answered with success, unless `answerStreamRequests` is false and the server answers them.
+ * decoder, so the Live View stats panel renders with genuine values. The mock C64
+ * answers the stream calls, because the app plays only a stream that the list names as its own.
  */
-export const installLiveViewStreamStub = async (
-  page: Page,
-  { answerStreamRequests = true, link = "ethernet" as "ethernet" | "wifi" } = {},
-) => {
+export const installLiveViewStreamStub = async (page: Page, { link = "ethernet" as "ethernet" | "wifi" } = {}) => {
   await page.addInitScript(
     ({ firstLink, wifiPackets }) => {
       const stub = window as unknown as { __stubStream: { link: string; loseEvery: number } };
@@ -106,7 +103,10 @@ export const installLiveViewStreamStub = async (
             tick();
           }, 15);
         }
-        send() {}
+        // The bridge confirms the sender whose packets it passes on, and the app plays nothing before that.
+        send(text: string) {
+          this.onmessage?.({ data: JSON.stringify({ source: JSON.parse(text).source }) });
+        }
         close() {
           this.closed = true;
           this.readyState = 3;
@@ -119,8 +119,4 @@ export const installLiveViewStreamStub = async (
   );
   // The receiver of a stream over Wi-Fi is the web server of the app, which names its own address.
   await page.route("**/api/streams/address**", (route) => route.fulfill({ json: { address: STUB_RECEIVER } }));
-  if (!answerStreamRequests) return;
-  await page.route("**/v1/streams/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ errors: [] }) }),
-  );
 };
