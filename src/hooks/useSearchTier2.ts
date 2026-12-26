@@ -61,7 +61,7 @@ const itemNamesOf = (data: unknown, category: string): string[] => {
   if (!categoryData || typeof categoryData !== "object" || Array.isArray(categoryData)) return [];
   const items = (categoryData as { items?: unknown }).items ?? categoryData;
   if (!items || typeof items !== "object") return [];
-  return Object.keys(items as Record<string, unknown>).filter((name) => name !== "errors");
+  return Object.keys(items).filter((name) => name !== "errors");
 };
 
 /**
