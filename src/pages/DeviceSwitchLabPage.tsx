@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { useConnectionState } from "@/hooks/useConnectionState";
 import { useSavedDevices } from "@/hooks/useSavedDevices";
 import { useSavedDeviceSwitching } from "@/hooks/useSavedDeviceSwitching";
 import { logger } from "@/lib/diagnostics/logger";
@@ -162,6 +163,8 @@ const emitLabResult = async (result: SoakResult) => {
 };
 
 export default function DeviceSwitchLabPage() {
+  const { state: connectionState } = useConnectionState();
+  const connecting = connectionState === "UNKNOWN" || connectionState === "DISCOVERING";
   const navigate = useNavigate();
   const savedDevices = useSavedDevices();
   const switchSavedDevice = useSavedDeviceSwitching();
@@ -288,9 +291,13 @@ export default function DeviceSwitchLabPage() {
     if (devices.length < 2 || !fromDeviceId || !toDeviceId || fromDeviceId === toDeviceId) {
       return;
     }
+    // The connection attempt at launch would take over from the first switch.
+    if (connecting) {
+      return;
+    }
     autorunStartedRef.current = true;
     void runPingPongSoak();
-  }, [debugPlan?.autorun, devices.length, fromDeviceId, runPingPongSoak, toDeviceId]);
+  }, [connecting, debugPlan?.autorun, devices.length, fromDeviceId, runPingPongSoak, toDeviceId]);
 
   return (
     <div
