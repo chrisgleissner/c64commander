@@ -40,7 +40,7 @@ import { DeviceStreamControl } from "./deviceStreamControl";
 import { NativeAudioSink } from "./audioNativeSink";
 import { judgeStreamSender, type SenderVerdict } from "./sameDeviceSender";
 import { AudioMirrorController, type AudioMirrorSignals, type AudioMirrorState } from "./audioMirrorController";
-import { VideoMirrorController, type VideoMirrorState } from "./videoMirrorController";
+import { VideoMirrorController, type VideoMirrorSnapshot, type VideoMirrorState } from "./videoMirrorController";
 import { readLocalAudioHealth } from "@/lib/streams/localAudioHealthSignal";
 import { StreamGovernor, type FrameRateMode } from "./streamGovernor";
 import { StreamTelemetry, type TelemetryBucket } from "./streamTelemetry";
@@ -152,6 +152,8 @@ export class AvMirrorSession {
   private stopAllHost: string | null = null;
   /** Watch was started and not stopped since, so a lost video stream is worth restarting. */
   private videoWanted = false;
+  /** How many callers use the video stream for something else than Live View. */
+  private videoBorrowers = 0;
   /** Listen was started and not stopped since, so a lost audio stream is worth restarting. */
   private audioWanted = false;
   private readonly audioLossRestarter = new StreamLossRestarter({
@@ -274,19 +276,11 @@ export class AvMirrorSession {
     this.video = new VideoMirrorController({
       startStream: (_name, destination) => startStream("video", destination),
       stopStream: () => stopStream("video"),
-      onChange: (s) =>
-        this.update({
-          video: {
-            state: s.state,
-            fps: s.fps,
-            droppedPackets: s.droppedPackets,
-            framesLost: s.framesLost,
-            standard: s.standard,
-            error: s.error,
-            senderMismatch: s.senderMismatch,
-            reconnecting: s.reconnecting,
-          },
-        }),
+      onChange: (s) => {
+        // A stream that runs for a screenshot only is not Live View, so nothing shows, pauses or restores it.
+        if (this.videoBorrowers === 0 || this.videoWanted) this.publishVideo(s);
+        else if (s.senderMismatch) this.adoptIfSelectedDevice(s.senderMismatch.source);
+      },
       onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs, info.arrived),
       onStreamReclaimed: () => recordReclaimed("video"),
       expectedSenderHost: () => this.expectedSender(),
@@ -301,6 +295,21 @@ export class AvMirrorSession {
 
   getSnapshot(): AvMirrorSnapshot {
     return this.snapshot;
+  }
+
+  private publishVideo(s: VideoMirrorSnapshot): void {
+    this.update({
+      video: {
+        state: s.state,
+        fps: s.fps,
+        droppedPackets: s.droppedPackets,
+        framesLost: s.framesLost,
+        standard: s.standard,
+        error: s.error,
+        senderMismatch: s.senderMismatch,
+        reconnecting: s.reconnecting,
+      },
+    });
   }
 
   private update(patch: Partial<AvMirrorSnapshot>) {
@@ -798,8 +807,30 @@ export class AvMirrorSession {
 
   private async startVideoNow(): Promise<void> {
     this.beginSessionIfIdle();
-    if (this.snapshot.videoPausedForAudio !== null) this.update({ videoPausedForAudio: null });
+    if (this.videoWanted) {
+      if (this.snapshot.videoPausedForAudio !== null) this.update({ videoPausedForAudio: null });
+      // The stream can run for a screenshot already, and then its start changes nothing that would be published.
+      if (this.videoBorrowers > 0) this.publishVideo(this.video.getSnapshot());
+    }
     await this.video.start();
+  }
+
+  /**
+   * Runs the video stream for a caller that needs a picture while Live View may be off. Watch can be pressed meanwhile
+   * and takes the stream over. Returns why there is no stream, or null. Every call needs a {@link releaseVideo}.
+   */
+  async borrowVideo(): Promise<string | null> {
+    this.videoBorrowers += 1;
+    await this.serialize(() => this.startVideoNow());
+    const { state, error } = this.video.getSnapshot();
+    return state === "error" ? (error ?? "The picture of the C64 could not be started.") : null;
+  }
+
+  releaseVideo(): Promise<void> {
+    return this.serialize(async () => {
+      this.videoBorrowers -= 1;
+      if (this.videoBorrowers === 0 && !this.videoWanted) await this.stopVideoNow();
+    });
   }
 
   stopVideo(): Promise<void> {

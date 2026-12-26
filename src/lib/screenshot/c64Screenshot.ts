@@ -40,9 +40,23 @@ export const takeC64Screenshot = async (
   now: Date = new Date(),
 ): Promise<C64Screenshot> => ({ png: await takePng(session), filename: screenshotFilename(now) });
 
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const PNG_END = [0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+
+/** Whether the C64 answered with a PNG that has a beginning and an end, not with a page of text or a part of a picture. */
+const isWholePng = async (blob: Blob): Promise<boolean> => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const has = (part: number[], at: number) => at >= 0 && part.every((byte, i) => bytes[at + i] === byte);
+  return has(PNG_START, 0) && has(PNG_END, bytes.length - PNG_END.length);
+};
+
 const takePng = async (session: AvMirrorSession): Promise<Blob> => {
   try {
-    return await getC64API().takeScreenshot();
+    const png = await getC64API().takeScreenshot();
+    if (await isWholePng(png)) return png;
+    addLog("warn", "Screenshot: the C64 did not answer with a PNG, so the picture comes from the video stream", {
+      bytes: png.size,
+    });
   } catch (error) {
     const status = getHttpStatusFromError(error);
     if (status === 401 || status === 403) {
@@ -61,19 +75,16 @@ const takePng = async (session: AvMirrorSession): Promise<Blob> => {
 };
 
 const readFrame = async (session: AvMirrorSession): Promise<{ frame: Uint8Array; height: number }> => {
-  const startedHere = !session.videoLive;
-  if (startedHere) {
-    await session.startVideo();
-    const { state, error } = session.getSnapshot().video;
-    if (state === "error") throw new ScreenshotError(error ?? "The picture of the C64 could not be started.");
-  }
   try {
+    const failure = await session.borrowVideo();
+    if (failure !== null) throw new ScreenshotError(failure);
     return await waitForFrame(session);
   } finally {
-    if (startedHere) await session.stopVideo();
+    await session.releaseVideo();
   }
 };
 
+/** The next picture that arrives. The latest one can be from before the stream was lost. */
 const waitForFrame = (session: AvMirrorSession): Promise<{ frame: Uint8Array; height: number }> =>
   new Promise((resolve, reject) => {
     let unsubscribe: (() => void) | null = null;
@@ -89,7 +100,10 @@ const waitForFrame = (session: AvMirrorSession): Promise<{ frame: Uint8Array; he
       () => finish(() => reject(new ScreenshotError("No picture arrived from the C64. Try again."))),
       FIRST_FRAME_TIMEOUT_MS,
     );
-    unsubscribe = session.subscribeFrames((frame, height) => finish(() => resolve({ frame: frame.slice(), height })));
-    // The latest frame is replayed inside the subscribe call, before there was anything to unsubscribe.
-    if (done) unsubscribe();
+    // The latest picture is handed over again inside the subscribe call.
+    let isReplay = true;
+    unsubscribe = session.subscribeFrames((frame, height) => {
+      if (!isReplay) finish(() => resolve({ frame: frame.slice(), height }));
+    });
+    isReplay = false;
   });

@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   startWifiStream: vi.fn(),
   stopStream: vi.fn(),
   listStreams: vi.fn(),
+  takeScreenshot: vi.fn(),
   getInfo: vi.fn(async () => ({})),
   getDeviceHost: () => "192.0.2.64",
 }));
@@ -28,7 +29,13 @@ vi.mock("@/lib/streams/wifiStreamDestination", () => ({
   wifiStreamDestination: vi.fn(async (destination: string) => `192.0.2.20:${destination.split(":")[1]}`),
 }));
 
+vi.mock("@/lib/screenshot/framePng", async (original) => ({
+  ...(await original<object>()),
+  frameToPngBlob: async () => new Blob(["png"]),
+}));
+
 import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
+import { takeC64Screenshot } from "@/lib/screenshot/c64Screenshot";
 import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import { DEVICE_VIC_PALETTE_ID, activeVicPalette, setActiveVicPalette } from "@/lib/streams/vicPalette";
 import type { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
@@ -318,5 +325,105 @@ describe("Live View over Wi-Fi", () => {
       expect(api.startStream).toHaveBeenCalledTimes(2);
       expect(api.startWifiStream).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("a screenshot from the stream", () => {
+  const PICTURE_MS = 500;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    saveStreamLinkMode("wifi");
+    api.takeScreenshot.mockReset().mockRejectedValue(refused(503, "The screenshot did not complete in time"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const show = (made: ReturnType<typeof setUp>, frame: number) =>
+    made.feed("video", picturePackets(picture.code, { seq: frame, frame, lines: 272 }));
+
+  /** Takes a screenshot without waiting for it, because the packets have to come in between. */
+  const take = async (made: ReturnType<typeof setUp>) => {
+    const result = { done: false, error: null as string | null };
+    void takeC64Screenshot(made.session).then(
+      () => (result.done = true),
+      (error: Error) => (result.error = error.message),
+    );
+    await vi.advanceTimersByTimeAsync(PICTURE_MS);
+    return result;
+  };
+
+  it("does not show a picture from before the stream was lost", async () => {
+    const made = setUp();
+    await made.session.startVideo();
+    made.open("video");
+    show(made, 0);
+    api.startWifiStream.mockRejectedValue(refused(503, "WiFi link is down or has no IP address"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(made.session.getSnapshot().video.state).toBe("error");
+    api.startWifiStream.mockResolvedValue(undefined);
+    const result = await take(made);
+    expect(result.done).toBe(false);
+    made.open("video");
+    show(made, 7);
+    await vi.advanceTimersByTimeAsync(PICTURE_MS);
+    expect(result.done).toBe(true);
+    // Watch was on, so the picture that has come back stays.
+    expect(made.session.getSnapshot().video.state).toBe("live");
+  });
+
+  it("does not show an old picture of a stream that has just stalled", async () => {
+    const made = setUp();
+    await made.session.startVideo();
+    made.open("video");
+    show(made, 0);
+    const result = await take(made);
+    expect(result.done).toBe(false);
+    show(made, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.done).toBe(true);
+  });
+
+  it("leaves Live View off after a refusal, also when the user changes a setting later", async () => {
+    const made = setUp();
+    api.listStreams.mockResolvedValue([
+      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
+    ]);
+    expect((await take(made)).error).toContain("192.0.2.99");
+    expect(made.session.getSnapshot()).toMatchObject({ video: { state: "off", error: null } });
+    api.listStreams.mockResolvedValue([]);
+    api.startStream.mockReset().mockResolvedValue({ errors: [] });
+    saveStreamLinkMode("auto");
+    await made.session.applyLinkMode();
+    expect(api.startStream).not.toHaveBeenCalled();
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+  });
+
+  it("does not show its stream as Live View, and ends it", async () => {
+    const made = setUp();
+    const states: string[] = [];
+    made.session.subscribe((snapshot) => states.push(snapshot.video.state));
+    const result = await take(made);
+    made.open("video");
+    expect(made.session.videoLive).toBe(false);
+    show(made, 0);
+    await vi.advanceTimersByTimeAsync(PICTURE_MS);
+    expect(result.done).toBe(true);
+    expect(new Set(states)).toEqual(new Set(["off"]));
+    expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
+  });
+
+  it("does not stop the picture that the user turned on meanwhile", async () => {
+    const made = setUp();
+    const result = await take(made);
+    made.open("video");
+    await made.session.toggleVideo();
+    expect(made.session.getSnapshot().video.state).toBe("live");
+    show(made, 0);
+    await vi.advanceTimersByTimeAsync(PICTURE_MS);
+    expect(result.done).toBe(true);
+    expect(made.session.getSnapshot().video.state).toBe("live");
+    expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+    expect(api.stopStream).not.toHaveBeenCalled();
+    await made.session.stopVideo();
+    expect(api.stopStream).toHaveBeenCalledTimes(1);
   });
 });

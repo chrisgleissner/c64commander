@@ -24,24 +24,22 @@ import { FIRST_FRAME_TIMEOUT_MS, ScreenshotError, takeC64Screenshot } from "@/li
 import type { AvMirrorFrameHandler, AvMirrorSession } from "@/lib/streams/avMirrorSession";
 
 const refused = (status: number) => Object.assign(new Error(`HTTP ${status}`), { c64uHttpStatus: status });
-const FROM_C64 = new Blob(["c64"], { type: "image/png" });
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const PNG_END = [0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+const FROM_C64 = new Blob([new Uint8Array([...PNG_START, 1, 2, 3, ...PNG_END])], { type: "image/png" });
 const FROM_STREAM = new Blob(["stream"], { type: "image/png" });
 const NOW = new Date(2026, 10, 12, 18, 30, 0);
 
-const fakeSession = (options: { live?: boolean; startError?: string; replay?: boolean } = {}) => {
+const fakeSession = (options: { live?: boolean; startError?: string } = {}) => {
   const handlers = new Set<AvMirrorFrameHandler>();
   const session = {
     videoLive: options.live ?? false,
-    startVideo: vi.fn(async () => {
-      session.videoLive = !options.startError;
-    }),
-    stopVideo: vi.fn(async () => {
-      session.videoLive = false;
-    }),
-    getSnapshot: () => ({ video: { state: options.startError ? "error" : "live", error: options.startError ?? null } }),
+    borrowVideo: vi.fn(async () => options.startError ?? null),
+    releaseVideo: vi.fn(async () => undefined),
+    // The session hands every new subscriber the latest picture, which can be an old one.
     subscribeFrames: (handler: AvMirrorFrameHandler) => {
       handlers.add(handler);
-      if (options.replay) handler(new Uint8Array(52224), 240, 0);
+      handler(new Uint8Array(52224), 200, 0);
       return () => handlers.delete(handler);
     },
   };
@@ -64,29 +62,45 @@ describe("takeC64Screenshot", () => {
       png: FROM_C64,
       filename: "c64-screen-20261112-183000.png",
     });
-    expect(raw.startVideo).not.toHaveBeenCalled();
+    expect(raw.borrowVideo).not.toHaveBeenCalled();
   });
 
-  it.each([400, 404, 500, 501, 503])("uses the running stream when the C64 refuses with %i", async (status) => {
-    takeScreenshot.mockRejectedValue(refused(status));
-    const { session, raw, handlers } = fakeSession({ live: true, replay: true });
-    await expect(takeC64Screenshot(session, NOW)).resolves.toMatchObject({ png: FROM_STREAM });
-    expect(encode).toHaveBeenCalledWith(expect.any(Uint8Array), 240);
-    expect(raw.startVideo).not.toHaveBeenCalled();
-    expect(raw.stopVideo).not.toHaveBeenCalled();
-    expect(handlers.size).toBe(0);
-  });
+  it.each([400, 404, 500, 501, 503])(
+    "takes the next picture of the stream when the C64 refuses with %i",
+    async (status) => {
+      takeScreenshot.mockRejectedValue(refused(status));
+      const { session, raw, emit, handlers } = fakeSession();
+      const taking = takeC64Screenshot(session, NOW);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(encode).not.toHaveBeenCalled();
+      emit();
+      await expect(taking).resolves.toMatchObject({ png: FROM_STREAM });
+      expect(encode).toHaveBeenCalledWith(expect.any(Uint8Array), 272);
+      expect(raw.releaseVideo).toHaveBeenCalledTimes(1);
+      expect(handlers.size).toBe(0);
+    },
+  );
 
-  it("starts the stream for one picture when Live View is off, and stops it again", async () => {
-    takeScreenshot.mockRejectedValue(refused(404));
-    const { session, raw, emit, handlers } = fakeSession();
+  it.each([
+    ["a page of text", new Blob(["<html>not found</html>"])],
+    ["nothing", new Blob([])],
+    ["half a picture", new Blob([new Uint8Array([...PNG_START, 1, 2, 3])])],
+  ])("does not show %s as a picture", async (_name, answer) => {
+    takeScreenshot.mockResolvedValue(answer);
+    const { session, emit } = fakeSession();
     const taking = takeC64Screenshot(session, NOW);
     await vi.advanceTimersByTimeAsync(100);
-    expect(raw.startVideo).toHaveBeenCalledTimes(1);
     emit();
     await expect(taking).resolves.toMatchObject({ png: FROM_STREAM });
-    expect(raw.stopVideo).toHaveBeenCalledTimes(1);
-    expect(handlers.size).toBe(0);
+  });
+
+  it("takes the picture from Live View when the C64 does not answer the request", async () => {
+    takeScreenshot.mockRejectedValue(new Error("timed out"));
+    const { session, emit } = fakeSession({ live: true });
+    const taking = takeC64Screenshot(session, NOW);
+    await vi.advanceTimersByTimeAsync(100);
+    emit();
+    await expect(taking).resolves.toMatchObject({ png: FROM_STREAM });
   });
 
   it("says why the stream could not start", async () => {
@@ -95,14 +109,14 @@ describe("takeC64Screenshot", () => {
     await expect(takeC64Screenshot(session, NOW)).rejects.toThrow("The C64 is not on Wi-Fi.");
   });
 
-  it("gives up after a bounded wait and stops the stream it started", async () => {
+  it("gives up after a bounded wait and gives the stream back", async () => {
     takeScreenshot.mockRejectedValue(refused(404));
     const { session, raw } = fakeSession();
     const taking = takeC64Screenshot(session, NOW);
     const failed = expect(taking).rejects.toThrow("No picture arrived");
     await vi.advanceTimersByTimeAsync(FIRST_FRAME_TIMEOUT_MS + 1);
     await failed;
-    expect(raw.stopVideo).toHaveBeenCalledTimes(1);
+    expect(raw.releaseVideo).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -114,6 +128,6 @@ describe("takeC64Screenshot", () => {
     const failure = await takeC64Screenshot(session, NOW).catch((cause: unknown) => cause);
     expect(failure).toBeInstanceOf(ScreenshotError);
     expect((failure as Error).message).toContain(text);
-    expect(raw.startVideo).not.toHaveBeenCalled();
+    expect(raw.borrowVideo).not.toHaveBeenCalled();
   });
 });
