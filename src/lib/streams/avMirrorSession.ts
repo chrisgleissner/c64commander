@@ -37,7 +37,6 @@ import {
 } from "@/lib/config/appSettings";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
 import { DeviceStreamControl } from "./deviceStreamControl";
-import { forgetDeviceStream } from "./leftoverDeviceStreams";
 import { NativeAudioSink } from "./audioNativeSink";
 import { judgeStreamSender, type SenderVerdict } from "./sameDeviceSender";
 import { AudioMirrorController, type AudioMirrorSignals, type AudioMirrorState } from "./audioMirrorController";
@@ -160,17 +159,19 @@ export class AvMirrorSession {
     isWanted: () => this.audioWanted,
     isLost: () => this.snapshot.audio.state === "error" && !this.snapshot.audio.senderMismatch,
     deviceAnswers: () => this.deviceAnswersRest(),
-    restart: () =>
+    restart: (overWifi) =>
       this.serialize(async () => {
         if (!this.audioWanted || this.snapshot.audio.state !== "error") return;
+        if (overWifi) this.control.skipEthernet("audio");
         await this.startAudioNow();
       }),
     giveUp: () => this.audio.abandonReconnect(),
     yieldToOtherClient: () => {
-      forgetDeviceStream("audio");
+      this.control.leaveToOtherClient("audio");
       this.audio.reportStreamingElsewhere();
     },
     otherClientCanTakeStream: () => this.otherClientCanTake("audio"),
+    link: () => (loadStreamLinkMode() === "auto" ? this.control.linkOf("audio") : null),
     // Mirrored audio keeps playing with the page hidden (see avMirrorBackgroundPolicy), so its restart must not wait for it.
     isPageHidden: () => false,
   });
@@ -179,18 +180,20 @@ export class AvMirrorSession {
     isWanted: () => this.videoWanted,
     isLost: () => this.snapshot.video.state === "error" && !this.snapshot.video.senderMismatch,
     deviceAnswers: () => this.deviceAnswersRest(),
-    restart: () =>
+    restart: (overWifi) =>
       this.serialize(async () => {
         if (!this.videoWanted || this.snapshot.video.state !== "error") return;
+        if (overWifi) this.control.skipEthernet("video");
         this.beginSessionIfIdle();
         await this.video.start();
       }),
     giveUp: () => this.video.abandonReconnect(),
     yieldToOtherClient: () => {
-      forgetDeviceStream("video");
+      this.control.leaveToOtherClient("video");
       this.video.reportStreamingElsewhere();
     },
     otherClientCanTakeStream: () => this.otherClientCanTake("video"),
+    link: () => (loadStreamLinkMode() === "auto" ? this.control.linkOf("video") : null),
     isPageHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
   });
 
@@ -239,7 +242,7 @@ export class AvMirrorSession {
             reconnecting: s.reconnecting,
           },
         }),
-      onStreamLost: (liveForMs) => this.audioLossRestarter.onLost(liveForMs),
+      onStreamLost: (liveForMs, arrived) => this.audioLossRestarter.onLost(liveForMs, arrived),
       onStreamReclaimed: () => recordReclaimed("audio"),
       createReceiver: (opts) => this.control.attach("audio", (deps.createAudioReceiver ?? createAudioReceiver)(opts)),
       createPlayer: deps.createPlayer,
@@ -284,7 +287,7 @@ export class AvMirrorSession {
             reconnecting: s.reconnecting,
           },
         }),
-      onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs),
+      onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs, info.arrived),
       onStreamReclaimed: () => recordReclaimed("video"),
       expectedSenderHost: () => this.expectedSender(),
       createReceiver: (opts) => this.control.attach("video", (deps.createVideoReceiver ?? createVideoReceiver)(opts)),

@@ -101,7 +101,7 @@ describe("stopStreamOnEveryLink", () => {
   });
 
   it("stops the Wi-Fi stream of Live View", async () => {
-    recordDeviceStreamStarted("video", "192.0.2.64", "192.0.2.20:11000");
+    recordDeviceStreamStarted("video", "192.0.2.64", { link: "wifi", target: "192.0.2.20:11000" });
     api.listStreams.mockResolvedValue([overWifi("192.0.2.20:11000")]);
     await stopStreamOnEveryLink("video", TARGET);
     expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });

@@ -107,8 +107,8 @@ export interface AudioMirrorDeps {
   /** Whether a sender is proven to be another machine; the selected device on another address is not. */
   isForeignSender?: (host: string) => Promise<boolean>;
   onChange: (snapshot: AudioMirrorSnapshot) => void;
-  /** The stream went silent after being live for `liveForMs`. True when a restart is scheduled. */
-  onStreamLost?: (liveForMs: number) => boolean;
+  /** The stream went silent `liveForMs` after its start; `arrived` tells whether any packet came. True when a restart is scheduled. */
+  onStreamLost?: (liveForMs: number, arrived: boolean) => boolean;
   /** This phone's packets arrived again after the stream was left to another client, so the device still sends here. */
   onStreamReclaimed?: () => void;
   /** Broadcast each decoded audio batch (interleaved Int16) — the ~32 ms player cadence. */
@@ -416,7 +416,8 @@ export class AudioMirrorController {
     addLog("warn", "Audio Mirror: no audio arrived for long enough to call the stream lost", {
       silentMs: Math.round(silentMs),
     });
-    const reconnecting = this.deps.onStreamLost?.(Math.round(performance.now() - this.liveSinceMs)) === true;
+    const liveForMs = Math.round(performance.now() - this.liveSinceMs);
+    const reconnecting = this.deps.onStreamLost?.(liveForMs, this.arrivalWatchdog.arrived) === true;
     this.update({
       state: "error",
       error: reconnecting ? AUDIO_RECONNECTING_MESSAGE : AUDIO_STOPPED_ARRIVING_MESSAGE,
@@ -459,6 +460,7 @@ export class AudioMirrorController {
     this.liveSinceMs = performance.now();
     this.update({ state: "live", error: null, reconnecting: false });
     this.arrivalWatchdog.start();
+    this.arrivalWatchdog.noteArrival();
     this.deps.onStreamReclaimed?.();
   }
 

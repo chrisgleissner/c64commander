@@ -95,6 +95,11 @@ export class StreamArrivalWatchdog {
     }
   }
 
+  /** Whether anything arrived since the last {@link start}. */
+  get arrived(): boolean {
+    return this.arrivedSinceStart;
+  }
+
   /** True while armed — the controllers use it to avoid re-arming an already-running watchdog. */
   get running(): boolean {
     return this.timer !== null;

@@ -7,15 +7,23 @@
  */
 
 /**
- * Who has a Wi-Fi stream of the C64. There is one of each kind, a start takes it from its receiver, and a stop ends it
- * for whoever has it. So the app looks at the list of streams before both.
+ * Who has a stream of the C64. There is one of each kind on each link, a start takes it from its receiver, and a stop
+ * ends it for whoever has it. So the app looks at the list of streams first, where the C64 has one.
  */
 
 import type { C64API } from "@/lib/c64api";
 import type { StopStreamOptions } from "@/lib/c64api/streamsApi";
+import type { StreamLink } from "./streamLink";
+import { wifiStreamRefusal } from "./streamLinkErrors";
 import type { StreamName } from "./streamReceiver";
 
 type StreamsApi = Pick<C64API, "listStreams" | "stopStream">;
+
+/** A stream as this app asked for it: `target` is its receiver, as `address:port`. */
+export interface OwnStream {
+  link: StreamLink;
+  target: string;
+}
 
 const addressOf = (receiver: string): string => receiver.replace(/:\d+$/, "");
 
@@ -38,4 +46,28 @@ export const stopOwnWifiStream = async (
 ): Promise<void> => {
   const running = await findWifiStream(api, stream, options);
   if (running?.ip === target) await api.stopStream(stream, { ...options, link: "wifi" });
+};
+
+/** Whether the error of a request for the list of streams says that this firmware has no such list. */
+export const hasNoStreamList = (error: unknown): boolean => ["firmware", "hardware"].includes(wifiStreamRefusal(error));
+
+/**
+ * Ends an Ethernet stream some time after this app had it, unless it goes to another receiver by now. A C64 without a
+ * list of streams is told to stop, because its stream would run on otherwise.
+ */
+export const stopOwnEthernetStream = async (
+  api: StreamsApi,
+  stream: StreamName,
+  target: string,
+  options: StopStreamOptions = {},
+): Promise<void> => {
+  try {
+    const running = await api.listStreams(options);
+    if (!running.some((entry) => entry.stream === stream && entry.interface === "ethernet" && entry.ip === target)) {
+      return;
+    }
+  } catch (error) {
+    if (!hasNoStreamList(error)) throw error;
+  }
+  await api.stopStream(stream, options);
 };

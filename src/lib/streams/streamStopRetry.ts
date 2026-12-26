@@ -16,14 +16,13 @@ import { addLog } from "@/lib/logging";
 import { stopStreamAtHost } from "./foreignSenderStop";
 import type { StreamLink } from "./streamLink";
 import type { StreamName } from "./streamReceiver";
+import type { OwnStream } from "./wifiStreamHolder";
 
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
-export interface FailedStop {
+export interface FailedStop extends OwnStream {
   host: string;
   stream: StreamName;
-  /** The receiver of a stream over Wi-Fi, undefined for one over Ethernet. */
-  wifiTarget?: string;
   onStopped?: () => void;
 }
 
@@ -45,8 +44,7 @@ const mayPass = (error: unknown): boolean => {
 };
 
 export const retryStop = (failed: FailedStop, error: unknown, attempt = 0): void => {
-  const { host, stream, wifiTarget, onStopped } = failed;
-  const link = wifiTarget === undefined ? "ethernet" : "wifi";
+  const { host, stream, link, onStopped } = failed;
   cancelStopRetry(host, stream, link);
   if (attempt >= RETRY_DELAYS_MS.length || !mayPass(error)) {
     addLog("warn", `Live View: gave up stopping the ${stream} stream`, { service: "streams", host, link, attempt });
@@ -55,7 +53,7 @@ export const retryStop = (failed: FailedStop, error: unknown, attempt = 0): void
   const key = keyOf(host, stream, link);
   const timer = setTimeout(async () => {
     try {
-      await (wifiTarget === undefined ? stopStreamAtHost(host, stream) : stopStreamAtHost(host, stream, wifiTarget));
+      await stopStreamAtHost(host, stream, failed);
     } catch (nextError) {
       if (pending.get(key) === timer) retryStop(failed, nextError, attempt + 1);
       return;

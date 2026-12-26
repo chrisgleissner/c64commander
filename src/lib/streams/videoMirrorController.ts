@@ -112,6 +112,8 @@ export interface VideoMirrorSnapshot {
 export interface VideoStreamLossInfo {
   silentMs: number;
   liveForMs: number;
+  /** Whether any packet arrived. */
+  arrived: boolean;
   lastFps: number;
   framesPresented: number;
   framesLost: number;
@@ -520,6 +522,7 @@ export class VideoMirrorController {
     const info: VideoStreamLossInfo = {
       silentMs: Math.round(silentMs),
       liveForMs: Math.round(this.now() - this.liveSinceMs),
+      arrived: this.arrivalWatchdog.arrived,
       lastFps: this.snapshot.fps,
       framesPresented: this.presented,
       framesLost: this.snapshot.framesLost,
@@ -564,6 +567,7 @@ export class VideoMirrorController {
     this.liveSinceMs = this.now();
     this.update({ state: "live", error: null, reconnecting: false });
     this.arrivalWatchdog.start();
+    this.arrivalWatchdog.noteArrival();
     this.deps.onStreamReclaimed?.();
   }
 

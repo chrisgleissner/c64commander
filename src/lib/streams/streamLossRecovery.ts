@@ -7,6 +7,7 @@
  */
 
 import { addLog } from "@/lib/logging";
+import type { StreamLink } from "./streamLink";
 
 /** How long after a loss the device is asked whether it answers, before a restart or a verdict. */
 export const STREAM_RECOVERY_DELAY_MS = 2000;
@@ -17,8 +18,8 @@ export const STREAM_RECOVERY_STABLE_MS = 30000;
 /** How many restarts one loss episode gets when no other client can take the stream. */
 export const STREAM_RECOVERY_SHARED_GROUP_RESTARTS = 2;
 
-/** Restart the stream, leave it to the other client that asked the device for it, or give up. */
-export type StreamLossStep = "restart" | "yield" | "stop";
+/** Restart the stream, over Wi-Fi if it has to be, leave it to the client that asked the device for it, or give up. */
+export type StreamLossStep = "restart" | "wifi" | "yield" | "stop";
 
 /**
  * Decides what a lost video or audio stream gets.
@@ -32,21 +33,37 @@ export type StreamLossStep = "restart" | "yield" | "stop";
  * That only holds when the stream goes to one address. In the shared multicast groups another
  * client's start takes nothing, so a repeated loss there is the network and not a takeover: the
  * stream is restarted up to {@link STREAM_RECOVERY_SHARED_GROUP_RESTARTS} times and then left lost.
+ *
+ * An Ethernet stream of which nothing ever arrived was not lost to anybody: the network does not carry it to this app.
+ * "Automatic" then tries Wi-Fi, once in an episode, and stays on Wi-Fi for the rest of the episode if that worked.
  */
 export class StreamLossRecovery {
   private restarts = 0;
+  private triedWifi = false;
 
-  noteLost(liveForMs: number, otherClientCanTakeStream: boolean): StreamLossStep {
-    if (liveForMs >= STREAM_RECOVERY_STABLE_MS) this.restarts = 0;
+  /** `link` is the link of the lost stream when the app may choose another one, otherwise null. */
+  noteLost(
+    liveForMs: number,
+    otherClientCanTakeStream: boolean,
+    arrived = true,
+    link: StreamLink | null = null,
+  ): StreamLossStep {
+    if (liveForMs >= STREAM_RECOVERY_STABLE_MS && arrived) this.reset();
+    if (!arrived && link === "ethernet" && !this.triedWifi) {
+      this.triedWifi = true;
+      this.restarts += 1;
+      return "wifi";
+    }
     if (otherClientCanTakeStream && this.restarts >= 1) return "yield";
     if (this.restarts >= STREAM_RECOVERY_SHARED_GROUP_RESTARTS) return "stop";
     this.restarts += 1;
-    return "restart";
+    return this.triedWifi && link === "wifi" ? "wifi" : "restart";
   }
 
   /** A user-initiated start or stop begins a fresh episode. */
   reset(): void {
     this.restarts = 0;
+    this.triedWifi = false;
   }
 }
 
@@ -59,13 +76,16 @@ export interface StreamLossRestarterHooks {
   isLost: () => boolean;
   /** The Ultimate answers REST, so a restart has something to start. */
   deviceAnswers: () => Promise<boolean>;
-  restart: () => Promise<void>;
+  /** `overWifi` asks for Wi-Fi in place of an Ethernet stream that does not arrive. */
+  restart: (overWifi: boolean) => Promise<void>;
   /** No restart will follow; the lost state stays as the final answer. */
   giveUp: () => void;
   /** The device answers but keeps streaming elsewhere: say that another client has the stream. */
   yieldToOtherClient: () => void;
   /** The device sends this stream to one address, so another client's start takes it from this phone. */
   otherClientCanTakeStream: () => boolean;
+  /** The link of the lost stream when the app chooses the link, otherwise null. */
+  link?: () => StreamLink | null;
   isPageHidden: () => boolean;
 }
 
@@ -82,17 +102,20 @@ export class StreamLossRestarter {
 
   constructor(private readonly hooks: StreamLossRestarterHooks) {}
 
-  /** `liveForMs` is how long the stream had been live before it went silent. Returns true when a restart is scheduled. */
-  onLost(liveForMs: number): boolean {
+  /**
+   * `liveForMs` is how long the stream had been live before it went silent, and `arrived` whether it brought anything.
+   * Returns true when a restart is scheduled.
+   */
+  onLost(liveForMs: number, arrived = true): boolean {
     if (!this.hooks.isWanted()) return false;
-    const step = this.recovery.noteLost(liveForMs, this.hooks.otherClientCanTakeStream());
+    const step = this.recovery.noteLost(liveForMs, this.hooks.otherClientCanTakeStream(), arrived, this.hooks.link?.());
     if (step === "stop") return false;
     this.clearWaits();
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.attempt(step);
     }, STREAM_RECOVERY_DELAY_MS);
-    return step === "restart";
+    return step === "restart" || step === "wifi";
   }
 
   /** A stop or a user-initiated start: no restart is pending and the next loss starts a fresh episode. */
@@ -139,7 +162,7 @@ export class StreamLossRestarter {
         return;
       }
       addLog("info", `Live View: restarting the lost ${this.hooks.stream} stream`, { service: "streams" });
-      await this.hooks.restart();
+      await this.hooks.restart(step === "wifi");
     } catch (error) {
       addLog("warn", `Live View: restarting the lost ${this.hooks.stream} stream failed`, {
         service: "streams",

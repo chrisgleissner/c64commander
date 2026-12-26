@@ -11,7 +11,7 @@
  * controllers are real, and a socket hands them the packets of a Wi-Fi stream.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   startStream: vi.fn(),
@@ -256,5 +256,67 @@ describe("Live View over Wi-Fi", () => {
     await session.stopVideo();
     await session.startVideo();
     expect(activeVicPalette().rgb[0]).toEqual(ownBlack);
+  });
+
+  describe("when the C64 accepts an Ethernet stream that never arrives", () => {
+    const LOSS_MS = 12_000;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      api.startStream.mockReset().mockResolvedValue({ errors: [] });
+    });
+    afterEach(() => vi.useRealTimers());
+    const watch = async (stream: "audio" | "video") => {
+      const made = setUp();
+      await (stream === "video" ? made.session.startVideo() : made.session.startAudio());
+      made.open(stream);
+      await vi.advanceTimersByTimeAsync(LOSS_MS);
+      return made;
+    };
+
+    it.each(["video", "audio"] as const)("turns to Wi-Fi and ends the Ethernet stream (%s)", async (stream) => {
+      const { session, open } = await watch(stream);
+      expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+      expect(api.stopStream.mock.calls).toEqual([[stream]]);
+      open(stream);
+      expect(session.getSnapshot().links[stream].link).toBe("wifi");
+    });
+
+    it("asks before it takes the stream from another receiver", async () => {
+      api.listStreams.mockResolvedValue([
+        { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
+      ]);
+      const { session } = await watch("video");
+      expect(api.startWifiStream).not.toHaveBeenCalled();
+      expect(session.getSnapshot().links.video.heldBy).toBe("192.0.2.99");
+      expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    });
+
+    it("sends few requests when Wi-Fi is refused and Ethernet stays silent", async () => {
+      api.startWifiStream.mockRejectedValue(refused(404, "Could not read start_wifi"));
+      const { session, open } = await watch("video");
+      for (let i = 0; i < 20; i++) {
+        if (session.getSnapshot().video.state !== "error") open("video");
+        await vi.advanceTimersByTimeAsync(LOSS_MS);
+      }
+      expect(session.getSnapshot().video.state).toBe("error");
+      expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+      expect(api.startStream).toHaveBeenCalledTimes(2);
+    });
+
+    it("stays on Ethernet when the user chose it", async () => {
+      saveStreamLinkMode("ethernet");
+      await watch("video");
+      expect(api.startWifiStream).not.toHaveBeenCalled();
+    });
+
+    it("stays on Ethernet when packets arrived before the stream was lost", async () => {
+      const { session, open, feed } = setUp();
+      await session.startVideo();
+      open("video");
+      feed("video", [new Uint8Array(780)]);
+      await vi.advanceTimersByTimeAsync(LOSS_MS);
+      expect(api.startStream).toHaveBeenCalledTimes(2);
+      expect(api.startWifiStream).not.toHaveBeenCalled();
+    });
   });
 });

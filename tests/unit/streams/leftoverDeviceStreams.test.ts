@@ -81,7 +81,7 @@ describe("leftover device streams (HARD27-021)", () => {
     networkStatus.current = { online: true, supported: true };
     recordNetworkStatus(networkStatus.current);
 
-    await vi.waitFor(() => expect(stopAt).toHaveBeenCalledWith("192.0.2.146", "video"));
+    await vi.waitFor(() => expect(stopAt).toHaveBeenCalledWith("192.0.2.146", "video", undefined));
     await vi.waitFor(() => expect(getLeftoverDeviceStreamsForTests()).toEqual({}));
     await vi.waitFor(() =>
       expect(vi.mocked(addLog)).toHaveBeenCalledWith(
@@ -164,9 +164,21 @@ describe("leftover device streams (HARD27-021)", () => {
     await stopLeftoverDeviceStreams();
 
     expect(stopAt).toHaveBeenCalledTimes(2);
-    expect(stopAt).toHaveBeenCalledWith("192.0.2.10", "audio");
-    expect(stopAt).toHaveBeenCalledWith("192.0.2.10", "video");
+    expect(stopAt).toHaveBeenCalledWith("192.0.2.10", "audio", undefined);
+    expect(stopAt).toHaveBeenCalledWith("192.0.2.10", "video", undefined);
     expect(getLeftoverDeviceStreamsForTests()).toEqual({});
+  });
+
+  it("names the receiver of each stream, so that a stream of another client is left alone", async () => {
+    const audio = { link: "ethernet", target: "239.0.1.65:11001" } as const;
+    const video = { link: "wifi", target: "192.0.2.20:11000" } as const;
+    recordDeviceStreamStarted("audio", "192.0.2.10", audio);
+    recordDeviceStreamStarted("video", "192.0.2.10", video);
+    await stopLeftoverDeviceStreams();
+    expect(stopAt.mock.calls).toEqual([
+      ["192.0.2.10", "audio", audio],
+      ["192.0.2.10", "video", video],
+    ]);
   });
 
   it("issues nothing when the previous session stopped its streams cleanly", async () => {

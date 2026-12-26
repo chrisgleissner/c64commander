@@ -60,6 +60,16 @@ vi.mock("@/lib/streams/foreignSenderStop", async () => {
 
 import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 
+const AUDIO = { link: "ethernet", target: "239.0.1.65:11001" };
+const VIDEO = { link: "ethernet", target: "239.0.1.64:11000" };
+
+const startedSession = async () => {
+  const session = new AvMirrorSession();
+  await session.startAudio();
+  await session.startVideo();
+  return session;
+};
+
 describe("A/V mirror stopAll across a device retarget", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -72,11 +82,11 @@ describe("A/V mirror stopAll across a device retarget", () => {
 
   it("stops the streams on the device selected when the stop was requested, even if it runs after the retarget", async () => {
     let releaseStart!: () => void;
-    api.startStream.mockImplementationOnce(
-      () => new Promise((resolve) => (releaseStart = () => resolve({ errors: [] }))),
-    );
     const session = new AvMirrorSession();
-
+    await session.startAudio();
+    api.startStream
+      .mockClear()
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseStart = () => resolve({ errors: [] }))));
     const slowStart = session.startVideo();
     const stopping = session.stopAll();
     await vi.waitFor(() => expect(api.startStream).toHaveBeenCalled());
@@ -85,8 +95,8 @@ describe("A/V mirror stopAll across a device retarget", () => {
     await slowStart;
     await stopping;
 
-    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "audio");
-    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "video");
+    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "audio", expect.objectContaining(AUDIO));
+    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "video", expect.objectContaining(VIDEO));
     expect(api.stopStream).not.toHaveBeenCalled();
   });
 
@@ -102,7 +112,7 @@ describe("A/V mirror stopAll across a device retarget", () => {
           }
         }),
     );
-    const session = new AvMirrorSession();
+    const session = await startedSession();
 
     const stopping = session.stopAll();
     await vi.waitFor(() => expect(api.stopStream).toHaveBeenCalledWith("audio"));
@@ -110,14 +120,14 @@ describe("A/V mirror stopAll across a device retarget", () => {
     dropAudioStop();
     await stopping;
 
-    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "audio");
-    expect(stopStreamAtHost).not.toHaveBeenCalledWith("192.0.2.20", expect.anything());
+    expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "audio", expect.objectContaining(AUDIO));
+    expect(stopStreamAtHost).not.toHaveBeenCalledWith("192.0.2.20", expect.anything(), expect.anything());
     api.stopStream.mockReset().mockResolvedValue({ errors: [] });
   });
 
   it("does not resend a failed stop when the selected device did not change", async () => {
     api.stopStream.mockRejectedValueOnce(new Error("HTTP 500"));
-    const session = new AvMirrorSession();
+    const session = await startedSession();
 
     await session.stopAll();
 
@@ -126,7 +136,7 @@ describe("A/V mirror stopAll across a device retarget", () => {
   });
 
   it("stops through the selected device's client when no retarget happened", async () => {
-    const session = new AvMirrorSession();
+    const session = await startedSession();
 
     await session.stopAll();
 

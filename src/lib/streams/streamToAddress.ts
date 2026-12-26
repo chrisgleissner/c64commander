@@ -18,7 +18,7 @@ import {
   wifiStreamRefusal,
 } from "./streamLinkErrors";
 import { isHostResolveError, isMulticastDestination } from "./unicastStart";
-import { findWifiStream, holderName } from "./wifiStreamHolder";
+import { findWifiStream, hasNoStreamList, holderName } from "./wifiStreamHolder";
 
 /**
  * Sends a stream of the C64 to an address that the user typed in, over the link that Live View would take. The debug
@@ -84,7 +84,7 @@ const findReceiver = async (stream: "video" | "audio"): Promise<string | null> =
   try {
     return (await findWifiStream(getC64API(), stream))?.ip ?? null;
   } catch (error) {
-    if (!["firmware", "hardware"].includes(wifiStreamRefusal(error))) throw error;
+    if (!hasNoStreamList(error)) throw error;
     return null;
   }
 };
