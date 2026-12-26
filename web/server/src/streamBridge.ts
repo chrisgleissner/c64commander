@@ -65,11 +65,17 @@ export interface StreamBridgeOptions {
   maxBufferedBytes?: number;
 }
 
-/** The sender that a client wants, and whether a packet of it has arrived since the client named it. */
+/** The sender that a client wants, or null for any. */
 interface WantedSender {
   address: string | null;
-  seen: boolean;
+  /** Another sender is taken for it until it is seen, because a container network can put its own address there. */
+  relay: boolean;
+  /** Packets of other senders since the client named the wanted one. */
+  refused: number;
 }
+
+/** Fewer refused packets than this can be the rest of an earlier stream, so the client is not told. */
+const REFUSED_STREAM_PACKETS = 100;
 
 interface StreamChannel {
   name: StreamName;
@@ -80,19 +86,23 @@ interface StreamChannel {
 }
 
 /** Encode a server→client binary WebSocket frame (unmasked, single FIN frame). */
-export const encodeBinaryFrame = (payload: Buffer): Buffer => {
+export const encodeBinaryFrame = (payload: Buffer): Buffer => encodeFrame(0x82, payload);
+
+const encodeTextFrame = (text: string): Buffer => encodeFrame(0x81, Buffer.from(text));
+
+const encodeFrame = (start: number, payload: Buffer): Buffer => {
   const len = payload.length;
   let header: Buffer;
   if (len < 126) {
-    header = Buffer.from([0x82, len]);
+    header = Buffer.from([start, len]);
   } else if (len < 0x10000) {
     header = Buffer.alloc(4);
-    header[0] = 0x82;
+    header[0] = start;
     header[1] = 126;
     header.writeUInt16BE(len, 2);
   } else {
     header = Buffer.alloc(10);
-    header[0] = 0x82;
+    header[0] = start;
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(len), 2);
   }
@@ -234,7 +244,7 @@ export class StreamBridge {
     (socket as unknown as { setNoDelay?: (value: boolean) => void }).setNoDelay?.(true);
 
     const channel = this.channels[name];
-    const wanted: WantedSender = { address: null, seen: false };
+    const wanted: WantedSender = { address: null, relay: false, refused: 0 };
     channel.clients.set(socket, wanted);
     this.log("debug", `A/V mirror ${name} client connected`, { clients: channel.clients.size });
 
@@ -245,7 +255,7 @@ export class StreamBridge {
       socket.destroy();
     };
 
-    this.readClientFrames(socket, drop, (text) => this.chooseSender(wanted, text));
+    this.readClientFrames(socket, drop, (text) => this.chooseSender(socket, wanted, text));
     socket.on("close", () => channel.clients.delete(socket));
     socket.on("error", drop);
     return true;
@@ -291,34 +301,44 @@ export class StreamBridge {
     });
   }
 
-  private chooseSender(wanted: WantedSender, text: string): void {
-    let source: unknown;
+  /** The answer tells the client from where on it gets packets of this sender only. */
+  private chooseSender(socket: Duplex, wanted: WantedSender, text: string): void {
+    let request: { source?: unknown; relay?: unknown } | null;
     try {
-      source = (JSON.parse(text) as { source?: unknown } | null)?.source;
+      request = JSON.parse(text) as typeof request;
     } catch (error) {
       this.log("debug", "Stream bridge ignored a message that is not JSON", { error: String(error) });
       return;
     }
+    const source = request?.source;
     if (source !== null && (typeof source !== "string" || !isIPv4(source))) return;
     wanted.address = source;
-    wanted.seen = false;
+    wanted.relay = request?.relay === true;
+    wanted.refused = 0;
+    socket.write(encodeTextFrame(JSON.stringify({ source })));
   }
 
-  /**
-   * Whether a packet of `sender` is for this client. Other senders are left out only after the wanted one has been
-   * seen, because a container network can put its own address in place of the sender's.
-   */
-  private wants(wanted: WantedSender, sender: string): boolean {
+  /** Whether a packet of `sender` is for this client, which hears of a sender that keeps being refused. */
+  private wants(socket: Duplex, wanted: WantedSender, sender: string): boolean {
     if (wanted.address === null) return true;
-    if (sender === wanted.address) wanted.seen = true;
-    return !wanted.seen || sender === wanted.address;
+    if (sender === wanted.address) {
+      wanted.relay = false;
+      wanted.refused = 0;
+      return true;
+    }
+    if (wanted.relay) return true;
+    wanted.refused += 1;
+    if (wanted.refused === REFUSED_STREAM_PACKETS) {
+      socket.write(encodeTextFrame(JSON.stringify({ refused: sender, packets: wanted.refused })));
+    }
+    return false;
   }
 
   private broadcast(channel: StreamChannel, payload: Buffer, sender: string): void {
     if (channel.clients.size === 0) return;
     const frame = encodeBinaryFrame(payload);
     for (const [socket, wanted] of channel.clients) {
-      if (!this.wants(wanted, sender)) continue;
+      if (!this.wants(socket, wanted, sender)) continue;
       // Realtime: if a slow client backs up, drop this frame rather than buffer without bound.
       if (socket.writableLength > this.maxBufferedBytes) continue;
       socket.write(frame);

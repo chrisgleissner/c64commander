@@ -78,10 +78,13 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     streamUdp.prepareUnicast.mockClear().mockResolvedValue({ address: "192.168.1.247", reachable: true });
   });
 
-  it("names the link of a sound stream to the plugin, which unpacks Wi-Fi sound itself", async () => {
+  it("names the link of a stream to the plugin, which leaves out the packets of the other link", async () => {
     await new NativeUdpStreamReceiver({ name: "audio" }).setLink("wifi");
     await new NativeUdpStreamReceiver({ name: "video" }).setLink("wifi");
-    expect(streamUdp.setStreamLink.mock.calls).toEqual([[{ name: "audio", link: "wifi" }]]);
+    expect(streamUdp.setStreamLink.mock.calls).toEqual([
+      [{ name: "audio", link: "wifi" }],
+      [{ name: "video", link: "wifi" }],
+    ]);
   });
 
   it("unpacks a Wi-Fi picture that the plugin hands on packet by packet", async () => {
@@ -173,6 +176,19 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
         { host: "192.168.1.146" },
       );
     });
+  });
+
+  it("takes a port of its own for each start, unless the user has set one", async () => {
+    streamUdp.prepareUnicast.mockResolvedValue({ address: "192.0.2.206", reachable: true });
+    streamUdp.bind.mockResolvedValue({ localIp: "192.0.2.206", port: 40123 });
+    const free = new NativeUdpStreamReceiver({ name: "audio", port: 11001, unicastHost: "192.0.2.64", anyPort: true });
+    await free.ready();
+    expect(streamUdp.bind).toHaveBeenLastCalledWith(expect.objectContaining({ port: 0 }));
+    expect(free.destination).toBe("192.0.2.206:40123");
+    const set = new NativeUdpStreamReceiver({ name: "audio", port: 12001, unicastHost: "192.0.2.64", anyPort: true });
+    await set.ready();
+    expect(streamUdp.bind).toHaveBeenLastCalledWith(expect.objectContaining({ port: 12001 }));
+    expect(set.destination).toBe("192.0.2.206:12001");
   });
 
   it("reports a refused native keep-fraction, so the caller decimates in JS", async () => {

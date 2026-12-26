@@ -13,6 +13,7 @@
 
 import { AUDIO_FRAMES_PER_PACKET, AUDIO_SEQ_BYTES, AUDIO_STEREO_FRAME_BYTES } from "./audioStream";
 import { isEthernetPacket } from "./ethernetPacket";
+import { NumberedPackets } from "./soundGate";
 import { isWifiPicturePacket, parsePalettePacket } from "./wifiPictureCollector";
 import { WifiPictureStream, type WifiPictureHandler } from "./wifiPictureStream";
 import { WifiSoundStream } from "./wifiSoundStream";
@@ -67,6 +68,7 @@ export class WifiDatagramRouter {
   private pictures: WifiPictureStream | null = null;
   private sound: WifiSoundStream | null = null;
   private readonly packetizer = new SoundPacketizer();
+  private readonly blocks = new NumberedPackets(true);
 
   constructor(
     private readonly name: "audio" | "video",
@@ -82,11 +84,9 @@ export class WifiDatagramRouter {
     };
   }
 
-  /** Leaves out what an Ethernet stream still sends, which would be noise or an unknown sound format here. */
   route(packet: Uint8Array, arrivalMs: number): void {
-    if (isEthernetPacket(this.name, packet)) return;
     if (this.name === "video") this.routeVideo(packet, arrivalMs);
-    else this.routeSound(packet, arrivalMs);
+    else for (const block of this.blocks.admit(packet, arrivalMs)) this.routeSound(block.packet, block.arrivalMs);
   }
 
   close(): void {
@@ -95,6 +95,7 @@ export class WifiDatagramRouter {
   }
 
   private routeVideo(packet: Uint8Array, arrivalMs: number): void {
+    if (isEthernetPacket(this.name, packet)) return;
     const colors = parsePalettePacket(packet);
     if (colors) {
       this.handlers.onPalette(colors);

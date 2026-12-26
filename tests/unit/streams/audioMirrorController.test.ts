@@ -277,7 +277,7 @@ describe("AudioMirrorController", () => {
       controller.reportStreamingElsewhere();
       expect(controller.getSnapshot().error).not.toBeNull();
 
-      receiver.emit(audioPacket(1));
+      for (const number of [1, 2, 3]) receiver.emit(audioPacket(number));
 
       expect(controller.getSnapshot().state).toBe("live");
       expect(controller.getSnapshot().error).toBeNull();
@@ -639,9 +639,8 @@ describe("AudioMirrorController", () => {
     });
     await controller.start();
     receiver.emitState("open");
-    receiver.emit(audioPacket(0));
-    receiver.emit(audioPacket(1));
-    receiver.emit(audioPacket(4)); // gap: 2 and 3 lost
+    for (const number of [0, 1, 2]) receiver.emit(audioPacket(number));
+    receiver.emit(audioPacket(5)); // gap: 3 and 4 lost
     expect(controller.getSignals().audioLostPackets).toBe(2);
     await controller.stop();
   });

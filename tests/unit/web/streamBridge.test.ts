@@ -87,6 +87,8 @@ interface Harness {
 interface Client {
   ws: WebSocket;
   messages: Uint8Array[];
+  /** What the bridge answers and tells, in the order of the packets around it. */
+  texts: { text: unknown; after: number }[];
   waitForMessages: (n: number) => Promise<void>;
 }
 
@@ -109,7 +111,11 @@ const startHarness = async (): Promise<Harness> => {
     const ws = new WebSocket(`ws://127.0.0.1:${httpPort}/streams/${name}`);
     ws.binaryType = "arraybuffer";
     const messages: Uint8Array[] = [];
-    ws.onmessage = (event) => messages.push(new Uint8Array(event.data as ArrayBuffer));
+    const texts: Client["texts"] = [];
+    ws.onmessage = (event) => {
+      if (typeof event.data === "string") texts.push({ text: JSON.parse(event.data), after: messages.length });
+      else messages.push(new Uint8Array(event.data as ArrayBuffer));
+    };
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
       ws.onerror = () => reject(new Error("ws error"));
@@ -119,6 +125,7 @@ const startHarness = async (): Promise<Harness> => {
     const client: Client = {
       ws,
       messages,
+      texts,
       waitForMessages: (n) => waitFor(() => messages.length >= n),
     };
     clients.push(client);
@@ -225,39 +232,69 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
     expect(a.messages[0][0]).toBe(b.messages[0][0]);
   });
 
-  it("leaves out the packets of other senders once the wanted one sends", async () => {
-    harness = await startHarness();
-    const { audio } = harness.udp;
-    const client = await harness.openClient("audio");
-    const other = await harness.openClient("audio");
-    const seqs = (messages: Uint8Array[]) => messages.map((message) => message[0]);
-    // The bridge does not answer, so it gets time to read the message.
-    const choose = async (text: string) => {
-      client.ws.send(text);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    };
-    const send = async (seq: number, from: string) => {
-      await harness!.sendUdp(audio, makeAudioPacket(seq, 0), from);
-      await other.waitForMessages(seq);
+  describe("with a sender that the client has named", () => {
+    const setUp = async () => {
+      harness = await startHarness();
+      const client = await harness.openClient("audio");
+      const other = await harness.openClient("audio");
+      let sent = 0;
+      const send = async (from: string) => {
+        sent += 1;
+        await harness!.sendUdp(harness!.udp.audio, makeAudioPacket(sent, 0), from);
+        await other.waitForMessages(sent);
+      };
+      const choose = async (request: object) => {
+        const answers = client.texts.length;
+        client.ws.send(JSON.stringify(request));
+        await waitFor(() => client.texts.length > answers);
+      };
+      const seqs = () => client.messages.map((message) => message[0]);
+      return { client, send, choose, seqs };
     };
 
-    await choose(JSON.stringify({ source: "127.0.0.2" }));
-    // A container network can hide the sender, so nothing is left out until the wanted sender shows up.
-    await send(1, "127.0.0.3");
-    await send(2, "127.0.0.2");
-    await send(3, "127.0.0.3");
-    await send(4, "127.0.0.2");
-    await client.waitForMessages(3);
-    expect(seqs(client.messages)).toEqual([1, 2, 4]);
+    it("answers the request, and lets only the packets of that sender through from then on", async () => {
+      const { client, send, choose, seqs } = await setUp();
+      await send("127.0.0.3");
+      await client.waitForMessages(1);
+      await choose({ source: "127.0.0.2", relay: false });
+      expect(client.texts).toEqual([{ text: { source: "127.0.0.2" }, after: 1 }]);
+      await send("127.0.0.3");
+      await send("127.0.0.2");
+      await send("127.0.0.3");
+      await send("127.0.0.2");
+      await client.waitForMessages(3);
+      expect(seqs()).toEqual([1, 3, 5]);
 
-    // What is not an address changes nothing.
-    for (const text of ["no json", "null", "7", '{"source":7}', '{"source":"a.b"}']) await choose(text);
-    await send(5, "127.0.0.3");
-    await choose(JSON.stringify({ source: null }));
-    await send(6, "127.0.0.3");
-    await client.waitForMessages(4);
-    expect(seqs(client.messages)).toEqual([1, 2, 4, 6]);
-    expect(seqs(other.messages)).toEqual([1, 2, 3, 4, 5, 6]);
+      // What is not an address changes nothing, and gets no answer.
+      for (const text of ["no json", "null", "7", '{"source":7}', '{"source":"a.b"}']) client.ws.send(text);
+      await choose({ source: "127.0.0.2" });
+      expect(client.texts).toHaveLength(2);
+      await send("127.0.0.3");
+      await choose({ source: null });
+      await send("127.0.0.3");
+      await client.waitForMessages(4);
+      expect(seqs()).toEqual([1, 3, 5, 7]);
+    });
+
+    it("takes the sender that a container network puts there, until the named one shows up", async () => {
+      const { client, send, choose, seqs } = await setUp();
+      await choose({ source: "127.0.0.2", relay: true });
+      await send("127.0.0.3");
+      await send("127.0.0.2");
+      await send("127.0.0.3");
+      await send("127.0.0.2");
+      await client.waitForMessages(3);
+      expect(seqs()).toEqual([1, 2, 4]);
+    });
+
+    it("tells the client of a sender that it keeps refusing", async () => {
+      const { client, send, choose } = await setUp();
+      await choose({ source: "127.0.0.2", relay: false });
+      for (let count = 0; count < 100; count++) await send("127.0.0.3");
+      await waitFor(() => client.texts.length === 2);
+      expect(client.texts[1].text).toEqual({ refused: "127.0.0.3", packets: 100 });
+      expect(client.messages).toHaveLength(0);
+    });
   });
 
   it("drops a client from the count once its socket closes", async () => {

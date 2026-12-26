@@ -20,7 +20,7 @@ const describeWifiFailure = async (
   stream: "audio" | "video",
 ): Promise<string> => {
   try {
-    return (await import("./wifiStreamFailure")).describeWifiStreamFailure(error, stream);
+    return (await import("./wifiStreamFailure")).describeStreamRefusal(error, stream);
   } catch (loadError) {
     // A failure to load the text must not hide that the stream did not start.
     addLog("warn", "Live View: could not load the text for a refused Wi-Fi stream", logDetails(loadError));

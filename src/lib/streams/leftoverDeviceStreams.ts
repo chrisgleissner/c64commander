@@ -8,7 +8,7 @@
 
 import { addLog } from "@/lib/logging";
 import type { StreamLink } from "./streamLink";
-import type { OwnStream } from "./wifiStreamHolder";
+import type { OwnStream } from "./streamHolder";
 
 /**
  * Stop a stream the *device* was still sending when this app last went away.
@@ -133,8 +133,11 @@ export const forgetDeviceStream = (name: LeftoverStreamName): void => {
   writeRecord(withoutStream(record, name));
 };
 
-/** The receiver of the Wi-Fi stream that Live View of this app has, or left running. */
-export const wifiTargetOfLiveView = (name: LeftoverStreamName): string | null => readRecord().wifi?.[name] ?? null;
+/** The receiver of the stream that Live View of this app has on a link, or left running, on `host` if it is given. */
+export const targetOfLiveView = (name: LeftoverStreamName, link: StreamLink, host?: string): string | null => {
+  const record = readRecord();
+  return (host === undefined || record[name] === host ? record[link]?.[name] : null) ?? null;
+};
 
 export const getLeftoverDeviceStreamsForTests = (): LeftoverRecord => readRecord();
 

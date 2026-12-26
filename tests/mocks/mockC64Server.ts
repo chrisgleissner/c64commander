@@ -896,6 +896,10 @@ export async function createMockC64Server(
         runningStreams.delete(`${stream}/wifi`);
         return sendJson(500, { errors: ["Internal Error"] });
       }
+      // Over Ethernet the C64 sends either the picture or the debug stream.
+      if (link === "ethernet" && stream !== "audio") {
+        runningStreams.delete(`${stream === "video" ? "debug" : "video"}/ethernet`);
+      }
       runningStreams.set(`${stream}/${link}`, { stream, interface: link, source_ip: "127.0.0.1", ip });
       return sendJson(200, { errors: [] });
     }

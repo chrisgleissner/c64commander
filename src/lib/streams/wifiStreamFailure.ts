@@ -7,6 +7,7 @@
  */
 
 import { StreamInUseError, type WifiStreamError, type WifiStreamRefusal } from "./streamLinkErrors";
+import { STREAM_LINK_LABELS } from "./streamLink";
 import { PASSWORD_REFUSED } from "./streamStartFailure";
 
 const WIFI_REFUSALS: Record<Exclude<WifiStreamRefusal, "other">, string> = {
@@ -27,15 +28,27 @@ const WIFI_REFUSALS_WITHOUT_ETHERNET: Partial<typeof WIFI_REFUSALS> = {
   "not-connected": "The C64 has neither an Ethernet nor a Wi-Fi connection that Live View can use.",
 };
 
-/** What the user reads when a stream over Wi-Fi did not start. */
-export const describeWifiStreamFailure = (
-  error: StreamInUseError | WifiStreamError,
-  stream: "audio" | "video",
-): string => {
-  const what = stream === "video" ? "picture" : "sound";
-  if (error instanceof StreamInUseError) {
-    return `The C64 is sending its ${what} over Wi-Fi to another device (${error.receiver}), and it can send to only one at a time.`;
+const WHAT = { video: "picture", audio: "sound", debug: "debug stream" };
+
+const describeStreamInUse = ({ stream, receiver, link, sending, details }: StreamInUseError): string => {
+  const here = STREAM_LINK_LABELS[link];
+  const other = STREAM_LINK_LABELS[link === "wifi" ? "ethernet" : "wifi"];
+  const what = WHAT[sending];
+  if (details.otherReceiver) {
+    return `The C64 is sending its ${what} to other devices: over ${here} to ${receiver}, and over ${other} to ${details.otherReceiver}. Only the one over ${here} would end.`;
   }
+  const limit = sending === stream ? "it can send to only one at a time" : `its ${WHAT[stream]} would end that`;
+  const free = details.otherIsFree ? ` ${other} is free.` : "";
+  return `The C64 is sending its ${what} over ${here} to another device (${receiver}), and ${limit}.${free}`;
+};
+
+/** What the user reads when a stream did not start because of its receiver, or did not start over Wi-Fi. */
+export const describeStreamRefusal = (
+  error: StreamInUseError | WifiStreamError,
+  stream: "audio" | "video" = "video",
+): string => {
+  if (error instanceof StreamInUseError) return describeStreamInUse(error);
+  const what = WHAT[stream];
   if (error.endedReceiver) {
     return `The C64 ended the stream to ${error.endedReceiver}, but could not send its ${what} here. Try again.`;
   }

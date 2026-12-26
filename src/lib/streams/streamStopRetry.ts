@@ -8,7 +8,8 @@
 
 /**
  * Repeats a stop that failed, because the C64 streams on until a stop reaches it. The attempts end after about a
- * minute, so a C64 that was switched off costs a few requests and no more.
+ * minute, so a C64 that was switched off costs a few requests and no more. A C64 that cannot list its streams gets no
+ * second stop: by then, its stream can belong to somebody else.
  */
 
 import { getHttpStatusFromError } from "@/lib/c64api/transportErrors";
@@ -16,7 +17,7 @@ import { addLog } from "@/lib/logging";
 import { stopStreamAtHost } from "./foreignSenderStop";
 import type { StreamLink } from "./streamLink";
 import type { StreamName } from "./streamReceiver";
-import type { OwnStream } from "./wifiStreamHolder";
+import type { OwnStream } from "./streamHolder";
 
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
@@ -53,7 +54,7 @@ export const retryStop = (failed: FailedStop, error: unknown, attempt = 0): void
   const key = keyOf(host, stream, link);
   const timer = setTimeout(async () => {
     try {
-      await stopStreamAtHost(host, stream, failed);
+      await stopStreamAtHost(host, stream, { ...failed, onlyIfListed: true });
     } catch (nextError) {
       if (pending.get(key) === timer) retryStop(failed, nextError, attempt + 1);
       return;

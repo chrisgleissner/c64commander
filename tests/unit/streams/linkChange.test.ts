@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   [c64] = network.reset("192.0.2.64");
+  c64.lateMs = 400;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -38,13 +39,12 @@ type LiveView = ReturnType<typeof createLiveView>;
 
 const start = async (view: LiveView, stream: Stream) => {
   void (stream === "audio" ? view.session.startAudio() : view.session.startVideo());
-  await view.run(1_000);
+  await view.run(2_000);
 };
 
 /** Nothing but the sound and the picture of the C64 may come out, and `link` has to carry it in the end. */
 const expectClean = (view: LiveView, stream: Stream, link: "ethernet" | "wifi" | null) => {
-  // The sound that fills a gap can be a little louder than the sound around it.
-  expect(view.heard.peak).toBeLessThanOrEqual(1.5 * TONE_LEVEL);
+  expect(view.heard.peak).toBeLessThanOrEqual(TONE_LEVEL);
   expect(view.seen.broken).toBe(0);
   expect(view.session.getSnapshot().links[stream].link).toBe(link);
 };

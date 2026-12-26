@@ -87,11 +87,15 @@ export class LostSoundFiller {
   private withoutStep(samples: Int16Array, left: number, right: number): Int16Array {
     const out = samples.slice();
     const steps = [left - samples[0], right - samples[1]];
-    for (let pair = 0; pair < Math.min(JOIN_PAIRS, samples.length / 2); pair++) {
+    const joined = Math.min(JOIN_PAIRS, samples.length / 2);
+    // The correction must not make the sound louder than what is on both sides of the step.
+    let peak = Math.max(Math.abs(left), Math.abs(right));
+    for (let at = 0; at < 2 * joined; at++) peak = Math.max(peak, Math.abs(samples[at]));
+    for (let pair = 0; pair < joined; pair++) {
       const share = 1 - (pair + 1) / JOIN_PAIRS;
       for (let channel = 0; channel < 2; channel++) {
         const at = 2 * pair + channel;
-        out[at] = clampSample(samples[at] + steps[channel] * share);
+        out[at] = clampSample(Math.max(-peak, Math.min(peak, samples[at] + steps[channel] * share)));
       }
     }
     return out;

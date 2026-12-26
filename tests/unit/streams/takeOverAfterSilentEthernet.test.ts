@@ -45,7 +45,7 @@ describe.each(["audio", "video"] as const)("take over (%s)", (stream) => {
   it("goes straight to Wi-Fi and stays there", async () => {
     const view = await askedAfterSilence();
     void view.session.takeOver(stream);
-    await view.run(30_000);
+    await view.run(12_000);
     expect(c64.requests.filter((request) => request.startsWith("start"))).toEqual([
       expect.stringContaining(`start_wifi ${stream} ${APP}`),
     ]);

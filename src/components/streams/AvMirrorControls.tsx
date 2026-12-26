@@ -176,7 +176,7 @@ export function AvMirrorControls({
           Take over
         </Button>
       )}
-      {mismatch && (
+      {mismatch && !mismatch.isFixed && (
         <Button
           size={size}
           variant="outline"

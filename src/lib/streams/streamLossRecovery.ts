@@ -60,6 +60,12 @@ export class StreamLossRecovery {
     return this.triedWifi && link === "wifi" ? "wifi" : "restart";
   }
 
+  /** What a lost stream gets in place of "wifi" from a C64 that turns out to have no Wi-Fi streams. */
+  withoutWifi(otherClientCanTakeStream: boolean): StreamLossStep {
+    this.restarts -= 1;
+    return this.noteLost(0, otherClientCanTakeStream, false);
+  }
+
   /** A user-initiated start or stop begins a fresh episode. */
   reset(): void {
     this.restarts = 0;
@@ -86,6 +92,8 @@ export interface StreamLossRestarterHooks {
   otherClientCanTakeStream: () => boolean;
   /** The link of the lost stream when the app chooses the link, otherwise null. */
   link?: () => StreamLink | null;
+  /** The firmware has Wi-Fi streams, or does not say. */
+  hasWifiStreams?: () => Promise<boolean>;
   isPageHidden: () => boolean;
 }
 
@@ -153,7 +161,11 @@ export class StreamLossRestarter {
         this.hooks.giveUp();
         return;
       }
+      if (step === "wifi" && (await this.hooks.hasWifiStreams?.()) === false) {
+        step = this.recovery.withoutWifi(this.hooks.otherClientCanTakeStream());
+      }
       if (!this.hooks.isWanted() || !this.hooks.isLost()) return;
+      if (step === "stop") return this.hooks.giveUp();
       if (step === "yield") {
         addLog("info", `Live View: the ${this.hooks.stream} stream was lost again while the device answers`, {
           service: "streams",

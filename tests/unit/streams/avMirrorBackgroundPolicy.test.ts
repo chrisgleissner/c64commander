@@ -44,6 +44,12 @@ const createSession = (initial: { audioLive: boolean; videoLive: boolean }) => {
     get videoLive() {
       return state.videoLive;
     },
+    get audioWatched() {
+      return state.audioLive;
+    },
+    get videoWatched() {
+      return state.videoLive;
+    },
     setLive(next: Partial<typeof state>) {
       Object.assign(state, next);
     },

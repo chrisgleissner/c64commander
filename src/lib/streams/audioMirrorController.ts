@@ -19,12 +19,13 @@ import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } fro
 import { describeForeignSenders, foreignSenders } from "./foreignSenderGuard";
 import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/connectionHelpState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
-import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, parseAudioPacket } from "./audioStream";
+import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, type ParsedAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";
 import { AudioPlaybackBuffer } from "./audioPlaybackBuffer";
 import { AudioMirrorPlayer } from "./audioPlayer";
 import { NativeAudioSink } from "./audioNativeSink";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
+import { SoundGate } from "./soundGate";
 import { StreamArrivalWatchdog } from "./streamArrivalWatchdog";
 
 export type AudioMirrorState = "off" | "connecting" | "live" | "error";
@@ -305,9 +306,9 @@ export class AudioMirrorController {
       }
     });
 
-    receiver.onDatagram((bytes, arrivalMs) => {
-      const parsed = parseAudioPacket(bytes);
-      if (!parsed) return;
+    const gate = new SoundGate();
+    // Everything that plays, analyses or records received sound gets it from here, behind the gate.
+    const take = (parsed: ParsedAudioPacket, arrivalMs: number) => {
       this.arrivalWatchdog.noteArrival();
       this.reclaimStreamIfLeftToOtherClient();
       // Analyzer feed: RAW per-packet stream (fine-grained, wire-stamped) — measurement integrity.
@@ -327,6 +328,9 @@ export class AudioMirrorController {
       this.deps.renderAudio?.(samples);
       // Player feed: reorder + delay + loss-conceal, then batch → play.
       this.playbackBuffer?.push(parsed.seq, parsed.body, arrivalMs);
+    };
+    receiver.onDatagram((bytes, arrivalMs) => {
+      for (const packet of gate.admit(bytes, arrivalMs)) take(packet, packet.arrivalMs);
     });
 
     let socketOpen = false;

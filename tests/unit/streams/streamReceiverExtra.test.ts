@@ -69,25 +69,22 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     expect(receiver.destination).toBe("239.0.1.65:11001");
   });
 
-  it("names the sender of a Wi-Fi stream to the bridge, as soon as that is connected", async () => {
+  it("names the sender of a stream to the bridge, as soon as that is connected", async () => {
     let socket: MockSocket | null = null;
     const receiver = new WebSocketStreamReceiver({
       name: "audio",
       bridgeUrl: "ws://h:1",
       socketFactory: (url) => (socket = new MockSocket(url)),
     });
-    await receiver.setLink("wifi");
-    await receiver.setExpectedSource("192.0.2.7");
+    await receiver.setLink("wifi", { address: "192.0.2.7", isOnlyLink: true });
     expect(socket!.sent).toEqual([]);
     socket!.onopen?.();
-    expect(socket!.sent).toEqual(['{"source":"192.0.2.7"}']);
-    await receiver.setLink("ethernet");
-    await receiver.setLink("wifi");
-    await receiver.setExpectedSource("192.0.2.8");
-    expect(socket!.sent.slice(1)).toEqual(['{"source":null}', '{"source":"192.0.2.8"}']);
+    expect(socket!.sent).toEqual(['{"source":"192.0.2.7","relay":true}']);
+    await receiver.setLink("ethernet", { address: "192.0.2.8", isOnlyLink: false });
+    expect(socket!.sent.slice(1)).toEqual(['{"source":"192.0.2.8","relay":false}']);
     socket!.onclose?.();
-    await receiver.setExpectedSource("192.0.2.9");
-    expect(socket!.sent).toHaveLength(3);
+    await receiver.setLink("wifi", { address: "192.0.2.9", isOnlyLink: true });
+    expect(socket!.sent).toHaveLength(2);
     receiver.close();
   });
 
@@ -108,7 +105,7 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     socket!.onmessage?.({ data: new Uint8Array(770).fill(99) });
     expect(received[1]).toEqual(new Uint8Array(770).fill(99));
     // an unsupported payload is ignored
-    socket!.onmessage?.({ data: "nope" });
+    socket!.onmessage?.({ data: '{"other":1}' });
     expect(received).toHaveLength(2);
   });
 

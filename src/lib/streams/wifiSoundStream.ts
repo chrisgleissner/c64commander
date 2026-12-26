@@ -51,7 +51,8 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
   const scale = flags & 8 ? 2 : 1;
   const size = WIFI_SOUND_BLOCK_PAIRS / scale;
   const first = 2 * packet[3];
-  if (first >= size) return null;
+  // Only a stereo block at 48 kHz can be so long that it is divided.
+  if (first >= size || (first > 0 && (flags & 12) !== 0)) return null;
   const samples = new Int16Array(2 * (size - first));
   const totalBits = packet.length * 8;
   const channels = mono ? 1 : 2;
@@ -103,7 +104,8 @@ export const decodeWifiSoundPacket = (packet: Uint8Array): WifiSoundPacket | nul
     pairs++;
     if ((pairs & 1) === 0 && at >= FULL_PACKET_BITS) break;
   }
-  if ((at + 7) >> 3 !== packet.length) return null;
+  // The packet has to end here, and the unused bits of its last byte are 0.
+  if ((at + 7) >> 3 !== packet.length || ((at & 7) !== 0 && packet[at >> 3] >> (at & 7) !== 0)) return null;
   return { first, samples: samples.subarray(0, 2 * pairs), mono, scale };
 };
 

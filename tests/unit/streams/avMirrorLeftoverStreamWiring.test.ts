@@ -49,6 +49,7 @@ const { api } = vi.hoisted(() => ({
   api: {
     startStream: vi.fn(async () => ({ errors: [] })),
     stopStream: vi.fn(async () => ({ errors: [] })),
+    listStreams: vi.fn(async () => Promise.reject(Object.assign(new Error("HTTP 404"), { status: 404 }))),
     getDeviceHost: vi.fn(() => "192.0.2.10"),
   },
 }));

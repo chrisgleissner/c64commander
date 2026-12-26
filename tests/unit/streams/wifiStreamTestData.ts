@@ -105,14 +105,15 @@ export const ethernetSoundPacket = (seq: number, samples: number[] = []): Uint8A
 /** A Wi-Fi block that is by chance as long as a sound packet of the Ethernet stream. */
 export const wifiSoundOfEthernetLength = (number: number): Uint8Array => {
   let state = 1;
-  for (;;) {
+  for (let level = 20; level < 400; level++) {
     const noise = Int16Array.from({ length: 768 }, () => {
       state = (state * 48271) % 0x7fffffff;
-      return (state % 200) - 100;
+      return (state % level) - (level >> 1);
     });
     const packets = soundPackets(number, noise);
     if (packets.length === 1 && packets[0].length === 770) return packets[0];
   }
+  throw new Error("No block of this length was found");
 };
 
 /** Packs one block of interleaved stereo sound without prediction: one packet, or two when the block is too long. */

@@ -48,6 +48,7 @@ import { onInputActivity } from "./inputActivitySignal";
 import { claimPhoneAudio, releasePhoneAudio } from "@/lib/audio/phoneAudioOwnership";
 import { StreamLossRestarter } from "./streamLossRecovery";
 import type { AudioMirrorPlayer } from "./audioPlayer";
+import { hasStreamList, tellsItsStreams } from "./streamHolder";
 import { AudioLossGuard } from "./audioLossGuard";
 import { loadStreamTransport } from "./streamTransport";
 import { chooseAudioBufferSignals } from "./audioBufferSignals";
@@ -121,6 +122,13 @@ export const INPUT_PRIORITY_TAIL_MS = 350;
  */
 export const DEFAULT_INPUT_PRIORITY_FRACTION = 0.2;
 
+/**
+ * A sender that the app expects by mistake is corrected without a restart. One that a container network hides can be
+ * accepted by the next start, once no packet of the other link can arrive any more.
+ */
+const isLostToRestart = ({ state, senderMismatch }: AvMirrorSnapshot["audio" | "video"]): boolean =>
+  state === "error" && (!senderMismatch || senderMismatch.isFixed === true);
+
 export class AvMirrorSession {
   private snapshot: AvMirrorSnapshot = INITIAL_AV_MIRROR_SNAPSHOT;
   private readonly listeners = new Set<AvMirrorListener>();
@@ -159,7 +167,7 @@ export class AvMirrorSession {
   private readonly audioLossRestarter = new StreamLossRestarter({
     stream: "audio",
     isWanted: () => this.audioWanted,
-    isLost: () => this.snapshot.audio.state === "error" && !this.snapshot.audio.senderMismatch,
+    isLost: () => isLostToRestart(this.snapshot.audio),
     deviceAnswers: () => this.deviceAnswersRest(),
     restart: (overWifi) =>
       this.serialize(async () => {
@@ -174,13 +182,14 @@ export class AvMirrorSession {
     },
     otherClientCanTakeStream: () => this.otherClientCanTake("audio"),
     link: () => (loadStreamLinkMode() === "auto" ? this.control.linkOf("audio") : null),
+    hasWifiStreams: () => hasStreamList(getC64API()),
     // Mirrored audio keeps playing with the page hidden (see avMirrorBackgroundPolicy), so its restart must not wait for it.
     isPageHidden: () => false,
   });
   private readonly videoLossRestarter = new StreamLossRestarter({
     stream: "video",
     isWanted: () => this.videoWanted,
-    isLost: () => this.snapshot.video.state === "error" && !this.snapshot.video.senderMismatch,
+    isLost: () => isLostToRestart(this.snapshot.video),
     deviceAnswers: () => this.deviceAnswersRest(),
     restart: (overWifi) =>
       this.serialize(async () => {
@@ -196,6 +205,7 @@ export class AvMirrorSession {
     },
     otherClientCanTakeStream: () => this.otherClientCanTake("video"),
     link: () => (loadStreamLinkMode() === "auto" ? this.control.linkOf("video") : null),
+    hasWifiStreams: () => hasStreamList(getC64API()),
     isPageHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
   });
 
@@ -228,6 +238,8 @@ export class AvMirrorSession {
         port: loadStreamAudioPort(),
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
+        // A port that changes needs firmware that says who has its streams.
+        anyPort: tellsItsStreams(getC64API().getDeviceHost()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.audio = new AudioMirrorController({
@@ -271,6 +283,8 @@ export class AvMirrorSession {
         // multicast group, so a second one streaming into it is assembled into our frames.
         expectedSource: this.expectedSender(),
         unicastHost: loadStreamTransport() === "multicast" ? null : this.expectedSender(),
+        // A port that changes needs firmware that says who has its streams.
+        anyPort: tellsItsStreams(getC64API().getDeviceHost()),
         demoLoopback: getConnectionSnapshot().state === "DEMO_ACTIVE",
       });
     this.video = new VideoMirrorController({
@@ -279,7 +293,8 @@ export class AvMirrorSession {
       onChange: (s) => {
         this.publishVideo(s);
         // Not published for a screenshot, but its picture has to come through as well.
-        if (s.senderMismatch && !this.showsVideo()) this.adoptIfSelectedDevice(s.senderMismatch.source);
+        if (s.senderMismatch && !s.senderMismatch.isFixed && !this.showsVideo())
+          this.adoptIfSelectedDevice(s.senderMismatch.source);
       },
       onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs, info.arrived),
       onStreamReclaimed: () => recordReclaimed("video"),
@@ -324,19 +339,19 @@ export class AvMirrorSession {
   private update(patch: Partial<AvMirrorSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
     this.listeners.forEach((listener) => listener(this.snapshot));
-    const refused = patch.audio?.senderMismatch?.source ?? patch.video?.senderMismatch?.source;
-    if (refused) this.adoptIfSelectedDevice(refused);
+    const refused = patch.audio?.senderMismatch ?? patch.video?.senderMismatch;
+    if (refused && !refused.isFixed) this.adoptIfSelectedDevice(refused.source);
   }
 
   /**
-   * An Ethernet stream that stops can have been asked for by another client, which nothing tells. The C64 lists who
-   * has a Wi-Fi stream, and that is checked before each start.
+   * An Ethernet stream that stops can have been asked for by another client, which older firmware does not tell. A C64
+   * that lists its streams is asked before each start.
    */
   private otherClientCanTake(stream: "audio" | "video"): boolean {
-    return loadStreamTransport() !== "multicast" && this.control.linkOf(stream) !== "wifi";
+    return loadStreamTransport() !== "multicast" && !tellsItsStreams(getC64API().getDeviceHost());
   }
 
-  /** Starts a stream that goes to another receiver over Wi-Fi, which loses it. Only ever asked for by the user. */
+  /** Starts a stream that goes to another receiver, which loses it. Only ever asked for by the user. */
   takeOver(stream: "audio" | "video"): Promise<void> {
     this.control.allowTakeOver(stream);
     return stream === "audio" ? this.startAudio() : this.startVideo();
@@ -659,6 +674,15 @@ export class AvMirrorSession {
 
   get videoLive(): boolean {
     return isLiveState(this.snapshot.video.state);
+  }
+
+  /** Running, or lost and about to be started again. */
+  get audioWatched(): boolean {
+    return this.audioLive || this.snapshot.audio.reconnecting === true;
+  }
+
+  get videoWatched(): boolean {
+    return this.videoLive || this.snapshot.video.reconnecting === true;
   }
 
   /** A feed that failed can leave the device streaming into the shared group, so it still needs a stop. */

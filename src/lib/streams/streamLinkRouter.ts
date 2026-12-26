@@ -13,8 +13,8 @@ import type { WifiDatagramRouter, WifiDatagramRouterHandlers, WifiSoundStats } f
  * Passes on the datagrams of a stream. Over Ethernet they go to the app as they are; over Wi-Fi they are unpacked
  * first. The code for that is loaded with the first stream that needs it.
  *
- * Packets of the other link can still arrive, for example while a lost stream is started again. They are left out,
- * because they are noise when they are read in the wrong format.
+ * Packets of the other link can still arrive, for example while a lost stream is started again, and read in the wrong
+ * format they are noise. So nothing comes through until the caller knows which link the packets come from.
  */
 export class StreamLinkRouter {
   /** Takes the packets of the link that was named last. Nothing comes through before that. */
@@ -29,10 +29,11 @@ export class StreamLinkRouter {
     private readonly handlers: WifiDatagramRouterHandlers,
   ) {}
 
-  /** The caller names the link before the start, so that no packet is read in the format of the other one. */
-  async setLink(link: StreamLink): Promise<void> {
+  /** Takes the packets that follow as those of `link`, or none of them. What was unpacked before is forgotten. */
+  async setLink(link: StreamLink | null): Promise<void> {
     this.leaveWifi();
     this.link = link;
+    if (link === null) return;
     if (link === "wifi") {
       const { WifiDatagramRouter } = await import("./wifiDatagramRouter");
       if (this.closed || this.link !== link) return;

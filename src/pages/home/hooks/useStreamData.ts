@@ -25,8 +25,8 @@ import {
 } from "@/lib/config/homeStreams";
 import { STREAM_LINK_LABELS } from "@/lib/streams/streamLink";
 import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
-import { describeWifiStreamFailure } from "@/lib/streams/wifiStreamFailure";
-import { startStreamTo, stopStreamOnEveryLink } from "@/lib/streams/streamToAddress";
+import { describeStreamRefusal } from "@/lib/streams/wifiStreamFailure";
+import { startStreamTo, stopStreamOnEveryLink, type NamedReceiver } from "@/lib/streams/streamToAddress";
 import { buildConfigKey } from "@/pages/home/utils/HomeConfigUtils";
 
 export function useStreamData(
@@ -111,9 +111,9 @@ export function useStreamData(
         title: "Stream start failed",
         description:
           error instanceof StreamInUseError
-            ? `${describeWifiStreamFailure(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
+            ? `${describeStreamRefusal(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
             : error instanceof WifiStreamError
-              ? describeWifiStreamFailure(error, stream)
+              ? describeStreamRefusal(error, stream)
               : (error as Error).message,
         error,
         context: { stream: key, ip: ipPort },
@@ -124,9 +124,9 @@ export function useStreamData(
   });
 
   /** The receiver that a message has named. The next Stop may end its stream, because the message says so. */
-  const namedHolder = useRef<{ key: StreamKey; host: string; receiver: string } | null>(null);
-  const nameHolder = (key: StreamKey, { receiver }: StreamInUseError): string => {
-    namedHolder.current = { key, host: getC64API().getDeviceHost(), receiver };
+  const namedHolder = useRef<(NamedReceiver & { key: StreamKey; host: string }) | null>(null);
+  const nameHolder = (key: StreamKey, { receiver, link }: StreamInUseError): string => {
+    namedHolder.current = { key, host: getC64API().getDeviceHost(), receiver, link };
     return "Press Stop";
   };
 
@@ -138,7 +138,7 @@ export function useStreamData(
     try {
       const named = namedHolder.current;
       namedHolder.current = null;
-      const mayEnd = named?.key === key && named.host === getC64API().getDeviceHost() ? named.receiver : null;
+      const mayEnd = named?.key === key && named.host === getC64API().getDeviceHost() ? named : null;
       await stopStreamOnEveryLink(entry.restName, `${entry.ip}:${entry.port}`, mayEnd);
       toast({ title: `${entry.label} stop command sent` });
     } catch (error) {
@@ -147,7 +147,7 @@ export function useStreamData(
         title: "Stream stop failed",
         description:
           error instanceof StreamInUseError
-            ? `${describeWifiStreamFailure(error, error.stream)} ${nameHolder(key, error)} again to end that stream.`
+            ? `${describeStreamRefusal(error)} ${nameHolder(key, error)} again to end that stream.`
             : (error as Error).message,
         error,
         context: { stream: key },

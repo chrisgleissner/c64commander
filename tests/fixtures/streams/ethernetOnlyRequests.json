@@ -1,0 +1,115 @@
+{
+  "starts and stops picture and sound": [
+    [
+      "start video 239.0.1.64:11000",
+      "start audio 239.0.1.65:11001",
+      "stop video",
+      "stop audio"
+    ],
+    []
+  ],
+  "has no Ethernet, and gets a cable later": [
+    [
+      "start video 239.0.1.64:11000",
+      "stop video",
+      "start audio 239.0.1.65:11001",
+      "stop audio",
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ],
+    []
+  ],
+  "cannot find the app": [
+    [
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ],
+    []
+  ],
+  "does not answer a start": [
+    [
+      "start video 239.0.1.64:11000",
+      "stop video",
+      "start video 239.0.1.64:11000",
+      "stop video",
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ],
+    []
+  ],
+  "loses a stop": [
+    [
+      "start video 239.0.1.64:11000",
+      "stop video",
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ],
+    []
+  ],
+  "loses a stop, and the app is started again": [
+    [
+      "start audio 239.0.1.65:11001",
+      "stop audio",
+      "stop audio"
+    ],
+    []
+  ],
+  "falls silent once": [
+    [
+      "start video 239.0.1.64:11000",
+      "start audio 239.0.1.65:11001",
+      "info",
+      "start video 239.0.1.64:11000",
+      "info",
+      "start audio 239.0.1.65:11001",
+      "stop audio",
+      "stop video"
+    ],
+    []
+  ],
+  "falls silent for good": [
+    [
+      "start video 239.0.1.64:11000",
+      "info",
+      "start video 239.0.1.64:11000",
+      "info"
+    ],
+    []
+  ],
+  "sends nothing from the start": [
+    [
+      "start video 239.0.1.64:11000",
+      "start audio 239.0.1.65:11001",
+      "info",
+      "start video 239.0.1.64:11000",
+      "info",
+      "start audio 239.0.1.65:11001",
+      "info",
+      "info",
+      "start video 239.0.1.64:11000",
+      "info",
+      "start video 239.0.1.64:11000",
+      "info"
+    ],
+    []
+  ],
+  "is left for another C64": [
+    [
+      "start video 239.0.1.64:11000",
+      "start audio 239.0.1.65:11001",
+      "stop audio",
+      "stop video"
+    ],
+    [
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ]
+  ],
+  "makes a picture for the user": [
+    [
+      "start video 239.0.1.64:11000",
+      "stop video"
+    ],
+    []
+  ]
+}

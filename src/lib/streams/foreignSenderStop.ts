@@ -11,7 +11,7 @@ import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
 import { getSavedDevicesSnapshot } from "@/lib/savedDevices/store";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { addLog } from "@/lib/logging";
-import { stopOwnEthernetStream, stopOwnWifiStream, type OwnStream } from "./wifiStreamHolder";
+import { findStreams, stopOwnStream, type OwnStream } from "./streamHolder";
 
 /** Compare hosts by address alone, so `192.168.1.15:80` and `192.168.1.15` are the same machine. */
 const hostKey = (value: string | null | undefined): string | null => {
@@ -54,14 +54,13 @@ export const resolveForeignSenderPassword = async (host: string): Promise<string
  * The host is addressed directly rather than through the app-wide C64API because the leftover-stream
  * sweep runs at launch, before a connection to the selected device has been established.
  *
- * `own` tells how this app asked for the stream, which is stopped only while its receiver still has it. Without it the
- * stream over Ethernet is stopped for whoever has it.
+ * `own` tells how this app asked for the stream, which is stopped only while its receiver still has it. Without it
+ * nobody knows whose stream it is, so only firmware that cannot tell either is asked to stop it.
  */
 export const stopStreamAtHost = async (host: string, name: "audio" | "video", own?: OwnStream): Promise<unknown> => {
   const password = await resolveForeignSenderPassword(host);
   const api = new C64API(undefined, password ?? undefined, host);
   const options = { suppressAuthChallenge: true };
-  if (own === undefined) return api.stopStream(name, options);
-  const stopOwn = own.link === "wifi" ? stopOwnWifiStream : stopOwnEthernetStream;
-  return stopOwn(api, name, own.target, options);
+  if (own) return stopOwnStream(api, name, own, options);
+  if ((await findStreams(api, options)) === null) return api.stopStream(name, options);
 };

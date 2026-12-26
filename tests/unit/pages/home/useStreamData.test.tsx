@@ -48,6 +48,8 @@ import type { StreamKey } from "@/lib/config/homeStreams";
 
 const mockedUseC64ConfigItems = vi.mocked(useC64ConfigItems);
 
+const wiredStream = (stream: string, ip: string) => ({ stream, interface: "ethernet", source_ip: "192.0.2.64", ip });
+
 const defaultProps = {
   isConnected: true,
   configWritePending: {} as Record<string, boolean>,
@@ -69,6 +71,9 @@ describe("useStreamData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockListStreams.mockReset().mockResolvedValue([]);
+    mockStartStream.mockReset().mockImplementation(async (stream: string, ip: string) => {
+      mockListStreams.mockResolvedValue([wiredStream(stream, ip)]);
+    });
     selected.host = "192.0.2.64";
     mockedUseC64ConfigItems.mockReturnValue({ data: undefined } as never);
     defaultProps.updateConfigValue = vi.fn().mockResolvedValue(undefined);
@@ -175,7 +180,6 @@ describe("useStreamData", () => {
   // 5. handleStreamStart with valid endpoint calls api.startStream
   it("handleStreamStart with valid endpoint calls api.startStream", async () => {
     withStreamConfig("192.0.2.10", "11000");
-    mockStartStream.mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
     );
@@ -236,6 +240,7 @@ describe("useStreamData", () => {
   // 8. handleStreamStop calls api.stopStream
   it("handleStreamStop calls api.stopStream", async () => {
     withStreamConfig();
+    mockListStreams.mockResolvedValue([wiredStream("video", "192.0.2.10:11000")]);
     mockStopStream.mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
@@ -245,13 +250,14 @@ describe("useStreamData", () => {
       await result.current.handleStreamStop("vic");
     });
 
-    expect(mockStopStream).toHaveBeenCalledWith("video");
+    expect(mockStopStream).toHaveBeenCalledWith("video", {});
     expect(mockToast).toHaveBeenCalledWith({ title: "VIC stop command sent" });
   });
 
   // 9. handleStreamStop error path reports user error
   it("handleStreamStop error path reports user error", async () => {
     withStreamConfig();
+    mockListStreams.mockResolvedValue([wiredStream("video", "192.0.2.10:11000")]);
     mockStopStream.mockRejectedValue(new Error("network failure"));
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),

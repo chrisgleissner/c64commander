@@ -9,9 +9,10 @@
 /** Live View with real controllers and receivers, fed by the C64s of `simulatedC64.ts` while simulated time passes. */
 
 import { vi } from "vitest";
-import type { AudioMirrorPlayer } from "@/lib/streams/audioPlayer";
+import { AudioMirrorPlayer, type MinimalAudioContext } from "@/lib/streams/audioPlayer";
 import { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import { WebSocketStreamReceiver, type StreamReceiverOptions, type WebSocketLike } from "@/lib/streams/streamReceiver";
+import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
 import { PICTURE, TICK_MS, network, type Stream } from "./simulatedC64";
 
 const STREAMS: Stream[] = ["audio", "video"];
@@ -23,18 +24,68 @@ export const loadOnDemandModules = () =>
     import("@/lib/streams/ethernetPacket"),
     import("@/lib/streams/wifiDatagramRouter"),
     import("@/lib/streams/wifiStreamFailure"),
-    import("@/lib/streams/wifiStreamStart"),
+    import("@/lib/streams/streamStartCheck"),
   ]);
 
+/** An audio output that notes the loudest sample, in units of 16 bits. */
+export const speaker = (heard: { chunks: number; peak: number }): MinimalAudioContext => {
+  const startedAt = performance.now();
+  return {
+    get currentTime() {
+      return (performance.now() - startedAt) / 1000;
+    },
+    destination: {} as AudioNode,
+    createBuffer: (channels: number, length: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return { getChannelData: (channel: number) => data[channel] } as unknown as AudioBuffer;
+    },
+    createBufferSource: () => {
+      const source = {
+        buffer: null as AudioBuffer | null,
+        connect: () => undefined,
+        start: () => {
+          heard.chunks += 1;
+          for (const channel of [0, 1]) {
+            for (const sample of source.buffer!.getChannelData(channel)) {
+              if (!(Math.abs(sample) * 32768 <= heard.peak)) heard.peak = Math.abs(sample) * 32768;
+            }
+          }
+        },
+      };
+      return source as unknown as AudioBufferSourceNode;
+    },
+    close: async () => undefined,
+    resume: async () => undefined,
+  };
+};
+
+/** The bridge of the web server for one client, with the sender that the client has named. */
+interface Bridge {
+  socket: WebSocketLike;
+  source: string | null;
+  relay: boolean;
+  refused: number;
+}
+
 export const createLiveView = () => {
-  const sockets: Partial<Record<Stream, WebSocketLike>> = {};
+  forgetStreamListsForTests();
+  const bridges: Partial<Record<Stream, Bridge>> = {};
   const createReceiver = (options: StreamReceiverOptions) =>
     new WebSocketStreamReceiver({
       ...options,
       bridgeUrl: "ws://bridge:1",
       socketFactory: () => {
-        const socket = { send: vi.fn(), close: () => delete sockets[options.name] } as unknown as WebSocketLike;
-        sockets[options.name] = socket;
+        const socket = {
+          send: (text: string) => {
+            Object.assign(bridge, { relay: false, refused: 0 }, JSON.parse(text));
+            socket.onmessage?.({ data: JSON.stringify({ source: bridge.source }) });
+          },
+          close: () => {
+            if (bridges[options.name] === bridge) delete bridges[options.name];
+          },
+        } as unknown as WebSocketLike;
+        const bridge: Bridge = { socket, source: null, relay: false, refused: 0 };
+        bridges[options.name] = bridge;
         setTimeout(() => socket.onopen?.({} as Event), 0);
         return socket;
       },
@@ -42,21 +93,22 @@ export const createLiveView = () => {
   /** What came out of the speaker and the screen since {@link run} was called last. */
   const heard = { chunks: 0, peak: 0 };
   const seen = { pictures: 0, broken: 0 };
+  const deliver = (name: Stream, sender: string, packet: Uint8Array) => {
+    const bridge = bridges[name];
+    if (!bridge) return;
+    if (sender === bridge.source) bridge.relay = false;
+    else if (bridge.source !== null && !bridge.relay) {
+      bridge.refused += 1;
+      if (bridge.refused === 100)
+        bridge.socket.onmessage?.({ data: JSON.stringify({ refused: sender, packets: 100 }) });
+      return;
+    }
+    bridge.socket.onmessage?.({ data: packet });
+  };
   const session = new AvMirrorSession({
     createAudioReceiver: createReceiver,
     createVideoReceiver: createReceiver,
-    createPlayer: () =>
-      ({
-        start: async () => true,
-        stop: async () => undefined,
-        playChunk: (chunk: Uint8Array) => {
-          heard.chunks += 1;
-          const samples = new Int16Array(chunk.slice().buffer);
-          for (const sample of samples) heard.peak = Math.max(heard.peak, Math.abs(sample));
-        },
-        bufferedMs: 100,
-        underrunCount: 0,
-      }) as unknown as AudioMirrorPlayer,
+    createPlayer: () => new AudioMirrorPlayer(() => speaker(heard)),
     schedulePresent: (present) => present(),
   });
   session.subscribeFrames((frame) => {
@@ -71,11 +123,11 @@ export const createLiveView = () => {
     for (let at = 0; at < ms; at += TICK_MS) {
       for (const stream of STREAMS) {
         for (const device of network.devices.values()) {
-          for (const packet of device.tick(stream)) sockets[stream]?.onmessage?.({ data: packet });
+          for (const { sender, packet } of device.tick(stream)) deliver(stream, sender, packet);
         }
       }
       await vi.advanceTimersByTimeAsync(TICK_MS);
     }
   };
-  return { session, run, heard, seen };
+  return { session, run, heard, seen, deliver };
 };

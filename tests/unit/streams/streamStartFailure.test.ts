@@ -66,7 +66,7 @@ describe("describeStreamStartFailure for a stream over Wi-Fi", () => {
   });
 
   it("names the device that has the stream", async () => {
-    expect(await describeStreamStartFailure(new StreamInUseError("audio", "192.0.2.9"), "audio")).toBe(
+    expect(await describeStreamStartFailure(new StreamInUseError("audio", "192.0.2.9", "wifi"), "audio")).toBe(
       "The C64 is sending its sound over Wi-Fi to another device (192.0.2.9), and it can send to only one at a time.",
     );
   });

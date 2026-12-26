@@ -35,6 +35,14 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 export type StreamName = "audio" | "video";
 export type StreamConnectionState = "connecting" | "open" | "closed" | "error";
 
+/** Where the packets of a stream come from. */
+export interface PacketSource {
+  /** The address of the network interface of the C64 that sends the stream. */
+  address: string;
+  /** No packet of the other link can arrive, so one with an address that a container network has changed is taken too. */
+  isOnlyLink: boolean;
+}
+
 export interface StreamReceiver {
   /**
    * `arrivalMs` is a monotonic wire-arrival timestamp (ms). Native supplies the plugin's
@@ -88,8 +96,11 @@ export interface StreamReceiver {
    * stays in the multicast group, so the next packet from the adopted sender is accepted.
    */
   setExpectedSource?(host: string | null): Promise<void>;
-  /** Names the link of the packets that follow. A sound packet over Wi-Fi has another format and does not say so. */
-  setLink?(link: StreamLink): Promise<void>;
+  /**
+   * Names the link of the packets that follow, and the address that the C64 sends them from, when it has told that. A
+   * sound packet over Wi-Fi has another format and does not say so, so without a link no packet is taken.
+   */
+  setLink?(link: StreamLink | null, source?: PacketSource): Promise<void>;
   /** What unpacking a Wi-Fi sound stream here has found; null on a stream that is not unpacked here. */
   readonly soundStats?: WifiSoundStats | null;
   /** The host:port the device should stream to (the receiver's own address). */
@@ -134,6 +145,11 @@ export interface StreamReceiverOptions {
    * falls back to the multicast group.
    */
   unicastHost?: string | null;
+  /**
+   * Lets the system choose the port of a unicast stream, unless the user has set one. Each start then has a port of its
+   * own, which no late packet of an earlier stream reaches.
+   */
+  anyPort?: boolean;
   /**
    * Demo Mode: receive from the mock stream server on loopback instead of joining the real
    * multicast group. Joining a multicast group needs a live network interface ({@link
@@ -197,7 +213,9 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   private readonly router: StreamLinkRouter;
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
   private isOpen = false;
-  private expectedSource: string | null = null;
+  /** The link and source that take effect once the bridge has confirmed the source. */
+  private wanted: { link: StreamLink; source: PacketSource } | null = null;
+  private refused: SenderFilterDiagnostics | null = null;
   readonly destination: string;
 
   constructor(options: StreamReceiverOptions) {
@@ -216,7 +234,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     this.socket.binaryType = "arraybuffer";
     this.socket.onopen = () => {
       this.isOpen = true;
-      if (this.expectedSource) this.sendExpectedSource();
+      if (this.wanted) this.sendSource(this.wanted.source);
       this.stateHandler?.("open");
     };
     this.socket.onclose = () => {
@@ -225,6 +243,8 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     };
     this.socket.onerror = () => this.stateHandler?.("error");
     this.socket.onmessage = (event) => {
+      if (typeof event.data === "string") return this.onBridgeMessage(event.data);
+      this.refused = null;
       const bytes = toUint8(event.data);
       if (bytes) this.router.route(bytes, nowMs());
     };
@@ -238,20 +258,38 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     this.frameHandler = handler;
   }
 
-  async setLink(link: StreamLink): Promise<void> {
-    // The Ethernet and the Wi-Fi interface of a C64 have different addresses.
-    if (this.expectedSource) await this.setExpectedSource(null);
-    await this.router.setLink(link);
+  /**
+   * The bridge leaves out the packets of other senders from the message on that it answers. So what arrives after the
+   * answer is from the source, and nothing before it is taken.
+   */
+  async setLink(link: StreamLink | null, source?: PacketSource): Promise<void> {
+    this.wanted = link && source ? { link, source } : null;
+    this.refused = null;
+    await this.router.setLink(source ? null : link);
+    if (source && this.isOpen) this.sendSource(source);
   }
 
-  /** The bridge then leaves out the packets that others send to the same port. */
-  async setExpectedSource(host: string | null): Promise<void> {
-    this.expectedSource = host;
-    if (this.isOpen) this.sendExpectedSource();
+  private sendSource({ address, isOnlyLink }: PacketSource): void {
+    this.socket.send(JSON.stringify({ source: address, relay: isOnlyLink }));
   }
 
-  private sendExpectedSource(): void {
-    this.socket.send(JSON.stringify({ source: this.expectedSource }));
+  private onBridgeMessage(text: string): void {
+    const { source, refused, packets } = JSON.parse(text) as { source?: string; refused?: string; packets?: number };
+    if (refused) this.refused = { rejectedPackets: packets ?? 0, lastRejectedSource: refused, isFixed: true };
+    if (this.wanted && source === this.wanted.source.address) {
+      const { link } = this.wanted;
+      this.wanted = null;
+      this.router.setLink(link).catch((error: unknown) => {
+        addLog("warn", "Live View: could not load the code that reads the stream", {
+          error: (error as Error)?.message ?? String(error),
+        });
+      });
+    }
+  }
+
+  /** The sender that the bridge refuses, for the message that explains the silence. */
+  async readDiagnostics(): Promise<SenderFilterDiagnostics | null> {
+    return this.refused;
   }
 
   get soundStats(): WifiSoundStats | null {
@@ -290,6 +328,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   private readonly assemble: boolean;
   private readonly listeners: Promise<PluginListenerHandle | undefined>[] = [];
   private readonly readyPromise: Promise<void>;
+  /** The address that the C64 has named, which the plugin holds on to. */
+  private source: PacketSource | null = null;
 
   constructor(options: StreamReceiverOptions) {
     this.name = options.name;
@@ -347,13 +387,15 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     }
     this.readyPromise = this.resolveUnicastAddress(unicastHost)
       .then((address) => {
-        if (address) this.destination = `${address}:${port}`;
+        const anyPort = address && options.anyPort && port === defaultPortFor(this.name);
         return StreamUdp.bind({
           name: this.name,
-          port,
+          port: anyPort ? 0 : port,
           group: address ? undefined : multicastGroup,
           assemble: this.assemble,
           source: options.expectedSource ?? undefined,
+        }).then((bound) => {
+          if (address) this.destination = `${address}:${anyPort ? bound.port : port}`;
         });
       })
       .then(() => {
@@ -412,8 +454,9 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     this.frameHandler = handler;
   }
 
-  async setLink(link: StreamLink): Promise<void> {
-    await StreamUdp.setStreamLink({ name: this.name, link });
+  async setLink(link: StreamLink | null, source?: PacketSource): Promise<void> {
+    this.source = source ?? null;
+    await StreamUdp.setStreamLink({ name: this.name, link: link ?? undefined, source: source?.address });
     if (this.name === "video") await this.router.setLink(link);
   }
 
@@ -448,7 +491,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
    */
   async readDiagnostics(): Promise<SenderFilterDiagnostics | null> {
     try {
-      return await StreamUdp.readStreamDiagnostics({ name: this.name });
+      const diagnostics = await StreamUdp.readStreamDiagnostics({ name: this.name });
+      return this.source ? { ...diagnostics, isFixed: true } : diagnostics;
     } catch (error) {
       addLog("debug", "Native stream diagnostics read failed", {
         name: this.name,

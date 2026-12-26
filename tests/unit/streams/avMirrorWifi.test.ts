@@ -55,7 +55,14 @@ const setUp = () => {
     new WebSocketStreamReceiver({
       ...options,
       bridgeUrl: "ws://bridge:1",
-      socketFactory: () => (sockets[options.name] = { close: vi.fn(), send: vi.fn() } as unknown as WebSocketLike),
+      socketFactory: () => {
+        const socket = {
+          close: vi.fn(),
+          // The bridge repeats the source that it lets through from now on.
+          send: (text: string) => void socket.onmessage?.({ data: text }),
+        } as unknown as WebSocketLike;
+        return (sockets[options.name] = socket);
+      },
     });
   const played: Uint8Array[] = [];
   const player = {
@@ -71,7 +78,11 @@ const setUp = () => {
     createPlayer: () => player as unknown as AudioMirrorPlayer,
     schedulePresent: (present) => present(),
   });
-  const open = (stream: "audio" | "video") => sockets[stream]!.onopen?.();
+  /** Opens the socket, and waits until the receiver has loaded what it needs for the stream. */
+  const open = async (stream: "audio" | "video") => {
+    sockets[stream]!.onopen?.();
+    await vi.dynamicImportSettled();
+  };
   const feed = (stream: "audio" | "video", packets: Uint8Array[]) =>
     packets.forEach((packet) => sockets[stream]!.onmessage?.({ data: packet }));
   return { session, open, feed, played };
@@ -79,14 +90,24 @@ const setUp = () => {
 
 const [picture] = pictureVectors();
 
+/** What the C64 sends. */
+let running: { stream: string; interface: string; source_ip: string; ip: string }[] = [];
+const give = (stream: string, link: "ethernet" | "wifi", ip: string) => {
+  const source_ip = link === "wifi" ? "192.0.2.65" : "192.0.2.64";
+  const others = running.filter((entry) => entry.stream !== stream || entry.interface !== link);
+  running = [...others, { stream, interface: link, source_ip, ip }];
+};
+const startsOverEthernet = async (stream: string, ip: string) => give(stream, "ethernet", ip);
+
 beforeEach(() => {
   localStorage.clear();
   api.startStream.mockReset().mockRejectedValue(refused(503, "Wired Ethernet link is down or has no IP address"));
-  api.listStreams.mockReset().mockResolvedValue([]);
-  api.startWifiStream.mockReset().mockImplementation(async (stream: string, ip: string) => {
-    api.listStreams.mockResolvedValue([{ stream, interface: "wifi", source_ip: "192.0.2.65", ip }]);
+  running = [];
+  api.listStreams.mockReset().mockImplementation(async () => running);
+  api.startWifiStream.mockReset().mockImplementation(async (stream: string, ip: string) => give(stream, "wifi", ip));
+  api.stopStream.mockReset().mockImplementation(async (stream: string, options?: { link?: string }) => {
+    running = running.filter((entry) => entry.stream !== stream || entry.interface !== (options?.link ?? "ethernet"));
   });
-  api.stopStream.mockReset().mockResolvedValue({ errors: [] });
 });
 
 describe("Live View over Wi-Fi", () => {
@@ -95,7 +116,7 @@ describe("Live View over Wi-Fi", () => {
     const frames: number[] = [];
     session.subscribeFrames((_frame, height) => frames.push(height));
     await session.startVideo();
-    open("video");
+    await open("video");
     feed("video", picturePackets(picture.code, { seq: 0, frame: 0, lines: 272 }));
     expect(frames).toEqual([272]);
     expect(session.getSnapshot()).toMatchObject({
@@ -110,7 +131,7 @@ describe("Live View over Wi-Fi", () => {
   it("counts a picture lost over Wi-Fi once, and the next one as whole", async () => {
     const { session, open, feed } = setUp();
     await session.startVideo();
-    open("video");
+    await open("video");
     const big = pictureVectors().find(({ code }) => code.length > 1440)!.code;
     let seq = 0;
     for (const frame of [0, 1, 2]) {
@@ -130,7 +151,7 @@ describe("Live View over Wi-Fi", () => {
   it("plays the sound and reports what was lost and filled", async () => {
     const { session, open, feed, played } = setUp();
     await session.startAudio();
-    open("audio");
+    await open("audio");
     for (let block = 0; block < 60; block++) {
       if (block !== 30) feed("audio", soundPackets(block, tone(block * 384, 384)));
     }
@@ -141,20 +162,22 @@ describe("Live View over Wi-Fi", () => {
   it("says that a sound format is unknown and asks for an update", async () => {
     const { session, open, feed } = setUp();
     await session.startAudio();
-    open("audio");
+    await open("audio");
     const [packet] = soundPackets(0, tone(0, 384));
     packet[2] |= 0x10;
-    feed("audio", [packet]);
+    feed(
+      "audio",
+      [0, 1, 2].map((number) => Uint8Array.from([number, ...packet.subarray(1)])),
+    );
     session.tick(1000);
     expect(session.getSnapshot().soundFormatNotice).toMatch(/Update the app/);
-    feed("audio", soundPackets(1, tone(0, 384)));
+    feed("audio", soundPackets(3, tone(0, 384)));
     session.tick(1250);
     expect(session.getSnapshot().soundFormatNotice).toBeNull();
   });
 
   it("asks before it takes the stream from another device", async () => {
-    const other = { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" };
-    api.listStreams.mockResolvedValue([other]);
+    give("video", "wifi", "192.0.2.99:11000");
     const { session, open } = setUp();
     await session.startVideo();
     expect(session.getSnapshot()).toMatchObject({
@@ -163,17 +186,15 @@ describe("Live View over Wi-Fi", () => {
     });
     expect(api.startWifiStream).not.toHaveBeenCalled();
     await session.takeOver("video");
-    open("video");
+    await open("video");
     expect(session.getSnapshot()).toMatchObject({ video: { state: "live" }, links: { video: { heldBy: null } } });
   });
 
   it("leaves the stream alone that another device has taken, when Live View stops or pauses", async () => {
     const { session, open } = setUp();
     await session.startVideo();
-    open("video");
-    api.listStreams.mockResolvedValue([
-      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
-    ]);
+    await open("video");
+    give("video", "wifi", "192.0.2.99:11000");
     await session.stopAll();
     expect(api.stopStream).not.toHaveBeenCalled();
     expect(session.getSnapshot().video.state).toBe("off");
@@ -203,7 +224,7 @@ describe("Live View over Wi-Fi", () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       await starting;
       expect(session.getSnapshot().video.state).toBe("error");
-      expect(api.startStream).toHaveBeenCalledTimes(1);
+      expect(api.startStream).toHaveBeenCalledTimes(step === "list" ? 0 : 1);
       const requests = () =>
         [api.startWifiStream, api.stopStream, api.listStreams].reduce((sum, call) => sum + call.mock.calls.length, 0);
       expect(requests()).toBeLessThanOrEqual(16);
@@ -211,7 +232,8 @@ describe("Live View over Wi-Fi", () => {
       await vi.advanceTimersByTimeAsync(60 * 60_000);
       expect(requests()).toBe(settled);
 
-      api.startStream.mockReset().mockResolvedValue({ errors: [] });
+      api.listStreams.mockReset().mockImplementation(async () => running);
+      api.startStream.mockReset().mockImplementation(startsOverEthernet);
       const again = session.startVideo();
       await vi.advanceTimersByTimeAsync(1_000);
       await again;
@@ -222,17 +244,17 @@ describe("Live View over Wi-Fi", () => {
   });
 
   it("moves running streams to the link the user chooses", async () => {
-    api.startStream.mockReset().mockResolvedValue({ errors: [] });
+    api.startStream.mockReset().mockImplementation(startsOverEthernet);
     const { session, open } = setUp();
     await session.startVideo();
-    open("video");
+    await open("video");
     expect(session.getSnapshot().links.video.link).toBe("ethernet");
     saveStreamLinkMode("ethernet");
     await session.applyLinkMode();
     expect(api.stopStream).not.toHaveBeenCalled();
     saveStreamLinkMode("wifi");
     await session.applyLinkMode();
-    expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    expect(api.stopStream.mock.calls).toEqual([["video", {}]]);
     expect(session.getSnapshot().links.video.link).toBe("wifi");
     expect(session.getSnapshot().links.audio.link).toBeNull();
   });
@@ -240,9 +262,9 @@ describe("Live View over Wi-Fi", () => {
   it("starts only the Wi-Fi stream again whose options changed", async () => {
     const { session, open } = setUp();
     await session.startVideo();
-    open("video");
+    await open("video");
     await session.startAudio();
-    open("audio");
+    await open("audio");
     api.startWifiStream.mockClear();
     await session.applyWifiOptions("audio");
     expect(api.startWifiStream.mock.calls.map(([stream]) => stream)).toEqual(["audio"]);
@@ -254,7 +276,7 @@ describe("Live View over Wi-Fi", () => {
     const [ownBlack] = activeVicPalette().rgb;
     const { session, open, feed } = setUp();
     await session.startVideo();
-    open("video");
+    await open("video");
     const packet = new Uint8Array(60);
     packet.set([0, 0, 0, 0, 239, 0, 16, 0, 1, 24, 1, 0, 1, 2, 3]);
     feed("video", [packet]);
@@ -268,13 +290,13 @@ describe("Live View over Wi-Fi", () => {
     const LOSS_MS = 12_000;
     beforeEach(() => {
       vi.useFakeTimers();
-      api.startStream.mockReset().mockResolvedValue({ errors: [] });
+      api.startStream.mockReset().mockImplementation(startsOverEthernet);
     });
     afterEach(() => vi.useRealTimers());
     const watch = async (stream: "audio" | "video") => {
       const made = setUp();
       await (stream === "video" ? made.session.startVideo() : made.session.startAudio());
-      made.open(stream);
+      await made.open(stream);
       await vi.advanceTimersByTimeAsync(LOSS_MS);
       return made;
     };
@@ -282,31 +304,29 @@ describe("Live View over Wi-Fi", () => {
     it.each(["video", "audio"] as const)("turns to Wi-Fi and ends the Ethernet stream (%s)", async (stream) => {
       const { session, open } = await watch(stream);
       expect(api.startWifiStream).toHaveBeenCalledTimes(1);
-      expect(api.stopStream.mock.calls).toEqual([[stream]]);
-      open(stream);
+      expect(api.stopStream.mock.calls).toEqual([[stream, {}]]);
+      await open(stream);
       expect(session.getSnapshot().links[stream].link).toBe("wifi");
     });
 
     it("asks before it takes the stream from another receiver", async () => {
-      api.listStreams.mockResolvedValue([
-        { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
-      ]);
+      give("video", "wifi", "192.0.2.99:11000");
       const { session } = await watch("video");
       expect(api.startWifiStream).not.toHaveBeenCalled();
       expect(session.getSnapshot().links.video.heldBy).toBe("192.0.2.99");
-      expect(api.stopStream.mock.calls).toEqual([["video"]]);
+      expect(api.stopStream.mock.calls).toEqual([["video", {}]]);
     });
 
     it("sends few requests when Wi-Fi is refused and Ethernet stays silent", async () => {
       api.startWifiStream.mockRejectedValue(refused(404, "Could not read start_wifi"));
       const { session, open } = await watch("video");
       for (let i = 0; i < 20; i++) {
-        if (session.getSnapshot().video.state !== "error") open("video");
+        if (session.getSnapshot().video.state !== "error") await open("video");
         await vi.advanceTimersByTimeAsync(LOSS_MS);
       }
       expect(session.getSnapshot().video.state).toBe("error");
       expect(api.startWifiStream).toHaveBeenCalledTimes(1);
-      expect(api.startStream).toHaveBeenCalledTimes(2);
+      expect(api.startStream).toHaveBeenCalledTimes(3);
     });
 
     it("stays on Ethernet when the user chose it", async () => {
@@ -318,7 +338,7 @@ describe("Live View over Wi-Fi", () => {
     it("stays on Ethernet when packets arrived before the stream was lost", async () => {
       const { session, open, feed } = setUp();
       await session.startVideo();
-      open("video");
+      await open("video");
       feed("video", [new Uint8Array(780)]);
       await vi.advanceTimersByTimeAsync(LOSS_MS);
       expect(api.startStream).toHaveBeenCalledTimes(2);
@@ -353,15 +373,15 @@ describe("a screenshot from the stream", () => {
   it("does not show a picture from before the stream was lost", async () => {
     const made = setUp();
     await made.session.startVideo();
-    made.open("video");
+    await made.open("video");
     show(made, 0);
     api.startWifiStream.mockRejectedValue(refused(503, "WiFi link is down or has no IP address"));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(made.session.getSnapshot().video.state).toBe("error");
-    api.startWifiStream.mockResolvedValue(undefined);
+    api.startWifiStream.mockImplementation(async (stream: string, ip: string) => give(stream, "wifi", ip));
     const result = await take(made);
     expect(result.done).toBe(false);
-    made.open("video");
+    await made.open("video");
     show(made, 7);
     await vi.advanceTimersByTimeAsync(PICTURE_MS);
     expect(result.done).toBe(true);
@@ -372,7 +392,7 @@ describe("a screenshot from the stream", () => {
   it("does not show an old picture of a stream that has just stalled", async () => {
     const made = setUp();
     await made.session.startVideo();
-    made.open("video");
+    await made.open("video");
     show(made, 0);
     const result = await take(made);
     expect(result.done).toBe(false);
@@ -383,13 +403,11 @@ describe("a screenshot from the stream", () => {
 
   it("leaves Live View off after a refusal, also when the user changes a setting later", async () => {
     const made = setUp();
-    api.listStreams.mockResolvedValue([
-      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.99:11000" },
-    ]);
+    give("video", "wifi", "192.0.2.99:11000");
     expect((await take(made)).error).toContain("192.0.2.99");
     expect(made.session.getSnapshot()).toMatchObject({ video: { state: "off", error: null } });
-    api.listStreams.mockResolvedValue([]);
-    api.startStream.mockReset().mockResolvedValue({ errors: [] });
+    running = [];
+    api.startStream.mockReset().mockImplementation(startsOverEthernet);
     saveStreamLinkMode("auto");
     await made.session.applyLinkMode();
     expect(api.startStream).not.toHaveBeenCalled();
@@ -401,7 +419,7 @@ describe("a screenshot from the stream", () => {
     const states: string[] = [];
     made.session.subscribe((snapshot) => states.push(snapshot.video.state));
     const result = await take(made);
-    made.open("video");
+    await made.open("video");
     expect(made.session.videoLive).toBe(false);
     show(made, 0);
     await vi.advanceTimersByTimeAsync(PICTURE_MS);
@@ -413,7 +431,7 @@ describe("a screenshot from the stream", () => {
   it("does not stop the picture that the user turned on meanwhile", async () => {
     const made = setUp();
     const result = await take(made);
-    made.open("video");
+    await made.open("video");
     await made.session.toggleVideo();
     expect(made.session.getSnapshot().video.state).toBe("live");
     show(made, 0);

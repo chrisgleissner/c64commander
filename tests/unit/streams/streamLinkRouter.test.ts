@@ -45,19 +45,20 @@ describe("StreamLinkRouter", () => {
     expect(router.soundStats).toBeNull();
   });
 
-  it("leaves out sound of the other link, whatever its length", async () => {
+  it("leaves out sound that has not the form of its link", async () => {
     const { router, handlers } = makeRouter("audio");
     await router.setLink("ethernet");
     sendSound(router, [0, 1]);
-    router.route(wifiSoundOfEthernetLength(2), 0);
     router.route(new Uint8Array(WIRED_SOUND_BYTES + 1), 0);
+    router.route(new Uint8Array(WIRED_SOUND_BYTES - 1), 0);
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     await router.setLink("wifi");
     router.route(ethernetSoundPacket(3, [-20000, 20000]), 0);
     expect(handlers.onDatagram).not.toHaveBeenCalled();
     expect(router.soundStats).toBeNull();
-    router.route(wifiSoundOfEthernetLength(2), 0);
-    expect(handlers.onDatagram).toHaveBeenCalledTimes(2);
+    // A Wi-Fi packet can have the length of an Ethernet packet. The sender tells them apart, not the router.
+    [2, 3, 4].forEach((block) => router.route(wifiSoundOfEthernetLength(block), 0));
+    expect(handlers.onDatagram).toHaveBeenCalledTimes(6);
   });
 
   it("leaves out pictures of the other link, whatever their length", async () => {
@@ -77,8 +78,11 @@ describe("StreamLinkRouter", () => {
   it("unpacks sound as soon as it was told that the stream comes over Wi-Fi", async () => {
     const { router, handlers } = makeRouter("audio");
     await router.setLink("wifi");
-    sendSound(router, [0]);
-    expect(handlers.onDatagram).toHaveBeenCalledTimes(2);
+    // Three numbers in a row prove a stream. The packets that waited for that are not lost.
+    sendSound(router, [0, 1]);
+    expect(handlers.onDatagram).not.toHaveBeenCalled();
+    sendSound(router, [2]);
+    expect(handlers.onDatagram).toHaveBeenCalledTimes(6);
     expect(handlers.onDatagram.mock.calls[0][0]).toHaveLength(WIRED_SOUND_BYTES);
     expect(router.soundStats).toEqual({ lostPackets: 0, filledPackets: 0, unknownFormat: null });
   });

@@ -17,6 +17,11 @@ import { WifiPictureDecoder } from "@/lib/streams/wifiPictureDecoder";
 import { picturePackets, pictureVectors, soundPackets, tone } from "./wifiStreamTestData";
 
 export type Stream = "audio" | "video";
+type AnyStream = Stream | "debug";
+export interface Datagram {
+  sender: string;
+  packet: Uint8Array;
+}
 export type Link = "ethernet" | "wifi";
 
 /** The address of the app as a C64 on the Wi-Fi link has to know it. */
@@ -66,11 +71,20 @@ export class SimulatedC64 {
   wifiSilent = false;
   /** Whether the firmware has the Wi-Fi streams, the list of streams and the screenshot. */
   wifiFirmware = true;
+  /** Whether the C64 can make a screenshot now. Otherwise the picture has to come from the stream. */
+  makesScreenshots = true;
   answers = true;
   answerMs = 0;
   /** How many of the next stops fail without reaching the C64. */
   lostStops = 0;
-  readonly running: Partial<Record<`${Stream}/${Link}`, { ip: string; ticks: number }>> = {};
+  /** For how long the packets of a stream that has ended still arrive. */
+  lateMs = 0;
+  /** Makes the packets of a block of 8 ms over Wi-Fi. */
+  packSound: (number: number, samples: Int16Array) => Uint8Array[] = (number, samples) => soundPackets(number, samples);
+  /** An address that a router puts in place of the sender's. */
+  relay: string | null = null;
+  readonly running: Partial<Record<`${AnyStream}/${Link}`, { ip: string; ticks: number }>> = {};
+  private late: { stream: AnyStream; link: Link; ip: string; ticks: number; leftMs: number }[] = [];
   readonly requests: string[] = [];
 
   constructor(readonly host: string) {}
@@ -81,8 +95,21 @@ export class SimulatedC64 {
   }
 
   /** Gives the stream to somebody else, as another client's start does. */
-  give(stream: Stream, link: Link, ip: string): void {
+  give(stream: AnyStream, link: Link, ip: string): void {
+    this.end(stream, link);
+    if (link === "ethernet" && stream !== "audio") this.end(stream === "video" ? "debug" : "video", link);
     this.running[`${stream}/${link}`] = { ip, ticks: 0 };
+  }
+
+  private end(stream: AnyStream, link: Link): void {
+    const ended = this.running[`${stream}/${link}`];
+    if (ended && this.lateMs > 0) this.late.push({ stream, link, ...ended, leftMs: this.lateMs });
+    delete this.running[`${stream}/${link}`];
+  }
+
+  /** The two network interfaces of a C64 have two addresses. */
+  addressOf(link: Link): string {
+    return link === "ethernet" ? this.host : this.host.replace(/\d+$/, (last) => String(Number(last) + 100));
   }
 
   private async answer<T>(request: string, act: () => T): Promise<T> {
@@ -114,7 +141,7 @@ export class SimulatedC64 {
         this.lostStops -= 1;
         throw new Error("Host unreachable");
       }
-      delete this.running[`${stream}/${options.link ?? "ethernet"}`];
+      this.end(stream, options.link ?? "ethernet");
       return { errors: [] };
     });
 
@@ -123,13 +150,14 @@ export class SimulatedC64 {
       if (!this.wifiFirmware) throw refusal(404, "Could not read streams");
       return Object.entries(this.running).map(([key, { ip }]) => {
         const [stream, link] = key.split("/");
-        return { stream, interface: link, source_ip: this.host, ip };
+        return { stream, interface: link, source_ip: this.addressOf(link as Link), ip };
       });
     });
 
   takeScreenshot = () =>
     this.answer("screenshot", () => {
       if (!this.wifiFirmware) throw refusal(404, "Could not read screenshot");
+      if (!this.makesScreenshots) throw refusal(503, "The screenshot did not complete in time");
       return new Blob([
         new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         new Uint8Array([0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]),
@@ -139,29 +167,31 @@ export class SimulatedC64 {
   getInfo = () => this.answer("info", () => ({}));
 
   /** The packets that reach the app in the next {@link TICK_MS}. */
-  tick(stream: Stream): Uint8Array[] {
-    const packets: Uint8Array[] = [];
-    const wired = this.running[`${stream}/ethernet`];
-    const wireless = this.running[`${stream}/wifi`];
-    if (wired) {
-      const tick = wired.ticks++;
-      if (this.ethernet === "up" && !wired.ip.startsWith(OTHER_CLIENT)) {
-        if (stream === "audio") packets.push(wiredSound(2 * tick), wiredSound(2 * tick + 1));
-        else if (tick % PICTURE_TICKS === 0) packets.push(...wiredPicture(tick / PICTURE_TICKS));
-      }
+  tick(stream: Stream): Datagram[] {
+    this.late = this.late.filter((entry) => entry.leftMs > 0);
+    const sent = (["ethernet", "wifi"] as const).flatMap((link) => {
+      const running = this.running[`${stream}/${link}`];
+      const late = this.late.filter((entry) => entry.stream === stream && entry.link === link);
+      for (const entry of late) entry.leftMs -= TICK_MS;
+      return [...late, ...(running ? [running] : [])].flatMap((entry) =>
+        this.packetsOf(stream, link, entry).map((packet) => ({ sender: this.addressOf(link), packet })),
+      );
+    });
+    return this.relay ? sent.map(({ packet }) => ({ sender: this.relay!, packet })) : sent;
+  }
+
+  private packetsOf(stream: Stream, link: Link, entry: { ip: string; ticks: number }): Uint8Array[] {
+    const tick = entry.ticks++;
+    const frame = tick / PICTURE_TICKS;
+    const sendsPicture = stream === "video" && Number.isInteger(frame);
+    if (link === "ethernet") {
+      if (this.ethernet !== "up" || entry.ip.startsWith(OTHER_CLIENT)) return [];
+      if (stream === "audio") return [wiredSound(2 * tick), wiredSound(2 * tick + 1)];
+      return sendsPicture ? wiredPicture(frame) : [];
     }
-    if (wireless) {
-      const tick = wireless.ticks++;
-      if (this.wifi === "up" && !this.wifiSilent && wireless.ip.startsWith(APP)) {
-        if (stream === "audio") {
-          packets.push(...soundPackets(tick & 0xffff, tone(tick * 384, 384, { level: TONE_LEVEL })));
-        } else if (tick % PICTURE_TICKS === 0) {
-          const frame = tick / PICTURE_TICKS;
-          packets.push(...picturePackets(pictureCode, { seq: 2 * frame, frame, lines: 272 }));
-        }
-      }
-    }
-    return packets;
+    if (this.wifi !== "up" || this.wifiSilent || !entry.ip.startsWith(APP)) return [];
+    if (stream === "audio") return this.packSound(tick & 0xffff, tone(tick * 384, 384, { level: TONE_LEVEL }));
+    return sendsPicture ? picturePackets(pictureCode, { seq: 2 * frame, frame, lines: 272 }) : [];
   }
 }
 

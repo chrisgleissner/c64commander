@@ -35,6 +35,7 @@ vi.mock("@/lib/streams/unicastStart", async (original) => ({
 }));
 
 import { saveStreamLinkMode, saveWifiStreamOptions } from "@/lib/config/streamLinkSettings";
+import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
 import { DeviceStreamControl, type DeviceStreamLinkState } from "@/lib/streams/deviceStreamControl";
 import { getLeftoverDeviceStreamsForTests } from "@/lib/streams/leftoverDeviceStreams";
 import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
@@ -53,11 +54,28 @@ const NO_ETHERNET = refusal(503, "Wired Ethernet link is down or has no IP addre
 const own = (link: "ethernet" | "wifi") => expect.objectContaining({ link, target: PHONE });
 const wifiStream = (ip: string) => ({ stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip });
 
+const wiredStream = (ip: string, stream = "video") => ({
+  stream,
+  interface: "ethernet",
+  source_ip: "192.0.2.64",
+  ip,
+});
+
+type Entry = ReturnType<typeof wifiStream>;
+/** What each C64 sends, as its firmware keeps it. */
+const running = new Map<string, Entry[]>();
+const entries = () => running.get(api.getDeviceHost()) ?? [];
+/** The C64 sends this stream from now on, in place of the one that it sent before on the link. */
+const take = (entry: Entry) =>
+  running.set(api.getDeviceHost(), [
+    ...entries().filter((other) => other.stream !== entry.stream || other.interface !== entry.interface),
+    entry,
+  ]);
+
 const setUp = () => {
   const states: DeviceStreamLinkState[] = [];
   const receiver = {
     setLink: vi.fn(async () => undefined),
-    setExpectedSource: vi.fn(async () => undefined),
   };
   const control = new DeviceStreamControl(
     () => "192.0.2.64",
@@ -70,23 +88,30 @@ const setUp = () => {
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  forgetStreamListsForTests();
   connection.state = "REAL_CONNECTED";
-  api.startStream.mockReset().mockResolvedValue({ errors: [] });
-  api.startWifiStream.mockReset().mockResolvedValue(undefined);
-  api.stopStream.mockReset().mockResolvedValue({ errors: [] });
-  api.listStreams.mockReset().mockResolvedValue([]);
   api.getDeviceHost.mockReset().mockReturnValue("192.0.2.64");
+  running.clear();
+  api.startStream
+    .mockReset()
+    .mockImplementation(async (stream: string, ip: string) => void take(wiredStream(ip, stream)));
+  api.startWifiStream.mockReset().mockImplementation(async (_stream: string, ip: string) => void take(wifiStream(ip)));
+  api.stopStream.mockReset().mockImplementation(async (stream: string, options?: { link: string }) => {
+    const link = options?.link ?? "ethernet";
+    const left = entries().filter((entry) => entry.stream !== stream || entry.interface !== link);
+    running.set(api.getDeviceHost(), left);
+  });
+  api.listStreams.mockReset().mockImplementation(async () => entries());
   destinationOf.mockReset().mockResolvedValue(PHONE);
 });
 
 describe("the choice of the link", () => {
-  it("takes Ethernet by default and asks nothing about Wi-Fi", async () => {
+  it("takes Ethernet by default", async () => {
     const { control, receiver } = setUp();
     await control.start("video", "239.0.1.64:11000");
     expect(api.startStream).toHaveBeenCalledWith("video", "239.0.1.64:11000");
     expect(api.startWifiStream).not.toHaveBeenCalled();
-    expect(api.listStreams).not.toHaveBeenCalled();
-    expect(receiver.setLink).toHaveBeenCalledWith("ethernet");
+    expect(receiver.setLink.mock.calls).toEqual([[null], ["ethernet", { address: "192.0.2.64", isOnlyLink: true }]]);
     expect(control.linkOf("video")).toBe("ethernet");
   });
 
@@ -98,7 +123,11 @@ describe("the choice of the link", () => {
     api.startStream.mockRejectedValue(error);
     const { control, receiver } = setUp();
     await control.start("video", PHONE);
-    expect(receiver.setLink.mock.calls).toEqual([["ethernet"], ["wifi"]]);
+    expect(receiver.setLink.mock.calls).toEqual([
+      [null],
+      [null],
+      ["wifi", { address: "192.0.2.65", isOnlyLink: true }],
+    ]);
     expect(api.startWifiStream).toHaveBeenCalledWith("video", PHONE, {
       channelMode: "auto",
       sampleRate: 48000,
@@ -146,7 +175,6 @@ describe("the choice of the link", () => {
     const { control } = setUp();
     api.startStream.mockRejectedValueOnce(NO_ETHERNET);
     await control.start("video", PHONE);
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.start("video", PHONE);
     expect(control.linkOf("video")).toBe("ethernet");
     expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
@@ -158,7 +186,7 @@ describe("the choice of the link", () => {
     api.startStream.mockRejectedValue(NO_ETHERNET);
     api.stopStream.mockRejectedValue(new Error("no route"));
     await control.start("video", PHONE);
-    expect(api.stopStream).toHaveBeenCalledWith("video");
+    expect(api.stopStream).toHaveBeenCalledWith("video", {});
     expect(control.linkOf("video")).toBe("wifi");
   });
 });
@@ -167,22 +195,30 @@ describe("a Wi-Fi start", () => {
   beforeEach(() => saveStreamLinkMode("wifi"));
 
   it("expects the packets from the Wi-Fi address of the C64", async () => {
-    api.listStreams.mockResolvedValueOnce([]).mockResolvedValueOnce([wifiStream(PHONE)]);
     const { control, receiver } = setUp();
     await control.start("video", PHONE);
-    expect(receiver.setExpectedSource).toHaveBeenCalledWith("192.0.2.65");
+    expect(receiver.setLink).toHaveBeenLastCalledWith("wifi", { address: "192.0.2.65", isOnlyLink: true });
   });
 
-  it("keeps running when the address of the sender cannot be set", async () => {
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
+  it("takes no packet when the C64 does not list the stream after the start", async () => {
+    api.startWifiStream.mockResolvedValue(undefined);
     const { control, receiver } = setUp();
-    receiver.setExpectedSource.mockRejectedValue(new Error("closed"));
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
+    expect(receiver.setLink.mock.calls).toEqual([[null]]);
+  });
+
+  it("takes packets of one address only while those of the other link can still arrive", async () => {
+    saveStreamLinkMode("ethernet");
+    const { control, receiver } = setUp();
     await control.start("video", PHONE);
-    expect(control.linkOf("video")).toBe("wifi");
+    await control.stop("video", null);
+    saveStreamLinkMode("wifi");
+    await control.start("video", PHONE);
+    expect(receiver.setLink).toHaveBeenLastCalledWith("wifi", { address: "192.0.2.65", isOnlyLink: false });
   });
 
   it("does not take a stream from another receiver", async () => {
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    take(wifiStream("192.0.2.99:11000"));
     const { control, states } = setUp();
     const error = await control.start("video", PHONE).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(StreamInUseError);
@@ -195,7 +231,7 @@ describe("a Wi-Fi start", () => {
   });
 
   const refusedBy = async (receiver: string) => {
-    api.listStreams.mockResolvedValue([wifiStream(receiver)]);
+    take(wifiStream(receiver));
     const { control } = setUp();
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
     return control;
@@ -206,12 +242,13 @@ describe("a Wi-Fi start", () => {
     control.allowTakeOver("video");
     await control.start("video", PHONE);
     expect(api.startWifiStream).toHaveBeenCalledTimes(1);
+    take(wifiStream("192.0.2.99:11000"));
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
   });
 
   it("asks again when another receiver has the stream than the one the user agreed to", async () => {
     const control = await refusedBy("192.0.2.99:11000");
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.98:11000")]);
+    take(wifiStream("192.0.2.98:11000"));
     control.allowTakeOver("video");
     await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.98" });
     expect(api.startWifiStream).not.toHaveBeenCalled();
@@ -220,6 +257,7 @@ describe("a Wi-Fi start", () => {
   it("asks again when the user has selected another C64 since", async () => {
     const control = await refusedBy("192.0.2.99:11000");
     api.getDeviceHost.mockReturnValue("192.0.2.70");
+    take(wifiStream("192.0.2.99:11000"));
     control.allowTakeOver("video");
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
   });
@@ -228,7 +266,7 @@ describe("a Wi-Fi start", () => {
     const control = await refusedBy("192.0.2.99:11000");
     // The C64 ends the running stream before it starts the new one.
     api.startWifiStream.mockImplementationOnce(async () => {
-      api.listStreams.mockResolvedValue([]);
+      running.clear();
       throw refusal(500, "Internal error");
     });
     control.allowTakeOver("video");
@@ -237,7 +275,7 @@ describe("a Wi-Fi start", () => {
     expect(await describeStreamStartFailure(failure, "video")).toBe(
       "The C64 ended the stream to 192.0.2.99, but could not send its picture here. Try again.",
     );
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    take(wifiStream("192.0.2.99:11000"));
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
   });
 
@@ -259,7 +297,7 @@ describe("a Wi-Fi start", () => {
   });
 
   it("drops the question when the stream starts over Ethernet or fails there", async () => {
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    take(wifiStream("192.0.2.99:11000"));
     const { control, states } = setUp();
     await control.start("video", PHONE).catch(() => undefined);
     saveStreamLinkMode("ethernet");
@@ -271,7 +309,6 @@ describe("a Wi-Fi start", () => {
   it("starts again without asking what it started itself", async () => {
     const { control } = setUp();
     await control.start("video", PHONE);
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     destinationOf.mockResolvedValue("192.0.2.20:12000");
     await control.start("video", "192.0.2.20:12000");
     expect(api.startWifiStream).toHaveBeenCalledTimes(2);
@@ -282,16 +319,19 @@ describe("a Wi-Fi start", () => {
     await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.20:12000" });
   });
 
-  it("does not start blindly when the list of streams gets no answer, and tries Ethernet again the next time", async () => {
-    saveStreamLinkMode("auto");
-    api.startStream.mockRejectedValueOnce(NO_ETHERNET);
-    api.listStreams.mockRejectedValue(new Error("timed out"));
-    const { control } = setUp();
-    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
-    expect(api.startWifiStream).not.toHaveBeenCalled();
-    await control.start("video", PHONE);
-    expect(control.linkOf("video")).toBe("ethernet");
-  });
+  it.each(["auto", "ethernet", "wifi"] as const)(
+    "does not start blindly when the list of streams gets no answer (%s)",
+    async (mode) => {
+      saveStreamLinkMode(mode);
+      api.listStreams.mockRejectedValue(new Error("timed out"));
+      const { control } = setUp();
+      await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(mode === "wifi" ? WifiStreamError : Error);
+      await control.stop("video", null);
+      expect(api.startStream).not.toHaveBeenCalled();
+      expect(api.startWifiStream).not.toHaveBeenCalled();
+      expect(api.stopStream).not.toHaveBeenCalled();
+    },
+  );
 
   it("tries Ethernet again after a Wi-Fi start without an answer", async () => {
     saveStreamLinkMode("auto");
@@ -322,14 +362,13 @@ describe("a Wi-Fi start", () => {
 
     it("ends the stream of this app", async () => {
       const control = await started();
-      api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
       await control.stop("video", null);
       expect(api.stopStream.mock.calls).toEqual([["video", { link: "wifi" }]]);
     });
 
     it.each(["192.0.2.99:11000", "192.0.2.20:12000"])("leaves the stream that %s has taken over", async (receiver) => {
       const control = await started();
-      api.listStreams.mockResolvedValue([wifiStream(receiver)]);
+      take(wifiStream(receiver));
       await control.stop("video", null);
       expect(api.stopStream).not.toHaveBeenCalled();
       expect(control.linkOf("video")).toBeNull();
@@ -339,7 +378,7 @@ describe("a Wi-Fi start", () => {
     it("leaves the stream of another receiver when this app turns to Ethernet", async () => {
       const control = await started();
       saveStreamLinkMode("auto");
-      api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+      take(wifiStream("192.0.2.99:11000"));
       await control.start("video", PHONE);
       expect(control.linkOf("video")).toBe("ethernet");
       expect(api.stopStream).not.toHaveBeenCalled();
@@ -355,13 +394,11 @@ describe("a Wi-Fi start", () => {
   });
 
   it.each([
-    [refusal(404, "Could not read start_wifi"), "firmware"],
     [refusal(501, "The FPGA has no WiFi stream block"), "hardware"],
     [refusal(503, "WiFi link is down or has no IP address"), "not-connected"],
     [refusal(404, "Network Host Resolve Error"), "unreachable"],
     [refusal(500, "Out of memory"), "other"],
   ])("names the reason of a refusal and asks only once (%s)", async (error, reason) => {
-    api.listStreams.mockRejectedValue(refusal(404, "no such path"));
     api.startWifiStream.mockRejectedValue(error);
     const { control } = setUp();
     const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
@@ -370,6 +407,14 @@ describe("a Wi-Fi start", () => {
     expect(api.startWifiStream).toHaveBeenCalledTimes(1);
     await control.stop("video", null);
     expect(api.stopStream).not.toHaveBeenCalled();
+  });
+
+  it("asks firmware without a list of streams for no Wi-Fi stream", async () => {
+    api.listStreams.mockRejectedValue(refusal(404, "no such path"));
+    const { control } = setUp();
+    const failure = await control.start("video", PHONE).catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({ refusal: "firmware", noEthernet: false });
+    expect(api.startWifiStream).not.toHaveBeenCalled();
   });
 
   it("keeps the answer of the Ethernet port that cannot find this app when the C64 refuses Wi-Fi too", async () => {
@@ -390,10 +435,12 @@ describe("a Wi-Fi start", () => {
   });
 
   it("stops on Wi-Fi when the start got no answer", async () => {
-    api.startWifiStream.mockRejectedValue(new Error("timed out"));
+    api.startWifiStream.mockImplementation(async (_stream: string, ip: string) => {
+      take(wifiStream(ip));
+      throw new Error("timed out");
+    });
     const { control } = setUp();
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(WifiStreamError);
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.stop("video", null);
     expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });
   });
@@ -414,7 +461,6 @@ describe("a stop", () => {
     saveStreamLinkMode("wifi");
     const { control, states } = setUp();
     await control.start("video", PHONE);
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await control.stop("video", null);
     expect(api.stopStream).toHaveBeenCalledWith("video", { link: "wifi" });
     expect(states.at(-1)).toEqual({ link: null, heldBy: null });
@@ -458,7 +504,6 @@ describe("a stop that fails", () => {
     saveStreamLinkMode(link);
     const { control } = setUp();
     await control.start("video", PHONE);
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     return control;
   };
 
@@ -521,7 +566,7 @@ describe("a stream that this app left running", () => {
   const OTHER = "192.0.2.99:11000";
   const cutCable = () => {
     api.startStream.mockRejectedValue(NO_ETHERNET);
-    api.listStreams.mockResolvedValue([wifiStream(OTHER)]);
+    take(wifiStream(OTHER));
   };
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -534,7 +579,7 @@ describe("a stream that this app left running", () => {
     expect(states.at(-1)).toEqual({ link: null, heldBy: "192.0.2.99" });
     expect(getLeftoverDeviceStreamsForTests()).toMatchObject({ video: "192.0.2.64" });
     await control.stop("video", null);
-    expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    expect(api.stopStream.mock.calls).toEqual([["video", {}]]);
     expect(states.at(-1)?.heldBy).toBe("192.0.2.99");
     expect(getLeftoverDeviceStreamsForTests()).toEqual({});
   });
@@ -544,11 +589,18 @@ describe("a stream that this app left running", () => {
     const { control } = setUp();
     await control.start("video", PHONE);
     saveStreamLinkMode("ethernet");
-    api.startStream.mockRejectedValue(new Error("timed out"));
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
+    api.startStream.mockImplementation(async (_stream: string, ip: string) => {
+      take(wiredStream(ip));
+      throw new Error("timed out");
+    });
     await expect(control.start("video", PHONE)).rejects.toThrow("timed out");
     await control.stop("video", null);
-    expect(api.stopStream.mock.calls).toEqual(expect.arrayContaining([["video"], ["video", { link: "wifi" }]]));
+    expect(api.stopStream.mock.calls).toEqual(
+      expect.arrayContaining([
+        ["video", {}],
+        ["video", { link: "wifi" }],
+      ]),
+    );
     expect(api.stopStream).toHaveBeenCalledTimes(2);
   });
 
@@ -557,13 +609,12 @@ describe("a stream that this app left running", () => {
     const { control } = setUp();
     await control.start("video", PHONE);
     api.stopStream.mockRejectedValue(new Error("timed out"));
-    api.listStreams.mockResolvedValue([wifiStream(PHONE)]);
     await expect(control.stop("video", "192.0.2.64")).rejects.toThrow("timed out");
     api.stopStream.mockReset().mockResolvedValue({ errors: [] });
     api.getDeviceHost.mockReturnValue("192.0.2.70");
     api.startStream.mockRejectedValue(NO_ETHERNET);
     api.startWifiStream.mockRejectedValue(refusal(404, "no such command"));
-    api.listStreams.mockResolvedValue([]);
+    running.clear();
     await control.start("video", PHONE).catch(() => undefined);
     await control.stop("video", null);
     expect(api.stopStream).not.toHaveBeenCalled();
@@ -621,7 +672,7 @@ describe("a stream that this app left running", () => {
     control.noteReclaimed("video");
     expect(getLeftoverDeviceStreamsForTests()).toMatchObject({ video: "192.0.2.64" });
     await control.stop("video", null);
-    expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    expect(api.stopStream.mock.calls).toEqual([["video", {}]]);
   });
 });
 
@@ -632,7 +683,7 @@ describe("Automatic, when Ethernet brought no packet", () => {
     control.skipEthernet("video");
     await control.start("video", PHONE);
     expect(api.startStream).toHaveBeenCalledTimes(1);
-    expect(api.stopStream.mock.calls).toEqual([["video"]]);
+    expect(api.stopStream.mock.calls).toEqual([["video", {}]]);
     expect(control.linkOf("video")).toBe("wifi");
     await control.start("video", PHONE);
     expect(control.linkOf("video")).toBe("ethernet");
@@ -650,7 +701,7 @@ describe("Automatic, when Ethernet brought no packet", () => {
   });
 
   it("does not take the stream of another receiver", async () => {
-    api.listStreams.mockResolvedValue([wifiStream("192.0.2.99:11000")]);
+    take(wifiStream("192.0.2.99:11000"));
     const { control } = setUp();
     control.skipEthernet("video");
     await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
@@ -664,5 +715,109 @@ describe("Automatic, when Ethernet brought no packet", () => {
     else api.getDeviceHost.mockReturnValue("192.0.2.70");
     await control.start("video", PHONE);
     expect(control.linkOf("video")).toBe("ethernet");
+  });
+});
+
+describe("a stream that another client has", () => {
+  const OTHER = "192.0.2.99";
+  const wired = () => take(wiredStream(`${OTHER}:11000`));
+  const wireless = () => take(wifiStream("192.0.2.98:11000"));
+  const others = () => entries().filter(({ ip }) => ip !== PHONE);
+
+  it.each([
+    ["auto", "Ethernet", [wired], "wifi"],
+    ["auto", "Wi-Fi", [wireless], "ethernet"],
+    ["auto", "both", [wired, wireless], { receiver: OTHER, link: "ethernet", other: "192.0.2.98" }],
+    ["ethernet", "Ethernet", [wired], { receiver: OTHER, link: "ethernet", isFree: true }],
+    ["ethernet", "Wi-Fi", [wireless], "ethernet"],
+    ["ethernet", "both", [wired, wireless], { receiver: OTHER, link: "ethernet", isFree: false }],
+    ["wifi", "Ethernet", [wired], "wifi"],
+    ["wifi", "Wi-Fi", [wireless], { receiver: "192.0.2.98", link: "wifi", isFree: true }],
+    ["wifi", "both", [wired, wireless], { receiver: "192.0.2.98", link: "wifi", isFree: false }],
+  ] as const)("goes on undisturbed with the setting %s and the client on %s", async (mode, _on, give, expected) => {
+    saveStreamLinkMode(mode);
+    give.forEach((start) => start());
+    const before = others();
+    const { control, states } = setUp();
+    const failure = await control.start("video", PHONE).catch((error: unknown) => error);
+    if (typeof expected === "string") {
+      expect(control.linkOf("video")).toBe(expected);
+    } else {
+      const { receiver, link } = expected;
+      expect(failure).toMatchObject({ receiver, link });
+      expect((failure as StreamInUseError).details).toMatchObject(
+        "other" in expected ? { otherReceiver: expected.other } : { otherIsFree: expected.isFree },
+      );
+      expect(states.at(-1)).toEqual({ link: null, heldBy: receiver });
+    }
+    await control.stop("video", null);
+    expect(others()).toEqual(before);
+    expect(entries()).toEqual(before);
+  });
+
+  it("is named when Wi-Fi is free but the C64 is not on Wi-Fi", async () => {
+    wired();
+    api.startWifiStream.mockRejectedValue(refusal(503, "WiFi link is down or has no IP address"));
+    const { control } = setUp();
+    const failure = await control.start("video", PHONE).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ receiver: OTHER, link: "ethernet" });
+    expect(await describeStreamStartFailure(failure, "video")).not.toContain("Wi-Fi");
+  });
+
+  it("is ended over Ethernet after the user agreed, and only on that link", async () => {
+    wired();
+    wireless();
+    const { control } = setUp();
+    await control.start("video", PHONE).catch(() => undefined);
+    control.allowTakeOver("video");
+    await control.start("video", PHONE);
+    expect(entries().map(({ ip }) => ip)).toEqual(["192.0.2.98:11000", PHONE]);
+    expect(control.linkOf("video")).toBe("ethernet");
+  });
+
+  it("is a running debug stream too, because the C64 ends it for a picture", async () => {
+    saveStreamLinkMode("ethernet");
+    take(wiredStream(`${OTHER}:11002`, "debug"));
+    const { control } = setUp();
+    const failure = await control.start("video", PHONE).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ receiver: OTHER, sending: "debug" });
+    expect(await describeStreamStartFailure(failure, "video")).toBe(
+      "The C64 is sending its debug stream over Ethernet to another device (192.0.2.99), and its picture would end that. Wi-Fi is free.",
+    );
+    expect(api.startStream).not.toHaveBeenCalled();
+  });
+
+  it("is not stopped when it goes to the group that this app listens to", async () => {
+    const group = "239.0.1.64:11000";
+    take(wiredStream(group));
+    const { control } = setUp();
+    await control.start("video", group);
+    expect(control.linkOf("video")).toBe("ethernet");
+    await control.stop("video", null);
+    expect(api.startStream).not.toHaveBeenCalled();
+    expect(api.stopStream).not.toHaveBeenCalled();
+  });
+
+  it.each(["ethernet", "wifi"] as const)("is noticed when it came just before the start (%s)", async (link) => {
+    saveStreamLinkMode(link);
+    const lateStart = async () => {
+      if (link === "ethernet") wired();
+      else wireless();
+    };
+    (link === "ethernet" ? api.startStream : api.startWifiStream).mockImplementation(lateStart);
+    const { control } = setUp();
+    await expect(control.start("video", PHONE)).rejects.toBeInstanceOf(StreamInUseError);
+    await control.stop("video", null);
+    expect(api.stopStream).not.toHaveBeenCalled();
+  });
+
+  it("is described with both receivers", async () => {
+    wired();
+    wireless();
+    const { control } = setUp();
+    const failure = await control.start("video", PHONE).catch((error: unknown) => error);
+    expect(await describeStreamStartFailure(failure, "video")).toBe(
+      "The C64 is sending its picture to other devices: over Ethernet to 192.0.2.99, and over Wi-Fi to 192.0.2.98. Only the one over Ethernet would end.",
+    );
   });
 });

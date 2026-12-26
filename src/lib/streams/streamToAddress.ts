@@ -8,7 +8,8 @@
 
 import { getC64API } from "@/lib/c64api";
 import { loadStreamLinkMode, loadWifiStreamOptions } from "@/lib/config/streamLinkSettings";
-import { wifiTargetOfLiveView } from "./leftoverDeviceStreams";
+import { targetOfLiveView } from "./leftoverDeviceStreams";
+import { findHolder, findStreams, holderName } from "./streamHolder";
 import type { StreamLink } from "./streamLink";
 import {
   StreamInUseError,
@@ -17,22 +18,30 @@ import {
   isNoEthernetError,
   wifiStreamRefusal,
 } from "./streamLinkErrors";
+import { checkStart, confirmStart } from "./streamStartCheck";
 import { isHostResolveError, isMulticastDestination } from "./unicastStart";
-import { findWifiStream, hasNoStreamList, holderName } from "./wifiStreamHolder";
+
+type AnyStream = "video" | "audio" | "debug";
 
 /**
  * Sends a stream of the C64 to an address that the user typed in, over the link that Live View would take. The debug
  * stream exists over Ethernet only. Returns the link that the stream took.
  */
-export const startStreamTo = async (stream: "video" | "audio" | "debug", destination: string): Promise<StreamLink> => {
+export const startStreamTo = async (stream: AnyStream, destination: string): Promise<StreamLink> => {
   const mode = stream === "debug" ? "ethernet" : loadStreamLinkMode();
   let ethernetError: unknown = null;
   if (mode !== "wifi") {
     try {
-      await getC64API().startStream(stream, destination);
+      const wanted = { stream, link: "ethernet" as const, target: destination };
+      const { isRunning } = await checkStart(wanted);
+      if (!isRunning) {
+        await getC64API().startStream(stream, destination);
+        await confirmStart(wanted);
+      }
       return "ethernet";
     } catch (error) {
-      if (mode === "ethernet" || !(isNoEthernetError(error) || isHostResolveError(error))) throw error;
+      const wifiMayHelp = isNoEthernetError(error) || isHostResolveError(error) || error instanceof StreamInUseError;
+      if (mode === "ethernet" || !wifiMayHelp) throw error;
       ethernetError = error;
     }
   }
@@ -51,40 +60,48 @@ const startOverWifi = async (stream: "video" | "audio", destination: string, noE
     throw new Error("Over Wi-Fi the C64 sends to one device only. Enter the address of that device.");
   }
   try {
-    const receiver = await findReceiver(stream);
-    if (receiver && receiver !== destination) throw new StreamInUseError(stream, holderName(receiver, destination));
+    await checkStart({ stream, link: "wifi", target: destination });
     await getC64API().startWifiStream(stream, destination, loadWifiStreamOptions());
+    await confirmStart({ stream, link: "wifi", target: destination });
   } catch (error) {
     if (error instanceof StreamInUseError) throw error;
     throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error);
   }
 };
 
+/** A receiver that a message has named, on the link that it was named for. */
+export interface NamedReceiver {
+  receiver: string;
+  link: StreamLink;
+}
+
 /**
- * Stops a stream to `destination` on the link that it runs over, or on both. A Wi-Fi stream of another receiver goes on,
- * and is reported with a {@link StreamInUseError}, unless it is the receiver `mayEnd` that the user was told about.
+ * Stops a stream to `destination` on every link that it runs over. A stream of another receiver goes on, and is reported
+ * with a {@link StreamInUseError}, unless it is the one that the user was told about. Firmware without a list of streams
+ * gets the stop of its Ethernet stream.
  */
 export const stopStreamOnEveryLink = async (
-  stream: "video" | "audio" | "debug",
+  stream: AnyStream,
   destination: string,
-  mayEnd: string | null = null,
+  mayEnd: NamedReceiver | null = null,
 ): Promise<void> => {
-  await getC64API().stopStream(stream);
-  if (stream === "debug") return;
-  const receiver = await findReceiver(stream);
-  if (receiver === null) return;
-  const name = holderName(receiver, destination);
-  const isOurs = receiver === destination || receiver === wifiTargetOfLiveView(stream);
-  if (!isOurs && name !== mayEnd) throw new StreamInUseError(stream, name);
-  await getC64API().stopStream(stream, { link: "wifi" });
-};
-
-/** The receiver of a Wi-Fi stream, or null when there is none or the C64 has no such streams. */
-const findReceiver = async (stream: "video" | "audio"): Promise<string | null> => {
-  try {
-    return (await findWifiStream(getC64API(), stream))?.ip ?? null;
-  } catch (error) {
-    if (!hasNoStreamList(error)) throw error;
-    return null;
+  const api = getC64API();
+  const streams = await findStreams(api);
+  if (streams === null) {
+    await api.stopStream(stream);
+    return;
   }
+  let inUse: StreamInUseError | null = null;
+  for (const link of ["ethernet", "wifi"] as const) {
+    const holder = findHolder(streams, stream, link);
+    if (!holder) continue;
+    const name = holderName(holder.ip, destination);
+    const wasNamed = mayEnd?.link === link && mayEnd.receiver === name;
+    const isOurs =
+      holder.stream === stream &&
+      (holder.ip === destination || (stream !== "debug" && holder.ip === targetOfLiveView(stream, link)));
+    if (isOurs || wasNamed) await api.stopStream(holder.stream, link === "wifi" ? { link } : {});
+    else if (holder.stream === stream) inUse ??= new StreamInUseError(stream, name, link);
+  }
+  if (inUse) throw inUse;
 };

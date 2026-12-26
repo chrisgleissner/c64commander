@@ -41,6 +41,7 @@ const { api, stopStreamAtHost, selected } = vi.hoisted(() => ({
   api: {
     startStream: vi.fn(async () => ({ errors: [] }) as unknown),
     stopStream: vi.fn(async () => ({ errors: [] })),
+    listStreams: vi.fn(async () => Promise.reject(Object.assign(new Error("HTTP 404"), { status: 404 }))),
     getDeviceHost: vi.fn(() => "192.0.2.10"),
   },
   stopStreamAtHost: vi.fn(async () => ({ errors: [] })),
@@ -92,7 +93,8 @@ describe("A/V mirror stopAll across a device retarget", () => {
     await vi.waitFor(() => expect(api.startStream).toHaveBeenCalled());
     selected.host = "192.0.2.20";
     releaseStart();
-    await slowStart;
+    // The controller, mocked here, shows this as a failed start.
+    await expect(slowStart).rejects.toThrow("Another C64");
     await stopping;
 
     expect(stopStreamAtHost).toHaveBeenCalledWith("192.0.2.10", "audio", expect.objectContaining(AUDIO));
@@ -115,7 +117,7 @@ describe("A/V mirror stopAll across a device retarget", () => {
     const session = await startedSession();
 
     const stopping = session.stopAll();
-    await vi.waitFor(() => expect(api.stopStream).toHaveBeenCalledWith("audio"));
+    await vi.waitFor(() => expect(api.stopStream).toHaveBeenCalledWith("audio", {}));
     selected.host = "192.0.2.20";
     dropAudioStop();
     await stopping;
@@ -140,8 +142,8 @@ describe("A/V mirror stopAll across a device retarget", () => {
 
     await session.stopAll();
 
-    expect(api.stopStream).toHaveBeenCalledWith("audio");
-    expect(api.stopStream).toHaveBeenCalledWith("video");
+    expect(api.stopStream).toHaveBeenCalledWith("audio", {});
+    expect(api.stopStream).toHaveBeenCalledWith("video", {});
     expect(stopStreamAtHost).not.toHaveBeenCalled();
   });
 });

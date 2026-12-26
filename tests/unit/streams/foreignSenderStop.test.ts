@@ -21,6 +21,7 @@ vi.mock("@/lib/secureStorage", async () => {
 import { notifyAuthRequired } from "@/lib/auth/authChallenge";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { getSavedDevicesStorageKey, resetSavedDevicesCacheForTests } from "@/lib/savedDevices/store";
+import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
 import { resolveForeignSenderPassword, stopStreamAtHost } from "@/lib/streams/foreignSenderStop";
 
 /**
@@ -88,10 +89,12 @@ describe("foreign-sender eviction credentials (HARD27-019)", () => {
     saveDevices([device({ hasPassword: true })]);
     vi.mocked(getPasswordForDevice).mockResolvedValue("redacted-password");
 
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+
     await stopStreamAtHost(`${FOREIGN_IP}:80`, "audio");
 
     expect(getPasswordForDevice).toHaveBeenCalledWith("other");
-    const headers = (fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> })?.headers ?? {};
+    const headers = (fetchMock.mock.calls.at(-1)?.[1] as { headers?: Record<string, string> })?.headers ?? {};
     expect(headers["X-Password"]).toBe("redacted-password");
   });
 
@@ -134,7 +137,7 @@ describe("foreign-sender eviction credentials (HARD27-019)", () => {
 
 describe("the late stop of a stream that this app had", () => {
   const OURS = "192.0.2.20:11000";
-  const stop = (link: "ethernet" | "wifi", answer: { status?: number; streams?: unknown[] }) => {
+  const stop = (link: "ethernet" | "wifi" | null, answer: { status?: number; streams?: unknown[] }) => {
     const requests: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -147,7 +150,7 @@ describe("the late stop of a stream that this app had", () => {
         });
       }),
     );
-    const done = stopStreamAtHost("192.0.2.64", "video", { link, target: OURS });
+    const done = stopStreamAtHost("192.0.2.64", "video", link ? { link, target: OURS } : undefined);
     return { requests, done };
   };
   const entry = (link: "ethernet" | "wifi", ip: string) => ({
@@ -157,6 +160,7 @@ describe("the late stop of a stream that this app had", () => {
     ip,
   });
   afterEach(() => vi.unstubAllGlobals());
+  beforeEach(forgetStreamListsForTests);
 
   it.each(["ethernet", "wifi"] as const)("ends the stream that still comes here (%s)", async (link) => {
     const { requests, done } = stop(link, { streams: [entry(link, OURS)] });
@@ -168,6 +172,12 @@ describe("the late stop of a stream that this app had", () => {
   it.each(["ethernet", "wifi"] as const)("leaves the stream that another client has now (%s)", async (link) => {
     const other = link === "wifi" ? "ethernet" : "wifi";
     const { requests, done } = stop(link, { streams: [entry(link, "192.0.2.99:11000"), entry(other, OURS)] });
+    await done;
+    expect(requests).toHaveLength(1);
+  });
+
+  it("ends no stream of unknown origin on a C64 that has a list of streams", async () => {
+    const { requests, done } = stop(null, { streams: [entry("ethernet", "192.0.2.99:11000")] });
     await done;
     expect(requests).toHaveLength(1);
   });

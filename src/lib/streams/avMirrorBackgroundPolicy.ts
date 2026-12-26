@@ -58,7 +58,7 @@ export class AvMirrorBackgroundPolicy {
   constructor(
     private readonly session: Pick<
       AvMirrorSession,
-      "audioLive" | "videoLive" | "stopAll" | "stopVideo" | "startAudio" | "startVideo"
+      "audioLive" | "audioWatched" | "videoWatched" | "stopAll" | "stopVideo" | "startAudio" | "startVideo"
     >,
     private readonly conditions: AvMirrorRestoreConditions = RESTORE_ALWAYS,
   ) {}
@@ -117,8 +117,8 @@ export class AvMirrorBackgroundPolicy {
     const keepAudio = this.session.audioLive && !!this.conditions.playlistOwnsBackgroundAudio?.();
     this.audioKeptForPlayback = keepAudio;
     const state: AvMirrorSuspendedState = {
-      audioWasLive: this.session.audioLive && !keepAudio,
-      videoWasLive: this.session.videoLive,
+      audioWasLive: this.session.audioWatched && !keepAudio,
+      videoWasLive: this.session.videoWatched,
     };
     if (!state.audioWasLive && !state.videoWasLive) return;
     this.suspended = state;

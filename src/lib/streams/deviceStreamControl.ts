@@ -11,8 +11,9 @@
  *
  * The C64 reports its Ethernet link only in its answer to a start: without a link or an address it refuses the start.
  * So "Automatic" asks for Ethernet first and turns to Wi-Fi when the C64 has no Ethernet, cannot find this app
- * from its Ethernet port, or sends packets that never arrive. The choice is made when a stream starts and when a lost stream is restarted. A stream that
- * runs is left alone, so a cable that comes and goes does not make Live View change links back and forth.
+ * from its Ethernet port, sends the stream to another receiver there, or sends packets that never arrive. The choice
+ * is made when a stream starts and when a lost stream is restarted. A stream that runs is left alone, so a cable that
+ * comes and goes does not make Live View change links back and forth.
  */
 
 import { getC64API } from "@/lib/c64api";
@@ -22,7 +23,7 @@ import { getConnectionSnapshot } from "@/lib/connection/connectionManager";
 import { addLog } from "@/lib/logging";
 import { forgetPaletteOfStream } from "./devicePalette";
 import { stopStreamAtHost } from "./foreignSenderStop";
-import { recordDeviceStreamStarted, recordDeviceStreamStopped } from "./leftoverDeviceStreams";
+import { recordDeviceStreamStarted, recordDeviceStreamStopped, targetOfLiveView } from "./leftoverDeviceStreams";
 import type { StreamLink } from "./streamLink";
 import {
   StreamInUseError,
@@ -32,10 +33,10 @@ import {
   logDetails,
   wifiStreamRefusal,
 } from "./streamLinkErrors";
-import type { StreamName, StreamReceiver } from "./streamReceiver";
+import type { PacketSource, StreamName, StreamReceiver } from "./streamReceiver";
 import { cancelStopRetry, retryStop } from "./streamStopRetry";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
-import { holderName, stopOwnWifiStream, type OwnStream } from "./wifiStreamHolder";
+import { holderName, stopOwnStream, type OwnStream } from "./streamHolder";
 
 /** Which way a stream comes. `heldBy` names the receiver that has the stream, while the user is asked about it. */
 export interface DeviceStreamLinkState {
@@ -55,15 +56,43 @@ interface StartedStream extends OwnStream {
   elsewhere?: boolean;
 }
 
+/** For so long packets of a stream that has ended can still arrive. */
+const LATE_PACKETS_MS = 5_000;
+
+const isDemo = (): boolean => getConnectionSnapshot().state === "DEMO_ACTIVE";
+
+/** A receiver of a stream, on one C64 and link. */
+interface Holder {
+  host: string;
+  link: StreamLink;
+  receiver: string;
+}
+
+/** What a start was asked for. `host` is the C64 that was selected then, which can change while the start waits. */
+interface StartOrder {
+  stream: StreamName;
+  destination: string;
+  host: string;
+}
+
+/** A start that has waited must not go to the C64 that the user turned to meanwhile, where nobody would stop it. */
+const requireSelected = (host: string): void => {
+  if (getC64API().getDeviceHost() !== host) throw new Error("Another C64 was selected before the stream started");
+};
+
 export class DeviceStreamControl {
   private readonly receivers = new Map<StreamName, StreamReceiver>();
   private readonly states = new Map<StreamName, DeviceStreamLinkState>();
   /** Which receiver may lose its stream in the next start: the one that the user was asked about, on that C64. */
-  private readonly takeOver = new Map<StreamName, { host: string; receiver: string }>();
-  /** The receiver that the last refused start named, and the C64 that it was on. */
-  private readonly holders = new Map<StreamName, { host: string; receiver: string }>();
+  private readonly takeOver = new Map<StreamName, Holder>();
+  /** The receiver that the last refused start named. */
+  private readonly holders = new Map<StreamName, Holder>();
   /** At most one stream of each kind per link and C64. A lost stream stays here, because the C64 can still send it. */
   private started: StartedStream[] = [];
+  /** What the last start asked for, while the C64 has refused it. */
+  private readonly refused = new Map<StreamName, StartedStream>();
+  /** When the last stream of a kind ended, by stream and link. */
+  private readonly endedAt = new Map<string, number>();
   /** The C64 whose Ethernet stream brought no packet, so that the next start tries Wi-Fi first. */
   private readonly silentEthernet = new Map<StreamName, string>();
 
@@ -73,13 +102,13 @@ export class DeviceStreamControl {
     private readonly onLinkChange: (stream: StreamName, state: DeviceStreamLinkState) => void = () => {},
   ) {}
 
-  /** Names the receiver of the next start, which has to know the link before the first packet. */
+  /** Names the receiver of the next start, which takes no packet before it knows where they come from. */
   attach(stream: StreamName, receiver: StreamReceiver): StreamReceiver {
     this.receivers.set(stream, receiver);
     return receiver;
   }
 
-  /** Lets the next start take the Wi-Fi stream from the receiver that the last one named, because the user said so. */
+  /** Lets the next start take the stream from the receiver that the last one named, because the user said so. */
   allowTakeOver(stream: StreamName): void {
     const holder = this.holders.get(stream);
     if (holder) this.takeOver.set(stream, holder);
@@ -102,63 +131,67 @@ export class DeviceStreamControl {
     const host = getC64API().getDeviceHost();
     const ethernetIsSilent = this.silentEthernet.get(stream) === host;
     this.silentEthernet.delete(stream);
+    this.refused.delete(stream);
     try {
-      const mayEnd = agreed?.host === host ? agreed.receiver : null;
-      await this.startOverChosenLink(stream, destination, mayEnd, ethernetIsSilent);
+      const consent = agreed?.host === host ? agreed : null;
+      await this.startOverChosenLink({ stream, destination, host }, consent, ethernetIsSilent);
     } catch (error) {
       if (error instanceof StreamInUseError) {
-        this.holders.set(stream, { host, receiver: error.receiver });
+        this.holders.set(stream, { host, link: error.link, receiver: error.receiver });
         this.setState(stream, { link: null, heldBy: error.receiver });
+      } else {
+        this.refused.set(stream, { stream, host, link: "ethernet", target: destination });
       }
       throw error;
     }
   }
 
   private async startOverChosenLink(
-    stream: StreamName,
-    destination: string,
-    mayEnd: string | null,
+    order: StartOrder,
+    consent: Holder | null,
     ethernetIsSilent: boolean,
   ): Promise<void> {
     // The simulated device of Demo Mode has no network links.
-    const chosen = getConnectionSnapshot().state === "DEMO_ACTIVE" ? "ethernet" : loadStreamLinkMode();
-    // The user was asked because Ethernet does not work, and has agreed to take the Wi-Fi stream.
-    const mode = chosen === "auto" && mayEnd !== null ? "wifi" : chosen;
-    if (mode === "auto" && ethernetIsSilent && (await this.startInsteadOfEthernet(stream, destination))) return;
-    if (mode !== "wifi") {
+    const chosen = isDemo() ? "ethernet" : loadStreamLinkMode();
+    // The user was asked because no link was free, and has agreed to take the stream on this one.
+    const mode = chosen === "auto" && consent ? consent.link : chosen;
+    const mayEnd = consent?.link === mode ? consent.receiver : null;
+    if (mode === "wifi") return this.startOverWifi(order, mayEnd, false);
+    if (mode === "auto" && ethernetIsSilent && (await this.startInsteadOfEthernet(order))) return;
+    try {
+      await this.startOverEthernet(order, mayEnd);
+    } catch (error) {
+      const noEthernet = isNoEthernetError(error);
+      const wifiMayHelp = noEthernet || isHostResolveError(error) || error instanceof StreamInUseError;
+      if (mode === "ethernet" || !wifiMayHelp) throw error;
+      addLog("info", `Live View: starting the ${order.stream} stream over Wi-Fi, because Ethernet is not available`, {
+        ...logDetails(error),
+        stack: undefined,
+      });
       try {
-        await this.startOverEthernet(stream, destination);
-        return;
-      } catch (error) {
-        const noEthernet = isNoEthernetError(error);
-        if (mode === "ethernet" || !(noEthernet || isHostResolveError(error))) throw error;
-        addLog("info", `Live View: starting the ${stream} stream over Wi-Fi, because Ethernet is not available`, {
-          ...logDetails(error),
-          stack: undefined,
-        });
-        try {
-          await this.startOverWifi(stream, destination, mayEnd, noEthernet);
-        } catch (wifiError) {
-          throw firstAnswer(error, wifiError);
-        }
-        return;
+        await this.startOverWifi(order, null, noEthernet);
+      } catch (wifiError) {
+        throw firstAnswer(error, wifiError);
       }
     }
-    await this.startOverWifi(stream, destination, mayEnd, false);
   }
 
   /** Tries Wi-Fi once in place of a silent Ethernet stream. Returns false when the C64 has no Wi-Fi stream to give. */
-  private async startInsteadOfEthernet(stream: StreamName, destination: string): Promise<boolean> {
+  private async startInsteadOfEthernet(order: StartOrder): Promise<boolean> {
     try {
-      await this.startOverWifi(stream, destination, null, false);
+      await this.startOverWifi(order, null, false);
       return true;
     } catch (error) {
       if (!(error instanceof WifiStreamError)) throw error;
-      addLog("info", `Live View: the ${stream} stream did not arrive over Ethernet and could not start over Wi-Fi`, {
-        ...logDetails(error),
-        refusal: error.refusal,
-        stack: undefined,
-      });
+      addLog(
+        "info",
+        `Live View: the ${order.stream} stream did not arrive over Ethernet and could not start over Wi-Fi`,
+        {
+          ...logDetails(error),
+          refusal: error.refusal,
+          stack: undefined,
+        },
+      );
       return false;
     }
   }
@@ -189,6 +222,10 @@ export class DeviceStreamControl {
     const results = await Promise.allSettled(
       running.map((entry) => this.endStream(entry, () => this.stopAtHost(entry, host !== null))),
     );
+    const refused = this.refused.get(stream);
+    this.refused.delete(stream);
+    // Firmware that cannot say what it sends is told to stop, in case that it sends after all.
+    if (running.length === 0 && refused?.host === at) await stopStreamAtHost(at, stream, refused);
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   }
@@ -205,59 +242,123 @@ export class DeviceStreamControl {
     this.forgetStarted(entry);
   }
 
-  private async startOverEthernet(stream: StreamName, destination: string): Promise<void> {
-    await this.receivers.get(stream)?.setLink?.("ethernet");
-    const host = getC64API().getDeviceHost();
+  private async startOverEthernet({ stream, destination, host }: StartOrder, mayEnd: string | null): Promise<void> {
+    // Loaded with the first stream, because many visits never start one.
+    const { checkStart, confirmStart } = await import("./streamStartCheck");
+    requireSelected(host);
+    const receiver = this.receivers.get(stream);
+    await receiver?.setLink?.(null);
     this.cancelRetry(stream, "ethernet");
     const entry: StartedStream = { stream, host, link: "ethernet", target: destination };
+    const wanted = { ...entry, own: this.ownTarget(stream, "ethernet"), mayEnd };
+    let isRunning = false;
+    let wasSent = false;
     try {
       await startStreamResolvingHost(
-        () => getC64API().startStream(stream, destination),
+        async () => {
+          const effect = await checkStart(wanted);
+          isRunning = effect.isRunning;
+          // Nothing names the source of the packets, and no other link exists that they could come from.
+          if (effect.isUnknown || isDemo()) await receiver?.setLink?.("ethernet");
+          requireSelected(host);
+          if (isRunning) return;
+          wasSent = true;
+          await getC64API().startStream(stream, destination);
+        },
         destination,
         () => makeUnicastPathReady(this.expectedSender()),
       );
     } catch (error) {
-      this.noteUnanswered(entry, error);
+      if (wasSent) this.noteUnanswered(entry, error);
       throw error;
     }
+    const source = await this.confirm(entry, isRunning, confirmStart);
+    if (source) await this.takeFrom(receiver, entry, source);
     await this.leaveLink(stream, "wifi");
-    this.noteStarted(entry);
+    this.noteStarted(entry, isRunning);
   }
 
   private async startOverWifi(
-    stream: StreamName,
-    destination: string,
+    { stream, destination, host }: StartOrder,
     mayEnd: string | null,
     noEthernet: boolean,
   ): Promise<void> {
-    // Loaded with the first Wi-Fi stream, because many devices never send one.
-    const { expectWifiSender, findDestination, hasEnded, receiverToEnd } = await import("./wifiStreamStart");
+    const { checkStart, confirmStart, findDestination, hasEnded } = await import("./streamStartCheck");
     const api = getC64API();
     const target = await findDestination(destination, noEthernet);
-    const own = this.runningOn(stream, "wifi")?.target;
-    const ended = await receiverToEnd(stream, target, own, mayEnd, noEthernet);
-    await this.leaveLink(stream, "ethernet");
+    requireSelected(host);
+    const entry: StartedStream = { stream, host, link: "wifi", target };
+    const wanted = { ...entry, own: this.ownTarget(stream, "wifi"), mayEnd };
     const receiver = this.receivers.get(stream);
-    await receiver?.setLink?.("wifi");
-    const entry: StartedStream = { stream, host: api.getDeviceHost(), link: "wifi", target };
-    this.cancelRetry(stream, "wifi");
+    await receiver?.setLink?.(null);
+    let ends: string | null = null;
+    let wasSent = false;
     try {
       await startStreamResolvingHost(
-        () => api.startWifiStream(stream, target, loadWifiStreamOptions()),
+        async () => {
+          ends = (await checkStart(wanted)).ends ?? ends;
+          if (!wasSent) {
+            await this.leaveLink(stream, "ethernet");
+            this.cancelRetry(stream, "wifi");
+          }
+          requireSelected(host);
+          wasSent = true;
+          await api.startWifiStream(stream, target, loadWifiStreamOptions());
+        },
         target,
-        () => makeUnicastPathReady(api.getDeviceHost()),
+        () => makeUnicastPathReady(host),
       );
     } catch (error) {
-      this.noteUnanswered(entry, error);
-      const endedReceiver = ended !== null && (await hasEnded(stream, ended)) ? holderName(ended, target) : null;
+      if (error instanceof StreamInUseError) throw error;
+      if (wasSent) this.noteUnanswered(entry, error);
+      const endedReceiver = ends !== null && (await hasEnded(stream, ends)) ? holderName(ends, target) : null;
       throw new WifiStreamError(wifiStreamRefusal(error), noEthernet, error, endedReceiver);
     }
+    let source: PacketSource | null;
+    try {
+      source = await this.confirm(entry, false, confirmStart);
+    } catch (error) {
+      if (error instanceof StreamInUseError) throw error;
+      throw new WifiStreamError("other", noEthernet, error);
+    }
+    if (source) await this.takeFrom(receiver, entry, source);
     this.noteStarted(entry);
-    await expectWifiSender(stream, receiver);
   }
 
-  private noteStarted(entry: StartedStream): void {
-    this.remember(entry);
+  /** Lets the packets through that the C64 sends from `source`. */
+  private async takeFrom(
+    receiver: StreamReceiver | undefined,
+    { stream, link }: StartedStream,
+    source: PacketSource,
+  ): Promise<void> {
+    const other = link === "wifi" ? "ethernet" : "wifi";
+    const isLate = Date.now() - (this.endedAt.get(`${stream}/${other}`) ?? -Infinity) < LATE_PACKETS_MS;
+    const isOnlyLink = source.isOnlyLink && !isLate && this.runningOn(stream, other) === undefined;
+    await receiver?.setLink?.(link, { ...source, isOnlyLink });
+  }
+
+  /** Asks the C64 where the packets come from. It may send without having said so, and then a stop has to reach it. */
+  private async confirm(
+    entry: StartedStream,
+    isOfOthers: boolean,
+    ask: (entry: StartedStream) => Promise<PacketSource | null>,
+  ): Promise<PacketSource | null> {
+    // The simulated device of Demo Mode sends from this device.
+    if (isDemo()) return null;
+    try {
+      const source = await ask(entry);
+      requireSelected(entry.host);
+      return source;
+    } catch (error) {
+      const wasReplaced = error instanceof StreamInUseError && getC64API().getDeviceHost() === entry.host;
+      if (!isOfOthers && !wasReplaced) this.remember(entry);
+      throw error;
+    }
+  }
+
+  /** A stream that somebody else asked for goes to the same group, so it is not for this app to stop. */
+  private noteStarted(entry: StartedStream, isOfOthers = false): void {
+    if (!isOfOthers) this.remember(entry);
     this.setState(entry.stream, { link: entry.link, heldBy: null });
   }
 
@@ -276,6 +377,7 @@ export class DeviceStreamControl {
 
   private forgetStarted(entry: StartedStream): void {
     this.started = this.started.filter((other) => other !== entry);
+    this.endedAt.set(`${entry.stream}/${entry.link}`, Date.now());
     this.updateRecord(entry.stream);
   }
 
@@ -296,6 +398,12 @@ export class DeviceStreamControl {
   private runningOn(stream: StreamName, link: StreamLink): StartedStream | undefined {
     const host = getC64API().getDeviceHost();
     return this.started.find((entry) => entry.stream === stream && entry.link === link && entry.host === host);
+  }
+
+  /** Where this app has the stream, or had it when it was closed, which can be another port. */
+  private ownTarget(stream: StreamName, link: StreamLink): string | undefined {
+    const target = this.runningOn(stream, link)?.target;
+    return target ?? targetOfLiveView(stream, link, getC64API().getDeviceHost()) ?? undefined;
   }
 
   private forgetHolder(stream: StreamName): void {
@@ -320,8 +428,7 @@ export class DeviceStreamControl {
   }
 
   private sendStop({ stream, link, target }: StartedStream): Promise<unknown> {
-    const api = getC64API();
-    return link === "wifi" ? stopOwnWifiStream(api, stream, target) : api.stopStream(stream);
+    return stopOwnStream(getC64API(), stream, { link, target });
   }
 
   /**
