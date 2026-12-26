@@ -277,9 +277,9 @@ export class AvMirrorSession {
       startStream: (_name, destination) => startStream("video", destination),
       stopStream: () => stopStream("video"),
       onChange: (s) => {
-        // A stream that runs for a screenshot only is not Live View, so nothing shows, pauses or restores it.
-        if (this.videoBorrowers === 0 || this.videoWanted) this.publishVideo(s);
-        else if (s.senderMismatch) this.adoptIfSelectedDevice(s.senderMismatch.source);
+        this.publishVideo(s);
+        // Not published for a screenshot, but its picture has to come through as well.
+        if (s.senderMismatch && !this.showsVideo()) this.adoptIfSelectedDevice(s.senderMismatch.source);
       },
       onStreamLost: (info) => this.videoLossRestarter.onLost(info.liveForMs, info.arrived),
       onStreamReclaimed: () => recordReclaimed("video"),
@@ -297,7 +297,16 @@ export class AvMirrorSession {
     return this.snapshot;
   }
 
+  /** A stream that runs for a screenshot only is not Live View, so nothing shows, pauses or restores it. */
+  private showsVideo(): boolean {
+    return this.videoBorrowers === 0 || this.videoWanted;
+  }
+
   private publishVideo(s: VideoMirrorSnapshot): void {
+    if (!this.showsVideo()) {
+      if (this.snapshot.video.state !== "off") this.update({ video: INITIAL_AV_MIRROR_SNAPSHOT.video });
+      return;
+    }
     this.update({
       video: {
         state: s.state,
@@ -817,7 +826,7 @@ export class AvMirrorSession {
 
   /**
    * Runs the video stream for a caller that needs a picture while Live View may be off. Watch can be pressed meanwhile
-   * and takes the stream over. Returns why there is no stream, or null. Every call needs a {@link releaseVideo}.
+   * and takes the stream over, or stopped, and then the stream runs on until the picture is there. Returns why there is no stream, or null. Every call needs a {@link releaseVideo}.
    */
   async borrowVideo(): Promise<string | null> {
     this.videoBorrowers += 1;
@@ -836,7 +845,10 @@ export class AvMirrorSession {
   stopVideo(): Promise<void> {
     this.videoWanted = false;
     this.videoLossRestarter.cancel();
-    return this.serialize(() => this.stopVideoNow());
+    if (this.videoBorrowers > 0) this.publishVideo(this.video.getSnapshot());
+    return this.serialize(async () => {
+      if (this.videoBorrowers === 0) await this.stopVideoNow();
+    });
   }
 
   private async stopVideoNow(): Promise<void> {
