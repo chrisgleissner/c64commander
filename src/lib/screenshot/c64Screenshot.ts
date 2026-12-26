@@ -10,6 +10,7 @@ import { getC64API } from "@/lib/c64api";
 import { getHttpStatusFromError } from "@/lib/c64api/transportErrors";
 import { addLog } from "@/lib/logging";
 import { avMirrorSession, type AvMirrorSession } from "@/lib/streams/avMirrorSession";
+import { hasStreamTransport } from "@/lib/streams/streamReceiver";
 import { frameToPngBlob, screenshotFilename } from "./framePng";
 
 /** How long a stream that was started for the screenshot may take to bring its first picture. */
@@ -50,7 +51,12 @@ const isWholePng = async (blob: Blob): Promise<boolean> => {
   return has(PNG_START, 0) && has(PNG_END, bytes.length - PNG_END.length);
 };
 
+const NEEDS_NEWER_FIRMWARE =
+  "On this device the C64 has to make the picture itself, which needs newer firmware. Update the C64.";
+const NO_PICTURE_MADE = "The C64 could not make the picture. Try again.";
+
 const takePng = async (session: AvMirrorSession): Promise<Blob> => {
+  let screenshotIsMissing = false;
   try {
     const png = await getC64API().takeScreenshot();
     if (await isWholePng(png)) return png;
@@ -65,11 +71,14 @@ const takePng = async (session: AvMirrorSession): Promise<Blob> => {
     if (status === null && !session.videoLive) {
       throw new ScreenshotError("The C64 did not answer. Check the connection, then try again.", error);
     }
+    screenshotIsMissing = status === 404 || status === 501;
     addLog("info", "Screenshot: taking the picture from the video stream", {
       status,
       error: error instanceof Error ? error.message : String(error),
     });
   }
+  // iOS cannot receive a stream, and a start would take it from whoever has it.
+  if (!hasStreamTransport()) throw new ScreenshotError(screenshotIsMissing ? NEEDS_NEWER_FIRMWARE : NO_PICTURE_MADE);
   const { frame, height } = await readFrame(session);
   return frameToPngBlob(frame, height);
 };

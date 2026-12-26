@@ -332,6 +332,8 @@ export class AudioMirrorController {
     let socketOpen = false;
     try {
       await receiver.ready?.(); // native binds a UDP socket first, learning its destination
+      // Without one, the start would only take the stream from whoever has it.
+      if (!receiver.destination) throw new Error("This device cannot receive a stream");
       socketOpen = true;
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
