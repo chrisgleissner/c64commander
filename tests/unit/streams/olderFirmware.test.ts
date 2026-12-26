@@ -27,6 +27,7 @@ vi.mock("@/lib/screenshot/framePng", async (original) => ({
   frameToPngBlob: async () => new Blob(["png"]),
 }));
 
+import { saveStreamLinkMode } from "@/lib/config/streamLinkSettings";
 import { takeC64Screenshot } from "@/lib/screenshot/c64Screenshot";
 import { createLiveView, loadOnDemandModules } from "./liveViewDriver";
 import { scenarios } from "./olderFirmwareScenarios";
@@ -87,5 +88,33 @@ describe("the missing list of streams", () => {
     devices[0].wifiFirmware = true;
     await startWithoutEthernet(view);
     expect(view.session.getSnapshot().links.video.link).toBe("wifi");
+  });
+});
+
+describe("a stream that is lost again after an outage", () => {
+  const loseTwice = async () => {
+    saveStreamLinkMode("ethernet");
+    const view = createLiveView();
+    void view.session.startVideo();
+    await view.run(2_000);
+    devices[0].ethernet = "silent";
+    await view.run(11_000);
+    connection.lastTransitionAtMs += 1;
+    await view.run(11_000);
+    return view;
+  };
+
+  it("still belongs to this app, and ends with its stop, when the C64 lists it as such", async () => {
+    devices[0].wifiFirmware = true;
+    const view = await loseTwice();
+    expect(view.session.getSnapshot().video.error ?? "").not.toContain("another");
+    void view.session.stopVideo();
+    await view.run(200);
+    expect(devices[0].receivers()).toEqual({});
+  });
+
+  it("is left to another client when the C64 cannot tell who has it", async () => {
+    const view = await loseTwice();
+    expect(view.session.getSnapshot().video.error).toContain("another");
   });
 });

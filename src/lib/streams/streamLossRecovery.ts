@@ -164,6 +164,10 @@ export class StreamLossRestarter {
       if (step === "wifi" && (await this.hooks.hasWifiStreams?.()) === false) {
         step = this.recovery.withoutWifi(this.hooks.otherClientCanTakeStream());
       }
+      // The start asks a C64 that lists its streams who has this one, so nothing has to be guessed here.
+      if (step === "yield" && (await this.hooks.hasWifiStreams?.())) {
+        step = this.recovery.noteLost(0, false, true, this.hooks.link?.());
+      }
       if (!this.hooks.isWanted() || !this.hooks.isLost()) return;
       if (step === "stop") return this.hooks.giveUp();
       if (step === "yield") {
