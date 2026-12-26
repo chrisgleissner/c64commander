@@ -141,19 +141,20 @@ describe("a quiet tone stays quiet", () => {
       saveStreamLinkMode(from);
       void view.session.startAudio();
       await playing(view);
-      const late = [...Array(40)].map((_, number) =>
-        from === "wifi"
-          ? wifiSoundOfEthernetLength(number)
-          : ethernetSoundPacket(number, [...tone(0, 192, { level: 30_000, period: 9 })]),
-      );
       // Without a new stream, nothing but the late packets could be heard.
       saveStreamLinkMode(to);
       void view.session.applyLinkMode();
       await view.run(200);
       expect(view.session.getSnapshot().links.audio.link).toBe(to);
+      // They go on with the numbers of the stream, so that nothing in them but their form is wrong.
+      const next = c64.running[`audio/${to}`]!.ticks * (to === "wifi" ? 1 : 2);
       delete c64.running[`audio/${to}`];
       await quiet(view, 400);
-      for (const packet of late) {
+      for (let number = next; number < next + 40; number++) {
+        const packet =
+          from === "wifi"
+            ? wifiSoundOfEthernetLength(number)
+            : ethernetSoundPacket(number, [...tone(0, 192, { level: 30_000, period: 9 })]);
         view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio[from]}`, packet });
         await view.run(TICK_MS);
         expect(view.heard).toEqual({ chunks: 0, peak: 0 });
