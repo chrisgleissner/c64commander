@@ -346,8 +346,9 @@ ROM is stored only after **Read from C64** in Settings has copied it with **Also
 ROM** on (off by default, `characterRomSettings.ts`), by briefly running a short routine on the C64
 (`characterRomReader.ts`; the background read takes KERNAL and BASIC only). The switch exists because
 the routine pauses the C64 and can disturb a program that uses NMIs, while KERNAL and BASIC alone
-leave one song of HVSC release 85 sounding different (Wacek, Acid_Flashback: grades 242 and 243). With
-all three images authentic this is the reference configuration, where the list restricts nothing.
+leave one song of HVSC release 86 sounding different (Wacek, Acid_Flashback: SIDLite 243,
+reSIDfp 242). With all three images authentic this is the reference configuration, where the list
+restricts nothing.
 Real C64 Ultimate playback never consults the list.
 
 **What happens** (`usePlaybackController.playItem`, `romDependencyGate.ts`). The check runs once the
@@ -399,17 +400,13 @@ tune's bytes are read and the route is known, so it costs one MD5 of the file as
   (`wouldPassOver`). The prefetch of a tune's bytes from the Ultimate needs a ready C64, which plays
   such a song itself, so it needs no such check.
 
-**The embedded files** live in `src/lib/romDependency/data/`. They are the HVSC #85 release list
-from the sidflow-data release `rom-audit-hvsc85-20261030`: 19,228 bytes listing 672 files and 1,516
-subtunes, of which 1,468 grade below the threshold of 128 in at least one lane (nearly all BASIC
-tunes, about 1% of RSIDs and 28 PSIDs without ROMs). To ship a newer list, copy the release's
-`hvsc<N>-sidromdep-1.bin` and `.manifest.json` over `hvsc85-sidromdep-1.bin` and
-`hvsc85-sidromdep-1.manifest.json` (or change the two import names in `embeddedRomDependencyList.ts`)
-and set `PINNED_MANIFEST_SHA256` to the manifest SHA-256 printed by the sidflow
-`scripts/rom-dependency-list/verify.ts`. At load the manifest is checked against that pin, the binary
-against the manifest, and the binary against every rule of the specification (§13.1); a list that
-fails, or was made from an incomplete audit, is logged as an error and ignored. Tests use a synthetic
-list encoded by the reference encoder (`tests/fixtures/romDependency/`).
+**The embedded files** live in `src/lib/romDependency/data/`. The HVSC #86 list from sidflow-data
+release `1.1.0` is 19,272 bytes and lists 674 files and 1,518 subtunes. Of those, 1,470 grade below
+the threshold of 128 in at least one lane. At load the manifest is checked against
+`PINNED_MANIFEST_SHA256`, the binary against the manifest, and the binary against every rule of
+the specification (§13.1). If validation fails or the audit is incomplete, the app logs an error
+and plays without the list. Tests also use a synthetic list encoded by the reference encoder
+(`tests/fixtures/romDependency/`).
 
 ## Platform support
 

@@ -43,6 +43,11 @@ describe("sidRadioSession", () => {
     expect(loadSidRadioSession()).toBeNull();
   });
 
+  it.each([undefined, "0.8.2"])("keeps the seed but not the ordinals of another bundle (%s)", (bundleTag) => {
+    localStorage.setItem("c64u_sid_radio_session", JSON.stringify({ ...descriptor, recentOrdinals: [7], bundleTag }));
+    expect(loadSidRadioSession()).toEqual({ ...descriptor, excludeOrdinals: [], recentOrdinals: [] });
+  });
+
   it("rejects a malformed / partial record", () => {
     localStorage.setItem("c64u_sid_radio_session", JSON.stringify({ seedKind: "song" }));
     expect(loadSidRadioSession()).toBeNull();

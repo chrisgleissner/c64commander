@@ -9,17 +9,15 @@
 /**
  * The SID ROM dependency list that ships inside the app, loaded and checked once.
  *
- * **Replacing the list.** Copy the release's `hvsc<N>-sidromdep-1.bin` and
- * `hvsc<N>-sidromdep-1.manifest.json` over the two files in `./data/` (adjusting the two import
- * names below if N is not 85) and set {@link PINNED_MANIFEST_SHA256} to the manifest SHA-256 that
- * `bun scripts/rom-dependency-list/verify.ts` prints in the sidflow repository. Nothing else changes.
- * The files are byte-exact (`.prettierignore` keeps them out of formatting) because the pin is a
- * hash of the manifest's bytes.
+ * The files in `./data/` are the HVSC #86 list from sidflow-data release `1.1.0`.
+ * The binary is 19,272 bytes and lists 674 files and 1,518 subtunes. The files
+ * retain their release bytes for checksum verification. The format is documented
+ * in `doc/rom-dependency-list.md` in https://github.com/chrisgleissner/sidflow.
  *
- * The files in `./data/` are the HVSC #85 release list (672 files, 1,516 subtunes, 19,228 bytes),
- * published as sidflow-data release `rom-audit-hvsc85-20261030`. Format: `doc/rom-dependency-list.md`
- * in https://github.com/chrisgleissner/sidflow.
+ * To embed another list, replace both files, their names in the imports below, and
+ * {@link PINNED_MANIFEST_SHA256}, which `scripts/rom-dependency-list/verify.ts` of sidflow prints.
  *
+
  * **If the list cannot be trusted** (pin mismatch, bad checksum, truncated, an incomplete-source
  * development file) the error is logged and the app plays as if there were no list. A list is a
  * convenience; it must never be the reason a tune does not play.
@@ -29,8 +27,8 @@ import { addErrorLog, addLog } from "@/lib/logging";
 import { sha256Hex } from "./digest";
 import { decodeRomDependencyList, type RomDependencyList } from "./romDependencyList";
 
-/** SHA-256 of `./data/hvsc85-sidromdep-1.manifest.json` (spec §10.2 item 5, §13.3). The one line to update. */
-export const PINNED_MANIFEST_SHA256 = "bc3bd291064420cf6e0feb93dee55a8dc6393fa0edc57ded111cc35fcf94b482";
+/** SHA-256 of `./data/hvsc86-sidromdep-1.manifest.json` (spec §10.2 item 5, §13.3). */
+export const PINNED_MANIFEST_SHA256 = "ee5aabeed85dfb0b747d76004ae3bbc58ccb3a131fb013769471e525bac00405";
 
 export interface ReferenceRomHashes {
   kernal: string;
@@ -61,8 +59,8 @@ const decodeDataUri = (uri: string): Uint8Array => {
 /** The two files, as separate lazy chunks: nothing is fetched until the first SID that needs a verdict. */
 const readEmbeddedAssets = async (): Promise<RomDependencyAssets> => {
   const [bin, manifest] = await Promise.all([
-    import("./data/hvsc85-sidromdep-1.bin?inline"),
-    import("./data/hvsc85-sidromdep-1.manifest.json?raw"),
+    import("./data/hvsc86-sidromdep-1.bin?inline"),
+    import("./data/hvsc86-sidromdep-1.manifest.json?raw"),
   ]);
   return { bin: decodeDataUri(bin.default), manifestText: manifest.default };
 };

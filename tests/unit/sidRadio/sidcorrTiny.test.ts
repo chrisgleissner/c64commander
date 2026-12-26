@@ -170,10 +170,8 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
     expect(bundle.trackOrdinalsForMd548(bundle.resolveTrack(1000).md5_48).length).toBeGreaterThan(0);
   });
 
-  // The 0.8.2 neighbour graph is a Vamana (DiskANN) index, not the DAG 0.8.0 shipped. These are
-  // the properties the station depends on, checked against the shipped bytes rather than against
-  // the manifest's description of them. They mirror sidflow's own `verify-published-exports.ts`.
-  it("carries the 0.8.2 graph flags: neither acyclic nor a flow successor", () => {
+  // The shipped graph properties mirror sidflow's own `verify-published-exports.ts`.
+  it("carries the pinned graph flags with both playback-order bits clear", () => {
     const data = readFileSync(realBundlePath);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     const bundle = parseSidcorrTiny(buffer);
@@ -187,7 +185,6 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     const bundle = parseSidcorrTiny(buffer);
     const slots = bundle.trackCount * SIDCORR_EXPECTED.neighborsPerTrack;
-    // 0.8.0 shipped 17,640 sentinels (6.69% of slot capacity); 0.8.2 ships none.
     expect(bundle.stats.edgeCount).toBe(slots);
     let selfEdges = 0;
     let deadEnds = 0;
@@ -205,10 +202,7 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
     expect(deadEnds).toBe(0);
   });
 
-  // The retired rule, asserted absent. 0.8.0 pointed 100% of edges at a lower ordinal; if a
-  // bundle ever went back to that shape it would be a silent 74% loss of station depth on the
-  // fixed-seed path, so the forward edges are worth pinning rather than assuming.
-  it("no longer restricts neighbour targets to lower ordinals", () => {
+  it("points more than 40% of neighbour edges to higher ordinals", () => {
     const data = readFileSync(realBundlePath);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     const bundle = parseSidcorrTiny(buffer);
@@ -219,7 +213,6 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
         if (target !== EMPTY_NEIGHBOR_HOT && target > track) forward += 1;
       }
     }
-    // Measured on 0.8.2: 137,130 of 263,604 edges (52.0%) point forward.
     expect(forward / bundle.stats.edgeCount).toBeGreaterThan(0.4);
   });
 
@@ -237,7 +230,6 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
       if (degree === 0) unreachable += 1;
       if (degree > inDegreeMax) inDegreeMax = degree;
     }
-    // 0.8.0 left 24,669 tracks (28.08%) with no incoming edge; 0.8.2 leaves 2 (0.002%).
     expect(unreachable).toBeLessThanOrEqual(Math.floor(bundle.trackCount / 1000));
     // No track may become everyone's neighbour — a hub is the same handful of tunes in every
     // station. The bound is 64x the mean, which is the bound sidflow's own release check applies.
@@ -246,7 +238,7 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
   });
 
   // Every style tile must have a population, or its launcher tile is a station that cannot start.
-  it("ships all nine style masks with a non-empty population", () => {
+  it("matches the manifest population for all nine styles", () => {
     const data = readFileSync(realBundlePath);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     const bundle = parseSidcorrTiny(buffer);
@@ -256,7 +248,6 @@ describe.skipIf(!process.env.SIDCORR_REAL)("parseSidcorrTiny — real bundle gol
         if (bundle.styleMask[track] & (1 << bit)) populations[bit] += 1;
       }
     }
-    // 0.8.2 leaves the style masks byte-identical to 0.8.0: all nine at 17,574 (20% each).
-    expect(populations).toEqual(new Array(SIDCORR_EXPECTED.styleCount).fill(17574));
+    expect(populations).toEqual(new Array(SIDCORR_EXPECTED.styleCount).fill(17771));
   });
 });
