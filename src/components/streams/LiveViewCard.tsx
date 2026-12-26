@@ -7,9 +7,11 @@
  */
 
 import { useState } from "react";
-import { MonitorPlay, ChevronDown, ChevronUp } from "lucide-react";
+import { Camera, MonitorPlay, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
+import { useScreenshotTaking } from "@/hooks/useScreenshotTaking";
+import { requestScreenshot } from "@/lib/screenshot/screenshotStore";
 import { useAvMirror } from "@/hooks/useAvMirror";
 import { LiveViewConnectionHelpCard } from "@/components/connection/LiveViewConnectionHelpCard";
 import { AvMirrorControls } from "./AvMirrorControls";
@@ -45,6 +47,7 @@ export function LiveViewCard({
   className,
 }: LiveViewCardProps) {
   const { video, anyLive, anyStoppable, stopAll } = useAvMirror();
+  const takingScreenshot = useScreenshotTaking();
   const [expanded, setExpanded] = useState(false);
   const showPreview = videoEnabled && video.state !== "off";
 
@@ -80,7 +83,21 @@ export function LiveViewCard({
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <AvMirrorControls showAudio={audioEnabled} showVideo={videoEnabled} />
+        <div className="flex flex-wrap items-center gap-2">
+          <AvMirrorControls showAudio={audioEnabled} showVideo={videoEnabled} />
+          {videoEnabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void requestScreenshot()}
+              disabled={takingScreenshot}
+              data-testid="live-view-screenshot"
+            >
+              <Camera className="mr-1.5 h-4 w-4" aria-hidden />
+              {takingScreenshot ? "Taking…" : "Screenshot"}
+            </Button>
+          )}
+        </div>
         {showPreview && (
           <Button
             size="icon"

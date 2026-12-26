@@ -27,6 +27,7 @@ import { LocalSidModelDriver } from "@/components/playback/LocalSidModelDriver";
 import { LazyDemoModeInterstitial } from "@/components/lazyDemoModeInterstitial";
 import { LazyDeviceDiscoveryInterstitial } from "@/components/lazyDeviceDiscoveryInterstitial";
 import { LazyAutoConnectSingle } from "@/components/connection/LazyAutoConnectSingle";
+import { LazyScreenshotDialog } from "@/components/screenshot/LazyScreenshotDialog";
 import { LazyMachineSwitchOffer } from "@/components/connection/LazyMachineSwitchOffer";
 import { LazyConnectionHelpHost } from "@/components/connection/lazyConnectionHelp";
 import { DeviceAuthChallengeDialog } from "@/components/DeviceAuthChallengeDialog";
@@ -380,6 +381,7 @@ const AppRoutes = () => {
             <LazyDeviceDiscoveryInterstitial />
             <LazyAutoConnectSingle />
             <LazyMachineSwitchOffer />
+            <LazyScreenshotDialog />
             <LazyConnectionHelpHost />
             <DeviceAuthChallengeDialog />
             <LightingStudioDialogHost />

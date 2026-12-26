@@ -6,17 +6,16 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const share = vi.hoisted(() => ({ shareFile: vi.fn() }));
-vi.mock("@/lib/config/settingsExportShare", () => ({ shareFile: share.shareFile }));
-
-import { canvasToPngBlob, screenshotFilename, shareFrameScreenshot } from "@/lib/streams/frameScreenshot";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { canvasToPngBlob, frameToPngBlob, screenshotFilename } from "@/lib/screenshot/framePng";
+import { activeVicPaletteLut } from "@/lib/streams/vicPalette";
 
 const buildCanvas = (width: number, height: number, blob: Blob | null) => {
   const toBlob = vi.fn((callback: BlobCallback) => callback(blob));
   return { canvas: { width, height, toBlob } as unknown as HTMLCanvasElement, toBlob };
 };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("screenshotFilename", () => {
   it("names the file from the local date and time, padded", () => {
@@ -41,28 +40,26 @@ describe("canvasToPngBlob", () => {
   });
 });
 
-describe("shareFrameScreenshot", () => {
-  beforeEach(() => share.shareFile.mockReset().mockResolvedValue("shared"));
-
-  it("hands the PNG to the file share with a dated name and reports the outcome", async () => {
+describe("frameToPngBlob", () => {
+  it("draws the frame at its own size in the active colors", async () => {
     const png = new Blob(["png"], { type: "image/png" });
-    const { canvas } = buildCanvas(384, 272, png);
+    const { canvas } = buildCanvas(0, 0, png);
+    const image = { data: new Uint8ClampedArray(384 * 240 * 4) };
+    const putImageData = vi.fn();
+    Object.assign(canvas, { getContext: () => ({ createImageData: () => image, putImageData }) });
+    vi.spyOn(document, "createElement").mockReturnValue(canvas);
+    const frame = new Uint8Array(52224).fill(0x21);
 
-    const result = await shareFrameScreenshot(canvas, new Date(2026, 10, 12, 18, 30, 0));
+    await expect(frameToPngBlob(frame, 240)).resolves.toBe(png);
 
-    expect(share.shareFile).toHaveBeenCalledWith({
-      filename: "c64-screen-20261112-183000.png",
-      title: "C64 screenshot",
-      mimeType: "image/png",
-      content: png,
-    });
-    expect(result).toEqual({ filename: "c64-screen-20261112-183000.png", outcome: "shared" });
+    expect([canvas.width, canvas.height]).toEqual([384, 240]);
+    expect(putImageData).toHaveBeenCalledWith(image, 0, 0);
+    const lut = activeVicPaletteLut();
+    expect([...new Uint32Array(image.data.buffer).slice(-2)]).toEqual([lut[1], lut[2]]);
   });
 
-  it("does not share anything when encoding fails", async () => {
-    const { canvas } = buildCanvas(384, 272, null);
-
-    await expect(shareFrameScreenshot(canvas)).rejects.toThrow("could not be encoded");
-    expect(share.shareFile).not.toHaveBeenCalled();
+  it("says so when there is nothing to draw on", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await expect(frameToPngBlob(new Uint8Array(52224), 272)).rejects.toThrow("cannot draw");
   });
 });

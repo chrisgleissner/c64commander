@@ -33,6 +33,7 @@ vi.mock("@/hooks/useAvMirror", () => ({
     audioLive: mirrorState.audioLive,
     videoLive: mirrorState.videoState === "live",
     anyLive: mirrorState.videoState === "live" || mirrorState.audioLive,
+    links: { video: { link: null, heldBy: null }, audio: { link: null, heldBy: null } },
     toggleAudio: vi.fn(),
     toggleVideo: vi.fn(),
     stopAll: vi.fn(),
