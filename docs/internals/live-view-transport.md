@@ -48,7 +48,7 @@ A stop that fails is repeated for about a minute, also after a device switch, an
 link cancels the repetition (`src/lib/streams/streamStopRetry.ts`). What is left then is stopped at
 the next launch. A start that fails is not repeated.
 
-The app sends requests and the network password only to the address that the user selected. The
+The app sends stream requests and the network password only to the address that the user selected. The
 `source_ip` of the stream list only tells the receiver which packets to accept, and the app never
 starts a stream to learn an address.
 
