@@ -50,7 +50,7 @@ internal class WifiPictureCollector {
     val isLast = lineField and VicFormat.LAST_LINE_FLAG != 0
     val index = lineField and VicFormat.LAST_LINE_FLAG.inv()
     val linePairs = data[offset + 8].toInt() and 0xFF
-    val late = noteSequence(VicFormat.u16(data, offset))
+    val late = noteSequence(VicFormat.u16(data, offset), VicFormat.u16(data, offset + 2))
     // The device could store no line of this picture. It repeats the frame number of the one before.
     if (isLast && linePairs == 0) return null
 
@@ -85,22 +85,26 @@ internal class WifiPictureCollector {
   }
 
   /** Counts lost packets. Returns whether the packet is a late one, which was counted as lost before. */
-  private fun noteSequence(seq: Int): Boolean {
+  private fun noteSequence(seq: Int, number: Int): Boolean {
     if (lastSeq < 0) {
       lastSeq = seq
       return false
     }
     val step = (seq - lastSeq) and 0xFFFF
-    if (step == 0) return false
-    if (step >= 0x10000 - REORDER_WINDOW) return true
+    val isNear = step <= MAX_PACKET_GAP || step >= 0x10000 - REORDER_WINDOW
+    // A stream that starts again counts its packets from 0, while its picture numbers go on.
+    val isNewer = frame >= 0 && (number - frame).toShort() > 0
+    val hasRestarted = step != 1 && isNewer && seq <= MAX_PACKET_GAP && seq <= lastSeq
+    if (!hasRestarted && step == 0) return false
+    if (!hasRestarted && step >= 0x10000 - REORDER_WINDOW) return true
     lastSeq = seq
-    if (step > MAX_PACKET_GAP) {
-      // The stream has started again, which is also what a change between PAL and NTSC does.
-      sawPal = false
-    } else if (step > 1) {
-      droppedPackets += step - 1
+    val lost = if (hasRestarted) seq else if (isNear) step - 1 else 0
+    if (lost > 0) {
+      droppedPackets += lost
       gapSinceFrame = true
     }
+    // A change between PAL and NTSC starts the stream again.
+    if (hasRestarted || !isNear) sawPal = false
     return false
   }
 

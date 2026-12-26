@@ -76,6 +76,16 @@ class WifiPictureCollectorTest {
   }
 
   @Test
+  fun `shows NTSC at once when the stream starts again after any packet number`() {
+    for ((last, first) in listOf(65000 to 0, 65530 to 0, 3 to 0, 0 to 0, 65000 to 2, 30000 to 2)) {
+      val fresh = WifiPictureCollector()
+      val heights = (picture(last, 7, 272) + picture(first, 8, 240)).map { fresh.ingest(it, 0, it.size, 0)?.height }
+      assertEquals("$last to $first", listOf(272, 240), heights)
+      assertEquals("$last to $first", first.toLong(), fresh.droppedPackets.toLong())
+    }
+  }
+
+  @Test
   fun `keeps the picture before when the device could store no line`() {
     assertEquals(1, feed(picture(0, 1)).size)
     assertEquals(0, feed(picture(1, 1, lines = 0)).size)

@@ -51,6 +51,22 @@ describe("WifiPictureCollector", () => {
     expect(collector.droppedPackets).toBe(1);
   });
 
+  // The first packet number after a change from PAL to NTSC, and the last one before it.
+  it.each([
+    [65000, 0],
+    [65530, 0],
+    [3, 0],
+    [0, 0],
+    [65000, 2],
+    [30000, 2],
+  ])("shows NTSC at once when the stream starts again after packet %i with packet %i", (last, first) => {
+    const collector = new WifiPictureCollector();
+    const picture = (seq: number, frame: number, lines: number) => picturePackets(code(100), { seq, frame, lines });
+    expect(feed(collector, picture(last, 7, 272))[0]!.height).toBe(272);
+    expect(feed(collector, picture(first, 8, 240))[0]!.height).toBe(240);
+    expect(collector.droppedPackets).toBe(first);
+  });
+
   it("ignores repeated packets and late ones of an older picture", () => {
     const collector = new WifiPictureCollector();
     const first = picturePackets(code(2000), { seq: 0, frame: 1, lines: 272 });

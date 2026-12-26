@@ -83,7 +83,7 @@ export class WifiPictureCollector {
       this.ignored += 1;
       return null;
     }
-    const late = this.noteSequence(header.seq);
+    const late = this.noteSequence(header.seq, header.frame);
     // The device could store no line of this picture. It repeats the frame number of the one before.
     if (header.lastLine && header.linesPerPacket === 0) return null;
 
@@ -119,24 +119,26 @@ export class WifiPictureCollector {
   }
 
   /** Counts lost packets. Returns whether the packet is a late one, which was counted as lost before. */
-  private noteSequence(seq: number): boolean {
+  private noteSequence(seq: number, frame: number): boolean {
     if (this.lastSeq === null) {
       this.lastSeq = seq;
       return false;
     }
     const step = (seq - this.lastSeq) & 0xffff;
-    if (step === 0) return false;
-    if (step >= 0x10000 - REORDER_WINDOW) return true;
+    const isNear = step <= MAX_PACKET_GAP || step >= 0x10000 - REORDER_WINDOW;
+    // A stream that starts again counts its packets from 0, while its picture numbers go on.
+    const isNewer = this.frame !== null && frameSeqDiff(frame, this.frame) > 0;
+    const hasRestarted = step !== 1 && isNewer && seq <= MAX_PACKET_GAP && seq <= this.lastSeq;
+    if (!hasRestarted && step === 0) return false;
+    if (!hasRestarted && step >= 0x10000 - REORDER_WINDOW) return true;
     this.lastSeq = seq;
-    if (step <= MAX_PACKET_GAP) {
-      if (step > 1) {
-        this.droppedPackets += step - 1;
-        this.gapSinceFrame = true;
-      }
-    } else {
-      // The stream has started again, which is also what a change between PAL and NTSC does.
-      this.sawPal = false;
+    const lost = hasRestarted ? seq : isNear ? step - 1 : 0;
+    if (lost > 0) {
+      this.droppedPackets += lost;
+      this.gapSinceFrame = true;
     }
+    // A change between PAL and NTSC starts the stream again.
+    if (hasRestarted || !isNear) this.sawPal = false;
     return false;
   }
 
