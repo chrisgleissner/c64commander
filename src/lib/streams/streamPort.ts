@@ -17,18 +17,25 @@ const PORT_STEP = 10;
 /** The port that the last start of each stream has used. */
 const lastPorts = new Map<StreamName, number>();
 
+const portAt = (first: number, steps: number): number => first + PORT_STEP * (steps % PORTS_IN_TURN);
+
 /**
  * The port for the next stream to this device. The packets of an earlier stream can still arrive for a while, in the
  * format of the other link and from the same address, and must not reach the next stream. 0 lets the system choose a
- * free port. Firmware that does not list its streams has one link only, and keeps the port.
+ * free port. Picture and sound never share a port. Firmware that does not list its streams has one link only, and keeps the port.
  */
 export const nextStreamPort = (name: StreamName, port: number, host: string): number => {
   const leftOver = targetOfLiveView(name, "wifi", host);
   let next = port;
   if (leftOver || hasListedStreams(host)) {
-    const steps = ((lastPorts.get(name) ?? Number(leftOver?.split(":")[1])) - port) / PORT_STEP;
+    const other = lastPorts.get(name === "audio" ? "video" : "audio");
+    let steps = ((lastPorts.get(name) ?? Number(leftOver?.split(":")[1])) - port) / PORT_STEP;
     if (port === defaultPortFor(name)) next = 0;
-    else if (steps >= 0 && Number.isInteger(steps)) next = port + PORT_STEP * ((steps + 1) % PORTS_IN_TURN);
+    else {
+      steps = steps >= 0 && Number.isInteger(steps) ? steps + 1 : 0;
+      if (portAt(port, steps) === other) steps += 1;
+      next = portAt(port, steps);
+    }
   }
   lastPorts.set(name, next);
   return next;

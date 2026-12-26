@@ -50,3 +50,10 @@ it("avoids the port of a Wi-Fi stream that the app has left running", () => {
   recordDeviceStreamStarted("video", HOST, { link: "wifi", target: "192.0.2.20:11000" });
   expect(nextStreamPort("video", 11000, HOST)).toBe(0);
 });
+
+it("does not give a stream the port that the other one uses", () => {
+  listed.add(HOST);
+  expect(nextStreamPort("audio", 20010, HOST)).toBe(20010);
+  expect([1, 2].map(() => nextStreamPort("video", 20000, HOST))).toEqual([20000, 20020]);
+  expect([...Array(9)].map(() => nextStreamPort("audio", 20010, HOST))).not.toContain(20020);
+});
