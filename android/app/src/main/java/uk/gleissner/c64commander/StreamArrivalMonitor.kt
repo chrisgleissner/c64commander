@@ -75,6 +75,11 @@ internal class StreamArrivalMonitor {
     packets++
   }
 
+  /** The next stream has numbers of its own, so the step to them is no loss. */
+  fun forgetNumber() {
+    lastSeq = -1
+  }
+
   /** Counts loss that the caller found itself, in a stream whose packets are not numbered like the Ethernet ones. */
   fun noteLost(packets: Long) {
     lostPackets += packets

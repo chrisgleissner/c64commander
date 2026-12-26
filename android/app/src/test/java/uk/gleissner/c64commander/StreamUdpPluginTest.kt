@@ -100,7 +100,16 @@ class StreamUdpPluginTest {
             .`when`(call)
             .resolve(any())
     plugin.bind(call)
+    takeEthernet("video")
     return resolved!!.getInteger("port")!!
+  }
+
+  /** Lets the packets of an Ethernet stream through, as after a start on firmware that cannot name their source. */
+  private fun takeEthernet(name: String) {
+    val call = mock(PluginCall::class.java)
+    `when`(call.getString("name")).thenReturn(name)
+    `when`(call.getString("link")).thenReturn("ethernet")
+    plugin.setStreamLink(call)
   }
 
   /** A single VIC datagram: 12-byte little-endian header + 768-byte payload, all black unless [fill] says otherwise. */
@@ -226,6 +235,7 @@ class StreamUdpPluginTest {
     plugin.bind(call)
     verify(call).resolve(any())
     assertNotNull(resolved)
+    takeEthernet("video")
     val port = resolved!!.getInteger("port")!!
     assertTrue("expected an OS-assigned port", port > 0)
 
@@ -266,6 +276,7 @@ class StreamUdpPluginTest {
 
     plugin.bind(call)
     verify(call).resolve(any())
+    takeEthernet("video")
     val port = resolved!!.getInteger("port")!!
     assertTrue("expected an OS-assigned port", port > 0)
 
@@ -766,7 +777,7 @@ class StreamUdpPluginTest {
     plugin.openAudioTrack(resolvingCall { `when`(it.getInt("sampleRate")).thenReturn(47983) }.first)
 
     val port = bindAudio()
-    sendAudioPacket(port)
+    sendAudioPackets(port)
 
     assertFalse(
         "audio packet crossed the bridge even though the native sink owns playback",
@@ -794,10 +805,10 @@ class StreamUdpPluginTest {
     plugin.setAudioAnalysis(resolvingCall { `when`(it.getBoolean("enabled", false)).thenReturn(true) }.first)
 
     val port = bindAudio()
-    sendAudioPacket(port)
+    sendAudioPackets(port)
 
     assertTrue("audio packet was not forwarded while analysis was on", latch.await(3, TimeUnit.SECONDS))
-    assertEquals(1, received.size)
+    assertTrue("packets are missing", waitFor { received.size == 3 })
     assertEquals("audio", received[0].first)
 
     val closeCall = mock(PluginCall::class.java)
@@ -824,6 +835,7 @@ class StreamUdpPluginTest {
           `when`(it.getString("source")).thenReturn("127.0.0.2")
         }
     plugin.bind(bindCall)
+    takeEthernet(bindCall.getString("name")!!)
     val port = bindResolved()!!.getInteger("port")!!
 
     // The filter resolves off the caller's thread, so wait for it to be armed before sending.
@@ -894,16 +906,19 @@ class StreamUdpPluginTest {
           `when`(it.getInt("port")).thenReturn(0)
         }
     plugin.bind(bindCall)
+    takeEthernet(bindCall.getString("name")!!)
     val port = bindResolved()!!.getInteger("port")!!
     assertTrue("expected an OS-assigned audio port", port > 0)
     return port
   }
 
-  /** One audio packet: u16 LE seq + 192 stereo S16 frames. */
-  private fun sendAudioPacket(port: Int) {
-    val packet = ByteArray(770) { if (it < 2) 0 else 0x22 }
+  /** As many audio packets as prove a stream: u16 LE seq + 192 stereo S16 frames each. */
+  private fun sendAudioPackets(port: Int) {
     DatagramSocket().use { sender ->
-      sender.send(DatagramPacket(packet, packet.size, InetAddress.getByName("127.0.0.1"), port))
+      for (seq in 0 until 3) {
+        val packet = ByteArray(770) { if (it == 0) seq.toByte() else if (it == 1) 0 else 0x22 }
+        sender.send(DatagramPacket(packet, packet.size, InetAddress.getByName("127.0.0.1"), port))
+      }
     }
   }
 

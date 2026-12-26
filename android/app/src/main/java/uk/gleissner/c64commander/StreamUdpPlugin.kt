@@ -75,11 +75,11 @@ class StreamUdpPlugin : Plugin() {
   private val webListensToAudio: Boolean
     get() = !nativeAudioOwnsPlayback || audioAnalysisEnabled
 
-  /** Unpacks the sound while it comes over Wi-Fi; null over Ethernet. */
-  @Volatile private var wifiSound: WifiSoundReceiver? = null
+  /** What each stream takes its packets from. A stream without an entry takes none, so it is silent. */
+  private val sources = ConcurrentHashMap<String, StreamSource>()
 
-  /** Whether the pictures come over Wi-Fi. */
-  @Volatile private var wifiPictures = false
+  /** Held while a sound packet goes to the speaker, so that none of an earlier stream follows once [sources] changed. */
+  private val soundLock = Any()
 
   /**
    * Distinct source addresses seen on each stream.
@@ -110,6 +110,10 @@ class StreamUdpPlugin : Plugin() {
 
   /** Published without the receive-path lock so packet handling never waits on AudioFlinger. */
   @Volatile private var audioPipeline: AudioPipeline? = null
+
+  /** The speaker for the sound of a C64, while it does not play the sound of this phone. */
+  private val streamPipeline: AudioPipeline?
+    get() = audioPipeline?.takeUnless { it.playsOwnSound }
   internal var fxHub: AudioFxHub = AudioFxHub.shared
   private val audioProcessingBridge = AudioProcessingBridge { fxHub }
   private val outputCapture = OutputCapture()
@@ -259,20 +263,30 @@ class StreamUdpPlugin : Plugin() {
   }
 
   /**
-   * Names the link of the packets that follow. Those of the other link can still arrive, for example while a lost
-   * stream is started again, and are left out: read in the wrong format they are noise.
+   * Names the link of the packets that follow, and the address that the C64 sends them from. Packets of the other link
+   * can still arrive, for example while a lost stream is started again, and read in the wrong format they are noise.
+   * Without a link the stream takes no packet. The sound that waits for the speaker is dropped.
    */
   @PluginMethod
   fun setStreamLink(call: PluginCall) {
     val name = call.getString("name") ?: return call.reject("name is required")
-    val isWifi = call.getString("link") == "wifi"
-    if (name == "audio") wifiSound = if (isWifi) openWifiSound() else null
-    if (name == "video") wifiPictures = isWifi
+    val link = call.getString("link")
+    val sender = call.getString("source")?.let(::parseIpv4)
+    if (call.getString("source") != null && sender == null) return call.reject("source is no IPv4 address")
+    val isWifi = link == "wifi"
+    synchronized(soundLock) {
+      if (link == null) sources.remove(name)
+      else sources[name] = StreamSource(sender, if (isWifi && name == "audio") openWifiSound() else null, isWifi)
+      if (name == "audio") {
+        streamPipeline?.cutTrack()
+        audioArrivals.forgetNumber()
+      }
+    }
     call.resolve(JSObject())
   }
 
   private fun openWifiSound() =
-    WifiSoundReceiver(audioArrivals, { audioPipeline }) { packet, arrivalNanos ->
+    WifiSoundReceiver(audioArrivals, { streamPipeline }) { packet, arrivalNanos ->
       emitDatagram("audio", Base64.encodeToString(packet, NO_WRAP), arrivalNanos / 1_000_000.0)
     }
 
@@ -493,7 +507,7 @@ class StreamUdpPlugin : Plugin() {
     // receive path shares, and no AudioFlinger round trip on the caller's thread.
     val stats = audioPipeline?.stats() ?: AudioPipelineStats.ZERO
     val result = audioStatsPayload(stats, audioArrivals.snapshot(), streamSenders["audio"], senderFilter)
-    wifiSound?.unknownFormat?.let { result.put("unknownSoundFormat", it) }
+    sources["audio"]?.wifiSound?.unknownFormat?.let { result.put("unknownSoundFormat", it) }
     // `reset:true` starts a fresh arrival window. The governor polls without it, so its routine read
     // never clears the maxima a measurement is collecting.
     if (call.getBoolean("reset", false) == true) audioArrivals.reset()
@@ -700,6 +714,45 @@ class StreamUdpPlugin : Plugin() {
       null
     }
 
+  /**
+   * One packet of the Ethernet stream, for the speaker and, while it listens, for the web layer. Strips the 2-byte seq
+   * and keeps whole stereo frames; the seq itself goes to the arrival monitor, which is what makes real packet loss
+   * distinguishable from this app losing its own audio.
+   */
+  private val playWiredSound = PacketTaker { data, offset, length, arrivalNanos ->
+    val lostBefore = audioArrivals.lostPackets
+    audioArrivals.record(arrivalNanos, VicFormat.u16(data, offset))
+    streamPipeline?.let { pipeline ->
+      val pcmLen = length - AUDIO_SEQ_BYTES
+      // Multicast over Wi-Fi is sent once, at the basic rate, with no acknowledgement and no
+      // retry, so a percent or two of it simply does not arrive — 183 packets in half a minute
+      // on this rig. Splicing the next packet straight on turns each of those into a waveform
+      // discontinuity, which is a click. Filling the hole with a fading repeat of what came
+      // before keeps the timeline honest and makes the loss much harder to hear.
+      val lost = (audioArrivals.lostPackets - lostBefore).toInt()
+      if (lost in 1..MAX_CONCEALED_PACKETS) {
+        pipeline.concealLostPackets(lost * (pcmLen / AUDIO_BYTES_PER_FRAME))
+      }
+      pipeline.offer(data, offset + AUDIO_SEQ_BYTES, pcmLen)
+    }
+    // The per-packet bridge hop is the most expensive thing on this thread, and for audio it is
+    // usually pure waste: ~250 packets/s each allocating a base64 String, boxing a JSObject and
+    // crossing into the WebView, for a stream the NATIVE sink is already playing. JS wants these
+    // only for the A/V-sync analyser, which is a developer tool and off by default.
+    //
+    // Video already avoids this via `assemble:true` (one event per frame instead of 68), and
+    // skipping it here is the same idea applied to audio: when the native sink owns playback and
+    // nobody asked for analysis, the packet never leaves Kotlin.
+    if (webListensToAudio) emitPacket("audio", data, offset, length, arrivalNanos)
+  }
+
+  private fun emitPacket(name: String, data: ByteArray, offset: Int, length: Int, arrivalNanos: Long) =
+    emitDatagram(name, Base64.encodeToString(data, offset, length, NO_WRAP), arrivalNanos / 1_000_000.0)
+
+  /** An address as the C64 names it. Never looks a name up, which could take long. */
+  private fun parseIpv4(address: String): InetAddress? =
+    if (address.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) InetAddress.getByName(address) else null
+
   private fun receiveLoop(name: String, socket: DatagramSocket) {
     raiseThreadPriority(name)
     // VIC packets are ~780 bytes and audio ~770; 2048 leaves ample headroom.
@@ -735,7 +788,9 @@ class StreamUdpPlugin : Plugin() {
         }
         // Before any sequence or loss accounting: a foreign packet must not enter this stream's
         // state at all, or it is counted as our sender's loss and mixed into our playback.
-        if (senderFilter.isForeign(name, source)) continue
+        // Read once, because the link and the address belong together.
+        val expected = sources[name] ?: continue
+        if (senderFilter.isForeign(name, source, expected.sender)) continue
         // PLAYBACK FIRST, telemetry second — the order matters on this thread.
         //
         // This is the URGENT_AUDIO receive thread and it is the real-time path. The base64 encode +
@@ -745,48 +800,23 @@ class StreamUdpPlugin : Plugin() {
         // hydrating HVSC — that delay landed directly on playback, which is audible as roughness.
         //
         // The handoff is now a memcpy into the pipeline's ring and nothing else: no AudioTrack call,
-        // no AudioFlinger round trip, and no lock a JS stats poll can be holding. Strip the 2-byte
-        // seq and keep whole stereo frames; the seq itself goes to the arrival monitor, which is
-        // what makes real packet loss distinguishable from this app losing its own audio.
-        val wifi = if (name == "audio") wifiSound else null
-        if (name == "audio" && EthernetPacket.isSound(packet.data, packet.offset, packet.length) == (wifi != null)) continue
-        if (name == "video" && EthernetPacket.isPicture(packet.data, packet.offset, packet.length) == wifiPictures) continue
-        if (wifi != null) {
-          wifi.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
+        // no AudioFlinger round trip, and no lock a JS stats poll can be holding.
+        if (name == "video" && EthernetPacket.isPicture(packet.data, packet.offset, packet.length) == expected.isWifi) continue
+        if (name == "audio") {
+          synchronized(soundLock) {
+            if (sources[name] === expected) {
+              val wifi = expected.wifiSound
+              if (wifi != null) {
+                wifi.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
+              } else if (packet.length == EthernetPacket.SOUND_BYTES) {
+                expected.wiredSound.admit(packet.data, packet.offset, packet.length, arrivalNanos, playWiredSound)
+              }
+            }
+          }
           stats.record(arrivalNanos, 0, 0, 0)
           continue
         }
-        if (name == "audio") {
-          val seq = VicFormat.u16(packet.data, packet.offset)
-          val lostBefore = audioArrivals.lostPackets
-          audioArrivals.record(arrivalNanos, seq)
-          audioPipeline?.let { pipeline ->
-            val pcmOffset = packet.offset + AUDIO_SEQ_BYTES
-            val pcmLen = packet.length - AUDIO_SEQ_BYTES
-            // Multicast over Wi-Fi is sent once, at the basic rate, with no acknowledgement and no
-            // retry, so a percent or two of it simply does not arrive — 183 packets in half a minute
-            // on this rig. Splicing the next packet straight on turns each of those into a waveform
-            // discontinuity, which is a click. Filling the hole with a fading repeat of what came
-            // before keeps the timeline honest and makes the loss much harder to hear.
-            val lost = (audioArrivals.lostPackets - lostBefore).toInt()
-            if (lost in 1..MAX_CONCEALED_PACKETS) {
-              pipeline.concealLostPackets(lost * (pcmLen / AUDIO_BYTES_PER_FRAME))
-            }
-            pipeline.offer(packet.data, pcmOffset, pcmLen)
-          }
-        }
-        // The per-packet bridge hop is the most expensive thing on this thread, and for audio it is
-        // usually pure waste: ~250 packets/s each allocating a base64 String, boxing a JSObject and
-        // crossing into the WebView, for a stream the NATIVE sink is already playing. JS wants these
-        // only for the A/V-sync analyser, which is a developer tool and off by default.
-        //
-        // Video already avoids this via `assemble:true` (one event per frame instead of 68), and
-        // skipping it here is the same idea applied to audio: when the native sink owns playback and
-        // nobody asked for analysis, the packet never leaves Kotlin.
-        if (name != "audio" || webListensToAudio) {
-          val encoded = Base64.encodeToString(packet.data, packet.offset, packet.length, Base64.NO_WRAP)
-          emitDatagram(name, encoded, arrivalNanos / 1_000_000.0)
-        }
+        emitPacket(name, packet.data, packet.offset, packet.length, arrivalNanos)
         // Count a completed frame when this datagram carries the last-line flag (cheap header peek),
         // and track frame-number gaps, so the per-second measurement log reports frames/s AND frame
         // loss even on the per-packet path (JS still does the authoritative assembly + loss counting).
@@ -874,20 +904,22 @@ class StreamUdpPlugin : Plugin() {
             Log.i(logTag, "stream $name: sender $ip (distinct senders now ${assemblySenders.size})")
           }
         }
-        if (senderFilter.isForeign(name, source)) continue
+        // Read once, because the link and the address belong together.
+        val expected = sources[name] ?: continue
+        if (senderFilter.isForeign(name, source, expected.sender)) continue
         val data = packet.data
         val off = packet.offset
         val len = packet.length
         if (len < VicFormat.HEADER_BYTES) {
           continue
         }
-        if (EthernetPacket.isPicture(data, off, len) == wifiPictures) continue
+        if (EthernetPacket.isPicture(data, off, len) == expected.isWifi) continue
         // Not numbered like the picture, so it stays out of the loss count.
         if (WifiPictureCollector.isPalettePacket(data, off, len)) {
-          emitDatagram(name, Base64.encodeToString(data, off, len, NO_WRAP), arrivalNanos / 1_000_000.0)
+          emitPacket(name, data, off, len, arrivalNanos)
           continue
         }
-        if (wifiPictures) {
+        if (expected.isWifi) {
           if (!WifiPictureCollector.isPicturePacket(data, off, len)) continue
           val completed = wifiVideo.ingest(data, off, len, arrivalNanos)
           stats.record(arrivalNanos, if (completed) 1 else 0, wifiVideo.droppedPackets, wifiVideo.lostFrames)
@@ -982,8 +1014,7 @@ class StreamUdpPlugin : Plugin() {
   }
 
   private fun closeSocket(name: String) {
-    if (name == "audio") wifiSound = null
-    if (name == "video") wifiPictures = false
+    sources.remove(name)
     membershipRefresher.stop(name)
     packetCounters.reset(name)
     sockets.remove(name)?.let {

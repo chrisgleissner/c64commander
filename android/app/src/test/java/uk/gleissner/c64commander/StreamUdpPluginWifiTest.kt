@@ -78,8 +78,11 @@ class StreamUdpPluginWifiTest {
     return resolved()!!.getInteger("port")!!
   }
 
-  private fun setLink(link: String, name: String = "audio") =
-      plugin.setStreamLink(call("name" to name, "link" to link).first)
+  private fun setLink(link: String, name: String = "audio", source: String? = "127.0.0.1") {
+    val strings = mutableListOf("name" to name, "link" to link)
+    if (source != null) strings += "source" to source
+    plugin.setStreamLink(call(*strings.toTypedArray()).first)
+  }
 
   private fun audioStats(): JSObject {
     val (call, resolved) = call()
@@ -87,8 +90,8 @@ class StreamUdpPluginWifiTest {
     return resolved()!!
   }
 
-  private fun send(port: Int, packets: List<ByteArray>) =
-      DatagramSocket().use { socket ->
+  private fun send(port: Int, packets: List<ByteArray>, from: String = "127.0.0.1") =
+      DatagramSocket(0, InetAddress.getByName(from)).use { socket ->
         packets.forEach { socket.send(DatagramPacket(it, it.size, InetAddress.getByName("127.0.0.1"), port)) }
       }
 
@@ -164,15 +167,18 @@ class StreamUdpPluginWifiTest {
     val port = bind("audio")
     val pipeline = speaker()
     setLink("ethernet")
-    send(port, listOf(toneBlock(0), blockOfEthernetLength(1), toneBlock(2), wiredSound(5)))
-    waitFor("the Ethernet packet") { datagrams.isNotEmpty() }
-    assertArrayEquals(wiredSound(5), datagrams.single())
-    assertEquals(listOf(0x22), offered(pipeline))
+    // The Wi-Fi interface of the C64 has another address, and one packet has the length of the Ethernet stream.
+    send(port, listOf(blockOfEthernetLength(3), blockOfEthernetLength(4), blockOfEthernetLength(5)), from = "127.0.0.2")
+    send(port, listOf(toneBlock(0), wiredSound(5), toneBlock(2), wiredSound(6), wiredSound(7)))
+    waitFor("the Ethernet packets") { datagrams.size == 3 }
+    assertArrayEquals(wiredSound(5), datagrams[0])
+    assertEquals(listOf(0x22, 0x22, 0x22), offered(pipeline))
 
-    setLink("wifi")
+    setLink("wifi", source = "127.0.0.2")
     datagrams.clear()
-    send(port, listOf(wiredSound(6), toneBlock(0), wiredSound(7), toneBlock(1)))
-    waitFor("the Wi-Fi sound") { datagrams.size == 4 }
+    send(port, listOf(wiredSound(8), wiredSound(9), wiredSound(10)))
+    send(port, listOf(toneBlock(0), toneBlock(1), toneBlock(2)), from = "127.0.0.2")
+    waitFor("the Wi-Fi sound") { datagrams.size == 6 }
     assertTrue(datagrams.none { it[4].toInt() == 0x22 && it[5].toInt() == 0x22 })
     assertEquals(null, audioStats().opt("unknownSoundFormat"))
   }
@@ -198,9 +204,9 @@ class StreamUdpPluginWifiTest {
   fun `sound over Wi-Fi reaches the web layer as packets of the Ethernet stream`() {
     val port = bind("audio")
     setLink("wifi")
-    send(port, listOf(toneBlock(0), toneBlock(2)))
-    waitFor("the sound") { datagrams.size == 6 }
-    assertEquals((0 until 6).toList(), datagrams.map { VicFormat.u16(it, 0) })
+    send(port, listOf(toneBlock(0), toneBlock(1), toneBlock(2), toneBlock(4)))
+    waitFor("the sound") { datagrams.size == 10 }
+    assertEquals((0 until 10).toList(), datagrams.map { VicFormat.u16(it, 0) })
     assertTrue(datagrams.all { it.size == 770 })
     assertEquals(2, audioStats().getJSObject("arrival")!!.getInteger("lostPackets"))
   }
@@ -212,7 +218,7 @@ class StreamUdpPluginWifiTest {
     plugin.openAudioTrack(open)
     val port = bind("audio")
     setLink("wifi")
-    send(port, listOf(toneBlock(0), byteArrayOf(1, 0, 0x20, 0, 1)))
+    send(port, listOf(toneBlock(0), toneBlock(1), toneBlock(2), byteArrayOf(3, 0, 0x20, 0, 1)))
     waitFor("the unknown format") { audioStats().getInteger("unknownSoundFormat") == 2 }
     assertTrue(audioStats().getDouble("bufferedMs") >= 16.0)
     assertTrue(datagrams.isEmpty())
@@ -223,10 +229,27 @@ class StreamUdpPluginWifiTest {
     val port = bind("audio")
     setLink("wifi")
     setLink("ethernet")
-    val packet = ByteArray(770) { it.toByte() }
-    send(port, listOf(packet))
-    waitFor("the packet") { datagrams.size == 1 }
-    assertArrayEquals(packet, datagrams[0])
+    val packets = (0 until 3).map { seq -> ByteArray(770) { if (it == 0) seq.toByte() else if (it == 1) 0 else it.toByte() } }
+    send(port, packets)
+    waitFor("the packets") { datagrams.size == 3 }
+    packets.forEachIndexed { at, packet -> assertArrayEquals(packet, datagrams[at]) }
+  }
+
+  @Test
+  fun `takes no packet until a link is named, and rejects a source that is no address`() {
+    val port = bind("audio")
+    send(port, listOf(wiredSound(0), wiredSound(1), wiredSound(2)))
+    waitFor("the packets") { diagnostics().getInteger("receivedPackets") == 3 }
+    assertTrue(datagrams.isEmpty())
+    val (call, _) = call("name" to "audio", "link" to "wifi", "source" to "c64u")
+    plugin.setStreamLink(call)
+    verify(call).reject("source is no IPv4 address")
+  }
+
+  private fun diagnostics(): JSObject {
+    val (call, resolved) = call("name" to "audio")
+    plugin.readStreamDiagnostics(call)
+    return resolved()!!
   }
 
   @Test

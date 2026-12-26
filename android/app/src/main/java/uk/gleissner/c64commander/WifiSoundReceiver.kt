@@ -31,11 +31,20 @@ internal class WifiSoundReceiver(
   private val packet = ByteArray(SEQ_BYTES + PACKET_BYTES)
   private var filled = 0
   private var seq = 0
+  private val blocks = NumberedPackets(blocksOfTwo = true)
+  private var webListens = false
+  private val takeBlock = PacketTaker(::unpack)
 
   val unknownFormat: Int?
     get() = stream.unknownFormat
 
   fun ingest(data: ByteArray, offset: Int, length: Int, arrivalNanos: Long, webListens: Boolean) {
+    if (length < WifiSoundPacket.HEADER_BYTES) return
+    this.webListens = webListens
+    blocks.admit(data, offset, length, arrivalNanos, takeBlock)
+  }
+
+  private fun unpack(data: ByteArray, offset: Int, length: Int, arrivalNanos: Long) {
     val lostBefore = stream.lostPackets
     val filledBefore = stream.filledPairs
     val samples = stream.ingest(data, offset, length)

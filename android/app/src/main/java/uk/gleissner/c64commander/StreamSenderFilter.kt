@@ -79,10 +79,17 @@ class StreamSenderFilter(
     )
   }
 
-  /** Called per packet on both receive paths, so the common case costs a reference compare. */
-  fun isForeign(name: String, source: InetAddress?): Boolean {
-    val accepted = expected[name] ?: return false
-    if (source === accepted || source == accepted) return false
+  /**
+   * Called per packet on both receive paths, so the common case costs a reference compare. [known] is the address that
+   * the C64 has named itself, which goes before the one that the app expects.
+   */
+  fun isForeign(name: String, source: InetAddress?, known: InetAddress? = null): Boolean {
+    val accepted = known ?: expected[name] ?: return false
+    if (source === accepted || source == accepted) {
+      // The named address sends, so what was refused before was the rest of the stream on the other link.
+      if (known != null) rejected[name]?.set(0)
+      return false
+    }
     if (source != null && lastRejected[name] !== source) lastRejected[name] = source
     val n = rejected.getOrPut(name) { AtomicLong() }.incrementAndGet()
     if (n == 1L || n % logEvery == 0L) {

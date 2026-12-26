@@ -107,6 +107,9 @@ internal class AudioPipeline(
     /** The platform's API level; tests pass the one whose track behavior they model. */
     private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) : SoundSink {
+  /** It plays what this phone makes itself, which no sound of a C64 may get into. */
+  val playsOwnSound = !correctDrift
+
   private val track: AudioTrack
   private val trackBufferFrames: Int
 
@@ -286,6 +289,7 @@ internal class AudioPipeline(
       synchronized(producerLock) {
         val discarded = (writeFrames - readFrames).coerceAtLeast(0)
         readFrames = writeFrames
+        blendFrames = 0
         flushSeq += 1
         if (discontinuous) resetFxAtFlushSeq = flushSeq
         discarded
@@ -365,7 +369,12 @@ internal class AudioPipeline(
       val start = (writeFrames % ringFrames).toInt() * BYTES_PER_FRAME
       val bytes = frames * BYTES_PER_FRAME
       val tail = ring.size - start
-      if (bytes <= tail) {
+      // Only the sound of another machine can be misread, and what is no sound is played as silence.
+      val isNoSound = correctDrift && SoundCheck.looksLikeData(data, offset, bytes)
+      if (isNoSound) {
+        java.util.Arrays.fill(ring, start, start + minOf(bytes, tail), 0)
+        if (bytes > tail) java.util.Arrays.fill(ring, 0, bytes - tail, 0)
+      } else if (bytes <= tail) {
         System.arraycopy(data, offset, ring, start, bytes)
       } else {
         System.arraycopy(data, offset, ring, start, tail)
@@ -373,7 +382,7 @@ internal class AudioPipeline(
       }
       writeFrames += frames.toLong()
       silentSinceNanos = 0L
-      if (correctDrift && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
+      if (correctDrift && !isNoSound && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
       blendIntoConcealment(frames)
     }
   }
@@ -401,8 +410,11 @@ internal class AudioPipeline(
       val idx = ((realStart + i) % ringFrames).toInt() * BYTES_PER_FRAME
       val tail = i * BYTES_PER_FRAME
       for (o in 0 until CHANNELS * 2 step 2) {
-        val prior = PcmS16.read(blendTail, tail + o) * gainTail
-        PcmS16.write(ring, idx + o, PcmS16.read(ring, idx + o) * gainFresh + prior)
+        val fresh = PcmS16.read(ring, idx + o)
+        val prior = PcmS16.read(blendTail, tail + o)
+        // The two gains add up to more than 1, so two signals in phase would come out louder than either.
+        val loudest = maxOf(Math.abs(fresh), Math.abs(prior)).toDouble()
+        PcmS16.write(ring, idx + o, (fresh * gainFresh + prior * gainTail).coerceIn(-loudest, loudest))
       }
     }
   }

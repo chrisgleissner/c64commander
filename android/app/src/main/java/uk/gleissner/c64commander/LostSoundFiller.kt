@@ -7,6 +7,7 @@
  */
 package uk.gleissner.c64commander
 
+import kotlin.math.abs
 import kotlin.math.sqrt
 import uk.gleissner.c64commander.HalfbandUpsampler.Companion.clampSample
 
@@ -76,11 +77,15 @@ internal class LostSoundFiller {
   private fun withoutStep(samples: ShortArray, left: Int, right: Int): ShortArray {
     val out = samples.copyOf()
     val steps = intArrayOf(left - samples[0], right - samples[1])
-    for (pair in 0 until minOf(JOIN_PAIRS, samples.size / 2)) {
+    val joined = minOf(JOIN_PAIRS, samples.size / 2)
+    // The correction must not make the sound louder than what is on both sides of the step.
+    var peak = maxOf(abs(left), abs(right))
+    for (at in 0 until 2 * joined) peak = maxOf(peak, abs(samples[at].toInt()))
+    for (pair in 0 until joined) {
       val share = 1 - (pair + 1).toDouble() / JOIN_PAIRS
       for (channel in 0 until 2) {
         val at = 2 * pair + channel
-        out[at] = clampSample(samples[at] + steps[channel] * share)
+        out[at] = clampSample((samples[at] + steps[channel] * share).coerceIn(-peak.toDouble(), peak.toDouble()))
       }
     }
     return out

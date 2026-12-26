@@ -31,7 +31,8 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
       val scale = if (flags and 8 != 0) 2 else 1
       val size = BLOCK_PAIRS / scale
       val first = 2 * (data[offset + 3].toInt() and 0xFF)
-      if (first >= size) return null
+      // Only a stereo block at 48 kHz can be so long that it is divided.
+      if (first >= size || (first > 0 && flags and 12 != 0)) return null
       val samples = ShortArray(2 * (size - first))
       val bits = BitReader(data, offset, length)
       val value = IntArray(2)
@@ -56,7 +57,7 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
         pairs++
         if (pairs and 1 == 0 && bits.at >= FULL_PACKET_BITS) break
       }
-      if ((bits.at + 7) shr 3 != length) return null
+      if ((bits.at + 7) shr 3 != length || !bits.restIsZero()) return null
       return WifiSoundPacket(first, if (2 * pairs == samples.size) samples else samples.copyOf(2 * pairs), mono, scale)
     }
 
@@ -77,6 +78,9 @@ internal class WifiSoundPacket(val first: Int, val samples: ShortArray, val mono
       while (ones < 8 && at < length * 8 && read(1) == 1) ones++
       return if (ones == 8) read(20) else (ones shl low) or read(low)
     }
+
+    /** Whether the unused bits of the last byte are 0, as the format says. */
+    fun restIsZero(): Boolean = at and 7 == 0 || (data[offset + (at shr 3)].toInt() and 0xFF) shr (at and 7) == 0
 
     private fun read(count: Int): Int {
       var result = 0

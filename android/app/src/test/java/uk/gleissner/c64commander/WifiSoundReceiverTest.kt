@@ -47,9 +47,8 @@ class WifiSoundReceiverTest {
 
   @Test
   fun `plays the sound in small pieces and calls the web layer only while it listens`() {
-    receive(0)
-    receive(1)
-    assertArrayEquals(bytes(tone(0, 2 * BLOCK)), speaker.played)
+    (0 until 3).forEach { receive(it) }
+    assertArrayEquals(bytes(tone(0, 3 * BLOCK)), speaker.played)
     assertEquals(768, speaker.largestPiece)
     assertTrue(packets.isEmpty())
   }
@@ -76,17 +75,16 @@ class WifiSoundReceiverTest {
 
   @Test
   fun `gives the web layer numbered packets of 4 ms with the time of their own sound`() {
-    receive(0, webListens = true)
-    receive(1, webListens = true)
-    assertEquals(listOf(0, 1, 2, 3), packets.map { VicFormat.u16(it.first, 0) })
-    assertEquals(listOf(-4_000_000L, 0L, 4_000_000L, 8_000_000L), packets.map { it.second })
+    (0 until 3).forEach { receive(it, webListens = true) }
+    assertEquals((0 until 6).toList(), packets.map { VicFormat.u16(it.first, 0) })
+    assertEquals((-1L until 5L).map { it * 4_000_000L }, packets.map { it.second })
     val sound = packets.fold(ByteArray(0)) { all, (packet, _) -> all + packet.copyOfRange(2, packet.size) }
-    assertArrayEquals(bytes(tone(0, 2 * BLOCK)), sound)
+    assertArrayEquals(bytes(tone(0, 3 * BLOCK)), sound)
   }
 
   @Test
   fun `reports a sound format that it cannot decode`() {
-    receiver.ingest(byteArrayOf(0, 0, 0x20, 0, 1), 0, 5, 0L, false)
+    for (number in 0 until 3) receiver.ingest(byteArrayOf(number.toByte(), 0, 0x20, 0, 1), 0, 5, 0L, false)
     assertEquals(2, receiver.unknownFormat)
   }
 }
