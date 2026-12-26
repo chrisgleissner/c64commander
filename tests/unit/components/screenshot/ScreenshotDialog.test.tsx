@@ -14,7 +14,9 @@ const output = vi.hoisted(() => ({ canSave: true, canShare: true, save: vi.fn(),
 const reportUserError = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/screenshot/c64Screenshot", () => ({
   takeC64Screenshot: () => taker.take(),
-  ScreenshotError: class extends Error {},
+  ScreenshotError: class extends Error {
+    name = "ScreenshotError";
+  },
 }));
 vi.mock("@/lib/screenshot/screenshotOutput", () => ({
   canSaveScreenshot: () => output.canSave,

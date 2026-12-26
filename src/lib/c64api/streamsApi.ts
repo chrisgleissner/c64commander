@@ -19,13 +19,6 @@ export const WIFI_START_REQUEST = {
   __c64uSuppressCircuitContribution: true,
 };
 
-export const STREAM_LIST_REQUEST = {
-  timeoutMs: REQUEST_TIMEOUT_MS,
-  __c64uBypassCache: true,
-  __c64uExpectedFailure: true,
-  __c64uSuppressCircuitContribution: true,
-};
-
 export interface StopStreamOptions {
   /**
    * Keeps a 401/403 from opening the app-wide password dialog. Set by the foreign-sender eviction, which addresses a
@@ -34,6 +27,14 @@ export interface StopStreamOptions {
   suppressAuthChallenge?: boolean;
   link?: StreamLink;
 }
+
+export const streamListRequest = (options: StopStreamOptions) => ({
+  timeoutMs: REQUEST_TIMEOUT_MS,
+  __c64uBypassCache: true,
+  __c64uExpectedFailure: true,
+  __c64uSuppressCircuitContribution: true,
+  __c64uSuppressAuthChallenge: options.suppressAuthChallenge,
+});
 
 export const streamStopPath = (stream: string, link: StreamLink = "ethernet"): string =>
   `/v1/streams/${encodeURIComponent(stream)}:${link === "wifi" ? "stop_wifi" : "stop"}`;

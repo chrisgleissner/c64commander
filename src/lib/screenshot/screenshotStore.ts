@@ -8,7 +8,7 @@
 
 import { addLog } from "@/lib/logging";
 import { reportUserError } from "@/lib/uiErrors";
-import { ScreenshotError, takeC64Screenshot, type C64Screenshot } from "./c64Screenshot";
+import type { C64Screenshot } from "./c64Screenshot";
 
 /** The screenshot that the dialog shows. `taking` covers the time until there is one. */
 export interface ScreenshotState {
@@ -39,13 +39,16 @@ export const requestScreenshot = async (): Promise<void> => {
   update({ taking: true, screenshot: null });
   let screenshot: C64Screenshot | null = null;
   try {
+    // Loaded with the first screenshot, to keep the main bundle small.
+    const { takeC64Screenshot } = await import("./c64Screenshot");
     screenshot = await takeC64Screenshot();
     addLog("info", "Screenshot taken", { filename: screenshot.filename, bytes: screenshot.png.size });
   } catch (error) {
     reportUserError({
       operation: "SCREENSHOT_TAKE",
       title: "Could not take the screenshot",
-      description: error instanceof ScreenshotError ? error.message : "Something went wrong. Try again.",
+      description:
+        error instanceof Error && error.name === "ScreenshotError" ? error.message : "Something went wrong. Try again.",
       error,
     });
   }
