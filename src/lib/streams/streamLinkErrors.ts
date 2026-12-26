@@ -57,6 +57,15 @@ export class WifiStreamError extends Error {
   }
 }
 
+/**
+ * Wi-Fi was only the second try, because the Ethernet port could not find the receiver. If the C64 refuses Wi-Fi too,
+ * the first answer is the one that helps: the C64 has a cable, so it needs neither one nor new firmware.
+ */
+export const firstAnswer = (ethernetError: unknown, wifiError: unknown): unknown =>
+  !isNoEthernetError(ethernetError) && wifiError instanceof WifiStreamError && wifiError.c64uHttpStatus !== undefined
+    ? ethernetError
+    : wifiError;
+
 export const wifiStreamRefusal = (error: unknown): WifiStreamRefusal => {
   const status = getHttpStatusFromError(error);
   if (isHostResolveError(error)) return "unreachable";

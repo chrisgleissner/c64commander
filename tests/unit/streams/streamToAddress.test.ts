@@ -47,6 +47,13 @@ describe("startStreamTo", () => {
     expect(api.startWifiStream).toHaveBeenCalledWith("audio", TARGET, expect.objectContaining({ sampleRate: 24000 }));
   });
 
+  it("keeps the answer of the Ethernet port that cannot find the receiver when the C64 refuses Wi-Fi too", async () => {
+    const ethernet = refused(404, "Network Host Resolve Error");
+    api.startStream.mockRejectedValue(ethernet);
+    api.startWifiStream.mockRejectedValue(refused(404, "Could not read start_wifi"));
+    await expect(startStreamTo("video", TARGET)).rejects.toBe(ethernet);
+  });
+
   it("sends the debug stream over Ethernet only", async () => {
     saveStreamLinkMode("wifi");
     await expect(startStreamTo("debug", TARGET)).resolves.toBe("ethernet");

@@ -311,7 +311,9 @@ test.describe(`Connection help, connected (${variant.appId})`, () => {
         await seedConnectedApp(page, server);
         await installLiveViewStreamStub(page, { answerStreamRequests: false });
         await openProfile(page, profile);
+        // Firmware without Wi-Fi streams, so that the refusal of the Ethernet stream is the last word.
         server.setRouteOverrides([
+          { pathPattern: /^\/v1\/streams(\/\w+:start_wifi)?$/, status: 404 },
           { method: "PUT", pathPattern: STREAM_START, status: streamCase.status, json: { errors: [streamCase.error] } },
         ]);
         await page.goto("/", { waitUntil: "domcontentloaded" });

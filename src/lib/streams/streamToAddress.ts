@@ -10,7 +10,13 @@ import { getC64API } from "@/lib/c64api";
 import { loadStreamLinkMode, loadWifiStreamOptions } from "@/lib/config/streamLinkSettings";
 import { addLog } from "@/lib/logging";
 import type { StreamLink } from "./streamLink";
-import { StreamInUseError, WifiStreamError, isNoEthernetError, wifiStreamRefusal } from "./streamLinkErrors";
+import {
+  StreamInUseError,
+  WifiStreamError,
+  firstAnswer,
+  isNoEthernetError,
+  wifiStreamRefusal,
+} from "./streamLinkErrors";
 import { isHostResolveError, isMulticastDestination } from "./unicastStart";
 
 /**
@@ -19,17 +25,23 @@ import { isHostResolveError, isMulticastDestination } from "./unicastStart";
  */
 export const startStreamTo = async (stream: "video" | "audio" | "debug", destination: string): Promise<StreamLink> => {
   const mode = stream === "debug" ? "ethernet" : loadStreamLinkMode();
-  let noEthernet = false;
+  let ethernetError: unknown = null;
   if (mode !== "wifi") {
     try {
       await getC64API().startStream(stream, destination);
       return "ethernet";
     } catch (error) {
-      noEthernet = isNoEthernetError(error);
-      if (mode === "ethernet" || !(noEthernet || isHostResolveError(error))) throw error;
+      if (mode === "ethernet" || !(isNoEthernetError(error) || isHostResolveError(error))) throw error;
+      ethernetError = error;
     }
   }
-  if (stream !== "debug") await startOverWifi(stream, destination, noEthernet);
+  if (stream !== "debug") {
+    try {
+      await startOverWifi(stream, destination, isNoEthernetError(ethernetError));
+    } catch (error) {
+      throw ethernetError ? firstAnswer(ethernetError, error) : error;
+    }
+  }
   return "wifi";
 };
 

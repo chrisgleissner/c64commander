@@ -224,6 +224,15 @@ describe("a Wi-Fi start", () => {
     expect(api.stopStream).not.toHaveBeenCalled();
   });
 
+  it("keeps the answer of the Ethernet port that cannot find this app when the C64 refuses Wi-Fi too", async () => {
+    saveStreamLinkMode("auto");
+    const { control } = setUp();
+    const ethernet = refusal(404, "Network Host Resolve Error");
+    api.startStream.mockRejectedValue(ethernet);
+    api.startWifiStream.mockRejectedValue(refusal(404, "Could not read start_wifi"));
+    await expect(control.start("video", PHONE)).rejects.toBe(ethernet);
+  });
+
   it("says that Ethernet was tried first", async () => {
     saveStreamLinkMode("auto");
     api.startStream.mockRejectedValue(NO_ETHERNET);

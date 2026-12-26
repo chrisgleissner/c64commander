@@ -23,7 +23,13 @@ import { addLog } from "@/lib/logging";
 import { stopStreamAtHost } from "./foreignSenderStop";
 import { recordDeviceStreamStarted, recordDeviceStreamStopped } from "./leftoverDeviceStreams";
 import type { StreamLink } from "./streamLink";
-import { StreamInUseError, WifiStreamError, isNoEthernetError, wifiStreamRefusal } from "./streamLinkErrors";
+import {
+  StreamInUseError,
+  WifiStreamError,
+  firstAnswer,
+  isNoEthernetError,
+  wifiStreamRefusal,
+} from "./streamLinkErrors";
 import type { StreamName, StreamReceiver } from "./streamReceiver";
 import { isHostResolveError, makeUnicastPathReady, startStreamResolvingHost } from "./unicastStart";
 import { wifiStreamDestination } from "./wifiStreamDestination";
@@ -99,7 +105,11 @@ export class DeviceStreamControl {
           ...logDetails(error),
           stack: undefined,
         });
-        await this.startOverWifi(stream, destination, mayTakeOver, noEthernet);
+        try {
+          await this.startOverWifi(stream, destination, mayTakeOver, noEthernet);
+        } catch (wifiError) {
+          throw firstAnswer(error, wifiError);
+        }
         return;
       }
     }
