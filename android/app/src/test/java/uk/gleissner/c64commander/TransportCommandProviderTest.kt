@@ -30,13 +30,11 @@ class TransportCommandProviderTest {
 
   @After fun reset() = ForegroundPresence.reset()
 
-  private fun provider(signedAlike: Boolean = true): TransportCommandProvider =
-    Robolectric.buildContentProvider(
-        if (signedAlike) TransportCommandProviderTest.SignedAlike::class.java
-        else TransportCommandProviderTest.SignedDifferently::class.java,
-      )
-      .create()
-      .get()
+  private fun provider(signedAlike: Boolean = true): TransportCommandProvider {
+    val type: Class<out TransportCommandProvider> =
+      if (signedAlike) SignedAlike::class.java else SignedDifferently::class.java
+    return Robolectric.buildContentProvider(type).create().get()
+  }
 
   private fun sentTransportCommands() =
     shadowOf(context as android.app.Application).broadcastIntents

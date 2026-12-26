@@ -494,7 +494,7 @@ describe("GlobalDiagnosticsOverlay", () => {
     expect(buildActionSummariesMock).not.toHaveBeenCalled();
 
     await act(async () => {
-      frameCallbacks.shift()?.(0);
+      for (const callback of frameCallbacks.splice(0)) callback(0);
     });
 
     await waitFor(() => {

@@ -196,10 +196,19 @@ test.describe("Swipe navigation", () => {
     const swipeContainer = page.getByTestId("swipe-navigation-container");
     const { centerX, y, swipeLen } = await getSwipeLane(page);
 
+    // The indicator shows for less than a second, so look for it in every frame from before the swipe on.
+    const indicatorShown = page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="swipe-navigation-runway"][data-runway-phase="idle"]') &&
+        document.querySelector('[data-slot-active="true"][data-route-index="0"]') &&
+        document.querySelectorAll('body > [data-testid="scroll-position-indicator"][data-visible="true"]').length === 1,
+      undefined,
+      { polling: "raf", timeout: 10_000 },
+    );
     await swipe(swipeContainer, centerX, y, centerX - swipeLen, y);
 
     await waitForCommittedRouteIndex(page, 0);
-    await expect(page.locator('body > [data-testid="scroll-position-indicator"][data-visible="true"]')).toHaveCount(1);
+    await indicatorShown;
     await attachStepScreenshot(page, testInfo, "home-after-wrap");
     await expect(page).toHaveURL(/\/$/);
 
