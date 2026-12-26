@@ -29,7 +29,9 @@ export const loadOnDemandModules = () =>
     import("@/lib/streams/ethernetPacket"),
     import("@/lib/streams/wifiDatagramRouter"),
     import("@/lib/streams/wifiStreamFailure"),
-    import("@/lib/streams/streamStartCheck"),
+    import("@/lib/streams/streamStarter"),
+    import("@/lib/streams/audioPlaybackBuffer"),
+    import("@/lib/streams/audioPlayer"),
   ]);
 
 /** An audio output that notes the loudest sample, in units of 16 bits. */
@@ -69,7 +71,6 @@ interface Bridge {
   socket: WebSocketLike;
   source: string | null;
   link: Link;
-  isUnseen: boolean;
   refused: number;
 }
 
@@ -83,14 +84,14 @@ export const createLiveView = () => {
       socketFactory: () => {
         const socket = {
           send: (text: string) => {
-            Object.assign(bridge, { isUnseen: true, refused: 0 }, JSON.parse(text));
+            Object.assign(bridge, { refused: 0 }, JSON.parse(text));
             socket.onmessage?.({ data: JSON.stringify({ source: bridge.source }) });
           },
           close: () => {
             if (bridges[options.name] === bridge) delete bridges[options.name];
           },
         } as unknown as WebSocketLike;
-        const bridge: Bridge = { socket, source: null, link: "ethernet", isUnseen: true, refused: 0 };
+        const bridge: Bridge = { socket, source: null, link: "ethernet", refused: 0 };
         bridges[options.name] = bridge;
         setTimeout(() => socket.onopen?.({} as Event), 0);
         return socket;
@@ -102,8 +103,7 @@ export const createLiveView = () => {
   const receive = (name: Stream, { sender, to, packet }: Datagram) => {
     const bridge = bridges[name];
     if (!bridge || Number(to.split(":")[1]) !== PORTS[name][bridge.link]) return;
-    if (sender === bridge.source) bridge.isUnseen = false;
-    else if (bridge.source !== null && !bridge.isUnseen) {
+    if (bridge.source !== null && sender !== bridge.source) {
       bridge.refused += 1;
       if (bridge.refused === 100)
         bridge.socket.onmessage?.({ data: JSON.stringify({ refused: sender, packets: 100 }) });

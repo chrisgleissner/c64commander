@@ -38,7 +38,7 @@ import {
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
 import { DeviceStreamControl } from "./deviceStreamControl";
 import { NativeAudioSink } from "./audioNativeSink";
-import { judgeStreamSender, type SenderVerdict } from "./sameDeviceSender";
+import type { SenderVerdict } from "./sameDeviceSender";
 import { AudioMirrorController, type AudioMirrorSignals, type AudioMirrorState } from "./audioMirrorController";
 import { VideoMirrorController, type VideoMirrorSnapshot, type VideoMirrorState } from "./videoMirrorController";
 import { readLocalAudioHealth } from "@/lib/streams/localAudioHealthSignal";
@@ -227,7 +227,8 @@ export class AvMirrorSession {
       if (!deps.startStream) this.control.noteReclaimed(name);
     };
     this.now = deps.now ?? (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
-    this.judgeStreamSender = deps.judgeStreamSender ?? judgeStreamSender;
+    this.judgeStreamSender =
+      deps.judgeStreamSender ?? (async (...hosts) => (await import("./sameDeviceSender")).judgeStreamSender(...hosts));
     // The stored frame-rate mode is applied when a session starts (see beginSessionIfIdle), NOT at
     // construction — the app-wide singleton is built at import time, before localStorage-backed
     // settings are safe to read under test, so reading here would couple every importer to the setting.

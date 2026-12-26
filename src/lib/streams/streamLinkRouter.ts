@@ -53,6 +53,10 @@ export class StreamLinkRouter {
     return this.wifi?.soundStats ?? null;
   }
 
+  forgetSound(): void {
+    this.wifi?.forgetSound();
+  }
+
   route(packet: Uint8Array, arrivalMs: number): void {
     this.take?.(packet, arrivalMs);
   }

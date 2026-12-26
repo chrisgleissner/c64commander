@@ -89,6 +89,10 @@ export class WifiDatagramRouter {
     else for (const block of this.blocks.admit(packet, arrivalMs)) this.routeSound(block.packet, block.arrivalMs);
   }
 
+  forgetSound(): void {
+    this.sound?.forgetSound();
+  }
+
   close(): void {
     this.pictures?.close();
     this.pictures = null;

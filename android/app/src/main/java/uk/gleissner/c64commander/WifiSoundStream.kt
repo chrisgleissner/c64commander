@@ -99,6 +99,9 @@ internal class WifiSoundStream(
     return output(missing, samples, continues)
   }
 
+  /** The last sound was not played, so nothing of it may fill the next gap. */
+  fun forgetSound() = filler.reset()
+
   private fun output(missing: Int, next: ShortArray, continues: Boolean): ShortArray {
     if (missing == 0) return if (continues) filler.append(next) else filler.join(next)
     lostPairs += missing

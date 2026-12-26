@@ -12,7 +12,8 @@ internal interface SoundSink {
   /** Pairs at the rate of the source for which the speaker has been silent since the last [offer]. */
   val silentPairs: Long
 
-  fun offer(data: ByteArray, offset: Int, length: Int)
+  /** Returns false when nothing of the sound will be heard. */
+  fun offer(data: ByteArray, offset: Int, length: Int): Boolean
 
   /** Counts [frames] of the sound offered next as made up to fill a gap. */
   fun noteFilled(frames: Long)
@@ -56,7 +57,12 @@ internal class WifiSoundReceiver(
     sink()?.let { speaker ->
       speaker.noteFilled(stream.filledPairs - filledBefore)
       // In small pieces, so that a ring that is almost full takes what fits.
-      for (at in pcm.indices step PACKET_BYTES) speaker.offer(pcm, at, minOf(PACKET_BYTES, pcm.size - at))
+      var heard = true
+      for (at in pcm.indices step PACKET_BYTES) {
+        heard = speaker.offer(pcm, at, minOf(PACKET_BYTES, pcm.size - at)) && heard
+      }
+      // A gap is filled from what was heard only.
+      if (!heard) stream.forgetSound()
     }
     if (webListens) emitPackets(pcm, arrivalNanos) else filled = 0
   }

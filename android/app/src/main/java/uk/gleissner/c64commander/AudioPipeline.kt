@@ -355,16 +355,16 @@ internal class AudioPipeline(
     duckGain = if (ducked) DUCK_GAIN else 1.0
   }
 
-  override fun offer(data: ByteArray, offset: Int, length: Int) {
-    if (length <= 0 || !running) return
+  override fun offer(data: ByteArray, offset: Int, length: Int): Boolean {
+    if (length <= 0 || !running) return false
     val frames = length / BYTES_PER_FRAME
-    if (frames <= 0) return
+    if (frames <= 0) return false
     synchronized(producerLock) {
-      if (!running) return
+      if (!running) return false
       val free = ringFrames - (writeFrames - readFrames).toInt()
       if (frames > free) {
         refusedBytes += length.toLong()
-        return
+        return false
       }
       val start = (writeFrames % ringFrames).toInt() * BYTES_PER_FRAME
       val bytes = frames * BYTES_PER_FRAME
@@ -384,6 +384,7 @@ internal class AudioPipeline(
       silentSinceNanos = 0L
       if (correctDrift && !isNoSound && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
       blendIntoConcealment(frames)
+      return !isNoSound && targetGain > 0.0
     }
   }
 
@@ -468,11 +469,14 @@ internal class AudioPipeline(
       // is still preserved — which is the whole point, since an unfilled gap drags everything after
       // it earlier — but the invention does not outstay its welcome.
       val fadeFrom = msToFrames(sourceRate, CONCEAL_HOLD_MS)
+      // A gap is filled from what was heard only.
+      val isMuted = targetGain <= 0.0
       for (i in 0 until fill) {
         val src = ((from + (i % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = ((writeFrames + i) % ringFrames).toInt() * BYTES_PER_FRAME
         val gain =
-            if (i <= fadeFrom) 1.0
+            if (isMuted) 0.0
+            else if (i <= fadeFrom) 1.0
             else maxOf(0.0, 1.0 - (i - fadeFrom).toDouble() / maxOf(1, fill - fadeFrom))
         for (c in 0 until CHANNELS) {
           val o = c * 2
@@ -500,8 +504,8 @@ internal class AudioPipeline(
         val src = ((from + ((fill + i) % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = i * BYTES_PER_FRAME
         for (c in 0 until CHANNELS) {
-          blendTail[dst + c * 2] = ring[src + c * 2]
-          blendTail[dst + c * 2 + 1] = ring[src + c * 2 + 1]
+          blendTail[dst + c * 2] = if (isMuted) 0 else ring[src + c * 2]
+          blendTail[dst + c * 2 + 1] = if (isMuted) 0 else ring[src + c * 2 + 1]
         }
       }
     }

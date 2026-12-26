@@ -10,7 +10,7 @@
 
 import { getC64API } from "@/lib/c64api";
 import { addLog } from "@/lib/logging";
-import { StreamInUseError, WifiStreamError, logDetails } from "./streamLinkErrors";
+import { StreamInUseError, WifiStreamError, isNoEthernetError, logDetails } from "./streamLinkErrors";
 import type { StreamName } from "./streamReceiver";
 import { wifiStreamDestination } from "./wifiStreamDestination";
 import { findHolder, findStreams, hasNoStreamList, holderName, listStreams } from "./streamHolder";
@@ -122,4 +122,22 @@ export const confirmStart = async ({ stream, link, target }: WantedStream): Prom
     }
   }
   throw cause;
+};
+
+/**
+ * What the user has to know when Wi-Fi was only the second try. If the Ethernet port could not find the receiver and the
+ * C64 refuses Wi-Fi too, the first answer helps: the C64 has a cable, so it needs neither one nor new firmware. If
+ * another receiver has the Ethernet stream, the user is asked about that one.
+ */
+export const firstAnswer = (ethernetError: unknown, wifiError: unknown): unknown => {
+  if (ethernetError instanceof StreamInUseError) {
+    const { stream, receiver, link, sending } = ethernetError;
+    const otherReceiver = wifiError instanceof StreamInUseError ? wifiError.receiver : undefined;
+    return new StreamInUseError(stream, receiver, link, { sending, otherReceiver });
+  }
+  return !isNoEthernetError(ethernetError) &&
+    wifiError instanceof WifiStreamError &&
+    wifiError.c64uHttpStatus !== undefined
+    ? ethernetError
+    : wifiError;
 };

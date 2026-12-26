@@ -178,6 +178,11 @@ export class WifiSoundStream {
     return this.output(missing, samples, continues);
   }
 
+  /** The last sound was not played, so nothing of it may fill the next gap. */
+  forgetSound(): void {
+    this.filler.reset();
+  }
+
   reset(): void {
     this.lostPackets = 0;
     this.filledPairs = 0;

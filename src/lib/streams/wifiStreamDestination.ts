@@ -8,8 +8,10 @@
 
 import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
 import { isNativePlatform } from "@/lib/native/platform";
-import { OTHER_PORT_STEP } from "./streamPort";
 import { isMulticastDestination } from "./unicastStart";
+
+/** The web server takes streams over Wi-Fi this far above the port for Ethernet (`web/server/src/streamBridge.ts`). */
+const WIFI_PORT_STEP = 10;
 
 /**
  * The address that a stream over Wi-Fi has to go to, or null when it is unknown. The C64 sends Wi-Fi streams to one
@@ -21,7 +23,7 @@ export const wifiStreamDestination = async (destination: string, deviceHost: str
   if (destination && !isMulticastDestination(destination)) return destination;
   // The phone waits in the group because it does not know its own address.
   if (isNativePlatform()) return null;
-  const port = Number(destination.split(":")[1]) + OTHER_PORT_STEP;
+  const port = Number(destination.split(":")[1]) + WIFI_PORT_STEP;
   const address = await readServerAddress(splitNormalizedDeviceHost(deviceHost).host);
   return address ? `${address}:${port}` : null;
 };

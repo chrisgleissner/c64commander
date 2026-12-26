@@ -22,9 +22,13 @@ class WifiSoundReceiverTest {
     var filled = 0L
     var largestPiece = 0
 
-    override fun offer(data: ByteArray, offset: Int, length: Int) {
+    var takes = true
+
+    override fun offer(data: ByteArray, offset: Int, length: Int): Boolean {
+      if (!takes) return false
       played += data.copyOfRange(offset, offset + length)
       largestPiece = maxOf(largestPiece, length)
+      return true
     }
 
     override fun noteFilled(frames: Long) {
@@ -51,6 +55,18 @@ class WifiSoundReceiverTest {
     assertArrayEquals(bytes(tone(0, 3 * BLOCK)), speaker.played)
     assertEquals(768, speaker.largestPiece)
     assertTrue(packets.isEmpty())
+  }
+
+  @Test
+  fun `a gap after sound that the speaker did not take stays silent`() {
+    (0 until 13).forEach { receive(it) }
+    speaker.takes = false
+    receive(13)
+    speaker.takes = true
+    speaker.played = ByteArray(0)
+    receive(16)
+    val gap = speaker.played.copyOf(2 * BLOCK * 4)
+    assertArrayEquals(ByteArray(gap.size), gap)
   }
 
   @Test

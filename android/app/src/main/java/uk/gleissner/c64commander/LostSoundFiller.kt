@@ -74,6 +74,11 @@ internal class LostSoundFiller {
     return append(if (skip > 0) withoutStep(out.copyOfRange(2 * skip, out.size), 0, 0) else out)
   }
 
+  fun reset() {
+    history.fill(0)
+    known = 0
+  }
+
   private fun lastSample(channel: Int): Int = if (known > 0) history[2 * (HISTORY_PAIRS - 1) + channel].toInt() else 0
 
   /** The highest level of one side in the last 20 ms. */

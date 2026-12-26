@@ -289,25 +289,15 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
       expect(seqs()).toEqual([2, 4, 6]);
     });
 
-    it("takes the sender that a container network puts there, until the named one shows up", async () => {
-      const { client, send, choose, seqs } = await setUp();
-      await choose({ source: "127.0.0.2" });
-      await send("127.0.0.3");
-      await send("127.0.0.2");
-      await send("127.0.0.3");
-      await send("127.0.0.2");
-      await client.waitForMessages(3);
-      expect(seqs()).toEqual([1, 2, 4]);
-    });
-
     it("tells the client of a sender that it keeps refusing", async () => {
       const { client, send, choose } = await setUp();
       await choose({ source: "127.0.0.2" });
-      await send("127.0.0.2");
       for (let count = 0; count < 100; count++) await send("127.0.0.3");
       await waitFor(() => client.texts.length === 2);
       expect(client.texts[1].text).toEqual({ refused: "127.0.0.3", packets: 100 });
-      expect(client.messages).toHaveLength(1);
+      expect(client.messages).toHaveLength(0);
+      await send("127.0.0.2");
+      await client.waitForMessages(1);
     });
   });
 

@@ -34,11 +34,13 @@ it("lets the system choose a new port for each stream, unless the user has set o
   expect(nextStreamPort("video", 11000, HOST)).toBe(0);
 });
 
-it("alternates between the port that the user has set and one that is 10 above it", () => {
+it("uses the port that the user has set and the nine at 10 to 90 above it in turn", () => {
   // The first start does not know yet whether the C64 lists its streams.
   expect(nextStreamPort("video", 12000, HOST)).toBe(12000);
   listed.add(HOST);
-  expect([1, 2, 3].map(() => nextStreamPort("video", 12000, HOST))).toEqual([12010, 12000, 12010]);
+  expect([...Array(11)].map(() => nextStreamPort("video", 12000, HOST))).toEqual([
+    12010, 12020, 12030, 12040, 12050, 12060, 12070, 12080, 12090, 12000, 12010,
+  ]);
   expect(nextStreamPort("audio", 12001, HOST)).toBe(12001);
 });
 

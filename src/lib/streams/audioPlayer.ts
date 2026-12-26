@@ -84,11 +84,14 @@ export class AudioMirrorPlayer {
     return true;
   }
 
-  /** Schedule one interleaved-stereo S16 chunk. No-op if not started or empty. */
-  playChunk(interleaved: Int16Array): void {
-    if (!this.ctx) return;
+  /**
+   * Schedule one interleaved-stereo S16 chunk. No-op if not started or empty. Returns false when nothing of it will be
+   * heard.
+   */
+  playChunk(interleaved: Int16Array): boolean {
+    if (!this.ctx) return false;
     const { left, right, frames } = deinterleaveStereo(interleaved);
-    if (frames === 0) return;
+    if (frames === 0) return false;
     // Underrun detection: if the previously-scheduled audio has already fully drained by the time
     // this chunk is scheduled (nextTime has fallen at/behind the audio clock), the output ran dry —
     // an audible gap. This is the closest the WebAudio player path can get to a hardware-callback
@@ -100,7 +103,7 @@ export class AudioMirrorPlayer {
     if (late > 0 && this.lateBy === 0) this.underruns += 1;
     this.lateBy = late;
     this.nextTime = start + frames / this.sampleRate;
-    if (this.nextTime <= now) return;
+    if (this.nextTime <= now) return false;
     if (late > 0) fadeIn([left, right], Math.floor(late * this.sampleRate));
     const buffer = this.ctx.createBuffer(2, frames, this.sampleRate);
     buffer.getChannelData(0).set(left);
@@ -110,6 +113,7 @@ export class AudioMirrorPlayer {
     source.connect(this.ctx.destination);
     source.start(start + late, late);
     this.scheduled += 1;
+    return true;
   }
 
   /**

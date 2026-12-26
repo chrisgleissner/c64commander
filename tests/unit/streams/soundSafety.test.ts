@@ -185,12 +185,38 @@ describe("a quiet tone stays quiet", () => {
     expect(c64.receivers()).toEqual({});
   });
 
-  it.each(["ethernet", "wifi"] as const)("when a router hides the C64 (%s)", async (link) => {
+  it.each(["ethernet", "wifi"] as const)("when a router hides the C64, and says so (%s)", async (link) => {
     const view = createLiveView();
     c64.relay = "172.17.0.1";
     saveStreamLinkMode(link);
     void view.session.startAudio();
+    await view.run(20_000);
+    expect(view.heard).toEqual({ chunks: 0, peak: 0 });
+    expect(view.session.getSnapshot().audio.error).toContain("172.17.0.1, which is not the address that the C64 sends");
+  });
+
+  it("when a gap follows sound that was left out", async () => {
+    const view = createLiveView();
+    saveStreamLinkMode("wifi");
+    void view.session.startAudio();
     await playing(view);
+    for (let round = 0; round < 20; round++) {
+      const stream = c64.running["audio/wifi"]!;
+      const first = stream.ticks;
+      delete c64.running["audio/wifi"];
+      for (let number = first; number < first + 16; number++) {
+        const noise = Int16Array.from({ length: 768 }, () => random(60_000) - 30_000);
+        for (const packet of soundPackets(number, noise)) {
+          view.deliver("audio", { sender: c64.host, to: `192.0.2.20:${PORTS.audio.wifi}`, packet });
+        }
+      }
+      await quiet(view, 20 * TICK_MS);
+      expect(view.heard.peak).toBeLessThanOrEqual(LOUDEST);
+      // Two blocks are missing.
+      c64.running["audio/wifi"] = { ...stream, ticks: first + 18 };
+      await view.run(200);
+      expect(view.heard.peak).toBeLessThanOrEqual(LOUDEST);
+    }
   });
 });
 

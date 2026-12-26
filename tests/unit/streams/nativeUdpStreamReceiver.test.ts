@@ -196,6 +196,14 @@ describe("NativeUdpStreamReceiver (native platform)", () => {
     expect(set.destination).toBe("192.0.2.206:12011");
   });
 
+  it("takes a free port when another app has the one that the user has set", async () => {
+    streamUdp.prepareUnicast.mockResolvedValue({ address: "192.0.2.206", reachable: true });
+    streamUdp.bind.mockRejectedValueOnce(new Error("EADDRINUSE")).mockResolvedValueOnce({ localIp: "", port: 40123 });
+    const receiver = new NativeUdpStreamReceiver({ name: "audio", unicastHost: "192.0.2.64", unicastPort: 12011 });
+    await receiver.ready();
+    expect(receiver.destination).toBe("192.0.2.206:40123");
+  });
+
   it("reports a refused native keep-fraction, so the caller decimates in JS", async () => {
     streamUdp.setKeepFraction.mockRejectedValueOnce(new Error("no such stream"));
     const receiver = new NativeUdpStreamReceiver({ name: "video", port: 11000 });

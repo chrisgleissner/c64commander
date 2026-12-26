@@ -11,6 +11,7 @@ package uk.gleissner.c64commander
 import android.media.AudioTrack
 import android.os.Build
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1167,6 +1168,31 @@ class AudioPipelineTest {
     // negligible at 440 Hz and a clearly audible step up here. This is the case that makes refining
     // the estimate to a single frame worth doing.
     assertNoClick(1350.0)
+  }
+
+  @Test
+  fun `sound that is not heard is reported and fills no gap`() {
+    val clock = VirtualClock()
+    val speaker = FakeSpeaker(48000, record = true, clock = clock)
+    val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+    val sound = ByteArray(768) { if (it % 2 == 1) 20 else 0 }
+    repeat(8) { assertTrue(pipeline.offer(sound, 0, sound.size)) }
+    pipeline.setGain(0.0)
+    pipeline.concealLostPackets(2 * 192)
+    pipeline.setGain(1.0)
+    repeat(8) { assertTrue(pipeline.offer(sound, 0, sound.size)) }
+    while (clock.elapsedNanos < 200_000_000L) pipeline.step()
+    val heard = synchronized(speaker.played) { speaker.played.toByteArray() }
+    val audible = (0 until heard.size step 4).filter { heard[it + 1].toInt() != 0 }
+    val longestGap = audible.zipWithNext { one, next -> (next - one) / 4 }.maxOrNull() ?: 0
+    assertTrue("the gap has $longestGap pairs of silence", longestGap in 2 * 192 - 20..2 * 192 + 100)
+
+    pipeline.setGain(0.0)
+    assertFalse("muted", pipeline.offer(sound, 0, sound.size))
+    pipeline.setGain(1.0)
+    var refused = false
+    repeat(4000) { refused = !pipeline.offer(sound, 0, sound.size) || refused }
+    assertTrue("a full ring", refused)
   }
 
   @Test

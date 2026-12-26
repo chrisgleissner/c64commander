@@ -94,11 +94,17 @@ export const looksLikeData = (pcm: Uint8Array): boolean => {
 export class SoundGate {
   private readonly packets = new NumberedPackets();
 
+  /** `onSilenced` hears of each packet that is left out because of its content. */
+  constructor(private readonly onSilenced: () => void = () => {}) {}
+
   admit(packet: Uint8Array, arrivalMs: number): (ParsedAudioPacket & { arrivalMs: number })[] {
     if (!parseAudioPacket(packet)) return [];
     return this.packets.admit(packet, arrivalMs).flatMap((arrival) => {
       const sound = parseAudioPacket(arrival.packet);
-      return sound && !looksLikeData(sound.body) ? [{ ...sound, arrivalMs: arrival.arrivalMs }] : [];
+      if (!sound) return [];
+      if (!looksLikeData(sound.body)) return [{ ...sound, arrivalMs: arrival.arrivalMs }];
+      this.onSilenced();
+      return [];
     });
   }
 }

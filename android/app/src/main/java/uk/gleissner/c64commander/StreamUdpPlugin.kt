@@ -58,8 +58,8 @@ import uk.gleissner.c64commander.dsp.AudioFxHub
 class StreamUdpPlugin : Plugin() {
   private val sockets = ConcurrentHashMap<String, DatagramSocket>()
 
-  /** The port of the last unicast socket of each stream. */
-  private val lastPorts = ConcurrentHashMap<String, Int>()
+  /** The ports of the last unicast sockets of each stream. */
+  private val portsOfStreams = ConcurrentHashMap<String, ArrayDeque<Int>>()
   private val executor = Executors.newCachedThreadPool()
 
   /**
@@ -411,18 +411,23 @@ class StreamUdpPlugin : Plugin() {
     }
   }
 
-  /** With [port] 0 the system chooses a port, which must not be the one that packets of the last stream still come to. */
+  private fun recentPorts(name: String) = portsOfStreams.getOrPut(name) { ArrayDeque() }
+
+  /** With [port] 0 the system chooses a port, which must not be one that packets of an earlier stream still come to. */
   private fun openUnicastSocket(name: String, port: Int): DatagramSocket {
     val socket = DatagramSocket(null)
     try {
       socket.reuseAddress = true
       socket.bind(InetSocketAddress(port))
-      if (port == 0 && lastPorts[name] == socket.localPort) return openUnicastSocket(name, port).also { socket.close() }
+      if (port == 0 && socket.localPort in recentPorts(name)) return openUnicastSocket(name, port).also { socket.close() }
     } catch (error: Exception) {
       socket.close()
       throw error
     }
-    lastPorts[name] = socket.localPort
+    recentPorts(name).apply {
+      addLast(socket.localPort)
+      if (size > PORTS_TO_AVOID) removeFirst()
+    }
     return socket
   }
 
@@ -1116,6 +1121,9 @@ class StreamUdpPlugin : Plugin() {
   }
 
   companion object {
+    // Packets of an earlier stream can still come to the ports of this many earlier sockets.
+    private const val PORTS_TO_AVOID = 10
+
     // OS socket receive-buffer request (2 MB) — ~0.8 s of video at the 2.6 MB/s wire rate, ample
     // headroom for a scheduling/GC gap. The kernel may clamp it to net.core.rmem_max.
     private const val RECV_BUFFER_BYTES = 2 * 1024 * 1024

@@ -336,6 +336,20 @@ describe("a Wi-Fi start", () => {
     expect(api.startStream).not.toHaveBeenCalled();
   });
 
+  it("does not take the stream of a client that came while the stream on the other link was ended", async () => {
+    const { control } = setUp();
+    saveStreamLinkMode("ethernet");
+    await control.start("video", PHONE);
+    saveStreamLinkMode("wifi");
+    const stop = api.stopStream.getMockImplementation()!;
+    api.stopStream.mockImplementation(async (...args: unknown[]) => {
+      await stop(...args);
+      take(wifiStream("192.0.2.99:11000"));
+    });
+    await expect(control.start("video", PHONE)).rejects.toMatchObject({ receiver: "192.0.2.99", link: "wifi" });
+    expect(api.startWifiStream).not.toHaveBeenCalled();
+  });
+
   it("tries Ethernet again after a Wi-Fi start without an answer", async () => {
     saveStreamLinkMode("auto");
     api.startStream.mockRejectedValueOnce(NO_ETHERNET);

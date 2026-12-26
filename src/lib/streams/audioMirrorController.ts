@@ -21,8 +21,8 @@ import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/c
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
 import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, type ParsedAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";
-import { AudioPlaybackBuffer } from "./audioPlaybackBuffer";
-import { AudioMirrorPlayer } from "./audioPlayer";
+import type { AudioPlaybackBuffer } from "./audioPlaybackBuffer";
+import type { AudioMirrorPlayer } from "./audioPlayer";
 import { NativeAudioSink } from "./audioNativeSink";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
 import { SoundGate } from "./soundGate";
@@ -261,15 +261,24 @@ export class AudioMirrorController {
     if (useNative) {
       this.nativeSink = sink;
     } else {
+      // Loaded when it is needed, because the native app plays the sound itself.
+      const [{ AudioPlaybackBuffer }, { AudioMirrorPlayer }] = await Promise.all([
+        import("./audioPlaybackBuffer"),
+        import("./audioPlayer"),
+      ]);
       // The jitter/network buffer reorders + delays for the player, and conceals losses so a dropped
       // packet fades instead of clicking (see AudioPlaybackBuffer). Its timeline is the source of
       // truth for the dropped-packet health counter (WebAudio path only).
+      const forgetSound = () => {
+        this.receiver?.forgetSound?.();
+        buffer.forgetSound();
+      };
       const buffer = new AudioPlaybackBuffer({
         delayMs: this.deps.networkBufferMs ?? loadStreamNetworkBufferMs(),
         emit: (body) => {
           const batch = this.batcher.pushBody(body);
           if (batch) {
-            this.player?.playChunk(batch);
+            if (this.player?.playChunk(batch) === false) forgetSound();
             this.update({
               chunks: this.player?.scheduledChunks ?? this.snapshot.chunks + 1,
               droppedPackets: buffer.stats.packetsLost + (this.receiver?.soundStats?.lostPackets ?? 0),
@@ -306,7 +315,7 @@ export class AudioMirrorController {
       }
     });
 
-    const gate = new SoundGate();
+    const gate = new SoundGate(() => receiver.forgetSound?.());
     // Everything that plays, analyses or records received sound gets it from here, behind the gate.
     const take = (parsed: ParsedAudioPacket, arrivalMs: number) => {
       this.arrivalWatchdog.noteArrival();

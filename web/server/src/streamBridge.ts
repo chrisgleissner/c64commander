@@ -70,7 +70,8 @@ export interface StreamBridgeOptions {
 type StreamLink = "ethernet" | "wifi";
 
 /**
- * How far the port for the stream over Wi-Fi is above the one for Ethernet. The app adds the same number (`streamPort.ts`).
+ * How far the port for the stream over Wi-Fi is above the one for Ethernet. The app adds the same number
+ * (`wifiStreamDestination.ts`).
  * The two formats cannot be told apart by their content, and both links of a C64 can have the same address.
  */
 const WIFI_PORT_STEP = 10;
@@ -79,8 +80,6 @@ const WIFI_PORT_STEP = 10;
 interface WantedSender {
   link: StreamLink;
   address: string | null;
-  /** The named sender was not seen yet. Until then another one is taken, because a container network can hide it. */
-  isUnseen: boolean;
   /** Packets of other senders since the client named the wanted one. */
   refused: number;
 }
@@ -271,7 +270,7 @@ export class StreamBridge {
     (socket as unknown as { setNoDelay?: (value: boolean) => void }).setNoDelay?.(true);
 
     const channel = this.channels[name];
-    const wanted: WantedSender = { link: "ethernet", address: null, isUnseen: false, refused: 0 };
+    const wanted: WantedSender = { link: "ethernet", address: null, refused: 0 };
     channel.clients.set(socket, wanted);
     this.log("debug", `A/V mirror ${name} client connected`, { clients: channel.clients.size });
 
@@ -341,7 +340,6 @@ export class StreamBridge {
     if (source !== null && (typeof source !== "string" || !isIPv4(source))) return;
     wanted.address = source;
     wanted.link = request?.link === "wifi" ? "wifi" : "ethernet";
-    wanted.isUnseen = true;
     wanted.refused = 0;
     socket.write(encodeTextFrame(JSON.stringify({ source })));
   }
@@ -350,11 +348,9 @@ export class StreamBridge {
   private wants(socket: Duplex, wanted: WantedSender, sender: string): boolean {
     if (wanted.address === null) return true;
     if (sender === wanted.address) {
-      wanted.isUnseen = false;
       wanted.refused = 0;
       return true;
     }
-    if (wanted.isUnseen) return true;
     wanted.refused += 1;
     if (wanted.refused === REFUSED_STREAM_PACKETS) {
       socket.write(encodeTextFrame(JSON.stringify({ refused: sender, packets: wanted.refused })));

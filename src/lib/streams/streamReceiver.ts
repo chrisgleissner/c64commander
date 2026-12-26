@@ -95,6 +95,8 @@ export interface StreamReceiver {
   setLink?(link: StreamLink | null, source?: string): Promise<void>;
   /** What unpacking a Wi-Fi sound stream here has found; null on a stream that is not unpacked here. */
   readonly soundStats?: WifiSoundStats | null;
+  /** The last sound was not played, so nothing of it may fill a gap. */
+  forgetSound?(): void;
   /** The host:port the device should stream to (the receiver's own address). */
   readonly destination: string;
   /**
@@ -285,6 +287,10 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     return this.router.soundStats;
   }
 
+  forgetSound(): void {
+    this.router.forgetSound();
+  }
+
   onStateChange(handler: (state: StreamConnectionState) => void): void {
     this.stateHandler = handler;
     handler("connecting");
@@ -377,14 +383,20 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     this.readyPromise = this.resolveUnicastAddress(unicastHost)
       .then((address) => {
         const wanted = address ? (options.unicastPort ?? port) : port;
-        return StreamUdp.bind({
-          name: this.name,
-          port: wanted,
-          group: address ? undefined : multicastGroup,
-          assemble: this.assemble,
-          source: options.expectedSource ?? undefined,
-        }).then((bound) => {
-          if (address) this.destination = `${address}:${wanted || bound.port}`;
+        const bind = (at: number) =>
+          StreamUdp.bind({
+            name: this.name,
+            port: at,
+            group: address ? undefined : multicastGroup,
+            assemble: this.assemble,
+            source: options.expectedSource ?? undefined,
+          }).then((bound) => {
+            if (address) this.destination = `${address}:${at || bound.port}`;
+          });
+        // A port that another app has taken must not cost the stream, so the system chooses a free one.
+        return bind(wanted).catch((error: unknown) => {
+          if (!address || !options.unicastPort) throw error;
+          return bind(0);
         });
       })
       .then(() => {

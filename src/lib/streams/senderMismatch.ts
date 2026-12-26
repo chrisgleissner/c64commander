@@ -78,7 +78,7 @@ export const detectSenderMismatch = (
 export const describeSenderMismatch = (mismatch: SenderMismatch, stream: "audio" | "video"): string => {
   const what = stream === "audio" ? "Audio" : "Video";
   if (mismatch.isFixed) {
-    return `${what} packets are arriving from ${mismatch.source}, which is not the address that the C64 sends them from. A router, VPN or container in between may have changed it.`;
+    return `${what} packets are arriving from ${mismatch.source}, which is not the address that the C64 sends them from, so the app does not ${stream === "audio" ? "play" : "show"} them. A router, VPN or container in between may have changed the address.`;
   }
   const from = mismatch.expected === null ? "" : ` — the app is only accepting packets from ${mismatch.expected}`;
   return `${what} packets are arriving from ${mismatch.source} and being dropped${from}.`;

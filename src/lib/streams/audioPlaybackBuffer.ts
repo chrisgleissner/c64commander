@@ -126,6 +126,12 @@ export class AudioPlaybackBuffer {
     }
   }
 
+  /** The last sound was not played, so nothing of it may fill the next gap. */
+  forgetSound(): void {
+    this.lastLeft = 0;
+    this.lastRight = 0;
+  }
+
   reset(): void {
     this.queue.length = 0;
     this.timeline.reset();
