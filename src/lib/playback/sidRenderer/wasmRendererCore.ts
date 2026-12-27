@@ -7,6 +7,7 @@
  */
 
 import type { EngineSidModel } from "../localSidWorkerProtocol";
+import { withReachableStart } from "./reachableStart";
 import {
   basicRefusal,
   MISSING_BASIC_MESSAGE,
@@ -103,7 +104,7 @@ export class WasmSidRendererCore implements SidRendererCore {
     // ROMs before the tune: the engine reloads the current tune when ROMs change, and the tune is
     // meant to be opened against the real ROMs once.
     await applySystemRoms(target, request);
-    await target.loadSidBuffer(new Uint8Array(request.sidBytes), request.songIndex);
+    await target.loadSidBuffer(withReachableStart(new Uint8Array(request.sidBytes)), request.songIndex);
     await applySidModel(target, request.sidModel);
   }
 
@@ -123,7 +124,7 @@ export class WasmSidRendererCore implements SidRendererCore {
     const constructedAt = performance.now();
     await applySystemRoms(engine, request);
     const romsReadyAt = performance.now();
-    await engine.loadSidBuffer(new Uint8Array(request.sidBytes), request.songIndex);
+    await engine.loadSidBuffer(withReachableStart(new Uint8Array(request.sidBytes)), request.songIndex);
     await applySidModel(engine, request.sidModel);
     return {
       sampleRate: engine.getSampleRate(),

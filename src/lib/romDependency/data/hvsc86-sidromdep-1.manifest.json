@@ -1,28 +1,28 @@
 {
   "binary": {
-    "bytes": 19272,
+    "bytes": 19250,
     "decisionRecordBytes": 5,
     "file": "hvsc86-sidromdep-1.bin",
     "fileRecordBytes": 17,
     "headerBytes": 224,
-    "payloadSha256": "bd219b8854a570c50ef21a82b636b61c740d064ce038dc59815c92e58f0f7740",
+    "payloadSha256": "51663ed07e14f78de78d0c700dd641f79f2c33dfeb660e810f83c8595bdea971",
     "sections": {
       "decision": {
-        "bytes": 7590,
-        "offset": 11682
+        "bytes": 7585,
+        "offset": 11665
       },
       "file": {
-        "bytes": 11458,
+        "bytes": 11441,
         "offset": 224
       }
     },
-    "sha256": "b1fa8604d7afc7b12cd028abf5adbd8bd8a1ec1fb61aa69e8e599151ec311877"
+    "sha256": "e8f9cdf4cb49e5ffea0dc8b83f4cc0d82a3354f3a80e770b0cca98ece5863219"
   },
   "complete": true,
   "counts": {
     "excludedUnmeasuredSubtunes": 0,
-    "listedFiles": 674,
-    "listedSubtunes": 1518,
+    "listedFiles": 673,
+    "listedSubtunes": 1517,
     "perLane": {
       "residfpKernalBasic": {
         "bands": {
@@ -36,13 +36,13 @@
       },
       "residfpNone": {
         "bands": {
-          "0": 1433,
+          "0": 1432,
           "1-63": 23,
           "128-191": 40,
           "192-253": 10,
           "64-127": 12
         },
-        "belowRecommended": 1468
+        "belowRecommended": 1467
       },
       "sidliteKernalBasic": {
         "bands": {
@@ -59,7 +59,7 @@
           "0": 1437,
           "1-63": 19,
           "128-191": 46,
-          "192-253": 3,
+          "192-253": 2,
           "64-127": 12
         },
         "belowRecommended": 1468
@@ -67,7 +67,7 @@
     },
     "sourceFiles": 61722,
     "sourceSubtunes": 88856,
-    "subtunesBelowRecommended": 1470
+    "subtunesBelowRecommended": 1469
   },
   "format": {
     "id": "sidromdep-1",
@@ -76,7 +76,7 @@
   },
   "humanReadable": {
     "file": "hvsc86-sidromdep-1.json",
-    "sha256": "a0d0ea2cd046c899f13574cc36c427412a1d25e594482ae8d26d598f820adc7d"
+    "sha256": "30894a9ccb31ad7103cf5cae3a83fe73d9735549b71941d35a347992f8a529c8"
   },
   "hvscRelease": 86,
   "lanes": [
@@ -117,6 +117,11 @@
           "hvscRelease": 85,
           "methodologyId": "f256dd987eb81af427731400b505c4470e6c423aa0f583198f5f99171a3b4d83",
           "subtunes": 87509
+        },
+        {
+          "hvscRelease": 86,
+          "methodologyId": "cc11fd8d7d8470f6a14131f3cb7e7bf297c5125b7141d7a9a6d8874867036431",
+          "subtunes": 1
         }
       ],
       "compared": {
@@ -198,7 +203,7 @@
     "corpusId": "9dfa11ddf5b01628e56bf2821e3cb8c914af3494cad741d8200884c48de76297",
     "gradingMethodologySha256": "c940cd0c4d55d6a5b8b857ba1033216e71097b89378206a6f5e93a39b2dd2cf6",
     "songlengthsSha256": "3e95934bdc42250059243d503ca1ed54c3642a50d59fa0e3af54bd733208a98e",
-    "sourceSha256": "28fe33edac4c73a5b28b091aa99ca8aaaa9dee3947fa95385a40665ae90821fe"
+    "sourceSha256": "8edfd32c15a40735a9a783d5c1171c36621e045817a479bafa77445755f4c5bc"
   },
   "recommendedMinGrade": 128,
   "releasable": true,

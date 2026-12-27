@@ -23,7 +23,7 @@
 export const SIDCORR_REPO = "chrisgleissner/sidflow-data";
 
 /** Release tag the bundle is pinned to. */
-export const SIDCORR_RELEASE_TAG = "1.2.0";
+export const SIDCORR_RELEASE_TAG = "1.2.1";
 
 /** Release asset name for the Tiny bundle. */
 export const SIDCORR_BUNDLE_ASSET = "sidcorr-hvsc-full-sidcorr-tiny-1.sidcorr";
@@ -35,7 +35,7 @@ export const SIDCORR_MANIFEST_ASSET = "sidcorr-hvsc-full-sidcorr-tiny-1.manifest
  * Committed sha256 of the pinned bundle. A build fails loudly if the fetched
  * asset drifts from this pin (spec §3).
  */
-export const SIDCORR_BUNDLE_SHA256 = "568bb529b2ef15223541be81dbbf0090e2b06bf18580e231339dbab66a6541b3";
+export const SIDCORR_BUNDLE_SHA256 = "c395a2f40c2eab6dbb459ea8cd9e4cdce81de421199e4f9d18847e0a8d545742";
 
 /**
  * Path under `public/` where the fetched bundle lands. Vite copies `public/`
@@ -58,8 +58,8 @@ export const SIDCORR_BINARY_FORMAT_VERSION = 2;
  * golden test to assert the parser round-trips the real bundle (spec §7 M0).
  */
 export const SIDCORR_EXPECTED = {
-  fileCount: 61721,
-  trackCount: 88855,
+  fileCount: 61722,
+  trackCount: 88856,
   neighborsPerTrack: 3,
   styleCount: 9,
 } as const;

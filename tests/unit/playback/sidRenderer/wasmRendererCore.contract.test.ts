@@ -58,7 +58,29 @@ const open = (engine: "residfp" | "sidlite", id = 1, sidModel?: "MOS6581" | "MOS
   sidModel,
 });
 
+/** Starts at $9FFF with one instruction and goes on at $A000, where the engine would switch the BASIC ROM on. */
+const tuneAcrossBasic = (): ArrayBuffer => {
+  const header = new Uint8Array(0x7c);
+  header.set(new TextEncoder().encode("PSID"));
+  header.set([0, 2, 0, 0x7c, 0x9f, 0xff, 0x9f, 0xff, 0xa0, 0x1e, 0, 1, 0, 1], 4);
+  const poke = (value: number, register: number) => [0xa9, value, 0x8d, register, 0xd4];
+  // Volume, sustain, pitch, and a triangle wave with the gate on. The play address holds RTS.
+  const code = [0xaa, ...poke(15, 24), ...poke(0xf0, 6), ...poke(0x20, 1), ...poke(0x11, 4), 0x60];
+  const body = new Uint8Array(0x40).fill(0x60);
+  body.set(code);
+  return new Uint8Array([...header, ...body]).buffer;
+};
+
 describe.each(["residfp", "sidlite"] as const)("the %s WASM renderer", (engine) => {
+  it("plays a tune whose start code runs on into $A000", async () => {
+    const { dispatch, until } = harness();
+    void dispatch({ ...open(engine), sidBytes: tuneAcrossBasic() });
+    await until((m) => m.type === "opened");
+    void dispatch({ type: "render", id: 1, seconds: 1 });
+    const chunk = (await until((m) => m.type === "chunk")) as Extract<LocalSidWorkerToMain, { type: "chunk" }>;
+    expect(peakToPeak((chunk.pcm as Int16Array).slice(RATE))).toBeGreaterThan(2000);
+  });
+
   it("opens a tune and renders audible interleaved stereo at the requested rate", async () => {
     const { dispatch, until } = harness();
     void dispatch({ type: "load" });
