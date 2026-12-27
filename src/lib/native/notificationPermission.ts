@@ -54,6 +54,7 @@ export const requestNotificationPermissionOnce = (): Promise<PermissionState> =>
 
 export interface NotificationPermissionMomentInput {
   connectionState: ConnectionState;
+  sidPlayerActive: boolean;
   interstitialActive: boolean;
   tourActive: boolean;
   tourOfferPending: boolean;
@@ -62,11 +63,11 @@ export interface NotificationPermissionMomentInput {
 
 /**
  * The system prompt takes every key press until it is answered, so it is raised only when nothing
- * else is in progress: a device (or Demo Mode) is connected, no dialog, sheet or tour is open, and
+ * else is in progress: a device (or Demo Mode) is connected or SID Player is in use, no dialog, sheet or tour is open, and
  * nothing is playing. Starting playback never asks.
  */
 export const isNotificationPermissionMoment = (input: NotificationPermissionMomentInput): boolean =>
-  (input.connectionState === "REAL_CONNECTED" || input.connectionState === "DEMO_ACTIVE") &&
+  (input.sidPlayerActive || input.connectionState === "REAL_CONNECTED" || input.connectionState === "DEMO_ACTIVE") &&
   !input.interstitialActive &&
   !input.tourActive &&
   !input.tourOfferPending &&

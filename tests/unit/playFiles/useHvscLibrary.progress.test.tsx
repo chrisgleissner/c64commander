@@ -50,6 +50,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 vi.mock("@/lib/uiErrors", () => ({
+  clearToastForSuccessfulOperation: vi.fn(),
   reportUserError: (...args: unknown[]) => mocks.reportUserErrorMock(...args),
 }));
 

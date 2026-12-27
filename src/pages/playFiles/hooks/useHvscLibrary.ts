@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/hooks/use-toast";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { markHvscUpdateCheckAt, shouldCheckForHvscUpdates } from "@/lib/hvsc/hvscReleaseService";
-import { reportHvscDownloadFailure } from "@/lib/hvsc/hvscNetworkLoss";
+import { dismissHvscDownloadFailure, reportHvscDownloadFailure } from "@/lib/hvsc/hvscNetworkLoss";
 import { recordSmokeBenchmarkSnapshot } from "@/lib/smoke/smokeMode";
 import { reportUserError } from "@/lib/uiErrors";
 import { base64ToUint8 } from "@/lib/sid/sidUtils";
@@ -747,6 +747,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
           const startedAt = new Date().toISOString();
           hvscIgnoreProgressRef.current = false;
           clearPendingHvscProgress();
+          dismissHvscDownloadFailure();
           setHvscActiveToken("hvsc-install");
           setHvscLoading(true);
           setHvscReportedPercent(null);
@@ -927,6 +928,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
           const startedAt = new Date().toISOString();
           hvscIgnoreProgressRef.current = false;
           clearPendingHvscProgress();
+          dismissHvscDownloadFailure();
           setHvscActiveToken("hvsc-ingest");
           setHvscLoading(true);
           setHvscReportedPercent(null);

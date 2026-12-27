@@ -96,7 +96,7 @@ const StartListening = ({ hvscInstalled }: { hvscInstalled: boolean }) => {
               key={action.id}
               type="button"
               variant={action.primary ? "default" : "outline"}
-              className="min-h-11 w-full justify-start whitespace-normal text-left"
+              className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left"
               data-testid={`start-listening-${action.id}`}
               onClick={() => navigate(action.link)}
             >

@@ -99,7 +99,9 @@ class GalleryPlugin : Plugin() {
         ?: throw IOException("The gallery did not accept a new picture")
     try {
       write(target, bytes)
-      resolver.update(target, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+      val published =
+        resolver.update(target, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+      if (published == 0) throw IOException("The gallery did not publish the picture at $target")
     } catch (error: Exception) {
       // An entry without a picture would stay behind, hidden from the user.
       resolver.delete(target, null, null)

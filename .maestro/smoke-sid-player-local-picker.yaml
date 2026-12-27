@@ -1,0 +1,33 @@
+appId: uk.gleissner.c64commander
+tags:
+  - ci-critical
+env:
+  TIMEOUT: ${TIMEOUT || "15000"}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Welcome to .*"
+    timeout: ${TIMEOUT}
+- tapOn: "Next"
+- tapOn: "Play C64 music.*"
+- extendedWaitUntil:
+    visible: "Play music on this .*"
+    timeout: ${TIMEOUT}
+- tapOn: "Next"
+- runFlow: subflows/dismiss-tour.yaml
+- scrollUntilVisible:
+    element:
+      text: "Add your own SID files"
+    direction: DOWN
+    timeout: ${TIMEOUT}
+- tapOn: "Add your own SID files"
+- tapOn:
+    id: "import-option-local"
+- extendedWaitUntil:
+    visible:
+      id: com.google.android.documentsui:id/toolbar
+    timeout: ${TIMEOUT}
+- back
+- assertVisible:
+    id: "import-option-local"

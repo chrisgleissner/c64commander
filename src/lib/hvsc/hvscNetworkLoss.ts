@@ -10,7 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
 import { addLog } from "@/lib/logging";
-import { reportUserError } from "@/lib/uiErrors";
+import { clearToastForSuccessfulOperation, reportUserError } from "@/lib/uiErrors";
 import { isHvscCancellationError } from "./hvscCancellation";
 import { HVSC_NO_NETWORK_MESSAGE } from "./hvscReleaseService";
 
@@ -33,6 +33,9 @@ export const explainHvscDownloadFailure = async (error: unknown): Promise<unknow
   }
   return new Error(HVSC_NO_NETWORK_MESSAGE, { cause: error });
 };
+
+/** A new attempt makes the previous attempt's failure toast, which otherwise stays, out of date. */
+export const dismissHvscDownloadFailure = () => clearToastForSuccessfulOperation("HVSC_DOWNLOAD");
 
 export const reportHvscDownloadFailure = (error: Error) => {
   if (!isHvscNoNetworkError(error)) {
