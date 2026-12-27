@@ -122,11 +122,18 @@ export type HvscSong = {
   dataBase64: string;
 };
 
+export type HvscArchiveRelease = {
+  type: "baseline" | "update";
+  version: number;
+  date?: string;
+};
+
 export type HvscProgressEvent = {
   ingestionId: string;
   stage: string;
   message: string;
   statusToken?: "queued" | "running" | "paused" | "done" | "error";
+  archiveRelease?: HvscArchiveRelease;
   archiveName?: string;
   currentFile?: string;
   processedCount?: number;

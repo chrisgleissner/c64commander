@@ -672,6 +672,7 @@ describe("hvscIngestionRuntime", () => {
 
     vi.mocked(fetchLatestHvscVersions).mockResolvedValue({
       baselineVersion: 5,
+      baselineDates: { 5: "2026-12-24" },
       updateVersion: 5,
       baseUrl: "https://example.com",
     } as any);
@@ -688,7 +689,9 @@ describe("hvscIngestionRuntime", () => {
     });
 
     const progressEvents: Array<{ downloadedBytes?: number | null }> = [];
+    const archiveRelease = vi.fn();
     const listener = await addHvscProgressListener((event) => {
+      if (event.archiveRelease) archiveRelease(event.archiveRelease);
       if (event.stage === "download") {
         progressEvents.push({ downloadedBytes: event.downloadedBytes ?? null });
       }
@@ -697,6 +700,7 @@ describe("hvscIngestionRuntime", () => {
     await installOrUpdateHvsc("token-download-progress");
     await listener.remove();
 
+    expect(archiveRelease).toHaveBeenCalledWith({ type: "baseline", version: 5, date: "2026-12-24" });
     expect(progressEvents.length).toBeGreaterThan(1);
     expect(progressEvents[0]?.downloadedBytes ?? 0).toBeLessThan(progressEvents.at(-1)?.downloadedBytes ?? 0);
 
@@ -2034,7 +2038,16 @@ describe("hvscIngestionRuntime", () => {
       },
     );
 
+    const progress = vi.fn();
+    const subscription = await addHvscProgressListener(progress);
     const status = await installOrUpdateHvsc("token-native-baseline");
+    await subscription.remove();
+
+    expect(progress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        archiveRelease: { type: "baseline", version: 5, date: undefined },
+      }),
+    );
 
     expect(nativeHvscPlugin.ingestHvsc).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2111,12 +2124,13 @@ describe("hvscIngestionRuntime", () => {
     );
   });
 
-  it("applies native update ingestion and marks the update as applied", async () => {
+  it("reports each native update release in order", async () => {
     vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
     vi.mocked(Capacitor.isPluginAvailable).mockReturnValue(true);
     vi.mocked(fetchLatestHvscVersions).mockResolvedValue({
       baselineVersion: 5,
-      updateVersion: 6,
+      updateVersion: 7,
+      updateDates: { 6: "2025-12-24", 7: "2026-12-24" },
       baseUrl: "https://example.com",
     } as any);
     vi.mocked(loadHvscState).mockReturnValue({
@@ -2132,7 +2146,15 @@ describe("hvscIngestionRuntime", () => {
       installedBaselineVersion: 5,
     } as any);
 
+    const progress = vi.fn();
+    const subscription = await addHvscProgressListener(progress);
     const status = await installOrUpdateHvsc("token-native-update");
+    await subscription.remove();
+
+    expect(progress.mock.calls.flatMap(([event]) => (event.archiveRelease ? [event.archiveRelease] : []))).toEqual([
+      { type: "update", version: 6, date: "2025-12-24" },
+      { type: "update", version: 7, date: "2026-12-24" },
+    ]);
 
     expect(nativeHvscPlugin.ingestHvsc).toHaveBeenCalledWith(
       expect.objectContaining({

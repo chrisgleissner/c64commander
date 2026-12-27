@@ -12,6 +12,7 @@ import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StreamStatsPanel } from "@/components/streams/StreamStatsPanel";
+import * as logging from "@/lib/logging";
 import type { AvMirrorSession, AvStatsSnapshot } from "@/lib/streams/avMirrorSession";
 import { guidanceLabelFor } from "@/lib/input/guidance";
 
@@ -231,6 +232,29 @@ describe("StreamStatsPanel", () => {
       writeFile.mockRestore();
       getUri.mockRestore();
       share.mockRestore();
+    }
+  });
+
+  it("logs a diagnostic export that cannot be shared, with its stack", async () => {
+    const warn = vi.spyOn(logging, "addLog").mockImplementation(() => undefined);
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const writeFile = vi.spyOn(Filesystem, "writeFile").mockRejectedValue(new Error("cache full"));
+    try {
+      render(<StreamStatsPanel session={makeFakeSession(snapshot())} />);
+      fireEvent.click(screen.getByTestId("stream-stats-toggle"));
+      fireEvent.click(screen.getByTestId("stream-stats-export"));
+
+      await waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "warn",
+          "Stats: diagnostic export failed",
+          expect.objectContaining({ error: expect.stringContaining("cache full"), stack: expect.any(String) }),
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+      platform.mockRestore();
+      writeFile.mockRestore();
     }
   });
 });

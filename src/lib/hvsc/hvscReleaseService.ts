@@ -6,8 +6,6 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { Capacitor } from "@capacitor/core";
-import { internetFetch, internetRequest } from "@/lib/network/internetRequest";
 import { variant } from "@/generated/variant";
 
 export type HvscReleaseStatus = {
@@ -16,6 +14,8 @@ export type HvscReleaseStatus = {
   baseUrl: string;
   /** True when `baseUrl` is the release Demo Mode's simulated device serves. */
   simulated: boolean;
+  baselineDates?: Readonly<Record<number, string>>;
+  updateDates?: Readonly<Record<number, string>>;
 };
 
 const DEFAULT_BASE_URL = variant.runtime.endpoints.hvsc_base_url ?? "https://hvsc.brona.dk/HVSC/";
@@ -26,17 +26,6 @@ const HVSC_LAST_UPDATE_CHECK_AT_KEY = "c64u_hvsc_last_update_check_at";
 export const DEFAULT_HVSC_UPDATE_CHECK_INTERVAL_DAYS = 7;
 export const MIN_HVSC_UPDATE_CHECK_INTERVAL_DAYS = 1;
 const MAX_HVSC_UPDATE_CHECK_INTERVAL_DAYS = 30;
-
-const isNativePlatform = () => {
-  try {
-    return Capacitor.isNativePlatform();
-  } catch (error) {
-    console.warn("Failed to detect native platform for HVSC release service", {
-      error,
-    });
-    return false;
-  }
-};
 
 const normalizeBaseUrl = (baseUrl: string) => (baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
 const clampUpdateCheckIntervalDays = (value: number) =>
@@ -174,54 +163,18 @@ export const HVSC_NO_NETWORK_MESSAGE =
 const isNoNetworkFailure = (message: string) =>
   /unable to resolve host|unknown host|enotfound|failed to fetch|networkerror|network is unreachable/i.test(message);
 
-// The platform's own words ("Unable to resolve host "hvsc.brona.dk"") told an offline user nothing.
-const fetchHvscIndex = async (baseUrl: string) => {
+export const fetchLatestHvscVersions = async (baseUrl?: string): Promise<HvscReleaseStatus> => {
+  // Capture Demo Mode and the URL together before loading the listing code or making the request.
+  const simulated = !baseUrl && runtimeHvscBaseUrl !== null;
+  const resolvedBaseUrl = resolveHvscBaseUrl(baseUrl);
+  const { fetchHvscReleaseListing } = await import("./hvscReleaseListing");
   try {
-    return await fetchHvscIndexOnce(baseUrl);
+    return await fetchHvscReleaseListing(resolvedBaseUrl, simulated);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isNoNetworkFailure(message)) throw new Error(HVSC_NO_NETWORK_MESSAGE, { cause: error });
     throw error;
   }
-};
-
-const fetchHvscIndexOnce = async (baseUrl: string) => {
-  if (isNativePlatform()) {
-    const response = await internetRequest({
-      url: baseUrl,
-      method: "GET",
-      headers: { "Cache-Control": "no-store" },
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`HVSC release fetch failed: ${response.status}`);
-    }
-    return typeof response.data === "string" ? response.data : JSON.stringify(response.data ?? "");
-  }
-
-  const response = await internetFetch(baseUrl, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`HVSC release fetch failed: ${response.status} ${response.statusText}`);
-  }
-  return response.text();
-};
-
-export const fetchLatestHvscVersions = async (baseUrl?: string): Promise<HvscReleaseStatus> => {
-  // Decided with the URL, before the fetch: Demo Mode may start or stop while it is in flight.
-  const simulated = !baseUrl && runtimeHvscBaseUrl !== null;
-  const resolvedBaseUrl = resolveHvscBaseUrl(baseUrl);
-  const html = await fetchHvscIndex(resolvedBaseUrl);
-  const baselineRegex = /HVSC_(\d+)-all-of-them\.7z/gi;
-  const updateRegex = /HVSC_Update_(\d+)\.7z/gi;
-  const baselineVersions = Array.from(html.matchAll(baselineRegex))
-    .map((match) => Number(match[1]))
-    .filter((value) => Number.isFinite(value));
-  const updateVersions = Array.from(html.matchAll(updateRegex))
-    .map((match) => Number(match[1]))
-    .filter((value) => Number.isFinite(value));
-
-  const baselineVersion = baselineVersions.length ? Math.max(...baselineVersions) : 0;
-  const updateVersion = updateVersions.length ? Math.max(...updateVersions) : baselineVersion;
-  return { baselineVersion, updateVersion, baseUrl: resolvedBaseUrl, simulated };
 };
 
 export const buildHvscBaselineUrl = (version: number, baseUrl?: string) =>

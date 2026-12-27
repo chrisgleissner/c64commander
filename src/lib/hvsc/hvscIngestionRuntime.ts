@@ -91,6 +91,7 @@ import {
   reportCacheStatFailure,
   resetCacheStatFailure,
 } from "./hvscIngestionRuntimeSupport";
+import { buildHvscArchiveDiscoveryEvent } from "./hvscArchiveProgress";
 import { reloadSonglengthsAfterNativeIngest } from "./hvscSonglengthReload";
 import {
   abortArchiveSizeCheck,
@@ -924,7 +925,8 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
   let currentPipelineState: HvscPipelineState | null = null;
   let baselineInstalled: number | null = null;
   try {
-    const { baselineVersion, updateVersion, baseUrl, simulated } = await fetchLatestHvscVersions();
+    const release = await fetchLatestHvscVersions();
+    const { baselineVersion, updateVersion, baseUrl, simulated } = release;
     updateHvscState({ lastUpdateCheckUtcMs: Date.now() });
     const releaseUse = decideHvscReleaseUse(loadHvscState(), simulated);
     if (releaseUse === "keep-real-library") {
@@ -992,13 +994,7 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
         archiveVersion: plan.version,
       });
       currentPipelineState = pipeline.current();
-      emitProgress({
-        stage: "archive_discovery",
-        message: `Preparing ${plan.type === "baseline" ? "HVSC" : "update"} ${plan.version}`,
-        archiveName,
-        processedCount: index + 1,
-        totalCount: plans.length,
-      });
+      emitProgress(buildHvscArchiveDiscoveryEvent(plan, archiveName, index + 1, plans.length, release));
 
       const cached = await resolveCachedArchive(prefix, plan.version);
       const archivePath = cached ?? archiveName;
@@ -1271,13 +1267,7 @@ export const ingestCachedHvsc = async (cancelToken: string): Promise<HvscStatus>
         archiveVersion: plan.version,
       });
       currentPipelineState = pipeline.current();
-      emitProgress({
-        stage: "archive_discovery",
-        message: `Preparing cached ${cached}`,
-        archiveName: cached,
-        processedCount: index + 1,
-        totalCount: plans.length,
-      });
+      emitProgress(buildHvscArchiveDiscoveryEvent(plan, cached, index + 1, plans.length));
 
       pipeline.transition("DOWNLOADING", { cached: true });
       currentPipelineState = pipeline.current();

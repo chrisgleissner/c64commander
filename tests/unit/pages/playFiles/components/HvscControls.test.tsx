@@ -93,6 +93,19 @@ describe("HvscControls", () => {
     expect(screen.getByTestId("hvsc-stage-steps-unpack")).toHaveAttribute("data-status", "failed");
   });
 
+  it("shows the current update and omits a missing release date", () => {
+    const props = buildProps({
+      hvscInstalledVersion: 84,
+      hvscPreparationState: "INGESTING",
+      hvscArchiveRelease: { type: "update", version: 85, date: "2025-12-24" },
+    });
+    const { rerender } = renderOpen(props);
+    expect(screen.getByText("Update to HVSC #85, released December 24, 2025")).toBeVisible();
+    rerender(<HvscControls {...props} hvscArchiveRelease={{ type: "update", version: 86 }} />);
+    expect(screen.getByText("Update to HVSC #86")).toBeVisible();
+    expect(screen.queryByText(/HVSC #85/)).toBeNull();
+  });
+
   it("shows Stop while work is actually running", () => {
     renderOpen(buildProps({ hvscPreparationState: "INGESTING", hvscStage: "archive_extraction" }));
 

@@ -22,7 +22,7 @@ const buildProps = (overrides: Partial<ComponentProps<typeof HvscPreparationShee
   ...overrides,
 });
 
-vi.mock("@/lib/hvsc/hvscArchiveSize", () => ({ useHvscArchiveSize: vi.fn(() => null) }));
+vi.mock("@/lib/hvsc/hvscArchiveSize", () => ({ useHvscArchiveSize: vi.fn(() => ({ bytes: null, release: null })) }));
 
 describe("HvscPreparationSheet", () => {
   it("renders the automatic preparation progress state", () => {
@@ -38,6 +38,15 @@ describe("HvscPreparationSheet", () => {
     expect(screen.getByTestId("hvsc-preparation-cancel")).toBeVisible();
     expect(screen.queryByTestId("hvsc-preparation-browse")).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
+  it("shows a full download's archive release once", () => {
+    render(
+      <HvscPreparationSheet
+        {...buildProps({ archiveRelease: { type: "baseline", version: 86, date: "2026-12-24" } })}
+      />,
+    );
+    expect(screen.getByTestId("hvsc-release")).toHaveTextContent("HVSC #86, released December 24, 2026");
   });
 
   it("shows the analysis step while a ready library is still being analyzed, and still offers to browse", () => {
@@ -136,11 +145,15 @@ describe("HvscPreparationSheet", () => {
       });
 
     it("SPM-START-02 the consent states the size the HVSC host reports", () => {
-      vi.mocked(useHvscArchiveSize).mockReturnValue(84_827_547);
+      vi.mocked(useHvscArchiveSize).mockReturnValue({
+        bytes: 84_827_547,
+        release: { type: "baseline", version: 86, date: "2026-12-24" },
+      });
       render(<HvscPreparationSheet {...consentProps()} />);
 
       expect(screen.getByTestId("hvsc-consent").textContent).toMatch(/It is 81 MB and needs/);
-      vi.mocked(useHvscArchiveSize).mockReturnValue(null);
+      expect(screen.getByTestId("hvsc-release")).toHaveTextContent("HVSC #86, released December 24, 2026");
+      vi.mocked(useHvscArchiveSize).mockReturnValue({ bytes: null, release: null });
     });
 
     it("SPM-START-02 the download waits for consent and shows its size", () => {

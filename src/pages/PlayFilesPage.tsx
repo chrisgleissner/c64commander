@@ -2895,6 +2895,7 @@ export default function PlayFilesPage() {
             state={hvsc.hvscPreparationState}
             statusLabel={hvsc.hvscPreparationStatusLabel}
             failedPhase={hvsc.hvscPreparationFailedPhase}
+            archiveRelease={hvsc.hvscArchiveRelease}
             stage={hvsc.hvscStage}
             step={hvsc.hvscStageStep}
             stagePercent={hvsc.hvscStagePercent}

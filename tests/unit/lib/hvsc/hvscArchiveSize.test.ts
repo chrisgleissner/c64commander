@@ -57,9 +57,19 @@ describe("the HVSC archive size", () => {
       initialProps: { wanted: false },
     });
     expect(mocks.fetchLatestHvscVersions).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual({ bytes: null, release: null });
 
+    mocks.fetchLatestHvscVersions.mockResolvedValue({
+      baselineVersion: 85,
+      baselineDates: { 85: "2025-12-24" },
+    });
+    mocks.fetchContentLength.mockReturnValue(new Promise(() => undefined));
     rerender({ wanted: true });
-    await waitFor(() => expect(result.current).toBe(84_827_547));
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        bytes: null,
+        release: { type: "baseline", version: 85, date: "2025-12-24" },
+      }),
+    );
   });
 });
