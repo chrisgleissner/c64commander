@@ -808,6 +808,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          submodules: true
           ref: ${{ env.CI_SHA }}
 
       - name: Setup Node.js
@@ -932,7 +933,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/build/generated/jniLibs/upstream7zip
-          key: upstream-7zip-${{ runner.os }}-3e596155744af055a77fc433c703d54e3ea9212246287b5b1436a6beac060f16-${{ hashFiles('android/scripts/build-upstream-7zip.sh') }}
+          key: upstream-7zip-${{ runner.os }}-839151eaaad24771892afaae6bac690e31e58384-${{ hashFiles('android/scripts/build-upstream-7zip.sh', 'android/scripts/copy-pinned-source.sh') }}
 
       # The JVM tests load a host build of libSidplayEZ, built with clang together with its
       # AddressSanitizer and ThreadSanitizer test programs.
@@ -943,7 +944,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/build/generated/jniLibs/libsidplayez
-          key: libsidplayez-${{ runner.os }}-${{ hashFiles('android/scripts/build-libsidplayez.sh', 'android/app/src/main/cpp/sidplayez/**', 'android/app/build.gradle') }}
+          key: libsidplayez-${{ runner.os }}-${{ hashFiles('android/scripts/build-libsidplayez.sh', 'android/scripts/copy-pinned-source.sh', 'android/app/src/main/cpp/sidplayez/**', 'android/app/build.gradle') }}
 
       - name: Verify Android assemble path (dry-run)
         run: |
@@ -1162,6 +1163,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          submodules: true
           ref: ${{ env.CI_SHA }}
 
       - name: Setup Node.js
@@ -1804,6 +1806,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          submodules: true
           ref: ${{ env.CI_SHA }}
 
       - name: Setup Node.js

@@ -87,7 +87,7 @@ Known limitations are listed in [Limitations](#limitations).
 | `android/.../sidaudio/SidplayEzRenderer.kt`              | One libSidplayEZ player and its thread.                                                  |
 | `android/.../sidaudio/SidAudioPlugin.kt`                 | The Capacitor plugin and the binary WebMessage port.                                     |
 | `android/app/src/main/cpp/sidplayez/`                    | JNI wrapper on `libsidplayfp::Player`, and the C++ tests.                                 |
-| `android/scripts/build-libsidplayez.sh`                  | Pinned, checksum-verified build for every ABI and for the host.                          |
+| `android/scripts/build-libsidplayez.sh`                  | Build from the pinned submodule for every ABI and for the host.                          |
 
 ## The renderer contract
 
@@ -193,9 +193,10 @@ the process. `SidAudio.attach` frees everything a previous page lifetime left be
 ## libSidplayEZ: build, wrapper and semantics
 
 **Source.** Upstream [Toddler-Boy/libSidplayEZ](https://github.com/Toddler-Boy/libSidplayEZ) at
-commit `1833fff961769895839d2a7de7b14845e4101458`, fetched as a GitHub archive and checked against
-its SHA-256 before use. The revision, URL and checksum are defined once, in
-`android/app/build.gradle`, and the third-party notices read them from there.
+commit `1833fff961769895839d2a7de7b14845e4101458`, checked out as the git submodule
+`third_party/libSidplayEZ`. The build copies the submodule before patching it, and fails when the
+checkout is at another commit or has local changes. The revision is defined in
+`android/app/build.gradle`, and the third-party notices read it from there.
 
 **Build.** `android/scripts/build-libsidplayez.sh android …` compiles every file under `src/` except
 `src/EZ/*.cpp` (the ultraSID application layer: chip profiles chosen by file path, sidid, digi
@@ -206,7 +207,7 @@ order make the output bit-identical between work directories. The Gradle task
 `buildLibSidplayEz<Variant>AndroidLibraries` runs it before each variant's build for the same ABIs
 as the 7-Zip library (release: `armeabi-v7a`, `arm64-v8a`, or what the variant names).
 
-One patch is applied to the verified archive before compiling,
+One patch is applied to the copy of the source before compiling,
 `android/app/src/main/cpp/sidplayez/patches/0001-match-residfp-output.patch`. It adds three
 `libsidplayfp::Player` entry points: the 8580's EXT IN level (`set8580ExternalInput`, the input
 libsidplayfp's `digiBoost` drives), a switch for the start-up declick (`setStartupDeclick`, on by
@@ -214,8 +215,7 @@ default as upstream), and a hook that configures each chip as `sidCreate` makes 
 (`setChipSetup`), so the analogue profile is in place before the power-on warm-up and the first
 sample. It changes one behaviour: a PSID whose init routine has not returned after about 9.4
 emulated seconds plays on from there instead of failing to load after about 935 (see D3 below). Each modified file carries a dated notice naming the change, as GPL
-section 5(a) requires. The extracted tree is keyed by the archive's checksum and the patches, so a
-changed patch re-extracts. The third-party notices name every patch, and a unit test fails when
+section 5(a) requires. Every build that compiles makes a fresh copy and applies the patches to it. The third-party notices name every patch, and a unit test fails when
 one is not named. Upstream's licence, author and credit files are kept in the repository under
 `android/app/src/main/nativeLicenses/public/licenses/libsidplayez/` and packaged into the app with the notices.
 

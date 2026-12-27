@@ -201,10 +201,10 @@ describe("the native components section", () => {
   it("names the exact pins the Android build compiles, read from build.gradle", () => {
     const pins = readNativePins(gradle);
     expect(pins.libsidplayez.revision).toMatch(/^[0-9a-f]{40}$/);
-    expect(pins.libsidplayez.url).toContain(pins.libsidplayez.revision);
+    expect(pins.sevenZip.revision).toMatch(/^[0-9a-f]{40}$/);
     const text = renderNativeNotices(pins);
-    expect(text).toContain(pins.libsidplayez.sha256);
-    expect(text).toContain(pins.sevenZip.sha256);
+    expect(text).toContain(`/libSidplayEZ/tree/${pins.libsidplayez.revision}`);
+    expect(text).toContain(`/7zip/tree/${pins.sevenZip.revision}`);
     expect(text).toContain("| 26.00 |");
   });
 

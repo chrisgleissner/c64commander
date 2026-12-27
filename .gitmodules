@@ -1,3 +1,9 @@
 [submodule "third_party/libsidplayfp-wasm"]
 	path = third_party/libsidplayfp-wasm
 	url = https://github.com/chrisgleissner/libsidplayfp-wasm
+[submodule "third_party/7zip"]
+	path = third_party/7zip
+	url = https://github.com/ip7z/7zip
+[submodule "third_party/libSidplayEZ"]
+	path = third_party/libSidplayEZ
+	url = https://github.com/Toddler-Boy/libSidplayEZ

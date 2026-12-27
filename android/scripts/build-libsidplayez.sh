@@ -3,11 +3,11 @@
 # Builds libc64sidplayez.so: the pinned libSidplayEZ engine plus this app's JNI wrapper
 # (android/app/src/main/cpp/sidplayez), one shared library per ABI.
 #
-# Same principles as build-upstream-7zip.sh: a pinned source archive verified by SHA-256, explicit
+# Same principles as build-upstream-7zip.sh: a pinned source submodule, explicit
 # flags, a stamp that skips the build when nothing changed, and 16 KB page alignment.
 #
-#   android <ndk-dir> <work-dir> <output-dir> <source-url> <source-sha256> <revision> <api-level> <abi>...
-#   host    <work-dir> <output-dir> <source-url> <source-sha256> <revision> [<jdk-home>]
+#   android <ndk-dir> <work-dir> <output-dir> <source-dir> <revision> <api-level> <abi>...
+#   host    <work-dir> <output-dir> <source-dir> <revision> [<jdk-home>]
 #
 # `host` builds the same library for the build machine (for the JVM tests) and the C++ test
 # program, the latter also with AddressSanitizer/UBSan and with ThreadSanitizer.
@@ -18,44 +18,24 @@ shift || true
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER_DIR="$(cd "$HERE/../app/src/main/cpp/sidplayez" && pwd)"
-# This app's amendments to libSidplayEZ, applied in name order to the verified archive. Each is
+# This app's amendments to libSidplayEZ, applied in name order to a copy of the pinned source. Each is
 # described in THIRD_PARTY_NOTICES.md.
 PATCH_DIR="$WRAPPER_DIR/patches"
+source "$HERE/copy-pinned-source.sh"
 
 usage() {
   sed -n '6,12p' "${BASH_SOURCE[0]}" >&2
   exit 1
 }
 
-fetch_source() {
-  local work="$1" url="$2" sha="$3" revision="$4"
-  local cache="$work/cache" archive="$work/cache/libSidplayEZ-$revision.tar.gz"
+prepare_source() {
+  local work="$1" source="$2" revision="$3"
   SRC_DIR="$work/src/libSidplayEZ-$revision"
-  mkdir -p "$cache" "$work/src"
-  if [[ ! -f "$archive" ]]; then
-    curl -L --fail --retry 5 --retry-delay 10 --connect-timeout 60 --max-time 300 --output "$archive.part" "$url"
-    mv "$archive.part" "$archive"
-  fi
-  local actual
-  actual="$(sha256sum "$archive" | awk '{print $1}')"
-  if [[ "$actual" != "$sha" ]]; then
-    echo "libSidplayEZ source checksum mismatch: expected $sha got $actual" >&2
-    rm -f "$archive"
-    exit 1
-  fi
-  # The extracted tree is keyed by the archive and the patches, so a changed patch re-extracts.
-  local tree_key
-  tree_key="$(printf '%s\n' "$sha"; cat "$PATCH_DIR"/*.patch | sha256sum | awk '{print $1}')"
-  if [[ ! -f "$SRC_DIR/.source-sha256" || "$(cat "$SRC_DIR/.source-sha256")" != "$tree_key" ]]; then
-    rm -rf "$SRC_DIR"
-    mkdir -p "$SRC_DIR"
-    tar -xzf "$archive" -C "$SRC_DIR" --strip-components=1
-    local patch_file
-    for patch_file in "$PATCH_DIR"/*.patch; do
-      patch -d "$SRC_DIR" -p1 --batch --forward --silent < "$patch_file"
-    done
-    printf '%s' "$tree_key" > "$SRC_DIR/.source-sha256"
-  fi
+  copy_pinned_source "$source" "$revision" "$SRC_DIR"
+  local patch_file
+  for patch_file in "$PATCH_DIR"/*.patch; do
+    patch -d "$SRC_DIR" -p1 --batch --forward --silent < "$patch_file"
+  done
   # The app packages copies of the license and credit files (android/app/src/main/nativeLicenses).
   # They must be this revision's, so a revision bump that changes them fails the build.
   local copies="$WRAPPER_DIR/../../nativeLicenses/public/licenses/libsidplayez" pair
@@ -113,17 +93,17 @@ link_shared() {
 
 case "$MODE" in
 android)
-  [[ $# -ge 8 ]] || usage
-  NDK_DIR="$1" WORK_DIR="$2" OUTPUT_DIR="$3" SOURCE_URL="$4" SOURCE_SHA256="$5" REVISION="$6" API_LEVEL="$7"
-  shift 7
+  [[ $# -ge 7 ]] || usage
+  NDK_DIR="$1" WORK_DIR="$2" OUTPUT_DIR="$3" SOURCE_DIR="$4" REVISION="$5" API_LEVEL="$6"
+  shift 6
   ABIS=("$@")
   TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
   PAGE_FLAGS=(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
   STAMP_CONTENT="$(
     {
-      printf '%s\n' "$SOURCE_SHA256" "$REVISION" "$API_LEVEL" "${COMMON_CXXFLAGS[*]}" "${PAGE_FLAGS[*]}"
+      printf '%s\n' "$REVISION" "$API_LEVEL" "${COMMON_CXXFLAGS[*]}" "${PAGE_FLAGS[*]}"
       "$TOOLCHAIN/clang" --version | head -n 1
-      sha256sum "${BASH_SOURCE[0]}" "$WRAPPER_DIR"/*.cpp "$WRAPPER_DIR"/*.h "$PATCH_DIR"/*.patch | awk '{print $1}'
+      sha256sum "${BASH_SOURCE[0]}" "$HERE/copy-pinned-source.sh" "$WRAPPER_DIR"/*.cpp "$WRAPPER_DIR"/*.h "$PATCH_DIR"/*.patch | awk '{print $1}'
     } | sha256sum | awk '{print $1}'
   )"
   STAMP="$OUTPUT_DIR/.libsidplayez-build-config-sha256"
@@ -136,7 +116,7 @@ android)
   # Removed before building, so an interrupted or failed build can never leave libraries from one
   # configuration under the stamp of another.
   rm -f "$STAMP"
-  fetch_source "$WORK_DIR" "$SOURCE_URL" "$SOURCE_SHA256" "$REVISION"
+  prepare_source "$WORK_DIR" "$SOURCE_DIR" "$REVISION"
   JNI_INCLUDES=()
   for ABI in "${ABIS[@]}"; do
     case "$ABI" in
@@ -160,11 +140,11 @@ android)
   printf '%s' "$STAMP_CONTENT" > "$STAMP"
   ;;
 host)
-  [[ $# -ge 5 ]] || usage
-  WORK_DIR="$1" OUTPUT_DIR="$2" SOURCE_URL="$3" SOURCE_SHA256="$4" REVISION="$5" JDK_HOME="${6:-${JAVA_HOME:-}}"
+  [[ $# -ge 4 ]] || usage
+  WORK_DIR="$1" OUTPUT_DIR="$2" SOURCE_DIR="$3" REVISION="$4" JDK_HOME="${5:-${JAVA_HOME:-}}"
   CXX="${HOST_CXX:-clang++-18}"
   command -v "$CXX" >/dev/null || CXX=clang++
-  fetch_source "$WORK_DIR" "$SOURCE_URL" "$SOURCE_SHA256" "$REVISION"
+  prepare_source "$WORK_DIR" "$SOURCE_DIR" "$REVISION"
   # Every link takes all objects in its directory, so an object from a source file that a revision
   # removed must not survive from a previous build.
   rm -rf "${WORK_DIR:?}/obj"

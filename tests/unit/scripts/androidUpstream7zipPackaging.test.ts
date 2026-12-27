@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -42,8 +43,8 @@ describe("android upstream 7zip packaging", () => {
   });
 
   it("invalidates upstream 7zip exec tasks when source or ndk inputs change", () => {
-    expect(buildGradle).toContain("inputs.property('sourceUrl', upstream7zipSourceUrl)");
-    expect(buildGradle).toContain("inputs.property('sourceSha256', upstream7zipSourceSha256)");
+    expect(buildGradle).toContain("inputs.files(fileTree(upstream7zipSourceDir) { exclude '.git' })");
+    expect(buildGradle).toContain("inputs.property('sourceRevision', upstream7zipRevision)");
     expect(buildGradle).toContain("inputs.property('apiLevel', upstream7zipApiLevel.toString())");
     expect(buildGradle).toContain("inputs.property('ndkVersion', pinnedNdkVersion)");
     expect(buildGradle).toContain("inputs.property('ndkDirPath', provider { resolvePinnedNdkDir().absolutePath })");
@@ -57,6 +58,12 @@ describe("android upstream 7zip packaging", () => {
     const compilers = buildScript.match(/^ +(CC|CXX)="\$(CC|CXX) .*$/gm) ?? [];
     expect(compilers).toHaveLength(2);
     for (const compiler of compilers) expect(compiler).not.toMatch(/LINK_FLAGS|-Wl,|-static-libstdc/);
+  });
+
+  it("pins the commit that the submodule is checked out at", () => {
+    const revision = /def upstream7zipRevision = "([0-9a-f]{40})"/.exec(buildGradle)?.[1];
+    const gitlink = execFileSync("git", ["ls-files", "-s", "third_party/7zip"], { encoding: "utf8" });
+    expect(gitlink.split(" ")[1]).toBe(revision);
   });
 
   it("tells the Android Gradle Plugin which NDK the native libraries use", () => {

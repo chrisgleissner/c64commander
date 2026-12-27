@@ -30,7 +30,8 @@ published APK apart from the signature. This page describes what makes that poss
   installed. `scripts/install-android-ndk.sh` installs it. Gradle packages the libraries as built, without the
   Android Gradle Plugin's strip step, which runs only on machines that have the plugin's own default NDK.
 - **Native libraries.** `android/scripts/build-upstream-7zip.sh` and `android/scripts/build-libsidplayez.sh`
-  build from SHA-256-pinned source archives with `-ffile-prefix-map`, so the build path is not embedded.
+  build from the git submodules `third_party/7zip` and `third_party/libSidplayEZ` with `-ffile-prefix-map`, so the
+  build path is not embedded.
 - **Signing block.** The published APKs hold signatures only. `dependenciesInfo.includeInApk = false` keeps out
   the dependency list that the Android Gradle Plugin encrypts for Google Play, which no rebuild can reproduce.
   CI checks each published APK with `scripts/verify-apk-signing-blocks.mjs`.
@@ -49,6 +50,7 @@ A release build fails when signing material is missing. Builders that sign or ve
 
 ```bash
 npm ci
+git submodule update --init third_party/7zip third_party/libSidplayEZ
 scripts/install-android-ndk.sh
 VERSION_NAME=<version> npm run cap:build:android
 cd android
