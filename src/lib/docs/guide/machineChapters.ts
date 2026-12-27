@@ -214,7 +214,11 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "**Screenshot** in the card, the camera button on a full screen, or **Photo** in **Quick actions** takes a picture of the C64's screen and saves it to your gallery, also while Live View is off. A thumbnail appears for a few seconds: **Share** sends the picture to another app, and a tap on the thumbnail shows it larger. With the keypad, the larger picture opens by itself.",
+      text: "**Screenshot** in the card, the camera button on a full screen, or **Photo** in **Quick actions** takes a picture of the C64's screen and saves it to your gallery, also while Live View is off.",
+    },
+    {
+      kind: "text",
+      text: "A thumbnail appears for a few seconds: **Share** sends the picture to another app, and a tap on the thumbnail shows it larger. With the keypad, the larger picture opens by itself.",
     },
   ],
 });

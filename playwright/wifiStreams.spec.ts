@@ -138,16 +138,16 @@ test.describe("Live View over Wi-Fi", () => {
 
   test("Photo on Home takes a screenshot without a stream and saves it", async ({ page }) => {
     await openHome(page, {});
-    await activeSlot(page).getByRole("button", { name: "Photo of the C64 screen" }).click();
-    const dialog = page.getByTestId("screenshot-dialog");
-    await expect(dialog.getByTestId("screenshot-preview")).toBeVisible();
-    expect(starts()).toHaveLength(0);
     const download = page.waitForEvent("download");
-    await dialog.getByTestId("screenshot-save").click();
+    await activeSlot(page).getByRole("button", { name: "Photo of the C64 screen" }).click();
     const file = await download;
+    expect(starts()).toHaveLength(0);
     expect(file.suggestedFilename()).toMatch(/^c64-screen-\d{8}-\d{6}\.png$/);
     const bytes = fs.readFileSync((await file.path())!);
-    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([384, 272]);
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1536, 1088]); // enlarged four times
+    await page.getByTestId("screenshot-thumbnail").getByRole("button", { name: "Open the screenshot" }).click();
+    const dialog = page.getByTestId("screenshot-dialog");
+    await expect(dialog.getByTestId("screenshot-preview")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
   });
@@ -155,7 +155,7 @@ test.describe("Live View over Wi-Fi", () => {
   test("Photo starts the stream for one picture on firmware without screenshots", async ({ page }) => {
     await openHome(page, { screenshot: false, ethernetLink: false });
     await activeSlot(page).getByRole("button", { name: "Photo of the C64 screen" }).click();
-    await expect(page.getByTestId("screenshot-preview")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("screenshot-thumbnail")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => server.requests.some(({ url }) => url.includes("video:stop_wifi"))).toBe(true);
   });
 });
