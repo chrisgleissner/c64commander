@@ -920,7 +920,9 @@ const transitionToDemoActive = async (
     Boolean((window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl);
   const transitionsAtEntry = connectionTransitionCount;
   await waitForDemoServerStop();
-  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
+  // On the web a test-probe build talks to the mock server its test provides. An Android or iOS build has its own.
+  const shouldStartDemoServer =
+    !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride || isNativePlatform());
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {
