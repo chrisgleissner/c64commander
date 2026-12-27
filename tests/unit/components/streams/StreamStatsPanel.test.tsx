@@ -257,4 +257,27 @@ describe("StreamStatsPanel", () => {
       writeFile.mockRestore();
     }
   });
+
+  it("logs a diagnostic export that cannot be shared, even when the failure is not an Error", async () => {
+    const warn = vi.spyOn(logging, "addLog").mockImplementation(() => undefined);
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const writeFile = vi.spyOn(Filesystem, "writeFile").mockRejectedValue("cache gone");
+    try {
+      render(<StreamStatsPanel session={makeFakeSession(snapshot())} />);
+      fireEvent.click(screen.getByTestId("stream-stats-toggle"));
+      fireEvent.click(screen.getByTestId("stream-stats-export"));
+
+      await waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "warn",
+          "Stats: diagnostic export failed",
+          expect.objectContaining({ error: expect.stringContaining("cache gone") }),
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+      platform.mockRestore();
+      writeFile.mockRestore();
+    }
+  });
 });

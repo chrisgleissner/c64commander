@@ -7,7 +7,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildHvscArchiveDiscoveryEvent } from "@/lib/hvsc/hvscArchiveProgress";
+import {
+  applyHvscProgressToStageSummary,
+  buildHvscArchiveDiscoveryEvent,
+  shouldApplyHvscProgressToStageSummary,
+  shouldUpdateHvscProgressSummary,
+} from "@/lib/hvsc/hvscArchiveProgress";
+import { getDefaultHvscStatusSummary } from "@/lib/hvsc/hvscStatusStore";
+import type { HvscProgressEvent } from "@/lib/hvsc/hvscTypes";
 import type { HvscReleaseStatus } from "@/lib/hvsc/hvscReleaseService";
 
 const listing: HvscReleaseStatus = {
@@ -39,5 +46,57 @@ describe("buildHvscArchiveDiscoveryEvent", () => {
 
     expect(event.message).toBe("Preparing cached full.7z");
     expect(event.archiveRelease).toEqual({ type: "baseline", version: 86 });
+  });
+});
+
+const progress = (fields: Partial<HvscProgressEvent>): HvscProgressEvent => ({
+  ingestionId: "i",
+  stage: "download",
+  message: "m",
+  ...fields,
+});
+
+describe("HVSC progress summary", () => {
+  it("names a release the listing gives no date for", () => {
+    const undated = { ...listing, baselineDates: undefined, updateDates: undefined };
+
+    for (const type of ["baseline", "update"] as const) {
+      const event = buildHvscArchiveDiscoveryEvent({ type, version: 86 }, "a.7z", 0, 1, undated);
+      expect(event.archiveRelease).toEqual({ type, version: 86, date: undefined });
+    }
+  });
+
+  it("updates the summary for a throttled event only when it carries a count", () => {
+    expect(shouldUpdateHvscProgressSummary(progress({}), false)).toBe(false);
+    expect(shouldUpdateHvscProgressSummary(progress({}), true)).toBe(true);
+    for (const field of ["downloadedBytes", "totalBytes", "processedCount", "totalCount"] as const) {
+      expect(shouldUpdateHvscProgressSummary(progress({ [field]: 0 }), false)).toBe(true);
+    }
+  });
+
+  it("applies a throttled event that starts, ends or names a release", () => {
+    expect(shouldApplyHvscProgressToStageSummary(progress({}), false)).toBe(false);
+    expect(shouldApplyHvscProgressToStageSummary(progress({}), true)).toBe(true);
+    const significant: Partial<HvscProgressEvent>[] = [
+      { stage: "start" },
+      { archiveRelease: { type: "baseline", version: 86 } },
+      { statusToken: "done" },
+      { statusToken: "error" },
+    ];
+    for (const fields of significant) {
+      expect(shouldApplyHvscProgressToStageSummary(progress(fields), false)).toBe(true);
+    }
+  });
+
+  it("keeps the release until another is named or a new run starts", () => {
+    const release = { type: "baseline", version: 86 } as const;
+    const named = applyHvscProgressToStageSummary(
+      getDefaultHvscStatusSummary(),
+      progress({ archiveRelease: release }),
+      1,
+    );
+
+    expect(applyHvscProgressToStageSummary(named, progress({}), 2).archiveRelease).toEqual(release);
+    expect(applyHvscProgressToStageSummary(named, progress({ stage: "start" }), 2).archiveRelease).toBeNull();
   });
 });

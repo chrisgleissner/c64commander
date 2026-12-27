@@ -52,6 +52,41 @@ describe("the HVSC archive size", () => {
     await expect(fetchHvscBaselineSizeBytes()).resolves.toBeNull();
   });
 
+  it("reports no release and no size when the listing has no baseline", async () => {
+    mocks.fetchLatestHvscVersions.mockResolvedValue({ baselineVersion: 0, updateVersion: 0 });
+    const onRelease = vi.fn();
+    await expect(fetchHvscBaselineSizeBytes(onRelease)).resolves.toBeNull();
+    expect(onRelease).not.toHaveBeenCalled();
+    expect(mocks.fetchContentLength).not.toHaveBeenCalled();
+  });
+
+  it("ignores a listing that arrives after the bound", async () => {
+    vi.useFakeTimers();
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.fetchLatestHvscVersions.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const onRelease = vi.fn();
+    const reading = fetchHvscBaselineSizeBytes(onRelease);
+    await vi.advanceTimersByTimeAsync(HVSC_SIZE_LOOKUP_TIMEOUT_MS + 10);
+    answer({ baselineVersion: 86, updateVersion: 86 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(reading).resolves.toBeNull();
+    expect(onRelease).not.toHaveBeenCalled();
+  });
+
+  it("ignores a release that arrives after the consent closed", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.fetchLatestHvscVersions.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { result, rerender } = renderHook(({ wanted }) => useHvscArchiveSize(wanted), {
+      initialProps: { wanted: true },
+    });
+    rerender({ wanted: false });
+    answer({ baselineVersion: 86, updateVersion: 86 });
+    await waitFor(() => expect(mocks.fetchContentLength).toHaveBeenCalled());
+
+    expect(result.current).toEqual({ bytes: null, release: null });
+  });
+
   it("SPM-START-02 the hook asks the host only once the consent is open", async () => {
     const { result, rerender } = renderHook(({ wanted }) => useHvscArchiveSize(wanted), {
       initialProps: { wanted: false },
