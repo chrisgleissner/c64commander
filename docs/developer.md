@@ -442,8 +442,8 @@ Android emulator smoke tests are Maestro flows under `.maestro/` (read `docs/tes
 ```text
 .maestro/
   smoke-launch.yaml
-  smoke-file-picker.yaml
-  smoke-playback.yaml
+  smoke-full-app-local-picker.yaml
+  smoke-sid-player-notifications.yaml
   subflows/
     launch-and-wait.yaml
     common-navigation.yaml

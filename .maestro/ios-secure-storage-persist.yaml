@@ -10,7 +10,6 @@ tags:
 - assertVisible: "Add file / folder from C64U"
 - tapOn:
     text: "Add file / folder from C64U"
-    optional: true
 - waitForAnimationToEnd
 # The subflow stops and starts the app, so this is the restart. Do not add a launchApp before it.
 - runFlow: subflows/ios-open-play-add-items.yaml

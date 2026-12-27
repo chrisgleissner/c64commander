@@ -31,15 +31,7 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          id: "tab-settings"
-          optional: true
-      - tapOn:
-          text: "Settings"
-          optional: true
-      - tapOn:
-          point: "75%,95%"
-          optional: true
+      - tapOn: "Settings"
       - extendedWaitUntil:
           visible: "Connection.*"
           timeout: ${LONG_TIMEOUT}
@@ -49,15 +41,7 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          id: "tab-play"
-          optional: true
-      - tapOn:
-          text: "Play"
-          optional: true
-      - tapOn:
-          point: "25%,95%"
-          optional: true
+      - tapOn: "Play"
       - extendedWaitUntil:
           visible: "(Your playlist|Select a playlist item to start|Playlist)"
           timeout: ${TIMEOUT}
@@ -88,7 +72,6 @@ tags:
           commands:
             - tapOn:
                 text: "Close"
-                optional: true
             - waitForAnimationToEnd
       - runFlow:
           when:
@@ -104,7 +87,6 @@ tags:
             - assertVisible: "Add items to playlist"
             - tapOn:
                 text: "Add items to playlist"
-                optional: true
             - waitForAnimationToEnd
       - extendedWaitUntil:
           visible: "Choose source"

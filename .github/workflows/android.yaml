@@ -274,6 +274,9 @@ jobs:
           path: ${{ github.workspace }}/.cache/hvsc
           key: hvsc-update-84-${{ runner.os }}
 
+      - name: Check Maestro flow coverage
+        run: node scripts/check-maestro-flows.mjs
+
       - name: Typecheck (tsc --noEmit)
         run: |
           start=$(date +%s)
@@ -1507,11 +1510,10 @@ jobs:
             # Non-fatal: Maestro will relaunch the app and monitor should capture then.
           fi
 
-      # The gating runner lists the required launch, HVSC, and SID Player picker flows.
+      # The gating runner lists the required launch, HVSC and native handoff flows.
       - name: Run Maestro gating flows
         env:
           CI: "true"
-          CI_RUN_LOWRAM_FLOW: "false"
           MAESTRO_LOG_LEVEL: "debug"
           MAESTRO_CLI_LOG_LEVEL: "debug"
         run: |

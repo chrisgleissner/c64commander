@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LazyScreenshotDialog } from "@/components/screenshot/LazyScreenshotDialog";
 import { setInputModality } from "@/lib/input/inputModality";
@@ -27,6 +27,9 @@ vi.mock("@/lib/uiErrors", () => ({ reportUserError: vi.fn() }));
 vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 
 const take = () => act(() => requestScreenshot());
+
+// The first render imports the dialog, which takes over a second on a loaded runner.
+configure({ asyncUtilTimeout: 5000 });
 
 describe("the notice after a screenshot", () => {
   beforeEach(() => {

@@ -56,9 +56,7 @@ Required structure:
 /.maestro/
   config.yaml              # Maestro configuration with output paths and retry settings
   smoke-launch.yaml        # Basic app launch and navigation smoke test
-  smoke-file-picker.yaml   # File picker integration test
-  smoke-playback.yaml      # Playback UI readiness test
-  smoke-local-playback.yaml # Local file source playback test
+  smoke-full-app-local-picker.yaml # Full App local picker handoff
   smoke-hvsc.yaml          # HVSC (High Voltage SID Collection) source test
   subflows/
     launch-and-wait.yaml   # Reusable app launch subflow
@@ -68,7 +66,7 @@ Required structure:
 ### Why this works
 
 - **Idiomatic Maestro usage**: flows are YAML, subflows are reusable and non-runnable.
-- **Simple entrypoint**: the shell runner stays in `scripts/` and invokes `maestro test .maestro`.
+- **Simple entrypoint**: the shell runner stays in `scripts/` and runs the explicit Android CI flow list.
 - **Clear boundaries**: `.maestro/` holds UI logic only; shell/Node scripts handle setup and evidence projection.
 
 ## Evidence alignment
@@ -82,19 +80,12 @@ This avoids collisions and allows different capture formats while keeping a sing
 
 ## Actionable extension plan
 
-1. Add a new flow under `.maestro/` with a descriptive name.
+1. Add the flow under `.maestro/` and register it in the appropriate CI list.
 2. Use subflows for shared navigation or launch steps.
-3. Ensure each flow takes screenshots for evidence.
+3. Assert the resulting app state or system UI.
 4. Update [docs/developer.md](../developer.md) if the flow adds new prerequisites.
 
-## New test flows (Android device-sourced songs)
-
-Added flows specifically targeting playback from Android device local storage:
-
-- **smoke-local-playback.yaml**: Tests the "This device" source selection flow, verifying local file picker integration and navigation back to the playlist.
-- **smoke-hvsc.yaml**: Tests the HVSC (High Voltage SID Collection) source selection flow for browsing the C64 music library.
-
-These flows complement the existing smoke tests by specifically targeting high-value user workflows around local file playback and HVSC library browsing, which are critical differentiators for the Android app experience.
+See the [clean-install walkthrough](clean-install-walkthrough.md) for the Android handoff flows.
 
 ## Summary
 

@@ -1,0 +1,26 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - ci-critical
+---
+- runFlow: subflows/launch-clean-demo.yaml
+- tapOn:
+    id: "tab-play"
+- assertVisible:
+    id: "page-play"
+- scrollUntilVisible:
+    element:
+      id: "add-items-to-playlist"
+    direction: DOWN
+    centerElement: true
+    timeout: ${TIMEOUT}
+- tapOn:
+    id: "add-items-to-playlist"
+- tapOn:
+    id: "import-option-local"
+- extendedWaitUntil:
+    visible:
+      id: "(com[.]google[.]android|com[.]android)[.]documentsui:id/toolbar"
+    timeout: ${TIMEOUT}
+- back

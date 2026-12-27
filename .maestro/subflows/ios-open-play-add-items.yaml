@@ -19,12 +19,7 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          point: "25%,95%"
-          optional: true
-      - tapOn:
-          text: "Play"
-          optional: true
+      - tapOn: "Play"
       - extendedWaitUntil:
           visible: "(Your playlist|Select a playlist item to start|Playlist)"
           timeout: ${TIMEOUT}
@@ -70,7 +65,6 @@ tags:
           commands:
             - tapOn:
                 text: "Close"
-                optional: true
             - waitForAnimationToEnd
       - runFlow:
           when:
@@ -85,7 +79,6 @@ tags:
                 timeout: ${TIMEOUT}
             - tapOn:
                 text: "Add items to playlist"
-                optional: true
             - waitForAnimationToEnd
       - extendedWaitUntil:
           visible: "Choose source"

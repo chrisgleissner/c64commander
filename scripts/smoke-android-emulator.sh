@@ -819,17 +819,10 @@ FLOW_FILES=$(find "$ROOT_DIR/.maestro" -maxdepth 1 -type f -name "*.yaml" -print
 
 for flow_file in $FLOW_FILES; do
   flow_name="${flow_file%.yaml}"
-  if [[ "$flow_name" == "config" || "$flow_name" == "probe-health" ]]; then
+  if [[ "$flow_name" == "config" || "$flow_name" == "probe-health" || "$flow_name" == ios-* ]]; then
     continue
   fi
 
-  # edge-offline validates loss/recovery of a real network connection. In smoke mock mode
-  # we force a local in-app mock connection that will remain "connected" even when the
-  # emulator is put into airplane mode.
-  if [[ "$C64U_TARGET" == "mock" && "$flow_name" == "edge-offline" ]]; then
-    log_info "Skipping ${flow_name} for --c64u-target mock"
-    continue
-  fi
 
   if [[ $(date +%s) -ge $((maestro_start + MAESTRO_TOTAL_TIMEOUT)) ]]; then
     log_error "Maestro exceeded total timeout (${MAESTRO_TOTAL_TIMEOUT}s), stopping..."

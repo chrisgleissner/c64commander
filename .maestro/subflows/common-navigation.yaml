@@ -12,21 +12,15 @@ tags:
           when:
             visible: "(Continue in Demo Mode|Welcome to .*)"
           file: continue-demo.yaml
-      - tapOn:
-          text: "Continue in Demo Mode"
-          optional: true
       - runFlow: dismiss-tour.yaml
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       - tapOn:
           text: "Got it"
-          optional: true
-      - tapOn:
-          text: "Wait"
-          optional: true
-      - tapOn:
-          text: "Close app"
           optional: true
       - waitForAnimationToEnd
       # Every wait below names a tab-bar label, which renders outside the page and is
@@ -51,15 +45,17 @@ tags:
       # above have run. Repeating it inside this retry is what lets a late dialog be
       # cleared and the tab tap retried, rather than all three attempts tapping into a
       # modal backdrop.
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       # The first-run tour can also open after Home is on screen, and covers the tab bar.
       - runFlow: dismiss-tour.yaml
       - waitForAnimationToEnd
       - tapOn:
           id: "tab-play"
-          optional: true
       - waitForAnimationToEnd
       - extendedWaitUntil:
           visible:
@@ -78,13 +74,15 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       - waitForAnimationToEnd
       - tapOn:
           id: "tab-settings"
-          optional: true
       - extendedWaitUntil:
           visible: "Settings"
           timeout: ${SHORT_TIMEOUT}
@@ -95,13 +93,15 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       - waitForAnimationToEnd
       - tapOn:
           id: "tab-config"
-          optional: true
       - extendedWaitUntil:
           visible: "Config"
           timeout: ${SHORT_TIMEOUT}
@@ -112,13 +112,15 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       - waitForAnimationToEnd
       - tapOn:
           id: "tab-home"
-          optional: true
       - extendedWaitUntil:
           visible: "Home"
           timeout: ${SHORT_TIMEOUT}

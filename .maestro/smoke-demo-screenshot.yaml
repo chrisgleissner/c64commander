@@ -1,0 +1,18 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - ci-critical
+---
+- runFlow: subflows/launch-clean-demo.yaml
+- scrollUntilVisible:
+    element:
+      id: "home-machine-inline-screenshot"
+    direction: DOWN
+    centerElement: true
+    timeout: ${TIMEOUT}
+- tapOn:
+    id: "home-machine-inline-screenshot"
+# The "Saved" notice closes before Maestro reads the screen, so run-maestro-gating.sh checks the gallery instead.
+- waitForAnimationToEnd:
+    timeout: 5000
