@@ -118,5 +118,10 @@ tags:
       # The first-run tour can open after Home has rendered, later than the startup
       # dialog pass above. Dismiss it inside this readiness retry before checking the
       # Home control beneath its modal overlay.
+      # On a slow runner the welcome can also appear only after the startup pass above has finished.
+      - runFlow:
+          when:
+            visible: "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)"
+          file: continue-demo.yaml
       - runFlow: dismiss-tour.yaml
       - assertVisible: "Search the app"
