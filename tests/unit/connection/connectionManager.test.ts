@@ -2156,16 +2156,17 @@ describe("connectionManager", () => {
   it("starts the simulated device in an instrumented native build, which has no override", async () => {
     const { initializeConnectionManager, pinDemoModeByUserChoice } =
       await import("../../../src/lib/connection/connectionManager");
-    const probeWindow = window as Window & { __c64uTestProbeEnabled?: boolean; __c64uPlatformOverride?: string };
+    const { Capacitor } = await import("@capacitor/core");
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const probeWindow = window as Window & { __c64uTestProbeEnabled?: boolean };
     probeWindow.__c64uTestProbeEnabled = true;
-    probeWindow.__c64uPlatformOverride = "android";
 
     await initializeConnectionManager();
     await pinDemoModeByUserChoice();
 
     expect(startMockServer).toHaveBeenCalled();
     delete probeWindow.__c64uTestProbeEnabled;
-    delete probeWindow.__c64uPlatformOverride;
+    platform.mockRestore();
   });
 
   it("test-probe mode avoids starting the demo server when no mock override is present", async () => {
