@@ -92,7 +92,7 @@ export function ScreenshotNotice({ notice }: { notice: ScreenshotNoticeState }) 
       </Toast.Root>
       <Toast.Viewport
         label="Screenshot"
-        className="pointer-events-none fixed inset-x-0 left-[var(--safe-area-inset-left,0px)] top-[calc(var(--safe-area-inset-top,0px)+3.5rem)] z-[810] flex px-2"
+        className="pointer-events-none fixed inset-x-0 left-[var(--safe-area-inset-left,0px)] top-[calc(var(--safe-area-inset-top,0px)+3.5rem)] z-[810] flex justify-center px-2"
       />
     </Toast.Provider>
   );
