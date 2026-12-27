@@ -47,14 +47,8 @@ export const HvscStageSteps = ({
   const activeStep = steps.find((step) => step.status === "active") ?? null;
 
   return (
-    <div className="space-y-2" data-testid={testId}>
-      {/* Equal columns, except that none is narrower than its longest word. At 320px an equal share of
-          five is 56px: no label may have a word wider than "Analyze", which is why the first step is
-          "Fetch" and not "Download" (66px at the smallest type allowed). */}
-      <ol
-        className="grid items-start gap-x-1.5"
-        style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(min-content, 1fr))` }}
-      >
+    <div className="hvsc-stage-steps space-y-2" data-testid={testId}>
+      <ol className="hvsc-stage-grid grid items-start gap-x-1.5 gap-y-2">
         {steps.map((step, index) => (
           <li
             key={step.id}
@@ -68,7 +62,7 @@ export const HvscStageSteps = ({
               <span
                 aria-hidden
                 className={cn(
-                  "h-0.5 flex-1 rounded-full",
+                  "hvsc-stage-connector h-0.5 flex-1 rounded-full",
                   index === 0 ? "bg-transparent" : step.status === "pending" ? "bg-border" : "bg-primary/60",
                 )}
               />
@@ -95,7 +89,7 @@ export const HvscStageSteps = ({
               <span
                 aria-hidden
                 className={cn(
-                  "h-0.5 flex-1 rounded-full",
+                  "hvsc-stage-connector h-0.5 flex-1 rounded-full",
                   index === steps.length - 1
                     ? "bg-transparent"
                     : step.status === "done"

@@ -766,9 +766,11 @@ test.describe("Every surface is usable on a 320x427 panel", () => {
           return range.getBoundingClientRect();
         },
       );
-      return ranges.slice(1).map((rect, index) => rect.left - ranges[index].right);
+      return ranges
+        .slice(1)
+        .flatMap((rect, index) => (rect.top === ranges[index].top ? [rect.left - ranges[index].right] : []));
     });
-    expect(labelGaps.length).toBe(4);
+    expect(labelGaps.length).toBeGreaterThanOrEqual(3);
     for (const gap of labelGaps) expect(gap, "space between two step labels").toBeGreaterThanOrEqual(5.9);
 
     audit.assertAllUsable();
