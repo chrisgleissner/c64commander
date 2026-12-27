@@ -49,6 +49,8 @@ type MachineExtraAction = {
   reason?: string | null;
   variant?: "default" | "danger" | "success";
   className?: string;
+  /** The full name where the one word on the tile needs it. */
+  accessibleLabel?: string;
   /** A word about what this action has, when there is one — the tune Resume would restore. */
   description?: string | null;
   /**
@@ -189,6 +191,8 @@ export function MachineControls({
    * on a four-column grid that placed it on the far side of the row from its pair.
    */
   const remoteInputAction = safeExtraActions.find((action) => action.id === "openRemoteInput") ?? null;
+  // The fourth way to use the machine from here, so it closes the first row of the four-column grid.
+  const screenshotAction = safeExtraActions.find((action) => action.id === "screenshot") ?? null;
   /*
    * The promoted actions are a contiguous run at the end of the safe tiles.
    *
@@ -209,7 +213,7 @@ export function MachineControls({
   const watchActions = promotedActions.filter((action) => action.id === "promoted.home.section.live-view");
   const listenActions = promotedActions.filter((action) => !watchActions.includes(action));
   const otherSafeExtraActions = safeExtraActions.filter(
-    (action) => action !== remoteInputAction && !promotedActions.includes(action),
+    (action) => action !== remoteInputAction && action !== screenshotAction && !promotedActions.includes(action),
   );
   const destructiveExtraActions = extraActions.filter((action) => action.variant === "danger");
 
@@ -310,6 +314,7 @@ export function MachineControls({
         icon={Icon}
         label={action.loading ? `${action.label}…` : action.label}
         description={action.description ?? undefined}
+        accessibleLabel={action.accessibleLabel}
         dataTestId={action.testId ?? `home-machine-inline-${action.id}`}
         focusId={action.focusId ?? `home-machine-${action.id}`}
         focusOrder={focusOrder}
@@ -369,7 +374,8 @@ export function MachineControls({
               />
             ) : null}
             {remoteInputAction ? renderExtraAction(remoteInputAction, 105) : null}
-            {listenActions.map((action, index) => renderExtraAction(action, 106 + index * 2))}
+            {screenshotAction ? renderExtraAction(screenshotAction, 106) : null}
+            {listenActions.map((action, index) => renderExtraAction(action, 107 + index))}
             <QuickActionCard
               icon={Menu}
               label="Menu"

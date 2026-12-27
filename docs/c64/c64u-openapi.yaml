@@ -611,6 +611,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MachineActionResponse"
+  /v1/machine:screenshot:
+    get:
+      summary: Take a picture of the screen
+      parameters:
+        - in: query
+          name: format
+          required: false
+          schema:
+            type: string
+            enum: [png, raw]
+            default: png
+          description: Format of the picture.
+      responses:
+        "200":
+          description: The picture, 384 pixels wide and 272 (PAL) or 240 (NTSC) high
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: The firmware has no such call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "501":
+          description: The hardware cannot take a picture
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/machine:menu_button:
     put:
       summary: Toggle Ultimate menu button
@@ -985,6 +1021,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The Ethernet port has no link or no address (500 on older firmware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/streams/{stream}:stop:
     put:
       summary: Stop data stream
@@ -995,6 +1037,175 @@ paths:
           schema:
             type: string
             enum: [video, audio, debug]
+      responses:
+        "200":
+          description: Stream stopped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/streams:
+    get:
+      summary: List the running streams
+      responses:
+        "200":
+          description: Running streams
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    required:
+                      - streams
+                    properties:
+                      streams:
+                        type: array
+                        items:
+                          type: object
+                          required: [stream, interface, source_ip, ip]
+                          properties:
+                            stream:
+                              type: string
+                              enum: [video, audio, debug]
+                            interface:
+                              type: string
+                              enum: [ethernet, wifi]
+                            source_ip:
+                              type: string
+                              description: Address of the device that the packets come from.
+                            ip:
+                              type: string
+                              description: Receiver as address and port.
+                            encoding:
+                              type: string
+                              enum: [raw, context, pcm, rice]
+                              description: Format of the packets. The video stream is raw over Ethernet and context over Wi-Fi, the audio stream pcm and rice. The debug stream has none.
+  /v1/streams/video:start_wifi:
+    put:
+      summary: Start the video stream over Wi-Fi
+      parameters:
+        - in: query
+          name: ip
+          required: true
+          schema:
+            type: string
+          description: Target IP address of one host with optional port (ip[:port]). Not a multicast address.
+        - in: query
+          name: frame_interval
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 255
+            default: 1
+          description: Sends every n-th picture.
+        - in: query
+          name: palette
+          required: false
+          schema:
+            type: integer
+            enum: [0, 1]
+            default: 0
+          description: With 1, also sends the 16 colors of the device.
+      responses:
+        "200":
+          description: Stream started, or running with the new options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "400":
+          description: Wrong option, or the target is not one host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The receiver cannot be found, or the firmware has no Wi-Fi streams
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "501":
+          description: The FPGA has no Wi-Fi stream block
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Wi-Fi has no link or no address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/streams/audio:start_wifi:
+    put:
+      summary: Start the audio stream over Wi-Fi
+      parameters:
+        - in: query
+          name: ip
+          required: true
+          schema:
+            type: string
+          description: Target IP address of one host with optional port (ip[:port]). Not a multicast address.
+        - in: query
+          name: channel_mode
+          required: false
+          schema:
+            type: string
+            enum: [auto, stereo, mono]
+            default: auto
+          description: With auto, one channel is sent while left and right are practically the same.
+        - in: query
+          name: sample_rate
+          required: false
+          schema:
+            type: integer
+            enum: [48000, 24000]
+            default: 48000
+          description: Sample rate of the stream.
+      responses:
+        "200":
+          description: Stream started, or running with the new options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "400":
+          description: Wrong option, or the target is not one host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The receiver cannot be found, or the firmware has no Wi-Fi streams
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "501":
+          description: The FPGA has no Wi-Fi stream block
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Wi-Fi has no link or no address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/streams/{stream}:stop_wifi:
+    put:
+      summary: Stop a data stream over Wi-Fi
+      parameters:
+        - in: path
+          name: stream
+          required: true
+          schema:
+            type: string
+            enum: [video, audio]
       responses:
         "200":
           description: Stream stopped

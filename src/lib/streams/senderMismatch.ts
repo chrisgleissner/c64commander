@@ -33,6 +33,8 @@ export interface SenderFilterDiagnostics {
   receivedPackets?: number;
   /** Milliseconds since the socket last received a datagram; absent until one has arrived. */
   msSinceLastPacket?: number;
+  /** The C64 has named the address of its stream, so no other one can be right. */
+  isFixed?: boolean;
 }
 
 /** A stream arriving from an address the filter is not accepting. */
@@ -42,7 +44,12 @@ export interface SenderMismatch {
   /** The address the filter is accepting, as the user's saved host reads. */
   readonly expected: string | null;
   readonly rejectedPackets: number;
+  /** The C64 has named another address, so the packets must not be accepted. */
+  readonly isFixed?: boolean;
 }
+
+/** Fewer refused packets than this can be the rest of an earlier stream. */
+const REFUSED_STREAM_PACKETS = 100;
 
 /**
  * A mismatch, or null when the silence has some other cause.
@@ -57,6 +64,10 @@ export const detectSenderMismatch = (
   if (!diagnostics) return null;
   const source = diagnostics.lastRejectedSource?.trim();
   if (!source || diagnostics.rejectedPackets <= 0) return null;
+  if (diagnostics.isFixed) {
+    if (diagnostics.rejectedPackets < REFUSED_STREAM_PACKETS) return null;
+    return { source, expected: null, rejectedPackets: diagnostics.rejectedPackets, isFixed: true };
+  }
   const expected = expectedHost?.trim() || diagnostics.expectedSource?.trim() || null;
   // A filter already pointed at the sender cannot be the reason the sender is not being heard.
   if (expected !== null && source === expected) return null;
@@ -66,6 +77,9 @@ export const detectSenderMismatch = (
 /** The sentence the Live View card shows instead of "the stream stopped arriving". */
 export const describeSenderMismatch = (mismatch: SenderMismatch, stream: "audio" | "video"): string => {
   const what = stream === "audio" ? "Audio" : "Video";
+  if (mismatch.isFixed) {
+    return `${what} packets are arriving from ${mismatch.source}, which is not the address that the C64 sends them from, so the app does not ${stream === "audio" ? "play" : "show"} them. A router, VPN or container in between may have changed the address.`;
+  }
   const from = mismatch.expected === null ? "" : ` — the app is only accepting packets from ${mismatch.expected}`;
   return `${what} packets are arriving from ${mismatch.source} and being dropped${from}.`;
 };

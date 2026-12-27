@@ -57,6 +57,9 @@ import uk.gleissner.c64commander.dsp.AudioFxHub
 @CapacitorPlugin(name = "StreamUdp")
 class StreamUdpPlugin : Plugin() {
   private val sockets = ConcurrentHashMap<String, DatagramSocket>()
+
+  /** The ports of the last unicast sockets of each stream. */
+  private val portsOfStreams = ConcurrentHashMap<String, ArrayDeque<Int>>()
   private val executor = Executors.newCachedThreadPool()
 
   /**
@@ -71,6 +74,15 @@ class StreamUdpPlugin : Plugin() {
    * costs a base64 encode and a bridge hop per packet on the URGENT_AUDIO thread.
    */
   @Volatile private var audioAnalysisEnabled = false
+
+  private val webListensToAudio: Boolean
+    get() = !nativeAudioOwnsPlayback || audioAnalysisEnabled
+
+  /** What each stream takes its packets from. A stream without an entry takes none, so it is silent. */
+  private val sources = ConcurrentHashMap<String, StreamSource>()
+
+  /** Held while a sound packet goes to the speaker, so that none of an earlier stream follows once [sources] changed. */
+  private val soundLock = Any()
 
   /**
    * Distinct source addresses seen on each stream.
@@ -101,6 +113,10 @@ class StreamUdpPlugin : Plugin() {
 
   /** Published without the receive-path lock so packet handling never waits on AudioFlinger. */
   @Volatile private var audioPipeline: AudioPipeline? = null
+
+  /** The speaker for the sound of a C64, while it does not play the sound of this phone. */
+  private val streamPipeline: AudioPipeline?
+    get() = audioPipeline?.takeUnless { it.playsOwnSound }
   internal var fxHub: AudioFxHub = AudioFxHub.shared
   private val audioProcessingBridge = AudioProcessingBridge { fxHub }
   private val outputCapture = OutputCapture()
@@ -250,6 +266,33 @@ class StreamUdpPlugin : Plugin() {
   }
 
   /**
+   * Selects the link and, when known, the sender. Without a link the stream takes no packets.
+   * Clears the sound waiting for the speaker.
+   */
+  @PluginMethod
+  fun setStreamLink(call: PluginCall) {
+    val name = call.getString("name") ?: return call.reject("name is required")
+    val link = call.getString("link")
+    val sender = call.getString("source")?.let(::parseIpv4)
+    if (call.getString("source") != null && sender == null) return call.reject("source is no IPv4 address")
+    val isWifi = link == "wifi"
+    synchronized(soundLock) {
+      if (link == null) sources.remove(name)
+      else sources[name] = StreamSource(sender, if (isWifi && name == "audio") openWifiSound() else null, isWifi)
+      if (name == "audio") {
+        streamPipeline?.cutTrack()
+        audioArrivals.forgetNumber()
+      }
+    }
+    call.resolve(JSObject())
+  }
+
+  private fun openWifiSound() =
+    WifiSoundReceiver(audioArrivals, { streamPipeline }) { packet, arrivalNanos ->
+      emitDatagram("audio", Base64.encodeToString(packet, NO_WRAP), arrivalNanos / 1_000_000.0)
+    }
+
+  /**
    * What the sender filter has done to a stream: how much it dropped, and whose packets those were.
    *
    * Read when a live stream goes silent. A filter keyed to the wrong address of a dual-homed
@@ -336,10 +379,7 @@ class StreamUdpPlugin : Plugin() {
           }
         } else {
           wifiLocks.acquireLowLatency()
-          DatagramSocket(null).also { openedSocket = it }.apply {
-            reuseAddress = true
-            bind(InetSocketAddress(port))
-          }
+          openUnicastSocket(name, port).also { openedSocket = it }
         }
       // Enlarge the OS receive buffer so a scheduling gap or GC pause can't silently drop packets:
       // video is ~3400 pkt/s × ~780 B ≈ 2.6 MB/s, so the small default SO_RCVBUF can overflow under
@@ -368,6 +408,26 @@ class StreamUdpPlugin : Plugin() {
       Log.w(logTag, "bind failed for $name:$port (group=$group, assemble=$assemble)", error)
       call.reject("bind failed: ${error.message}", error)
     }
+  }
+
+  private fun recentPorts(name: String) = portsOfStreams.getOrPut(name) { ArrayDeque() }
+
+  /** With [port] 0 the system chooses a port, which must not be one that packets of an earlier stream still come to. */
+  private fun openUnicastSocket(name: String, port: Int): DatagramSocket {
+    val socket = DatagramSocket(null)
+    try {
+      socket.reuseAddress = true
+      socket.bind(InetSocketAddress(port))
+      if (port == 0 && socket.localPort in recentPorts(name)) return openUnicastSocket(name, port).also { socket.close() }
+    } catch (error: Exception) {
+      socket.close()
+      throw error
+    }
+    recentPorts(name).apply {
+      addLast(socket.localPort)
+      if (size > PORTS_TO_AVOID) removeFirst()
+    }
+    return socket
   }
 
   @PluginMethod
@@ -464,58 +524,13 @@ class StreamUdpPlugin : Plugin() {
   fun readAudioStats(call: PluginCall) {
     // The governor's audio-headroom signal, and the diagnostics read. Plain field reads — no lock the
     // receive path shares, and no AudioFlinger round trip on the caller's thread.
-    val stats = audioPipeline?.stats() ?: AudioPipeline.Stats.ZERO
-    val result = audioStatsPayload(stats)
+    val stats = audioPipeline?.stats() ?: AudioPipelineStats.ZERO
+    val result = audioStatsPayload(stats, audioArrivals.snapshot(), streamSenders["audio"], senderFilter)
+    sources["audio"]?.wifiSound?.unknownFormat?.let { result.put("unknownSoundFormat", it) }
     // `reset:true` starts a fresh arrival window. The governor polls without it, so its routine read
     // never clears the maxima a measurement is collecting.
     if (call.getBoolean("reset", false) == true) audioArrivals.reset()
     call.resolve(result)
-  }
-
-  /**
-   * Everything a caller can learn about the audio path, in one shape for both entry points.
-   *
-   * It deliberately reports the two failures separately. Audio the pipeline could not accept
-   * (`droppedBytes`) and silence it had to invent (`concealedMs`) are opposite faults — arriving too
-   * fast versus not arriving at all — and a stream that is breaking up used to be able to show a
-   * clean underrun count and look healthy because only one of them was counted.
-   */
-  private fun audioStatsPayload(stats: AudioPipeline.Stats): JSObject {
-    val result = JSObject()
-    result.put("bufferedMs", stats.bufferedMs)
-    result.put("underruns", stats.underruns)
-    result.put("droppedBytes", stats.droppedBytes)
-    result.put("concealedMs", stats.concealedMs)
-    result.put("jitterBufferMs", stats.jitterBufferMs)
-    // The cushion the pipeline decided this link needs, and how hard the converter is working to
-    // hold it. Reported because "how deep is the buffer" alone cannot tell a healthy stream from one
-    // that is only staying afloat by playing everything fractionally fast.
-    result.put("targetJitterMs", stats.targetJitterMs)
-    result.put("driftCorrection", stats.driftCorrection)
-    // What the track is ACTUALLY doing, not what was requested. A track running at a different rate
-    // or channel count than the stream plays it at the wrong speed and pitch while quietly
-    // overflowing its buffer, and nothing else in the stats would show it.
-    result.put("trackSampleRate", stats.trackSampleRate)
-    result.put("trackChannels", stats.trackChannels)
-    result.put("trackBufferFrames", stats.trackBufferFrames)
-    val arrivals = audioArrivals.snapshot()
-    val arrival = JSObject()
-    arrival.put("packets", arrivals.packets)
-    arrival.put("meanGapMs", arrivals.meanGapMs)
-    arrival.put("maxGapMs", arrivals.maxGapMs)
-    arrival.put("gapsOver20ms", arrivals.gapsOver20ms)
-    arrival.put("gapsOver50ms", arrivals.gapsOver50ms)
-    arrival.put("maxClump", arrivals.maxClump)
-    arrival.put("lostPackets", arrivals.lostPackets)
-    result.put("arrival", arrival)
-    val senders = JSArray()
-    streamSenders["audio"]?.forEach { senders.put(it) }
-    result.put("senders", senders)
-    // What the sender filter refused, beside what it let through. A stream can look perfectly dead
-    // here while the socket is busy; these two say which of the two it is.
-    result.put("rejectedPackets", senderFilter.rejectedPackets("audio"))
-    result.put("lastRejectedSource", senderFilter.lastRejectedSource("audio")?.hostAddress)
-    return result
   }
 
   /**
@@ -718,6 +733,45 @@ class StreamUdpPlugin : Plugin() {
       null
     }
 
+  /**
+   * One packet of the Ethernet stream, for the speaker and, while it listens, for the web layer. Strips the 2-byte seq
+   * and keeps whole stereo frames; the seq itself goes to the arrival monitor, which is what makes real packet loss
+   * distinguishable from this app losing its own audio.
+   */
+  private val playWiredSound = PacketTaker { data, offset, length, arrivalNanos ->
+    val lostBefore = audioArrivals.lostPackets
+    audioArrivals.record(arrivalNanos, VicFormat.u16(data, offset))
+    streamPipeline?.let { pipeline ->
+      val pcmLen = length - AUDIO_SEQ_BYTES
+      // Multicast over Wi-Fi is sent once, at the basic rate, with no acknowledgement and no
+      // retry, so a percent or two of it simply does not arrive — 183 packets in half a minute
+      // on this rig. Splicing the next packet straight on turns each of those into a waveform
+      // discontinuity, which is a click. Filling the hole with a fading repeat of what came
+      // before keeps the timeline honest and makes the loss much harder to hear.
+      val lost = (audioArrivals.lostPackets - lostBefore).toInt()
+      if (lost in 1..MAX_CONCEALED_PACKETS) {
+        pipeline.concealLostPackets(lost * (pcmLen / AUDIO_BYTES_PER_FRAME))
+      }
+      pipeline.offer(data, offset + AUDIO_SEQ_BYTES, pcmLen)
+    }
+    // The per-packet bridge hop is the most expensive thing on this thread, and for audio it is
+    // usually pure waste: ~250 packets/s each allocating a base64 String, boxing a JSObject and
+    // crossing into the WebView, for a stream the NATIVE sink is already playing. JS wants these
+    // only for the A/V-sync analyser, which is a developer tool and off by default.
+    //
+    // Video already avoids this via `assemble:true` (one event per frame instead of 68), and
+    // skipping it here is the same idea applied to audio: when the native sink owns playback and
+    // nobody asked for analysis, the packet never leaves Kotlin.
+    if (webListensToAudio) emitPacket("audio", data, offset, length, arrivalNanos)
+  }
+
+  private fun emitPacket(name: String, data: ByteArray, offset: Int, length: Int, arrivalNanos: Long) =
+    emitDatagram(name, Base64.encodeToString(data, offset, length, NO_WRAP), arrivalNanos / 1_000_000.0)
+
+  /** An address as the C64 names it. Never looks a name up, which could take long. */
+  private fun parseIpv4(address: String): InetAddress? =
+    if (address.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) InetAddress.getByName(address) else null
+
   private fun receiveLoop(name: String, socket: DatagramSocket) {
     raiseThreadPriority(name)
     // VIC packets are ~780 bytes and audio ~770; 2048 leaves ample headroom.
@@ -725,7 +779,7 @@ class StreamUdpPlugin : Plugin() {
     // Reuse one DatagramPacket across the loop (reset its length each time) to avoid a per-packet
     // allocation on the hot receive thread (~3400/s video) — less GC pressure (spec §1.4).
     val packet = DatagramPacket(buffer, buffer.size)
-    val stats = RateLog(name, "raw")
+    val stats = StreamRateLog(logTag, name, "raw")
     // Frame/loss accounting only makes sense for the VIC video stream; applying VIC last-line/
     // frame-number parsing to AUDIO packets reads PCM bytes as frame numbers and reports garbage
     // (HIL saw audio "lost" climbing into the thousands). Audio reports packets/s only.
@@ -753,7 +807,9 @@ class StreamUdpPlugin : Plugin() {
         }
         // Before any sequence or loss accounting: a foreign packet must not enter this stream's
         // state at all, or it is counted as our sender's loss and mixed into our playback.
-        if (senderFilter.isForeign(name, source)) continue
+        // Read once, because the link and the address belong together.
+        val expected = sources[name]?.takeIf { sockets[name] === socket } ?: continue
+        if (senderFilter.isForeign(name, source, expected.sender)) continue
         // PLAYBACK FIRST, telemetry second — the order matters on this thread.
         //
         // This is the URGENT_AUDIO receive thread and it is the real-time path. The base64 encode +
@@ -763,49 +819,29 @@ class StreamUdpPlugin : Plugin() {
         // hydrating HVSC — that delay landed directly on playback, which is audible as roughness.
         //
         // The handoff is now a memcpy into the pipeline's ring and nothing else: no AudioTrack call,
-        // no AudioFlinger round trip, and no lock a JS stats poll can be holding. Strip the 2-byte
-        // seq and keep whole stereo frames; the seq itself goes to the arrival monitor, which is
-        // what makes real packet loss distinguishable from this app losing its own audio.
+        // no AudioFlinger round trip, and no lock a JS stats poll can be holding.
+        if (name == "video" && EthernetPacket.isPicture(packet.data, packet.offset, packet.length) == expected.isWifi) continue
         if (name == "audio") {
-          val seq =
-            if (packet.length >= AUDIO_SEQ_BYTES) u16(packet.data, packet.offset) else -1
-          val lostBefore = audioArrivals.lostPackets
-          audioArrivals.record(arrivalNanos, seq)
-          audioPipeline?.let { pipeline ->
-            val pcmOffset = packet.offset + AUDIO_SEQ_BYTES
-            val avail = packet.length - AUDIO_SEQ_BYTES
-            val pcmLen = avail - (avail % AUDIO_BYTES_PER_FRAME)
-            // Multicast over Wi-Fi is sent once, at the basic rate, with no acknowledgement and no
-            // retry, so a percent or two of it simply does not arrive — 183 packets in half a minute
-            // on this rig. Splicing the next packet straight on turns each of those into a waveform
-            // discontinuity, which is a click. Filling the hole with a fading repeat of what came
-            // before keeps the timeline honest and makes the loss much harder to hear.
-            val lost = (audioArrivals.lostPackets - lostBefore).toInt()
-            if (lost in 1..MAX_CONCEALED_PACKETS && pcmLen > 0) {
-              pipeline.concealLostPackets(lost * (pcmLen / AUDIO_BYTES_PER_FRAME))
+          synchronized(soundLock) {
+            if (sources[name] === expected && sockets[name] === socket) {
+              if (expected.isWifi) {
+                expected.wifiSound?.ingest(packet.data, packet.offset, packet.length, arrivalNanos, webListensToAudio)
+              } else if (packet.length == EthernetPacket.SOUND_BYTES) {
+                expected.wiredSound.admit(packet.data, packet.offset, packet.length, arrivalNanos, playWiredSound)
+              }
             }
-            if (pcmLen > 0) pipeline.offer(packet.data, pcmOffset, pcmLen)
           }
+          stats.record(arrivalNanos, 0, 0, 0)
+          continue
         }
-        // The per-packet bridge hop is the most expensive thing on this thread, and for audio it is
-        // usually pure waste: ~250 packets/s each allocating a base64 String, boxing a JSObject and
-        // crossing into the WebView, for a stream the NATIVE sink is already playing. JS wants these
-        // only for the A/V-sync analyser, which is a developer tool and off by default.
-        //
-        // Video already avoids this via `assemble:true` (one event per frame instead of 68), and
-        // skipping it here is the same idea applied to audio: when the native sink owns playback and
-        // nobody asked for analysis, the packet never leaves Kotlin.
-        if (!(name == "audio" && nativeAudioOwnsPlayback && !audioAnalysisEnabled)) {
-          val encoded = Base64.encodeToString(packet.data, packet.offset, packet.length, Base64.NO_WRAP)
-          emitDatagram(name, encoded, arrivalNanos / 1_000_000.0)
-        }
+        emitPacket(name, packet.data, packet.offset, packet.length, arrivalNanos)
         // Count a completed frame when this datagram carries the last-line flag (cheap header peek),
         // and track frame-number gaps, so the per-second measurement log reports frames/s AND frame
         // loss even on the per-packet path (JS still does the authoritative assembly + loss counting).
         var completedFrame = false
-        if (countFrames && packet.length >= VIC_HEADER_BYTES && isLastLine(packet.data, packet.offset)) {
+        if (countFrames && packet.length >= VicFormat.HEADER_BYTES && isLastLine(packet.data, packet.offset)) {
           completedFrame = true
-          val frameNum = u16(packet.data, packet.offset + 2)
+          val frameNum = VicFormat.u16(packet.data, packet.offset + 2)
           if (prevCompletedFrame >= 0) {
             val gap = (frameNum - prevCompletedFrame).toShort().toInt()
             if (gap > 1) lost += gap - 1
@@ -850,22 +886,24 @@ class StreamUdpPlugin : Plugin() {
     // Reuse one DatagramPacket across the loop (reset length per receive) — no per-packet alloc on
     // the hot video receive thread (~3400/s).
     val packet = DatagramPacket(buffer, buffer.size)
-    val frame = ByteArray(VIC_BYTES_PER_FRAME)
-    val delta = VicFrameDelta(VIC_BYTES_PER_LINE, VIC_BYTES_PER_FRAME)
+    val frame = ByteArray(VicFormat.BYTES_PER_FRAME)
+    val presenter = VideoFramePresenter(name, { keepPermille[name] ?: DEFAULT_KEEP_PERMILLE }) {
+      stream, data, arrivalMs, height, droppedPackets, lostFrames, present, firstLine, lineCount ->
+      emitFrame(stream, data, arrivalMs, height, droppedPackets, lostFrames, present, firstLine, lineCount)
+    }
+    val wifiVideo = WifiVideoReceiver(presenter)
     var lastSeq = -1
     var dropped = 0
     var lost = 0
     var prevCompletedFrame = -1
     var curFrameNum = -1
     var frameStartNanos = Long.MAX_VALUE
-    var frameHeight = VIC_PAL_HEIGHT
-    // Bresenham phase accumulator (permille units) for native cadence decimation; thread-confined.
-    var phaseAccum = 0
+    var frameHeight = VicFormat.PAL_HEIGHT
     // Same cheap origin tracking as the per-packet loop: the socket reuses the address object for
     // the same peer, so the single-sender case stays a reference compare.
     var lastAssemblySender: java.net.InetAddress? = null
     val assemblySenders = streamSenders.getOrPut(name) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
-    val stats = RateLog(name, "assembled")
+    val stats = StreamRateLog(logTag, name, "assembled")
     while (!socket.isClosed) {
       try {
         packet.setLength(buffer.size)
@@ -884,20 +922,34 @@ class StreamUdpPlugin : Plugin() {
             Log.i(logTag, "stream $name: sender $ip (distinct senders now ${assemblySenders.size})")
           }
         }
-        if (senderFilter.isForeign(name, source)) continue
+        // Read once, because the link and the address belong together.
+        val expected = sources[name]?.takeIf { sockets[name] === socket } ?: continue
+        if (senderFilter.isForeign(name, source, expected.sender)) continue
         val data = packet.data
         val off = packet.offset
         val len = packet.length
-        if (len < VIC_HEADER_BYTES) {
+        if (len < VicFormat.HEADER_BYTES) {
+          continue
+        }
+        if (EthernetPacket.isPicture(data, off, len) == expected.isWifi) continue
+        // Not numbered like the picture, so it stays out of the loss count.
+        if (WifiPictureCollector.isPalettePacket(data, off, len)) {
+          emitPacket(name, data, off, len, arrivalNanos)
+          continue
+        }
+        if (expected.isWifi) {
+          if (!WifiPictureCollector.isPicturePacket(data, off, len)) continue
+          val completed = wifiVideo.ingest(data, off, len, arrivalNanos)
+          stats.record(arrivalNanos, if (completed) 1 else 0, wifiVideo.droppedPackets, wifiVideo.lostFrames)
           continue
         }
 
-        val seq = u16(data, off + 0)
-        val frameNum = u16(data, off + 2)
-        val lineRaw = u16(data, off + 4)
+        val seq = VicFormat.u16(data, off + 0)
+        val frameNum = VicFormat.u16(data, off + 2)
+        val lineRaw = VicFormat.u16(data, off + 4)
         val line = lineRaw and 0x7FFF
-        val lastLine = (lineRaw and LAST_LINE_FLAG) != 0
-        val width = u16(data, off + 6)
+        val lastLine = (lineRaw and VicFormat.LAST_LINE_FLAG) != 0
+        val width = VicFormat.u16(data, off + 6)
         val linesPerPacket = data[off + 8].toInt() and 0xFF
         val bpp = data[off + 9].toInt() and 0xFF
 
@@ -917,20 +969,20 @@ class StreamUdpPlugin : Plugin() {
           frameStartNanos = arrivalNanos
         }
 
-        val valid = width == VIC_FRAME_WIDTH && linesPerPacket == VIC_LINES_PER_PACKET && bpp == VIC_BITS_PER_PIXEL
+        val valid = width == VicFormat.WIDTH && linesPerPacket == VicFormat.LINES_PER_PACKET && bpp == VicFormat.BITS_PER_PIXEL
         if (valid) {
-          val writeOffset = line * VIC_BYTES_PER_LINE
-          if (writeOffset < VIC_BYTES_PER_FRAME) {
-            val available = VIC_BYTES_PER_FRAME - writeOffset
-            val payloadLen = len - VIC_HEADER_BYTES
-            val count = minOf(payloadLen, linesPerPacket * VIC_BYTES_PER_LINE, available)
-            if (count > 0) System.arraycopy(data, off + VIC_HEADER_BYTES, frame, writeOffset, count)
+          val writeOffset = line * VicFormat.BYTES_PER_LINE
+          if (writeOffset < VicFormat.BYTES_PER_FRAME) {
+            val available = VicFormat.BYTES_PER_FRAME - writeOffset
+            val payloadLen = len - VicFormat.HEADER_BYTES
+            val count = minOf(payloadLen, linesPerPacket * VicFormat.BYTES_PER_LINE, available)
+            if (count > 0) System.arraycopy(data, off + VicFormat.HEADER_BYTES, frame, writeOffset, count)
           }
         }
 
         if (lastLine) {
           // Height derives from the last packet (line + linesPerPacket), clamped to [NTSC, PAL].
-          frameHeight = clampFrameHeight(line + (if (linesPerPacket > 0) linesPerPacket else VIC_LINES_PER_PACKET))
+          frameHeight = clampFrameHeight(line + (if (linesPerPacket > 0) linesPerPacket else VicFormat.LINES_PER_PACKET))
           // Frame-loss: a jump of >1 in the frame number between consecutively completed frames means
           // the intervening frame(s) never completed. Wrap-safe (65535→0) via Short truncation.
           // Only advance the baseline on FORWARD progress (gap >= 1): a UDP-reordered late frame
@@ -943,18 +995,11 @@ class StreamUdpPlugin : Plugin() {
             if (gap > 1) lost += gap - 1
             if (gap >= 1) prevCompletedFrame = frameNum
           }
-          // Native cadence decision: present this frame only when the accumulator crosses 1000.
+          // Native cadence decision.
           // A skipped frame emits a tiny event (empty data, present=false) so JS still counts it —
           // but its ~52 KB Base64 encode + bridge payload are elided (the CPU win).
-          val permille = keepPermille[name] ?: DEFAULT_KEEP_PERMILLE
-          phaseAccum += permille
-          val present = phaseAccum >= 1000
-          if (present) phaseAccum -= 1000
-          val span = if (present) delta.next(frame, frameHeight) else VicFrameDelta.Span(0, 0)
-          val bytes = span.bytes(VIC_BYTES_PER_LINE, VIC_BYTES_PER_FRAME)
-          val encoded = if (bytes.isEmpty()) "" else Base64.encodeToString(frame, bytes.first, bytes.count(), NO_WRAP)
-          val startMs = frameStartNanos / 1_000_000.0
-          emitFrame(name, encoded, startMs, frameHeight, dropped, lost, present, span.firstLine, span.lineCount)
+          if (presenter.claimNext()) presenter.show(frame, frameHeight, frameStartNanos, dropped, lost)
+          else presenter.skip(frameHeight, frameStartNanos, dropped, lost)
           curFrameNum = -1
           frameStartNanos = Long.MAX_VALUE
           stats.record(arrivalNanos, 1, dropped, lost)
@@ -966,49 +1011,14 @@ class StreamUdpPlugin : Plugin() {
         Log.w(logTag, "Transient receive error on $name assembler; continuing", error)
       }
     }
+    wifiVideo.close()
   }
 
   /** Peek a datagram's VIC last-line flag without full parsing (little-endian u16 at offset 4). */
-  private fun isLastLine(data: ByteArray, offset: Int): Boolean = (u16(data, offset + 4) and LAST_LINE_FLAG) != 0
-
-  private fun u16(data: ByteArray, index: Int): Int =
-    (data[index].toInt() and 0xFF) or ((data[index + 1].toInt() and 0xFF) shl 8)
+  private fun isLastLine(data: ByteArray, offset: Int): Boolean = (VicFormat.u16(data, offset + 4) and VicFormat.LAST_LINE_FLAG) != 0
 
   private fun clampFrameHeight(height: Int): Int =
-    if (height < VIC_NTSC_HEIGHT) VIC_NTSC_HEIGHT else if (height > VIC_PAL_HEIGHT) VIC_PAL_HEIGHT else height
-
-  /**
-   * Per-second frame-progression measurement (the c64stream network/obs-CSV analysis, delivered
-   * through logcat). One `Log.i` a second reports packets/s, frames/s and cumulative drops so a
-   * `adb logcat -s StreamUdpPlugin` capture shows the wire rate and whether the pipeline keeps up.
-   */
-  private inner class RateLog(private val name: String, private val mode: String) {
-    private var windowStartNanos = 0L
-    private var packets = 0
-    private var frames = 0
-
-    fun record(arrivalNanos: Long, framesCompleted: Int, dropped: Int, lost: Int) {
-      if (windowStartNanos == 0L) windowStartNanos = arrivalNanos
-      packets += 1
-      frames += framesCompleted
-      val elapsed = arrivalNanos - windowStartNanos
-      if (elapsed >= 1_000_000_000L) {
-        val secs = elapsed / 1_000_000_000.0
-        Log.i(
-          logTag,
-          "progression name=$name mode=$mode fps=%.1f pkts/s=%.0f dropped=%d lost=%d".format(
-            frames / secs,
-            packets / secs,
-            dropped,
-            lost,
-          ),
-        )
-        windowStartNanos = arrivalNanos
-        packets = 0
-        frames = 0
-      }
-    }
-  }
+    if (height < VicFormat.NTSC_HEIGHT) VicFormat.NTSC_HEIGHT else if (height > VicFormat.PAL_HEIGHT) VicFormat.PAL_HEIGHT else height
 
   private fun releaseFailedBind(name: String, socket: DatagramSocket?) {
     if (socket == null) return
@@ -1022,6 +1032,7 @@ class StreamUdpPlugin : Plugin() {
   }
 
   private fun closeSocket(name: String) {
+    sources.remove(name)
     membershipRefresher.stop(name)
     packetCounters.reset(name)
     sockets.remove(name)?.let {
@@ -1108,6 +1119,9 @@ class StreamUdpPlugin : Plugin() {
   }
 
   companion object {
+    // Packets of an earlier stream can still come to the ports of this many earlier sockets.
+    private const val PORTS_TO_AVOID = 10
+
     // OS socket receive-buffer request (2 MB) — ~0.8 s of video at the 2.6 MB/s wire rate, ample
     // headroom for a scheduling/GC gap. The kernel may clamp it to net.core.rmem_max.
     private const val RECV_BUFFER_BYTES = 2 * 1024 * 1024
@@ -1148,16 +1162,5 @@ class StreamUdpPlugin : Plugin() {
 
     // Default native keep-rate: present every assembled frame.
     private const val DEFAULT_KEEP_PERMILLE = 1000
-
-    // VIC wire-format constants (source of truth: src/lib/streams/vicStream.ts + c64stream).
-    private const val VIC_HEADER_BYTES = 12
-    private const val VIC_FRAME_WIDTH = 384
-    private const val VIC_BYTES_PER_LINE = VIC_FRAME_WIDTH / 2 // 192 (4 bits per pixel)
-    private const val VIC_PAL_HEIGHT = 272
-    private const val VIC_NTSC_HEIGHT = 240
-    private const val VIC_BYTES_PER_FRAME = VIC_FRAME_WIDTH * VIC_PAL_HEIGHT / 2 // 52224
-    private const val VIC_LINES_PER_PACKET = 4
-    private const val VIC_BITS_PER_PIXEL = 4
-    private const val LAST_LINE_FLAG = 0x8000
   }
 }

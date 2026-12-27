@@ -181,8 +181,8 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
       items: [
         "On **Home**, choose **Live** in **Quick actions**, or open the **Live View** card below them.",
         "Choose **Watch** for the picture, **Listen** for the sound, or both.",
-        "Choose the chevron beside the preview to make it bigger.",
-        "For the full screen you can zoom, open **Remote Input** while **Watch** is on.",
+        "Tap the picture to see it full screen. Pinch or double-tap to zoom. **Close** or Back returns to the card.",
+        "To play while you watch, open **Remote Input** while **Watch** is on.",
         "Choose **Stop** in the card's header to end both.",
       ],
     },
@@ -202,7 +202,23 @@ export const liveViewChapter = ({ variantId }: GuideContext): GuideChapter => ({
     },
     {
       kind: "text",
-      text: "The machine sends the stream from its Ethernet port, so a C64 on Wi-Fi alone cannot send it.",
+      text: "The C64 sends over its Ethernet cable when it has one, and over Wi-Fi otherwise. The card says which one is in use.",
+    },
+    {
+      kind: "text",
+      text: "To choose yourself, open Settings → **Play and disk** → **Connection for Live View**, where you also find the picture rate and the sound of a Wi-Fi stream. Wi-Fi needs C64 firmware that can stream over it.",
+    },
+    {
+      kind: "text",
+      text: "Over Wi-Fi the C64 serves one device. When another one is watching, the card says so and offers **Take over**.",
+    },
+    {
+      kind: "text",
+      text: "**Screenshot** in the card, the camera button on a full screen, or **Photo** in **Quick actions** takes a picture of the C64's screen and saves it to your gallery, also while Live View is off.",
+    },
+    {
+      kind: "text",
+      text: "A thumbnail appears for a few seconds: **Share** sends the picture to another app, and a tap on the thumbnail shows it larger. With the keypad, the larger picture opens by itself.",
     },
   ],
 });

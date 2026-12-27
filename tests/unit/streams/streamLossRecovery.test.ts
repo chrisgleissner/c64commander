@@ -43,6 +43,29 @@ describe("StreamLossRecovery", () => {
     expect(recovery.noteLost(STREAM_RECOVERY_STABLE_MS, true)).toBe("restart");
   });
 
+  it("tries Wi-Fi once when nothing arrived over Ethernet, and Ethernet again if that was refused", () => {
+    const recovery = new StreamLossRecovery();
+    const lost = () => recovery.noteLost(8_000, true, false, "ethernet");
+    expect([lost(), lost(), lost()]).toEqual(["wifi", "yield", "yield"]);
+  });
+
+  it("stays on Wi-Fi for the rest of the episode, a bounded number of times", () => {
+    const recovery = new StreamLossRecovery();
+    expect(recovery.noteLost(8_000, true, false, "ethernet")).toBe("wifi");
+    expect([1, 2].map(() => recovery.noteLost(9_000, false, true, "wifi"))).toEqual(["wifi", "stop"]);
+  });
+
+  it("tries Ethernet again after a long Wi-Fi stream, and may turn to Wi-Fi once more", () => {
+    const recovery = new StreamLossRecovery();
+    recovery.noteLost(8_000, true, false, "ethernet");
+    expect(recovery.noteLost(STREAM_RECOVERY_STABLE_MS, false, true, "wifi")).toBe("restart");
+    expect(recovery.noteLost(8_000, true, false, "ethernet")).toBe("wifi");
+  });
+
+  it("does not leave a link that the user chose", () => {
+    expect(new StreamLossRecovery().noteLost(8_000, true, false, null)).toBe("restart");
+  });
+
   it("starts a fresh episode after reset", () => {
     const recovery = new StreamLossRecovery();
     recovery.noteLost(0, true);

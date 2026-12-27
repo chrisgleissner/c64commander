@@ -18,7 +18,11 @@ class MockSocket implements WebSocketLike {
   onerror: ((e?: unknown) => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   closed = false;
+  readonly sent: string[] = [];
   constructor(readonly url: string) {}
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {
     this.closed = true;
   }
@@ -65,7 +69,26 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     expect(receiver.destination).toBe("239.0.1.65:11001");
   });
 
-  it("forwards typed-array datagrams too", () => {
+  it("names the sender of a stream to the bridge, as soon as that is connected", async () => {
+    let socket: MockSocket | null = null;
+    const receiver = new WebSocketStreamReceiver({
+      name: "audio",
+      bridgeUrl: "ws://h:1",
+      socketFactory: (url) => (socket = new MockSocket(url)),
+    });
+    await receiver.setLink("wifi", "192.0.2.7");
+    expect(socket!.sent).toEqual([]);
+    socket!.onopen?.();
+    expect(socket!.sent).toEqual(['{"link":"wifi","source":"192.0.2.7"}']);
+    await receiver.setLink("ethernet", "192.0.2.8");
+    expect(socket!.sent.slice(1)).toEqual(['{"link":"ethernet","source":"192.0.2.8"}']);
+    socket!.onclose?.();
+    await receiver.setLink("wifi", "192.0.2.9");
+    expect(socket!.sent).toHaveLength(2);
+    receiver.close();
+  });
+
+  it("forwards typed-array datagrams too", async () => {
     let socket: MockSocket | null = null;
     const receiver = new WebSocketStreamReceiver({
       name: "audio",
@@ -75,13 +98,14 @@ describe("streamReceiver — bridge derivation & socket factory", () => {
     const received: Uint8Array[] = [];
     receiver.onDatagram((b) => received.push(b));
     // a Uint8Array view (ArrayBuffer.isView branch)
-    socket!.onmessage?.({ data: new Uint16Array([0x0201]) });
+    await receiver.setLink("ethernet");
+    socket!.onmessage?.({ data: new Uint16Array(385).fill(0x7f01) });
     expect(received[0][0]).toBe(0x01);
     // a raw Uint8Array
-    socket!.onmessage?.({ data: new Uint8Array([9, 9]) });
-    expect(Array.from(received[1])).toEqual([9, 9]);
+    socket!.onmessage?.({ data: new Uint8Array(770).fill(99) });
+    expect(received[1]).toEqual(new Uint8Array(770).fill(99));
     // an unsupported payload is ignored
-    socket!.onmessage?.({ data: "nope" });
+    socket!.onmessage?.({ data: '{"other":1}' });
     expect(received).toHaveLength(2);
   });
 

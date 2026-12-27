@@ -7,7 +7,7 @@
  */
 
 import { splitNormalizedDeviceHost } from "@/lib/c64api/hostConfig";
-import { getFirmwareErrorsFromError, getHttpStatusFromError } from "@/lib/c64api/transportErrors";
+import { getHttpStatusFromError } from "@/lib/c64api/transportErrors";
 import type {
   ConnectionDiagnosis,
   ConnectionFacts,
@@ -19,6 +19,7 @@ import type {
 } from "@/lib/connection/connectionHelp";
 import type { ProbeInfoResult } from "@/lib/connection/probeInfo";
 import { inferConnectedDeviceCode } from "@/lib/diagnostics/targetDisplayMapper";
+import { StreamInUseError, WifiStreamError, isNoEthernetError } from "@/lib/streams/streamLinkErrors";
 import { isHostResolveError } from "@/lib/streams/unicastStart";
 import { addLog } from "@/lib/logging";
 
@@ -40,18 +41,13 @@ export const isKnownGoodBefore = (attemptedHost: string | undefined, savedDevice
   );
 };
 
-const NO_CABLE_FIRMWARE_ERRORS = [/No Operational Network Interface/i, /Wired Ethernet link is down/i];
-
 export const streamStartOutcomeFromError = (error: unknown): StreamStartOutcome => {
   if (!error) return "ok";
+  // The stream works; another receiver has it, and Live View asks what to do.
+  if (error instanceof StreamInUseError) return "ok";
   if (isHostResolveError(error)) return "phone-unreachable";
-  const firmwareErrors = getFirmwareErrorsFromError(error);
-  if (
-    getHttpStatusFromError(error) === 500 &&
-    firmwareErrors.some((message) => NO_CABLE_FIRMWARE_ERRORS.some((pattern) => pattern.test(message)))
-  ) {
-    return "no-cable";
-  }
+  if (isNoEthernetError(error) || (error instanceof WifiStreamError && error.noEthernet)) return "no-cable";
+  if (error instanceof WifiStreamError && error.refusal === "firmware") return "needs-firmware";
   if (isMissingRouteError(error)) return "needs-firmware";
   return "other";
 };

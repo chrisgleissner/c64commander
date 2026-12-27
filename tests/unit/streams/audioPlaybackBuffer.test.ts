@@ -77,13 +77,13 @@ describe("AudioPlaybackBuffer", () => {
     expect(toInt16(emitted[1])[0]).toBeGreaterThan(3000);
   });
 
-  it("caps concealment so a long gap does not inject unbounded audio", () => {
+  it("keeps the length of a long gap, which is silent after the fade", () => {
     const { buffer, emitted } = collect(0);
-    buffer.push(0, dcBody(2000), 0); // 1 real
-    buffer.push(60, dcBody(2000), 4); // 59-packet gap → capped at CONCEAL_MAX (25) fill + 1 real
-    // 1 + 25 + 1 = 27, NOT 1 + 59 + 1 — a long outage does not inject 59 packets of audio.
-    expect(emitted.length).toBe(27);
-    expect(buffer.stats.packetsLost).toBe(59);
+    buffer.push(0, dcBody(2000), 0);
+    buffer.push(60, dcBody(2000), 4);
+    expect(emitted).toHaveLength(61);
+    expect(emitted[30].every((byte) => byte === 0)).toBe(true);
+    expect(emitted[60]).toEqual(dcBody(2000));
   });
 
   it("drops a duplicate packet (no double playback)", () => {

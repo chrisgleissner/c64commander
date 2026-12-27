@@ -9,6 +9,7 @@
 import { Fragment } from "react";
 import { Waves } from "lucide-react";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
+import { StreamConnectionSettings } from "@/components/streams/StreamConnectionSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSharedConfigActions } from "../hooks/ConfigActionsContext";
@@ -61,6 +62,7 @@ export function StreamStatus({ forceClosed, isConnected }: StreamStatusProps) {
       testId="home-stream-status"
     >
       <div className="space-y-2">
+        <StreamConnectionSettings idPrefix="home-stream" label="Connection for streams and Live View" picture sound />
         {streamControlEntries.map((entry) => {
           const draft = streamDrafts[entry.key] ?? {
             ip: entry.ip,

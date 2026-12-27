@@ -6,6 +6,10 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import type { StreamLink } from "./streamLink";
+import { showPaletteOfDevice } from "./devicePalette";
+import { StreamLinkRouter } from "./streamLinkRouter";
+import type { WifiSoundStats } from "./wifiDatagramRouter";
 import { addLog } from "@/lib/logging";
 import { isNativePlatform } from "@/lib/native/platform";
 import { StreamUdp, type StreamUdpVideoFrameEvent } from "@/lib/native/streamUdp";
@@ -22,9 +26,9 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
  *   - Native: the StreamUdp Capacitor plugin binds the UDP port and joins the multicast
  *     group directly; the NativeUdpStreamReceiver consumes its `datagram` events.
  *
- * The device streams to a **multicast group** ({@link MULTICAST_GROUP}) — unicast fails
- * ("Network Host Resolve Error") because the firmware streams from its wired port and
- * cannot ARP-resolve a Wi-Fi client. The receiver only transports datagrams and connection
+ * Over Ethernet the device can stream to a **multicast group** ({@link MULTICAST_GROUP}); over Wi-Fi it
+ * serves one address only. A receiver unpacks the Wi-Fi formats (see `wifiDatagramRouter`), so its
+ * callers see the same frames and sound packets from both links. The receiver only transports datagrams and connection
  * state; telling the device where to stream (PUT /v1/streams/{name}:start?ip=…) is the hook's job.
  */
 
@@ -84,6 +88,17 @@ export interface StreamReceiver {
    * stays in the multicast group, so the next packet from the adopted sender is accepted.
    */
   setExpectedSource?(host: string | null): Promise<void>;
+  /**
+   * Names the link of the packets that follow, and the address that the C64 sends them from, when it has told that. A
+   * sound packet over Wi-Fi has another format and does not say so, so without a link no packet is taken.
+   */
+  setLink?(link: StreamLink | null, source?: string): Promise<void>;
+  /** What unpacking a Wi-Fi sound stream here has found; null on a stream that is not unpacked here. */
+  readonly soundStats?: WifiSoundStats | null;
+  /** The last sound was not played, so nothing of it may fill a gap. */
+  forgetSound?(): void;
+  /** Moves to another port and returns the new destination, or null when the receiver has one port only. */
+  takeOtherPort?(): Promise<string | null>;
   /** The host:port the device should stream to (the receiver's own address). */
   readonly destination: string;
   /**
@@ -126,6 +141,10 @@ export interface StreamReceiverOptions {
    * falls back to the multicast group.
    */
   unicastHost?: string | null;
+  /** Names another port for a unicast stream, for {@link StreamReceiver.takeOtherPort}. */
+  nextUnicastPort?: () => number;
+  /** The port of a unicast stream when that is not {@link port}. 0 lets the system choose one. */
+  unicastPort?: number;
   /**
    * Demo Mode: receive from the mock stream server on loopback instead of joining the real
    * multicast group. Joining a multicast group needs a live network interface ({@link
@@ -138,6 +157,9 @@ export interface StreamReceiverOptions {
   socketFactory?: (url: string) => WebSocketLike;
 }
 
+type DatagramHandler = (data: Uint8Array, arrivalMs: number) => void;
+type FrameHandler = Parameters<NonNullable<StreamReceiver["onFrame"]>>[0];
+
 /** Loopback host Demo Mode's mock stream server sends to and {@link demoLoopback} receives on. */
 export const DEMO_LOOPBACK_HOST = "127.0.0.1";
 
@@ -147,6 +169,7 @@ export interface WebSocketLike {
   onclose: ((event?: unknown) => void) | null;
   onerror: ((event?: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
+  send(data: string): void;
   close(): void;
 }
 
@@ -164,7 +187,7 @@ export const DEFAULT_AUDIO_PORT = 11001;
  */
 export const MULTICAST_GROUP: Record<StreamName, string> = { video: "239.0.1.64", audio: "239.0.1.65" };
 
-const defaultPortFor = (name: StreamName) => (name === "audio" ? DEFAULT_AUDIO_PORT : DEFAULT_VIDEO_PORT);
+export const defaultPortFor = (name: StreamName) => (name === "audio" ? DEFAULT_AUDIO_PORT : DEFAULT_VIDEO_PORT);
 const multicastDestination = (name: StreamName, port: number) => `${MULTICAST_GROUP[name]}:${port}`;
 
 /** Monotonic clock for wire-arrival stamps; falls back to Date.now where performance is absent. */
@@ -180,8 +203,14 @@ const toUint8 = (data: unknown): Uint8Array | null => {
 /** Web receiver: consumes the app server's UDP→WebSocket bridge. */
 export class WebSocketStreamReceiver implements StreamReceiver {
   private socket: WebSocketLike;
-  private datagramHandler: ((data: Uint8Array, arrivalMs: number) => void) | null = null;
+  private datagramHandler: DatagramHandler | null = null;
+  private frameHandler: FrameHandler | null = null;
+  private readonly router: StreamLinkRouter;
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
+  private isOpen = false;
+  /** The link and source that take effect once the bridge has confirmed the source. */
+  private wanted: { link: StreamLink; source: string } | null = null;
+  private refused: SenderFilterDiagnostics | null = null;
   readonly destination: string;
 
   constructor(options: StreamReceiverOptions) {
@@ -190,20 +219,80 @@ export class WebSocketStreamReceiver implements StreamReceiver {
     const url = `${bridge.replace(/\/+$/, "")}/streams/${options.name}`;
     // Tell the device to stream to the multicast group; the web server's bridge joins it.
     this.destination = options.destination ?? multicastDestination(options.name, port);
+    this.router = new StreamLinkRouter(options.name, {
+      onDatagram: (data, arrivalMs) => this.datagramHandler?.(data, arrivalMs),
+      onFrame: (...picture) => this.frameHandler?.(...picture, true),
+      onPalette: showPaletteOfDevice,
+    });
     const factory = options.socketFactory ?? defaultSocketFactory;
     this.socket = factory(url);
     this.socket.binaryType = "arraybuffer";
-    this.socket.onopen = () => this.stateHandler?.("open");
-    this.socket.onclose = () => this.stateHandler?.("closed");
+    this.socket.onopen = () => {
+      this.isOpen = true;
+      this.sendWanted();
+      this.stateHandler?.("open");
+    };
+    this.socket.onclose = () => {
+      this.isOpen = false;
+      this.stateHandler?.("closed");
+    };
     this.socket.onerror = () => this.stateHandler?.("error");
     this.socket.onmessage = (event) => {
+      if (typeof event.data === "string") return this.onBridgeMessage(event.data);
+      this.refused = null;
       const bytes = toUint8(event.data);
-      if (bytes) this.datagramHandler?.(bytes, nowMs());
+      if (bytes) this.router.route(bytes, nowMs());
     };
   }
 
-  onDatagram(handler: (data: Uint8Array, arrivalMs: number) => void): void {
+  onDatagram(handler: DatagramHandler): void {
     this.datagramHandler = handler;
+  }
+
+  onFrame(handler: FrameHandler): void {
+    this.frameHandler = handler;
+  }
+
+  /**
+   * The bridge has a port for each link. From its answer on it sends the packets of the named link and source only, and
+   * nothing before the answer is taken.
+   */
+  async setLink(link: StreamLink | null, source?: string): Promise<void> {
+    this.wanted = link && source ? { link, source } : null;
+    this.refused = null;
+    await this.router.setLink(source ? null : link);
+    if (this.isOpen) this.sendWanted();
+  }
+
+  private sendWanted(): void {
+    if (this.wanted) this.socket.send(JSON.stringify(this.wanted));
+  }
+
+  private onBridgeMessage(text: string): void {
+    const { source, refused, packets } = JSON.parse(text) as { source?: string; refused?: string; packets?: number };
+    if (refused) this.refused = { rejectedPackets: packets ?? 0, lastRejectedSource: refused, isFixed: true };
+    if (this.wanted && source === this.wanted.source) {
+      const { link } = this.wanted;
+      this.wanted = null;
+      this.router.setLink(link).catch((error: unknown) => {
+        addLog("warn", "Live View: could not load the code that reads the stream", {
+          error: (error as Error)?.message ?? String(error),
+        });
+      });
+    }
+  }
+
+  /** The sender that the bridge refuses, for the message that explains the silence. */
+  async readDiagnostics(): Promise<SenderFilterDiagnostics | null> {
+    return this.refused;
+  }
+
+  get soundStats(): WifiSoundStats | null {
+    return this.router.soundStats;
+  }
+
+  forgetSound(): void {
+    this.router.forgetSound();
   }
 
   onStateChange(handler: (state: StreamConnectionState) => void): void {
@@ -212,6 +301,7 @@ export class WebSocketStreamReceiver implements StreamReceiver {
   }
 
   close(): void {
+    this.router.close();
     try {
       this.socket.close();
     } catch (error) {
@@ -224,17 +314,10 @@ export class WebSocketStreamReceiver implements StreamReceiver {
 
 /** Native receiver: binds a UDP port through the StreamUdp plugin and forwards datagrams. */
 export class NativeUdpStreamReceiver implements StreamReceiver {
-  private datagramHandler: ((data: Uint8Array, arrivalMs: number) => void) | null = null;
-  private frameHandler:
-    | ((
-        frame: Uint8Array,
-        height: number,
-        arrivalMs: number,
-        droppedPackets: number,
-        framesLost: number,
-        present: boolean,
-      ) => void)
-    | null = null;
+  private datagramHandler: DatagramHandler | null = null;
+  private frameHandler: FrameHandler | null = null;
+  /** The plugin unpacks sound itself, and pictures while it assembles them, so this only sees the rest. */
+  private readonly router: StreamLinkRouter;
   private static readonly EMPTY = new Uint8Array(0);
   private readonly frameDelta = new VideoFrameDeltaDecoder();
   private stateHandler: ((state: StreamConnectionState) => void) | null = null;
@@ -244,6 +327,10 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
   private readonly assemble: boolean;
   private readonly listeners: Promise<PluginListenerHandle | undefined>[] = [];
   private readonly readyPromise: Promise<void>;
+  /** Binds a unicast socket in place of the one before, or null without an own address. */
+  private bindOther: (() => Promise<void>) | null = null;
+  /** The address that the C64 has named, which the plugin holds on to. */
+  private source: string | null = null;
 
   constructor(options: StreamReceiverOptions) {
     this.name = options.name;
@@ -258,14 +345,22 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     this.destination =
       options.destination ??
       (options.demoLoopback ? `${DEMO_LOOPBACK_HOST}:${port}` : multicastDestination(options.name, port));
+    this.router = new StreamLinkRouter(this.name, {
+      onDatagram: (data, arrivalMs) => this.datagramHandler?.(data, arrivalMs),
+      onFrame: (...picture) => this.frameHandler?.(...picture, true),
+      onPalette: showPaletteOfDevice,
+    });
     // Always listen for per-packet datagrams (audio, and the video fallback when assembly is off).
     this.listeners.push(
       this.trackListener(
         "datagram",
         StreamUdp.addListener("datagram", (event) => {
-          if (event.name !== this.name || !this.datagramHandler) return;
+          if (event.name !== this.name) return;
           // Prefer the native wire-arrival stamp; fall back for pre-timestamp plugin builds.
-          this.datagramHandler(base64ToBytes(event.data), typeof event.t === "number" ? event.t : nowMs());
+          const arrivalMs = typeof event.t === "number" ? event.t : nowMs();
+          // The plugin has unpacked the sound of either link already.
+          if (this.name === "audio") this.datagramHandler?.(base64ToBytes(event.data), arrivalMs);
+          else this.router.route(base64ToBytes(event.data), arrivalMs);
         }),
       ),
     );
@@ -293,13 +388,23 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     }
     this.readyPromise = this.resolveUnicastAddress(unicastHost)
       .then((address) => {
-        if (address) this.destination = `${address}:${port}`;
-        return StreamUdp.bind({
-          name: this.name,
-          port,
-          group: address ? undefined : multicastGroup,
-          assemble: this.assemble,
-          source: options.expectedSource ?? undefined,
+        const wanted = address ? (options.unicastPort ?? port) : port;
+        const bind = (at: number) =>
+          StreamUdp.bind({
+            name: this.name,
+            port: at,
+            group: address ? undefined : multicastGroup,
+            assemble: this.assemble,
+            source: options.expectedSource ?? undefined,
+          }).then((bound) => {
+            if (address) this.destination = `${address}:${at || bound.port}`;
+          });
+        const { nextUnicastPort } = options;
+        if (address && nextUnicastPort) this.bindOther = () => bind(nextUnicastPort());
+        // A port that another app has taken must not cost the stream, so the system chooses a free one.
+        return bind(wanted).catch((error: unknown) => {
+          if (!address || !options.unicastPort) throw error;
+          return bind(0);
         });
       })
       .then(() => {
@@ -314,6 +419,12 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
         // that happen silently, with only this warn log to show for it.
         throw error;
       });
+  }
+
+  async takeOtherPort(): Promise<string | null> {
+    if (!this.bindOther) return null;
+    await this.bindOther();
+    return this.destination;
   }
 
   /** This phone's address toward the Ultimate, or null to use the multicast group instead. */
@@ -350,21 +461,18 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
     }
   }
 
-  onDatagram(handler: (data: Uint8Array, arrivalMs: number) => void): void {
+  onDatagram(handler: DatagramHandler): void {
     this.datagramHandler = handler;
   }
 
-  onFrame(
-    handler: (
-      frame: Uint8Array,
-      height: number,
-      arrivalMs: number,
-      droppedPackets: number,
-      framesLost: number,
-      present: boolean,
-    ) => void,
-  ): void {
+  onFrame(handler: FrameHandler): void {
     this.frameHandler = handler;
+  }
+
+  async setLink(link: StreamLink | null, source?: string): Promise<void> {
+    this.source = source ?? null;
+    await StreamUdp.setStreamLink({ name: this.name, link: link ?? undefined, source });
+    if (this.name === "video") await this.router.setLink(link);
   }
 
   /**
@@ -398,7 +506,8 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
    */
   async readDiagnostics(): Promise<SenderFilterDiagnostics | null> {
     try {
-      return await StreamUdp.readStreamDiagnostics({ name: this.name });
+      const diagnostics = await StreamUdp.readStreamDiagnostics({ name: this.name });
+      return this.source ? { ...diagnostics, isFixed: true } : diagnostics;
     } catch (error) {
       addLog("debug", "Native stream diagnostics read failed", {
         name: this.name,
@@ -434,6 +543,7 @@ export class NativeUdpStreamReceiver implements StreamReceiver {
 
   close(): void {
     this.closed = true;
+    this.router.close();
     // Logged, not swallowed. A close that fails leaves the native socket bound to the multicast
     // group, so the next start binds a second one; with nothing recorded, the only evidence is a
     // stream that behaves oddly some time later.

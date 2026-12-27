@@ -6,19 +6,34 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { getHttpStatusFromError, isAuthRequiredHttpStatus } from "@/lib/c64api/transportErrors";
+import { addLog } from "@/lib/logging";
+import { StreamInUseError, WifiStreamError, isNoEthernetError, logDetails } from "./streamLinkErrors";
+
 /** The firmware's status for "No Operational Network Interface": its Ethernet port has no link or no address. */
 const NO_ETHERNET_STATUS = 500;
 
-/**
- * The sentence the Live View card shows when the device refused to start a stream.
- *
- * Streams leave only through the Ethernet port, so a device reached over Wi-Fi with no cable plugged
- * in answers every other request and refuses this one. Saying so is the only way the user finds out.
- */
-export const describeStreamStartFailure = (error: unknown, stream: "audio" | "video"): string => {
-  const status = (error as { c64uHttpStatus?: unknown } | null)?.c64uHttpStatus;
-  if (status === NO_ETHERNET_STATUS) {
-    return "The device's Ethernet port is not connected, and Live View streams leave only through it.";
+export const PASSWORD_REFUSED = "The C64 did not accept the network password. Enter it, then try again.";
+
+const describeWifiFailure = async (
+  error: StreamInUseError | WifiStreamError,
+  stream: "audio" | "video",
+): Promise<string> => {
+  try {
+    return (await import("./wifiStreamFailure")).describeStreamRefusal(error, stream);
+  } catch (loadError) {
+    // A failure to load the text must not hide that the stream did not start.
+    addLog("warn", "Live View: could not load the text for a refused Wi-Fi stream", logDetails(loadError));
+    return `Could not tell the C64 to send its ${stream === "video" ? "picture" : "sound"} over Wi-Fi.`;
+  }
+};
+
+/** The sentence the Live View card shows when the device refused to start a stream. */
+export const describeStreamStartFailure = async (error: unknown, stream: "audio" | "video"): Promise<string> => {
+  if (error instanceof StreamInUseError || error instanceof WifiStreamError) return describeWifiFailure(error, stream);
+  if (isAuthRequiredHttpStatus(getHttpStatusFromError(error))) return PASSWORD_REFUSED;
+  if (isNoEthernetError(error) || getHttpStatusFromError(error) === NO_ETHERNET_STATUS) {
+    return "The C64's Ethernet port is not connected. Connect a cable, or allow Wi-Fi in the Live View settings.";
   }
   return `Could not tell the device to start streaming ${stream}.`;
 };

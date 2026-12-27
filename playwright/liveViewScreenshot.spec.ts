@@ -23,7 +23,7 @@ test.describe("Live View screenshot of the C64 screen @layout", () => {
 
   test.beforeEach(async ({ page }, testInfo) => {
     disableTraceAssertions(testInfo, "Live View screenshot coverage; trace assertions disabled.");
-    server = await createMockC64Server({});
+    server = await createMockC64Server({}, {}, { screenshot: false });
     await seedUiMocks(page, server.baseUrl);
     await enableKeypad(page);
     await installLiveViewStreamStub(page);
@@ -51,15 +51,18 @@ test.describe("Live View screenshot of the C64 screen @layout", () => {
     }));
     expect(layout.row.x, "row left edge").toBeGreaterThanOrEqual(0);
     expect(layout.row.x + layout.row.width, "row right edge").toBeLessThanOrEqual(320.5);
-    expect(layout.buttons.map((button) => button.name)).toContain("Save screenshot");
-    expect(layout.buttons).toHaveLength(6);
+    expect(layout.buttons.map((button) => button.name)).not.toContain("Screenshot");
+    expect(layout.buttons).toHaveLength(5);
+    const camera = await page.getByTestId("av-immersive-screenshot").boundingBox();
+    expect(camera!.width).toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
+    expect(camera!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
     for (const { name, box } of layout.buttons) {
       expect(box.width, `${name} width`).toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
       expect(box.height, `${name} height`).toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
     }
   });
 
-  test("the keypad saves a PNG of the decoded frame at its native size", async ({ page }) => {
+  test("the keypad takes a screenshot of the stream and saves a PNG enlarged four times", async ({ page }) => {
     await page.getByTestId("remote-input-sheet").getByTestId("av-mirror-immersive").hover();
     await expect(page.getByTestId("av-mirror-immersive-controls")).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("F2");
@@ -74,9 +77,10 @@ test.describe("Live View screenshot of the C64 screen @layout", () => {
       ),
     );
     const box = await item.boundingBox();
-    expect(box!.height, "Save screenshot menu entry height").toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
-    expect(await ringFocus(page, item, 12), "the keypad could not reach Save screenshot").toBe(true);
+    expect(box!.height, "Screenshot menu entry height").toBeGreaterThanOrEqual(MIN_TARGET_PX - 0.5);
+    expect(await ringFocus(page, item, 12), "the keypad could not reach Screenshot").toBe(true);
 
+    // Saving needs no second step: on the web it is a download.
     const download = page.waitForEvent("download");
     await page.keyboard.press("Enter");
     const file = await download;
@@ -84,7 +88,10 @@ test.describe("Live View screenshot of the C64 screen @layout", () => {
     expect(file.suggestedFilename()).toMatch(/^c64-screen-\d{8}-\d{6}\.png$/);
     const bytes = fs.readFileSync((await file.path())!);
     expect(bytes.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
-    expect({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }).toEqual({ width: 384, height: 272 });
-    await expect(page.getByTestId("app-toast").filter({ hasText: "Screenshot saved" })).toBeVisible();
+    expect({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }).toEqual({ width: 1536, height: 1088 });
+    // A keypad cannot reach the notice over a sheet, so it gets the dialog with the picture already saved.
+    const dialog = page.getByTestId("screenshot-dialog");
+    await expect(dialog.getByTestId("screenshot-notice")).toContainText("Downloaded as");
+    await expect(dialog.getByTestId("screenshot-save")).toBeDisabled();
   });
 });

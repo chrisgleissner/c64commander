@@ -13,9 +13,11 @@ vi.mock("@/lib/logging", () => ({ addLog: vi.fn() }));
 import { AudioMirrorController } from "@/lib/streams/audioMirrorController";
 import { VideoMirrorController } from "@/lib/streams/videoMirrorController";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "@/lib/streams/streamStartFailure";
+import { StreamInUseError, WifiStreamError, type WifiStreamRefusal } from "@/lib/streams/streamLinkErrors";
 import type { StreamReceiver } from "@/lib/streams/streamReceiver";
 
-const ETHERNET_MESSAGE = "The device's Ethernet port is not connected, and Live View streams leave only through it.";
+const ETHERNET_MESSAGE =
+  "The C64's Ethernet port is not connected. Connect a cable, or allow Wi-Fi in the Live View settings.";
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { c64uHttpStatus: status });
 
@@ -29,18 +31,44 @@ const receiver = (): StreamReceiver => ({
 });
 
 describe("describeStreamStartFailure", () => {
-  it("says the Ethernet port is not connected when the device reports no operational network interface", () => {
-    expect(describeStreamStartFailure(httpError(500), "audio")).toBe(ETHERNET_MESSAGE);
+  it("says the Ethernet port is not connected when the device reports no operational network interface", async () => {
+    expect(await describeStreamStartFailure(httpError(500), "audio")).toBe(ETHERNET_MESSAGE);
   });
 
-  it("keeps the general message for any other refusal", () => {
-    expect(describeStreamStartFailure(httpError(404), "video")).toBe(
+  it("keeps the general message for any other refusal", async () => {
+    expect(await describeStreamStartFailure(httpError(404), "video")).toBe(
       "Could not tell the device to start streaming video.",
     );
-    expect(describeStreamStartFailure(new Error("timeout"), "audio")).toBe(
+    expect(await describeStreamStartFailure(new Error("timeout"), "audio")).toBe(
       "Could not tell the device to start streaming audio.",
     );
-    expect(describeStreamStartFailure(null, "audio")).toBe("Could not tell the device to start streaming audio.");
+    expect(await describeStreamStartFailure(null, "audio")).toBe("Could not tell the device to start streaming audio.");
+  });
+});
+
+describe("describeStreamStartFailure for a stream over Wi-Fi", () => {
+  const refusals: [WifiStreamRefusal, boolean, RegExp][] = [
+    ["firmware", false, /Update the firmware, or use an Ethernet cable/],
+    ["firmware", true, /no Ethernet connection.*update the firmware/],
+    ["hardware", false, /cannot send Live View over Wi-Fi\. Use an Ethernet cable/],
+    ["hardware", true, /no Ethernet connection.*Connect an Ethernet cable/],
+    ["not-connected", false, /not on Wi-Fi/],
+    ["not-connected", true, /neither an Ethernet nor a Wi-Fi connection/],
+    ["unreachable", true, /both are on the same network/],
+    ["no-address", false, /does not know its own address/],
+    ["other", false, /Could not tell the C64 to send its picture over Wi-Fi/],
+  ];
+
+  it.each(refusals)("says what helps when the refusal is %s (no Ethernet: %s)", async (refusal, noEthernet, text) => {
+    const message = await describeStreamStartFailure(new WifiStreamError(refusal, noEthernet, httpError(500)), "video");
+    expect(message).toMatch(text);
+    expect(message.match(forbiddenWords)).toBeNull();
+  });
+
+  it("names the device that has the stream", async () => {
+    expect(await describeStreamStartFailure(new StreamInUseError("audio", "192.0.2.9", "wifi"), "audio")).toBe(
+      "The C64 is sending its sound over Wi-Fi to another device (192.0.2.9), and it can send to only one at a time.",
+    );
   });
 });
 

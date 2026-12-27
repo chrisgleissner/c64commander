@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { getC64API } from "@/lib/c64api";
 import { useC64ConfigItems } from "@/hooks/useC64Connection";
 import { useActionTrace } from "@/hooks/useActionTrace";
@@ -23,6 +23,10 @@ import {
   type StreamKey,
   STREAM_ITEMS,
 } from "@/lib/config/homeStreams";
+import { STREAM_LINK_LABELS } from "@/lib/streams/streamLink";
+import { StreamInUseError, WifiStreamError } from "@/lib/streams/streamLinkErrors";
+import { describeStreamRefusal } from "@/lib/streams/wifiStreamFailure";
+import { startStreamTo, stopStreamOnEveryLink, type NamedReceiver } from "@/lib/streams/streamToAddress";
 import { buildConfigKey } from "@/pages/home/utils/HomeConfigUtils";
 
 export function useStreamData(
@@ -37,7 +41,6 @@ export function useStreamData(
     options?: { suppressToast?: boolean; refreshDrives?: boolean; clearPendingOnSuccess?: boolean },
   ) => Promise<boolean>,
 ) {
-  const api = getC64API();
   const trace = useActionTrace("useStreamData");
 
   const { data: streamCategory } = useC64ConfigItems(
@@ -96,13 +99,19 @@ export function useStreamData(
     const ipPort = `${draft.ip.trim()}:${draft.port.trim()}`;
     setStreamActionPending((prev) => ({ ...prev, [key]: true }));
     try {
-      await api.startStream(entry.restName, ipPort);
-      toast({ title: `${entry.label} start command sent` });
+      const link = await startStreamTo(entry.restName, ipPort);
+      toast({ title: `${entry.label} start command sent`, description: `Over ${STREAM_LINK_LABELS[link]}` });
     } catch (error) {
+      const stream = key === "audio" ? "audio" : "video";
       reportUserError({
         operation: "STREAM_START",
         title: "Stream start failed",
-        description: (error as Error).message,
+        description:
+          error instanceof StreamInUseError
+            ? `${describeStreamRefusal(error, stream)} ${nameHolder(key, error)} and then Start to take it over.`
+            : error instanceof WifiStreamError
+              ? describeStreamRefusal(error, stream)
+              : (error as Error).message,
         error,
         context: { stream: key, ip: ipPort },
       });
@@ -111,19 +120,32 @@ export function useStreamData(
     }
   });
 
+  /** The receiver that a message has named. The next Stop may end its stream, because the message says so. */
+  const namedHolder = useRef<(NamedReceiver & { key: StreamKey; host: string }) | null>(null);
+  const nameHolder = (key: StreamKey, { receiver, link }: StreamInUseError): string => {
+    namedHolder.current = { key, host: getC64API().getDeviceHost(), receiver, link };
+    return "Press Stop";
+  };
+
   const handleStreamStop = trace(async function handleStreamStop(key: StreamKey) {
     const entry = streamControlEntries.find((value) => value.key === key);
     if (!entry) return;
     setStreamEditorError(null);
     setStreamActionPending((prev) => ({ ...prev, [key]: true }));
     try {
-      await api.stopStream(entry.restName);
+      const named = namedHolder.current;
+      namedHolder.current = null;
+      const mayEnd = named?.key === key && named.host === getC64API().getDeviceHost() ? named : null;
+      await stopStreamOnEveryLink(entry.restName, `${entry.ip}:${entry.port}`, mayEnd);
       toast({ title: `${entry.label} stop command sent` });
     } catch (error) {
       reportUserError({
         operation: "STREAM_STOP",
         title: "Stream stop failed",
-        description: (error as Error).message,
+        description:
+          error instanceof StreamInUseError
+            ? `${describeStreamRefusal(error)} ${nameHolder(key, error)} again to end that stream.`
+            : (error as Error).message,
         error,
         context: { stream: key },
       });

@@ -21,7 +21,13 @@ const mirror = vi.hoisted(() => ({
   toggleAudio: vi.fn(),
   toggleVideo: vi.fn(),
   adoptSender: vi.fn(async () => {}),
+  takeOver: vi.fn(async (_stream: string) => {}),
   state: {
+    links: {
+      video: { link: null as string | null, heldBy: null as string | null },
+      audio: { link: null as string | null, heldBy: null as string | null },
+    },
+    soundFormatNotice: null as string | null,
     audioLive: false,
     videoLive: false,
     videoPausedForAudio: null as string | null,
@@ -44,6 +50,9 @@ vi.mock("@/hooks/useAvMirror", () => ({
     videoPausedForAudio: mirror.state.videoPausedForAudio,
     toggleAudio: mirror.toggleAudio,
     toggleVideo: mirror.toggleVideo,
+    links: mirror.state.links,
+    soundFormatNotice: mirror.state.soundFormatNotice,
+    takeOver: mirror.takeOver,
     session: { adoptSender: mirror.adoptSender },
   }),
 }));
@@ -53,10 +62,13 @@ describe("AvMirrorControls", () => {
     mirror.toggleAudio.mockReset();
     mirror.toggleVideo.mockReset();
     mirror.adoptSender.mockReset();
+    mirror.takeOver.mockReset();
     mirror.state = {
       audioLive: false,
       videoLive: false,
       videoPausedForAudio: null,
+      links: { video: { link: null, heldBy: null }, audio: { link: null, heldBy: null } },
+      soundFormatNotice: null,
       audio: { state: "off", error: null, foreignSenderNotice: null, senderMismatch: null },
       video: { state: "off", error: null, senderMismatch: null },
     };
@@ -214,6 +226,39 @@ describe("AvMirrorControls", () => {
 
     fireEvent.click(screen.getByTestId("av-video-toggle"));
     expect(loadMirrorC64Video()).toBe(false);
+  });
+
+  it.each([
+    ["wifi", null, "Wi-Fi"],
+    ["ethernet", "ethernet", "Ethernet"],
+    ["ethernet", "wifi", "Picture: Ethernet, sound: Wi-Fi"],
+  ])("names the connection in use for a picture over %s and sound over %s", (video, audio, text) => {
+    mirror.state.videoLive = true;
+    mirror.state.audioLive = audio !== null;
+    mirror.state.links = { video: { link: video, heldBy: null }, audio: { link: audio, heldBy: null } };
+    render(<AvMirrorControls />);
+    expect(screen.getByTestId("av-mirror-link")).toHaveTextContent(text);
+  });
+
+  it("names no connection while nothing is live", () => {
+    mirror.state.links.video.link = "wifi";
+    render(<AvMirrorControls />);
+    expect(screen.queryByTestId("av-mirror-link")).toBeNull();
+  });
+
+  it("takes over a stream that another receiver has only when the user says so", () => {
+    mirror.state.links.video.heldBy = "192.0.2.9";
+    mirror.state.video = { state: "error", error: "Another receiver has the picture.", senderMismatch: null };
+    render(<AvMirrorControls />);
+    expect(mirror.takeOver).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("av-mirror-take-over"));
+    expect(mirror.takeOver.mock.calls).toEqual([["video"]]);
+  });
+
+  it("says when the C64 sends sound that the app cannot play", () => {
+    mirror.state.soundFormatNotice = "This app cannot play the sound that the C64 sends.";
+    render(<AvMirrorControls />);
+    expect(screen.getByTestId("av-mirror-sound-format-notice")).toHaveTextContent("cannot play the sound");
   });
 
   it("LiveDot renders an aria-hidden marker", () => {

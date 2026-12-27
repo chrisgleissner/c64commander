@@ -7,10 +7,8 @@
  */
 
 import { addLog } from "@/lib/logging";
-import { subscribeNetworkEdges } from "@/lib/connection/networkStatusWatch";
-import { readNativeNetworkStatus } from "@/lib/connection/offlineStartup";
-import { isTransientConnectivityFailure } from "@/lib/uiErrors";
-import { stopStreamAtHost } from "./foreignSenderStop";
+import type { StreamLink } from "./streamLink";
+import type { OwnStream } from "./streamHolder";
 
 /**
  * Stop a stream the *device* was still sending when this app last went away.
@@ -21,19 +19,26 @@ import { stopStreamAtHost } from "./foreignSenderStop";
  * — a low-memory kill, a crash, "Force stop" — the stop never runs and the machine keeps
  * multicasting video and audio into the LAN indefinitely, at ~2.6 MB/s for video.
  *
- * The firmware has no endpoint that reports its current stream targets (`/v1/streams/{s}:start` and
- * `:stop` are the whole surface), so the app cannot ask. It has to remember instead: record the host
- * a stream was started on, clear the record when the stop succeeds, and sweep whatever is left at
- * the next launch.
+ * Not every firmware lists its running streams, and a list does not tell whose they are. So the app
+ * remembers: it records the host a stream was started on and its receiver, clears the record when the
+ * stop succeeds, and sweeps whatever is left at the next launch.
  */
 
 const LEFTOVER_STREAMS_KEY = "c64u_device_streams_running";
 
 export type LeftoverStreamName = "audio" | "video";
 
-type LeftoverRecord = Partial<Record<LeftoverStreamName, string>>;
+/**
+ * The host of each stream, and its receiver under the link that it runs over. A record of an app version that knew one
+ * link only has no receiver.
+ */
+type LeftoverRecord = Partial<Record<LeftoverStreamName, string>> &
+  Partial<Record<StreamLink, Partial<Record<LeftoverStreamName, string>>>>;
 
-const readRecord = (): LeftoverRecord => {
+export const STREAM_NAMES = ["audio", "video"] as const;
+const LINKS = ["ethernet", "wifi"] as const;
+
+export const readRecord = (): LeftoverRecord => {
   if (typeof localStorage === "undefined") return {};
   try {
     const raw = localStorage.getItem(LEFTOVER_STREAMS_KEY);
@@ -41,9 +46,16 @@ const readRecord = (): LeftoverRecord => {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
     const record: LeftoverRecord = {};
-    for (const name of ["audio", "video"] as const) {
+    for (const name of STREAM_NAMES) {
       const host = (parsed as Record<string, unknown>)[name];
       if (typeof host === "string" && host.trim()) record[name] = host.trim();
+    }
+    for (const link of LINKS) {
+      const targets = ((parsed as Record<string, unknown>)[link] ?? {}) as Record<string, unknown>;
+      for (const name of STREAM_NAMES) {
+        const target = targets[name];
+        if (record[name] && typeof target === "string") record[link] = { ...record[link], [name]: target };
+      }
     }
     return record;
   } catch (error) {
@@ -57,10 +69,10 @@ const readRecord = (): LeftoverRecord => {
   }
 };
 
-const writeRecord = (record: LeftoverRecord): void => {
+export const writeRecord = (record: LeftoverRecord): void => {
   if (typeof localStorage === "undefined") return;
   try {
-    if (Object.keys(record).length === 0) localStorage.removeItem(LEFTOVER_STREAMS_KEY);
+    if (!STREAM_NAMES.some((name) => record[name])) localStorage.removeItem(LEFTOVER_STREAMS_KEY);
     else localStorage.setItem(LEFTOVER_STREAMS_KEY, JSON.stringify(record));
   } catch (error) {
     // A full or unavailable localStorage must never break starting or stopping a stream, but a
@@ -73,13 +85,34 @@ const writeRecord = (record: LeftoverRecord): void => {
 };
 
 // The simulated device runs inside the app and ends with it, so nothing it streamed can be left running.
-const isLoopbackHost = (host: string) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$/i.test(host);
+export const isLoopbackHost = (host: string) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$/i.test(host);
 
 /** Called after `streams:{name}:start` succeeds against `host`. */
-export const recordDeviceStreamStarted = (name: LeftoverStreamName, host: string | null | undefined): void => {
+export const recordDeviceStreamStarted = (
+  name: LeftoverStreamName,
+  host: string | null | undefined,
+  own?: OwnStream,
+): void => {
   const trimmed = host?.trim();
   if (!trimmed || isLoopbackHost(trimmed)) return;
-  writeRecord({ ...readRecord(), [name]: trimmed });
+  const others = withoutStream(readRecord(), name);
+  const receiver = own && { [own.link]: { ...others[own.link], [name]: own.target } };
+  writeRecord({ ...others, [name]: trimmed, ...receiver });
+};
+
+const withoutStream = (record: LeftoverRecord, name: LeftoverStreamName): LeftoverRecord => {
+  const { [name]: _host, ...rest } = record;
+  for (const link of LINKS) {
+    const { [name]: _target, ...others } = rest[link] ?? {};
+    if (Object.keys(others).length > 0) rest[link] = others;
+    else delete rest[link];
+  }
+  return rest;
+};
+
+export const ownStream = (record: LeftoverRecord, name: LeftoverStreamName): OwnStream | undefined => {
+  const link = LINKS.find((candidate) => record[candidate]?.[name]);
+  return link && { link, target: record[link]![name]! };
 };
 
 /**
@@ -97,64 +130,20 @@ export const recordDeviceStreamStopped = (name: LeftoverStreamName): void => for
 export const forgetDeviceStream = (name: LeftoverStreamName): void => {
   const record = readRecord();
   if (!(name in record)) return;
-  delete record[name];
-  writeRecord(record);
+  writeRecord(withoutStream(record, name));
 };
 
-/** A sweep is already waiting for the network; launch and every reconnect while offline share it. */
-let waitingForNetwork = false;
+/** The receiver of the stream that Live View of this app has on a link, or left running, on `host` if it is given. */
+export const targetOfLiveView = (name: LeftoverStreamName, link: StreamLink, host?: string): string | null => {
+  const record = readRecord();
+  return (host === undefined || record[name] === host ? record[link]?.[name] : null) ?? null;
+};
 
 export const getLeftoverDeviceStreamsForTests = (): LeftoverRecord => readRecord();
 
-/**
- * Tell the device to stop anything this app left running, then forget it.
- *
- * The record is cleared whether or not the stop succeeds. Retrying at every launch would mean an
- * unreachable or retired machine costing a request timeout on each start for as long as the entry
- * survives, and the case it would buy — the machine is off now and will come back still streaming —
- * does not happen, because the streams do not survive the device losing power.
- */
+/** Loaded on demand, because most launches find nothing left running. */
 export const stopLeftoverDeviceStreams = async (): Promise<void> => {
-  const record = readRecord();
-  const entries = (Object.entries(record) as [LeftoverStreamName, string][]).filter(
-    ([, host]) => !isLoopbackHost(host),
-  );
-  if (entries.length === 0) {
-    writeRecord({});
-    return;
-  }
-  // With no network there is no route to the device yet, so the sweep waits for one instead of failing now.
-  const network = await readNativeNetworkStatus();
-  if (network.supported && !network.online) {
-    if (waitingForNetwork) return;
-    waitingForNetwork = true;
-    const unsubscribe = subscribeNetworkEdges((edge) => {
-      if (edge !== "online") return;
-      unsubscribe();
-      waitingForNetwork = false;
-      void stopLeftoverDeviceStreams();
-    });
-    return;
-  }
-  writeRecord({});
-  await Promise.all(
-    entries.map(async ([name, host]) => {
-      try {
-        await stopStreamAtHost(host, name);
-        addLog("info", `Live View: stopped the ${name} stream left running on the device`, {
-          service: "streams",
-          host,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        // A device that does not answer is off or elsewhere, and a device without power streams nothing.
-        const level = isTransientConnectivityFailure(message) ? "info" : "warn";
-        addLog(level, `Live View: could not stop the ${name} stream left running on the device`, {
-          service: "streams",
-          host,
-          error: message,
-        });
-      }
-    }),
-  );
+  if (Object.keys(readRecord()).length === 0) return;
+  const { sweepLeftoverDeviceStreams } = await import("./leftoverStreamSweep");
+  await sweepLeftoverDeviceStreams();
 };

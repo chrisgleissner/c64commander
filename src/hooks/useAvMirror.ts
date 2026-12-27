@@ -21,6 +21,8 @@ const FRAME_RATE_FIELDS = [...SHOWN_FIELDS, "fps", "standard"] as const;
 
 const showsTheSame = (fields: readonly string[], a: AvMirrorSnapshot, b: AvMirrorSnapshot) =>
   a.videoPausedForAudio === b.videoPausedForAudio &&
+  a.links === b.links &&
+  a.soundFormatNotice === b.soundFormatNotice &&
   (["audio", "video"] as const).every((stream) =>
     fields.every(
       (field) => (a[stream] as Record<string, unknown>)[field] === (b[stream] as Record<string, unknown>)[field],
@@ -46,12 +48,15 @@ export const useAvMirror = (session: AvMirrorSession = avMirrorSession, options:
   const toggleAudio = useCallback(() => session.toggleAudio(), [session]);
   const toggleVideo = useCallback(() => session.toggleVideo(), [session]);
   const stopAll = useCallback(() => session.stopAll(), [session]);
+  const takeOver = useCallback((stream: "audio" | "video") => session.takeOver(stream), [session]);
 
   return useMemo(
     () => ({
       audio: snapshot.audio,
       video: snapshot.video,
       videoPausedForAudio: snapshot.videoPausedForAudio,
+      links: snapshot.links,
+      soundFormatNotice: snapshot.soundFormatNotice,
       audioLive: isLive(snapshot.audio.state),
       videoLive: isLive(snapshot.video.state),
       anyLive: isLive(snapshot.audio.state) || isLive(snapshot.video.state),
@@ -60,9 +65,10 @@ export const useAvMirror = (session: AvMirrorSession = avMirrorSession, options:
       toggleAudio,
       toggleVideo,
       stopAll,
+      takeOver,
       session,
     }),
-    [snapshot, toggleAudio, toggleVideo, stopAll, session],
+    [snapshot, toggleAudio, toggleVideo, stopAll, takeOver, session],
   );
 };
 

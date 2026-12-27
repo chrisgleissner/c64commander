@@ -21,6 +21,7 @@ vi.mock("@/lib/secureStorage", async () => {
 import { notifyAuthRequired } from "@/lib/auth/authChallenge";
 import { getPasswordForDevice } from "@/lib/secureStorage";
 import { getSavedDevicesStorageKey, resetSavedDevicesCacheForTests } from "@/lib/savedDevices/store";
+import { forgetStreamListsForTests } from "@/lib/streams/streamHolder";
 import { resolveForeignSenderPassword, stopStreamAtHost } from "@/lib/streams/foreignSenderStop";
 
 /**
@@ -88,10 +89,12 @@ describe("foreign-sender eviction credentials (HARD27-019)", () => {
     saveDevices([device({ hasPassword: true })]);
     vi.mocked(getPasswordForDevice).mockResolvedValue("redacted-password");
 
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+
     await stopStreamAtHost(`${FOREIGN_IP}:80`, "audio");
 
     expect(getPasswordForDevice).toHaveBeenCalledWith("other");
-    const headers = (fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> })?.headers ?? {};
+    const headers = (fetchMock.mock.calls.at(-1)?.[1] as { headers?: Record<string, string> })?.headers ?? {};
     expect(headers["X-Password"]).toBe("redacted-password");
   });
 
@@ -129,5 +132,65 @@ describe("foreign-sender eviction credentials (HARD27-019)", () => {
     vi.mocked(getPasswordForDevice).mockRejectedValue(new Error("keystore unavailable"));
 
     await expect(resolveForeignSenderPassword(FOREIGN_IP)).resolves.toBeNull();
+  });
+});
+
+describe("the late stop of a stream that this app had", () => {
+  const OURS = "192.0.2.20:11000";
+  const stop = (link: "ethernet" | "wifi" | null, answer: { status?: number; streams?: unknown[] }) => {
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+        const isList = requests.length === 1;
+        return new Response(JSON.stringify(isList ? { streams: answer.streams ?? [], errors: [] } : { errors: [] }), {
+          status: isList ? (answer.status ?? 200) : 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    const done = stopStreamAtHost("192.0.2.64", "video", link ? { link, target: OURS } : undefined);
+    return { requests, done };
+  };
+  const entry = (link: "ethernet" | "wifi", ip: string) => ({
+    stream: "video",
+    interface: link,
+    source_ip: "192.0.2.64",
+    ip,
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(forgetStreamListsForTests);
+
+  it.each(["ethernet", "wifi"] as const)("ends the stream that still comes here (%s)", async (link) => {
+    const { requests, done } = stop(link, { streams: [entry(link, OURS)] });
+    await done;
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatch(link === "wifi" ? /^PUT .*video:stop_wifi$/ : /^PUT .*video:stop$/);
+  });
+
+  it.each(["ethernet", "wifi"] as const)("leaves the stream that another client has now (%s)", async (link) => {
+    const other = link === "wifi" ? "ethernet" : "wifi";
+    const { requests, done } = stop(link, { streams: [entry(link, "192.0.2.99:11000"), entry(other, OURS)] });
+    await done;
+    expect(requests).toHaveLength(1);
+  });
+
+  it("ends no stream of unknown origin on a C64 that has a list of streams", async () => {
+    const { requests, done } = stop(null, { streams: [entry("ethernet", "192.0.2.99:11000")] });
+    await done;
+    expect(requests).toHaveLength(1);
+  });
+
+  it("ends the Ethernet stream of a C64 that has no list of streams", async () => {
+    const { requests, done } = stop("ethernet", { status: 404 });
+    await done;
+    expect(requests).toEqual([expect.stringMatching(/^GET/), expect.stringMatching(/^PUT .*video:stop$/)]);
+  });
+
+  it("fails without a stop when the list cannot be read", async () => {
+    const { requests, done } = stop("ethernet", { status: 403 });
+    await expect(done).rejects.toThrow();
+    expect(requests.every((request) => request.startsWith("GET"))).toBe(true);
   });
 });

@@ -305,21 +305,25 @@ describe("AvMirrorSession", () => {
       .spyOn(api, "startStream")
       .mockRejectedValueOnce(new Error("Firmware rejected stream audio start: Network Host Resolve Error"))
       .mockResolvedValueOnce({ errors: [] });
+    const list = vi.spyOn(api, "listStreams").mockRejectedValue(Object.assign(new Error("HTTP 404"), { status: 404 }));
     vi.useFakeTimers();
     try {
       audioInstances.length = 0;
       videoInstances.length = 0;
       new AvMirrorSession({});
+      await import("@/lib/streams/streamStartCheck");
       const starting = (
         audioInstances[0].deps as { startStream: (n: string, d: string) => Promise<unknown> }
       ).startStream("audio", "192.168.1.247:11001");
+      await vi.dynamicImportSettled();
       await vi.advanceTimersByTimeAsync(1000);
 
-      await expect(starting).resolves.toEqual({ errors: [] });
+      await expect(starting).resolves.toBeUndefined();
       expect(start).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
       start.mockRestore();
+      list.mockRestore();
     }
   });
 
@@ -329,6 +333,8 @@ describe("AvMirrorSession", () => {
     const unsubscribe = session.subscribe((snap) => seen.push(snap));
     expect(seen).toHaveLength(1);
     expect(session.getSnapshot()).toEqual({
+      links: { audio: { link: null, heldBy: null }, video: { link: null, heldBy: null } },
+      soundFormatNotice: null,
       videoPausedForAudio: null,
       audio: { state: "off", droppedPackets: 0, error: null, foreignSenderNotice: null, senderMismatch: null },
       video: {

@@ -1,0 +1,124 @@
+/*
+ * C64 Commander - Configure and control your Commodore 64 Ultimate over your local network
+ * Copyright (C) 2026 Christian Gleissner
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See <https://www.gnu.org/licenses/> for details.
+ */
+
+/**
+ * Turns the packets of a Wi-Fi stream into what an Ethernet stream delivers, so that the rest of Live View handles
+ * both links alike: pictures become whole frames, sound becomes numbered packets of 4 ms.
+ */
+
+import { AUDIO_FRAMES_PER_PACKET, AUDIO_SEQ_BYTES, AUDIO_STEREO_FRAME_BYTES } from "./audioStream";
+import { ETHERNET_SOUND_BYTES, isEthernetPicture } from "./ethernetPacket";
+import { NumberedPackets } from "./soundGate";
+import { isWifiPicturePacket, parsePalettePacket } from "./wifiPictureCollector";
+import { WifiPictureStream, type WifiPictureHandler } from "./wifiPictureStream";
+import { WIFI_SOUND_HEADER_BYTES, WIFI_SOUND_MAX_BYTES, WifiSoundStream } from "./wifiSoundStream";
+
+const PACKET_SAMPLES = 2 * AUDIO_FRAMES_PER_PACKET;
+const PACKET_MS = 4;
+
+/** What the unpacking of a Wi-Fi sound stream knows and the packets after it do not show. */
+export interface WifiSoundStats {
+  /** Lost sound in units of 4 ms, like the packets of an Ethernet stream. */
+  lostPackets: number;
+  /** Units of 4 ms that were filled. */
+  filledPackets: number;
+  /** The number of a sound format that the app cannot decode, or null. */
+  unknownFormat: number | null;
+}
+
+/** Cuts sound into packets of the Ethernet stream, with their own running number. */
+export class SoundPacketizer {
+  private readonly pending = new Int16Array(PACKET_SAMPLES);
+  private filled = 0;
+  private seq = 0;
+
+  push(samples: Int16Array): Uint8Array[] {
+    const packets: Uint8Array[] = [];
+    for (let at = 0; at < samples.length;) {
+      const take = Math.min(PACKET_SAMPLES - this.filled, samples.length - at);
+      this.pending.set(samples.subarray(at, at + take), this.filled);
+      this.filled += take;
+      at += take;
+      if (this.filled < PACKET_SAMPLES) break;
+      const packet = new Uint8Array(AUDIO_SEQ_BYTES + AUDIO_FRAMES_PER_PACKET * AUDIO_STEREO_FRAME_BYTES);
+      packet[0] = this.seq & 0xff;
+      packet[1] = this.seq >> 8;
+      packet.set(new Uint8Array(this.pending.buffer), AUDIO_SEQ_BYTES);
+      packets.push(packet);
+      this.seq = (this.seq + 1) & 0xffff;
+      this.filled = 0;
+    }
+    return packets;
+  }
+}
+
+export interface WifiDatagramRouterHandlers {
+  onDatagram: (packet: Uint8Array, arrivalMs: number) => void;
+  onFrame: WifiPictureHandler;
+  /** The 16 colors that the device sends beside the picture, as RGB triples. */
+  onPalette: (colors: Uint8Array) => void;
+}
+
+export class WifiDatagramRouter {
+  private pictures: WifiPictureStream | null = null;
+  private sound: WifiSoundStream | null = null;
+  private readonly packetizer = new SoundPacketizer();
+  private readonly blocks = new NumberedPackets(true);
+
+  constructor(
+    private readonly name: "audio" | "video",
+    private readonly handlers: WifiDatagramRouterHandlers,
+  ) {}
+
+  get soundStats(): WifiSoundStats | null {
+    if (!this.sound) return null;
+    return {
+      lostPackets: this.sound.lostPackets,
+      filledPackets: Math.round(this.sound.filledPairs / AUDIO_FRAMES_PER_PACKET),
+      unknownFormat: this.sound.unknownFormat,
+    };
+  }
+
+  route(packet: Uint8Array, arrivalMs: number): void {
+    if (this.name === "video") return this.routeVideo(packet, arrivalMs);
+    const length = packet.length;
+    if (length === ETHERNET_SOUND_BYTES || length < WIFI_SOUND_HEADER_BYTES || length > WIFI_SOUND_MAX_BYTES) return;
+    for (const block of this.blocks.admit(packet, arrivalMs)) this.routeSound(block.packet, block.arrivalMs);
+  }
+
+  forgetSound(): void {
+    this.sound?.forgetSound();
+  }
+
+  close(): void {
+    this.pictures?.close();
+    this.pictures = null;
+  }
+
+  private routeVideo(packet: Uint8Array, arrivalMs: number): void {
+    if (isEthernetPicture(packet)) return;
+    const colors = parsePalettePacket(packet);
+    if (colors) {
+      this.handlers.onPalette(colors);
+    } else if (isWifiPicturePacket(packet)) {
+      this.pictures ??= new WifiPictureStream(this.handlers.onFrame);
+      this.pictures.ingest(packet, arrivalMs);
+    }
+  }
+
+  private routeSound(packet: Uint8Array, arrivalMs: number): void {
+    this.sound ??= new WifiSoundStream();
+    const samples = this.sound.ingest(packet);
+    if (!samples) return;
+    const packets = this.packetizer.push(samples);
+    // The sound of this packet ended when it arrived, so the parts before its end are older.
+    packets.forEach((part, index) =>
+      this.handlers.onDatagram(part, arrivalMs - PACKET_MS * (packets.length - 1 - index)),
+    );
+  }
+}

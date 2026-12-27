@@ -63,7 +63,9 @@ class SidAudioPlugin : Plugin() {
           ?: throw IllegalStateException("The StreamUdp plugin, which owns the audio track, is not registered")
 
   private class PipelineOutput(val pipeline: AudioPipeline) : FeedOutput {
-    override fun offer(data: ByteArray, offset: Int, length: Int) = pipeline.offer(data, offset, length)
+    override fun offer(data: ByteArray, offset: Int, length: Int) {
+      pipeline.offer(data, offset, length)
+    }
 
     override fun flush() = pipeline.flush()
 

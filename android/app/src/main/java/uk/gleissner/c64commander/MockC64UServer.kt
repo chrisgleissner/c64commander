@@ -70,6 +70,9 @@ class MockC64UServer(
         // The HVSC release Demo Mode offers, built on demand. Null where one cannot be built.
         private val demoHvsc: DemoHvscArchive? = null,
 ) {
+  /** Receiver of each stream that runs, by its name. */
+  private val runningStreams = java.util.concurrent.ConcurrentHashMap<String, String>()
+
   constructor(state: MockC64UState) : this(state, MockTimingProfile.defaultProfile())
 
   private val acceptExecutor = Executors.newSingleThreadExecutor()
@@ -738,14 +741,25 @@ class MockC64UServer(
       }
     }
 
-    val streamMatch = Regex("^/v1/streams/([^/]+):(start|stop)$").find(path)
+    if (path == "/v1/streams" && request.method == "GET") return listStreams()
+    // The app then takes the picture from the stream, which has the colors of its own palette.
+    if (path == "/v1/machine:screenshot" && request.method == "GET") return errorResponse(501, "Not available in Demo Mode")
+
+    val streamMatch = Regex("^/v1/streams/([^/]+):(start|stop|start_wifi|stop_wifi)$").find(path)
     if (streamMatch != null && request.method == "PUT") {
       val streamName = streamMatch.groupValues[1]
-      if (streamMatch.groupValues[2] == "start") {
-        val ip = request.queryParams["ip"] ?: return errorResponse(400, "Missing ip")
-        streamServer?.start(streamName, ip)
-      } else {
-        streamServer?.stop(streamName)
+      when (streamMatch.groupValues[2]) {
+        "start" -> {
+          val ip = request.queryParams["ip"] ?: return errorResponse(400, "Missing ip")
+          streamServer?.start(streamName, ip)
+          runningStreams[streamName] = ip
+        }
+        "stop" -> {
+          streamServer?.stop(streamName)
+          runningStreams.remove(streamName)
+        }
+        // The simulated machine is always on Ethernet, so the app has no need of a second way to it.
+        "start_wifi" -> return errorResponse(501, "The FPGA has no WiFi stream block")
       }
       return okResponse()
     }
@@ -774,6 +788,14 @@ class MockC64UServer(
     }
 
     return errorResponse(404, "Not found")
+  }
+
+  private fun listStreams(): HttpResponse {
+    val streams = JSONArray()
+    for ((name, ip) in runningStreams.toSortedMap()) {
+      streams.put(JSONObject().put("stream", name).put("interface", "ethernet").put("source_ip", "127.0.0.1").put("ip", ip).put("encoding", if (name == "audio") "pcm" else "raw"))
+    }
+    return jsonResponse(200, JSONObject().put("streams", streams).put("errors", JSONArray()))
   }
 
   private fun resolveCategories(rawCategory: String): List<String> {

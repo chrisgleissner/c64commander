@@ -125,6 +125,7 @@ export const ANDROID_ONLY_PLUGINS = new Set([
   "LibraryInstall",
   "SidAudio",
   "NetworkRouting",
+  "Gallery",
 ]);
 
 export const findParityGaps = (

@@ -30,7 +30,7 @@ const baseOptions: RemoteInputKeypadControlsOptions = {
   viewAdjustable: false,
   screenshotAvailable: false,
   onAdjustView: vi.fn(),
-  onSaveScreenshot: vi.fn(),
+  onScreenshot: vi.fn(),
   onBasicCommand: vi.fn(),
   onOutputModeChange: vi.fn(),
   onOpenOptions: vi.fn(),
@@ -147,23 +147,23 @@ describe("useRemoteInputKeypadControls", () => {
     expect(onAdjustView).toHaveBeenCalledTimes(1);
   });
 
-  it("offers Save screenshot beside Adjust view, only while the picture is on, and saves when chosen", () => {
-    const onSaveScreenshot = vi.fn();
+  it("offers Screenshot beside Adjust view where the C64 can stream, and takes it when chosen", () => {
+    const onScreenshot = vi.fn();
     const { result, rerender } = renderHook(
       (options: RemoteInputKeypadControlsOptions) => useRemoteInputKeypadControls(options),
       { initialProps: baseOptions },
     );
     expect(result.current.menu.items.map((item) => item.id)).not.toContain("screenshot");
 
-    rerender({ ...baseOptions, viewAdjustable: true, screenshotAvailable: true, onSaveScreenshot });
+    rerender({ ...baseOptions, viewAdjustable: true, screenshotAvailable: true, onScreenshot });
     const ids = result.current.menu.items.map((item) => item.id);
     expect(ids.indexOf("screenshot")).toBe(ids.indexOf("adjust-view") + 1);
     choose(result.current.menu.items, "screenshot");
 
-    expect(onSaveScreenshot).toHaveBeenCalledTimes(1);
+    expect(onScreenshot).toHaveBeenCalledTimes(1);
   });
 
-  it("does not offer Save screenshot while the picture can be adjusted but no frame is live yet", () => {
+  it("does not offer Screenshot where the C64 cannot stream", () => {
     const { result } = renderHook(
       (options: RemoteInputKeypadControlsOptions) => useRemoteInputKeypadControls(options),
       { initialProps: { ...baseOptions, viewAdjustable: true, screenshotAvailable: false } },

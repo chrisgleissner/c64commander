@@ -115,6 +115,8 @@ export interface StreamUdpAudioStats {
   rejectedPackets?: number;
   /** The address those dropped packets came from, most recently. */
   lastRejectedSource?: string;
+  /** The number of a Wi-Fi sound format that this app cannot decode, while the C64 sends it. */
+  unknownSoundFormat?: number;
 }
 
 /**
@@ -249,6 +251,12 @@ export interface StreamUdpPlugin {
    * machine to stop. Called again on a device switch.
    */
   setExpectedSource(options: { name: string; host: string | null }): Promise<void>;
+  /**
+   * Names the link of the packets that follow on a bound stream, and the address that the C64 sends them from. Without
+   * a link the stream takes no packet, which is also so after {@link bind}. Sound over Wi-Fi is unpacked by the plugin,
+   * which fills what was lost and hands on 48 kHz stereo packets as an Ethernet stream has them.
+   */
+  setStreamLink(options: { name: string; link?: "ethernet" | "wifi"; source?: string }): Promise<void>;
   /** Ask `host`'s ident service (UDP 64) for its unique id; no password is sent. Null when nothing answers. */
   identify(options: {
     host: string;

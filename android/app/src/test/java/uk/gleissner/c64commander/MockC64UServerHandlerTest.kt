@@ -283,6 +283,25 @@ class MockC64UServerHandlerTest {
   }
 
   @Test
+  fun `lists the streams that run and refuses the calls that need a Wi-Fi stream block`() {
+    val server = MockC64UServer(MockC64UState.fromPayload(JSONObject()))
+    fun streams() =
+      JSONObject(String(handle(server, request("GET", "/v1/streams")).body, StandardCharsets.UTF_8)).getJSONArray("streams")
+
+    assertEquals(0, streams().length())
+    handle(server, request("PUT", "/v1/streams/video:start", mapOf("ip" to "127.0.0.1:11000")))
+    assertEquals(1, streams().length())
+    assertEquals("127.0.0.1:11000", streams().getJSONObject(0).getString("ip"))
+    assertEquals("ethernet", streams().getJSONObject(0).getString("interface"))
+    assertEquals(501, handle(server, request("PUT", "/v1/streams/video:start_wifi", mapOf("ip" to "127.0.0.1"))).status)
+    assertEquals(200, handle(server, request("PUT", "/v1/streams/video:stop_wifi")).status)
+    assertEquals(1, streams().length())
+    handle(server, request("PUT", "/v1/streams/video:stop"))
+    assertEquals(0, streams().length())
+    assertEquals(501, handle(server, request("GET", "/v1/machine:screenshot")).status)
+  }
+
+  @Test
   fun handlesStreamsAndRunners() {
     val server = MockC64UServer(MockC64UState.fromPayload(JSONObject()))
 

@@ -26,6 +26,7 @@ import {
   Lightbulb,
   Settings2,
   Headphones,
+  Camera,
 } from "lucide-react";
 import { variant } from "@/generated/variant";
 import { useC64ConfigItems, useC64Connection } from "@/hooks/useC64Connection";
@@ -133,6 +134,8 @@ import {
   type DeviceControlOperation,
   type DeviceControlResult,
 } from "@/lib/deviceControl/deviceControl";
+import { useScreenshotTaking } from "@/hooks/useScreenshotTaking";
+import { requestScreenshot } from "@/lib/screenshot/screenshotStore";
 import { deriveDeviceCapabilities, detectStreamingFromConfig } from "@/lib/deviceCapabilities";
 import { hasStreamTransport } from "@/lib/streams/streamReceiver";
 import { STREAM_ITEMS } from "@/lib/config/homeStreams";
@@ -663,6 +666,7 @@ function HomePageContent() {
   const clearRamRebootVisible =
     homeTelnetClearRamRebootEnabled && telnet.isAvailable && clearRamRebootSupport?.status !== "unsupported";
   const listenActions = useListenActions();
+  const takingScreenshot = useScreenshotTaking();
   const machineExtraActions = [
     ...(remoteInputEnabled
       ? [
@@ -673,6 +677,19 @@ function HomePageContent() {
             icon: Keyboard,
             onSelect: () => setRemoteInputSheetOpen(true),
             disabled: !isActive,
+          },
+        ]
+      : []),
+    ...(liveViewEnabled && deviceCapabilities.supportsStreaming
+      ? [
+          {
+            id: "screenshot",
+            // "Screenshot" does not fit a tile of the four-column grid, and one word cannot wrap.
+            label: "Photo",
+            accessibleLabel: "Photo of the C64 screen",
+            icon: Camera,
+            onSelect: () => void requestScreenshot(),
+            disabled: !isActive || takingScreenshot,
           },
         ]
       : []),

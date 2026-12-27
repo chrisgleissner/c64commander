@@ -106,30 +106,9 @@ internal class AudioPipeline(
     private val fxHub: AudioFxHub = AudioFxHub.shared,
     /** The platform's API level; tests pass the one whose track behavior they model. */
     private val sdkInt: Int = Build.VERSION.SDK_INT,
-) {
-  data class Stats(
-      /** PCM queued ahead of the speaker (ring + track), i.e. the current output latency. */
-      val bufferedMs: Double,
-      /** Times the `AudioTrack` itself ran dry — the mixer pulled silence. */
-      val underruns: Int,
-      /** PCM the pipeline could not play: refused by a full ring, or trimmed to hold latency down. */
-      val droppedBytes: Long,
-      /** Silence written because the ring was empty when the speaker needed audio. */
-      val concealedMs: Double,
-      val trackSampleRate: Int,
-      val trackChannels: Int,
-      val trackBufferFrames: Int,
-      /** Ring depth alone (ms) — the jitter cushion, separately from the track's own buffer. */
-      val jitterBufferMs: Double,
-      /** The cushion the pipeline is currently aiming to hold (ms); grows to fit a bursty link. */
-      val targetJitterMs: Double,
-      /** Current resampling ratio as a fraction of nominal — the drift correction being applied. */
-      val driftCorrection: Double,
-  ) {
-    companion object {
-      val ZERO = Stats(0.0, 0, 0L, 0.0, 0, 0, 0, 0.0, 0.0, 1.0)
-    }
-  }
+) : SoundSink {
+  /** It plays what this phone makes itself, which no sound of a C64 may get into. */
+  val playsOwnSound = !correctDrift
 
   private val track: AudioTrack
   private val trackBufferFrames: Int
@@ -186,6 +165,19 @@ internal class AudioPipeline(
   @Volatile private var refusedBytes: Long = 0
   @Volatile private var discardedBytes: Long = 0
   @Volatile private var concealedFrames: Long = 0
+
+  /** When the speaker ran out of sound, or 0 while it has some. */
+  @Volatile private var silentSinceNanos = 0L
+  override val silentPairs: Long
+    get() {
+      val since = silentSinceNanos
+      return if (since == 0L) 0 else maxOf(0, clock.nanoTime() - since) * sourceRate / 1_000_000_000L
+    }
+
+  override fun noteFilled(frames: Long) {
+    concealedFrames += frames
+  }
+
   @Volatile private var appliedRatio: Double = 1.0
 
   /**
@@ -297,6 +289,7 @@ internal class AudioPipeline(
       synchronized(producerLock) {
         val discarded = (writeFrames - readFrames).coerceAtLeast(0)
         readFrames = writeFrames
+        blendFrames = 0
         flushSeq += 1
         if (discontinuous) resetFxAtFlushSeq = flushSeq
         discarded
@@ -362,29 +355,35 @@ internal class AudioPipeline(
     duckGain = if (ducked) DUCK_GAIN else 1.0
   }
 
-  fun offer(data: ByteArray, offset: Int, length: Int) {
-    if (length <= 0 || !running) return
+  override fun offer(data: ByteArray, offset: Int, length: Int): Boolean {
+    if (length < BYTES_PER_FRAME || !running) return false
     val frames = length / BYTES_PER_FRAME
-    if (frames <= 0) return
     synchronized(producerLock) {
-      if (!running) return
+      if (!running) return false
       val free = ringFrames - (writeFrames - readFrames).toInt()
       if (frames > free) {
         refusedBytes += length.toLong()
-        return
+        return false
       }
       val start = (writeFrames % ringFrames).toInt() * BYTES_PER_FRAME
       val bytes = frames * BYTES_PER_FRAME
       val tail = ring.size - start
-      if (bytes <= tail) {
+      // Only the sound of another machine can be misread, and what is no sound is played as silence.
+      val isNoSound = correctDrift && SoundCheck.looksLikeData(data, offset, bytes)
+      if (isNoSound) {
+        java.util.Arrays.fill(ring, start, start + minOf(bytes, tail), 0)
+        if (bytes > tail) java.util.Arrays.fill(ring, 0, bytes - tail, 0)
+      } else if (bytes <= tail) {
         System.arraycopy(data, offset, ring, start, bytes)
       } else {
         System.arraycopy(data, offset, ring, start, tail)
         System.arraycopy(data, offset + tail, ring, 0, bytes - tail)
       }
       writeFrames += frames.toLong()
-      if (correctDrift && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
+      silentSinceNanos = 0L
+      if (correctDrift && !isNoSound && fxHub.spectrumEnabled) fxHub.analyzer.feed(data, frames, sourceRate, offset)
       blendIntoConcealment(frames)
+      return !isNoSound && targetGain > 0.0
     }
   }
 
@@ -411,8 +410,11 @@ internal class AudioPipeline(
       val idx = ((realStart + i) % ringFrames).toInt() * BYTES_PER_FRAME
       val tail = i * BYTES_PER_FRAME
       for (o in 0 until CHANNELS * 2 step 2) {
-        val prior = PcmS16.read(blendTail, tail + o) * gainTail
-        PcmS16.write(ring, idx + o, PcmS16.read(ring, idx + o) * gainFresh + prior)
+        val fresh = PcmS16.read(ring, idx + o)
+        val prior = PcmS16.read(blendTail, tail + o)
+        // The two gains add up to more than 1, so two signals in phase would come out louder than either.
+        val loudest = maxOf(Math.abs(fresh), Math.abs(prior)).toDouble()
+        PcmS16.write(ring, idx + o, (fresh * gainFresh + prior * gainTail).coerceIn(-loudest, loudest))
       }
     }
   }
@@ -433,7 +435,9 @@ internal class AudioPipeline(
    * smudge. Deliberately naive: for the 4 ms a single packet carries, a fading repeat is
    * indistinguishable from proper interpolation and costs a memcpy.
    */
-  fun concealLostPackets(frames: Int) {
+  fun concealLostPackets(lostFrames: Int) {
+    // What the speaker has already played as silence would only add to the delay.
+    val frames = (lostFrames - silentPairs).toInt()
     if (frames <= 0 || !running) return
     synchronized(producerLock) {
       val available = (writeFrames - readFrames).toInt()
@@ -464,23 +468,17 @@ internal class AudioPipeline(
       // is still preserved — which is the whole point, since an unfilled gap drags everything after
       // it earlier — but the invention does not outstay its welcome.
       val fadeFrom = msToFrames(sourceRate, CONCEAL_HOLD_MS)
+      // A gap is filled from what was heard only.
+      val isMuted = targetGain <= 0.0
       for (i in 0 until fill) {
         val src = ((from + (i % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = ((writeFrames + i) % ringFrames).toInt() * BYTES_PER_FRAME
         val gain =
-            if (i <= fadeFrom) 1.0
+            if (isMuted) 0.0 else if (i <= fadeFrom) 1.0
             else maxOf(0.0, 1.0 - (i - fadeFrom).toDouble() / maxOf(1, fill - fadeFrom))
         for (c in 0 until CHANNELS) {
           val o = c * 2
-          if (gain >= 1.0) {
-            ring[dst + o] = ring[src + o]
-            ring[dst + o + 1] = ring[src + o + 1]
-          } else {
-            val sample = ((ring[src + o].toInt() and 0xFF) or (ring[src + o + 1].toInt() shl 8)).toShort()
-            val faded = (sample * gain).toInt().coerceIn(-32768, 32767)
-            ring[dst + o] = (faded and 0xFF).toByte()
-            ring[dst + o + 1] = ((faded shr 8) and 0xFF).toByte()
-          }
+          PcmS16.write(ring, dst + o, PcmS16.read(ring, src + o) * gain)
         }
       }
       writeFrames += fill.toLong()
@@ -496,18 +494,17 @@ internal class AudioPipeline(
         val src = ((from + ((fill + i) % period)) % ringFrames).toInt() * BYTES_PER_FRAME
         val dst = i * BYTES_PER_FRAME
         for (c in 0 until CHANNELS) {
-          blendTail[dst + c * 2] = ring[src + c * 2]
-          blendTail[dst + c * 2 + 1] = ring[src + c * 2 + 1]
+          PcmS16.write(blendTail, dst + c * 2, if (isMuted) 0.0 else PcmS16.read(ring, src + c * 2).toDouble())
         }
       }
     }
   }
 
-  fun stats(): Stats {
+  fun stats(): AudioPipelineStats {
     val ringDepth = (writeFrames - readFrames).coerceAtLeast(0)
     val jitterMs = ringDepth * 1000.0 / sourceRate
     val trackMs = trackReadings.queuedFrames * 1000.0 / outputRate
-    return Stats(
+    return AudioPipelineStats(
         bufferedMs = jitterMs + trackMs,
         underruns = trackReadings.underruns,
         droppedBytes = refusedBytes + discardedBytes,
@@ -699,6 +696,10 @@ internal class AudioPipeline(
     val usable = ((depth - 1) - fraction) / ratio
     val renderFrames = minOf(outFrames.toLong(), Math.floor(usable).toLong()).toInt()
     if (renderFrames <= 0) {
+      if (silentSinceNanos == 0L) {
+        // The track plays what it holds before silence is heard. Every write leaves it full.
+        silentSinceNanos = maxOf(clock.nanoTime(), lastWriteNanos + trackBufferFrames * 1_000_000_000L / outputRate)
+      }
       if (waitForFrames(2)) return
       concealSilence(outFrames)
       return

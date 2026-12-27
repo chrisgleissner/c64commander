@@ -152,6 +152,7 @@ open class MainActivity : BridgeActivity() {
     registerPlugin(NetworkRoutingPlugin::class.java)
     registerPlugin(FeatureFlagsPlugin::class.java)
     registerPlugin(FtpClientPlugin::class.java)
+    registerPlugin(GalleryPlugin::class.java)
     registerPlugin(HvscIngestionPlugin::class.java)
     registerPlugin(LibraryInstallPlugin::class.java)
     registerPlugin(SafeAreaPlugin::class.java)

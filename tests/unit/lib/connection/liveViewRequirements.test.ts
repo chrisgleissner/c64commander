@@ -23,10 +23,10 @@ describe("liveViewRequirements", () => {
     ]);
   });
 
-  it("says the picture and sound never leave over the C64's Wi-Fi and the phone can stay on Wi-Fi", () => {
+  it("says when the C64 needs a cable, when Wi-Fi is enough, and that the phone can stay on Wi-Fi", () => {
     const cable = liveViewRequirements("phone").find((item) => item.id === "ethernet-cable");
-    expect(cable?.detail).toMatch(/only through its network cable/);
-    expect(cable?.detail).toMatch(/never over Wi-Fi/);
+    expect(cable?.detail).toMatch(/network cable from your C64/);
+    expect(cable?.detail).toMatch(/firmware that can stream over Wi-Fi/);
     expect(cable?.detail).toMatch(/can stay on Wi-Fi/);
   });
 

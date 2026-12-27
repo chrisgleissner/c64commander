@@ -27,6 +27,7 @@ import { useRemoteInputCapabilityTier } from "@/hooks/useRemoteInputCapabilityTi
 import { useRemoteInputSession, type RemoteInputOutputMode } from "@/hooks/useRemoteInputSession";
 import { useRemoteInputPhysicalKeys } from "@/hooks/useRemoteInputPhysicalKeys";
 import { useRemoteInputKeypadTyping } from "@/hooks/useRemoteInputKeypadTyping";
+import { requestScreenshot } from "@/lib/screenshot/screenshotStore";
 import { useRemoteInputKeypadControls } from "@/hooks/useRemoteInputKeypadControls";
 import { useRemoteInputGameMode } from "@/hooks/useRemoteInputGameMode";
 import { useDeviceRotation } from "@/hooks/useDeviceRotation";
@@ -429,9 +430,9 @@ export const RemoteInputSheet = ({ open, onOpenChange }: RemoteInputSheetProps) 
     immersive,
     optionsFolded: foldJoystickOptions,
     viewAdjustable: showMirrorScreen,
-    screenshotAvailable: videoMirrorEnabled && mirror.videoLive,
+    screenshotAvailable: videoMirrorEnabled,
     onAdjustView: () => mirrorRef.current?.toggleMode(),
-    onSaveScreenshot: () => mirrorRef.current?.saveScreenshot(),
+    onScreenshot: () => void requestScreenshot(),
     onBasicCommand: sendBasicCommand,
     onOutputModeChange: (mode) => {
       keypadTyping.reset();

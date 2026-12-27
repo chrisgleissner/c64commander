@@ -2773,7 +2773,10 @@ test.describe("App screenshots", () => {
               tick();
             }, 15);
           }
-          send() {}
+          // The bridge confirms the sender whose packets it passes on, and the app plays nothing before that.
+          send(text: string) {
+            this.onmessage?.({ data: JSON.stringify({ source: JSON.parse(text).source }) });
+          }
           close() {
             this.closed = true;
             this.readyState = 3;
@@ -2782,11 +2785,6 @@ test.describe("App screenshots", () => {
         }
         window.WebSocket = StubStreamWebSocket as unknown as typeof WebSocket;
       });
-
-      // The device stream start/stop REST must be accepted so the controller stays live.
-      await page.route("**/v1/streams/**", (route) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ errors: [] }) }),
-      );
 
       await page.goto("/");
       await waitForConnected(page);
@@ -2816,10 +2814,15 @@ test.describe("App screenshots", () => {
         );
       }
 
-      // Expanded inline preview.
-      await liveView.getByTestId("live-view-expand").click();
-      await page.waitForTimeout(200);
-      await captureScreenshot(page, testInfo, "home/content-explorer/02-live-view-expanded.png", { locator: liveView });
+      // The picture full screen.
+      await liveView.getByTestId("live-view-full-screen-open").click();
+      const fullScreen = page.getByTestId("live-view-full-screen");
+      await page.waitForTimeout(400);
+      await captureScreenshot(page, testInfo, "home/content-explorer/02-live-view-expanded.png", {
+        locator: fullScreen,
+      });
+      await page.getByTestId("live-view-full-screen-close").click();
+      await expect(fullScreen).toBeHidden();
 
       // Remote Input immersive mirror: the zoomable screen with the view-lock controls.
       // A sheet is bounded by the viewport, so each capture below shows the whole sheet

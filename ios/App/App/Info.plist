@@ -22,6 +22,8 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Saves a screenshot of the C64 to your photos when you choose Save Image.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>C64 Commander finds and controls your C64 on your home network.</string>
     <key>NSAppTransportSecurity</key>

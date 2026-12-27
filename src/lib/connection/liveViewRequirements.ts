@@ -12,8 +12,8 @@ export type LiveViewRequirement = { id: string; title: string; detail: string };
 export const liveViewRequirements = (phoneWord: string): LiveViewRequirement[] => [
   {
     id: "ethernet-cable",
-    title: "Network cable on your C64",
-    detail: `Picture and sound leave your C64 only through its network cable, never over Wi-Fi. Plug it into your router. Your ${phoneWord} can stay on Wi-Fi.`,
+    title: "Cable, or firmware with Wi-Fi streams",
+    detail: `Plug a network cable from your C64 into your router. Without a cable, your C64 must be on Wi-Fi and run firmware that can stream over Wi-Fi. Your ${phoneWord} can stay on Wi-Fi.`,
   },
   {
     id: "same-network",

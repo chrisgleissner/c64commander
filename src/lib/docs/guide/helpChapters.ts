@@ -175,7 +175,7 @@ export const connectionProblemsChapter = ({ variantId }: GuideContext): GuideCha
     },
     {
       kind: "text",
-      text: `Live View sends picture and sound only through your C64's network cable, not over Wi-Fi. Plug a cable from your C64 into your router; your ${appDeviceName(variantId)} can stay on Wi-Fi.`,
+      text: `Live View uses your C64's network cable when there is one, and Wi-Fi otherwise. Older C64 firmware cannot stream over Wi-Fi: update it, or plug a cable from your C64 into your router. Your ${appDeviceName(variantId)} can stay on Wi-Fi.`,
     },
     {
       kind: "text",

@@ -64,6 +64,7 @@ import {
   type DiskAutostartMode,
 } from "@/lib/config/appSettings";
 import { HelperText } from "@/components/ui/HelperText";
+import { StreamConnectionSettings } from "@/components/streams/StreamConnectionSettings";
 import { SkipRomDependentSongsRow } from "@/pages/settings/SkipRomDependentSongsRow";
 import { C64SeekMuteRow } from "@/pages/settings/C64SeekMuteRow";
 import { variant } from "@/generated/variant";
@@ -294,6 +295,14 @@ export function PlayAndDiskSettingsSection() {
 
             {flags.live_view_enabled && (flags.audio_mirror_enabled || flags.video_mirror_enabled) && (
               <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  <StreamConnectionSettings
+                    idPrefix="settings-stream"
+                    label="Connection for Live View"
+                    picture={flags.video_mirror_enabled}
+                    sound={flags.audio_mirror_enabled}
+                  />
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="settings-stream-video-port" className="text-sm">
                     Video stream port

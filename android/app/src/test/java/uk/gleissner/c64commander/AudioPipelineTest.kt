@@ -11,6 +11,7 @@ package uk.gleissner.c64commander
 import android.media.AudioTrack
 import android.os.Build
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -231,7 +232,7 @@ class AudioPipelineTest {
       pipeline.start()
       val settleAt = System.nanoTime() + 2_000_000_000L
       val endAt = System.nanoTime() + seconds * 1_000_000_000L
-      var baseline: AudioPipeline.Stats? = null
+      var baseline: AudioPipelineStats? = null
       var baselineAtNanos = 0L
       var starvedAtBaseline = 0.0
       var owedNanos = 0L
@@ -466,6 +467,29 @@ class AudioPipelineTest {
       assertEquals("silence was written while the track still held audio", concealedBefore, pipeline.stats().concealedMs, 0.0)
     } finally {
       pipeline.close()
+    }
+  }
+
+  @Test
+  fun `silence that filled a dry spell is measured until the next sound and made up sound is counted`() {
+    // The converter leaves one or two frames in the ring, depending on the length of the sound.
+    for (frames in 4800 until 4808) {
+      val clock = VirtualClock()
+      val speaker = FakeSpeaker(48000, clock = clock)
+      val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+      val sound = ByteArray(frames * bytesPerFrame)
+      pipeline.offer(sound, 0, sound.size)
+      while (clock.elapsedNanos < 20_000_000L) pipeline.step()
+      assertEquals(0L, pipeline.silentPairs)
+      while (clock.elapsedNanos < 500_000_000L) pipeline.step()
+      val silentMs = pipeline.silentPairs / 48.0
+      assertTrue("silent for $silentMs ms after $frames frames", silentMs in 380.0..480.0)
+      pipeline.offer(sound, 0, 768)
+      assertEquals(0L, pipeline.silentPairs)
+
+      val before = pipeline.stats().concealedMs
+      pipeline.noteFilled(480)
+      assertEquals(10.0, pipeline.stats().concealedMs - before, 1e-9)
     }
   }
 
@@ -1095,6 +1119,48 @@ class AudioPipelineTest {
     }
   }
 
+  /** The delay in ms once every 2.4 s, of a stream with nine gaps of [lostBlocks] blocks of 8 ms in its first 24 s. */
+  private fun delaysWithNineGaps(lostBlocks: Int, wifi: Boolean): List<Double> {
+    val clock = VirtualClock()
+    val speaker = FakeSpeaker(48000, clock = clock)
+    val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+    val receiver = WifiSoundReceiver(StreamArrivalMonitor(), { pipeline }) { _, _ -> }
+    val delays = mutableListOf<Double>()
+    val sound = ByteArray(WifiStreamTestData.BLOCK * bytesPerFrame)
+    for (block in 0 until 25000) {
+      val sinceGap = if (block in 300 until 3000) block % 300 - 50 else -1
+      if (sinceGap in 0 until lostBlocks) continue
+      clock.at((block + 1) * 8_000_000L) {
+        if (wifi) {
+          val data = WifiStreamTestData.toneBlock(block)
+          receiver.ingest(data, 0, data.size, clock.nanoTime(), false)
+        } else {
+          // The plugin fills up to 50 lost Ethernet packets, which are 25 blocks.
+          if (sinceGap == lostBlocks && lostBlocks <= 25) pipeline.concealLostPackets(lostBlocks * WifiStreamTestData.BLOCK)
+          pipeline.offer(sound, 0, sound.size)
+        }
+        if (block % 300 == 299) delays += pipeline.stats().bufferedMs
+      }
+    }
+    while (clock.elapsedNanos < 200_000_000_000L) pipeline.step()
+    pipeline.close()
+    return delays
+  }
+
+  @Test
+  fun `long gaps do not add to the delay`() {
+    for (wifi in listOf(true, false)) {
+      val undisturbed = delaysWithNineGaps(0, wifi).max()
+      for (lostBlocks in listOf(3, 17, 125)) {
+        val delays = delaysWithNineGaps(lostBlocks, wifi)
+        val text = "Wi-Fi $wifi, nine gaps of ${8 * lostBlocks} ms: $delays against $undisturbed"
+        // The deeper buffer after a gap is there for the next gap. It is not the length of the gaps, and it is given back.
+        assertTrue(text, delays.max() < undisturbed + 60)
+        assertTrue(text, delays.last() < undisturbed + 20)
+      }
+    }
+  }
+
   @Test
   fun `a concealed high tone does not leave a click`() {
     // The same click gate as below, but on a tone whose period is short. At 1350 Hz one period is 35
@@ -1102,6 +1168,31 @@ class AudioPipelineTest {
     // negligible at 440 Hz and a clearly audible step up here. This is the case that makes refining
     // the estimate to a single frame worth doing.
     assertNoClick(1350.0)
+  }
+
+  @Test
+  fun `sound that is not heard is reported and fills no gap`() {
+    val clock = VirtualClock()
+    val speaker = FakeSpeaker(48000, record = true, clock = clock)
+    val pipeline = AudioPipeline(48000, 60, 48000, 192, speaker.factory, clock = clock)
+    val sound = ByteArray(768) { if (it % 2 == 1) 20 else 0 }
+    repeat(8) { assertTrue(pipeline.offer(sound, 0, sound.size)) }
+    pipeline.setGain(0.0)
+    pipeline.concealLostPackets(2 * 192)
+    pipeline.setGain(1.0)
+    repeat(8) { assertTrue(pipeline.offer(sound, 0, sound.size)) }
+    while (clock.elapsedNanos < 200_000_000L) pipeline.step()
+    val heard = synchronized(speaker.played) { speaker.played.toByteArray() }
+    val audible = (0 until heard.size step 4).filter { heard[it + 1].toInt() != 0 }
+    val longestGap = audible.zipWithNext { one, next -> (next - one) / 4 }.maxOrNull() ?: 0
+    assertTrue("the gap has $longestGap pairs of silence", longestGap in 2 * 192 - 20..2 * 192 + 100)
+
+    pipeline.setGain(0.0)
+    assertFalse("muted", pipeline.offer(sound, 0, sound.size))
+    pipeline.setGain(1.0)
+    var refused = false
+    repeat(4000) { refused = !pipeline.offer(sound, 0, sound.size) || refused }
+    assertTrue("a full ring", refused)
   }
 
   @Test

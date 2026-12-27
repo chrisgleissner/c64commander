@@ -16,6 +16,7 @@ import {
   resolveMockTimingDelayMs,
   type MockTimingMode,
 } from "./mockTimingProfile";
+import { solidPng } from "./solidPng";
 import { startMockIdentService, type MockIdentService } from "./mockIdentService";
 import {
   counterAddressFor,
@@ -41,6 +42,8 @@ export interface MockC64Server {
   getState: () => CategoryState;
   resetState: () => void;
   setReachable: (reachable: boolean) => void;
+  /** Plugs the Ethernet cable of the device in or out. Pulling it ends the streams that use it. */
+  setEthernetLink: (up: boolean) => void;
   setFaultMode: (mode: FaultMode) => void;
   /** Replaces the route overrides; an override answers matching requests before any built-in route does. */
   setRouteOverrides: (overrides: readonly MockRouteOverride[]) => void;
@@ -96,6 +99,16 @@ export type MockC64ServerOptions = {
    * `password_protected: true` to the answer, as the firmware does when a network password is set.
    */
   ident?: boolean | { port?: number; passwordProtected?: boolean };
+  /** False for a device without an Ethernet cable: a start over Ethernet answers 503. */
+  ethernetLink?: boolean;
+  /** `unsupported` is a device without the Wi-Fi stream block (501), `missing` one with older firmware (404). */
+  wifiStreams?: "supported" | "unsupported" | "missing";
+  /** Address of another receiver that has the Wi-Fi streams when the server starts. */
+  wifiStreamsHeldBy?: string;
+  /** Fails a Wi-Fi start as the firmware does when its stream block does not answer: the running stream has ended by then. */
+  wifiStartFails?: boolean;
+  /** False for firmware that cannot take a screenshot. */
+  screenshot?: boolean;
 };
 
 export type MockRequestRecord = {
@@ -218,6 +231,25 @@ export async function createMockC64Server(
     ? new SidPlayerSimulation({ startsInPlayer: false, ...(options.sidPlayer === true ? {} : options.sidPlayer) })
     : null;
   const keyInput = options.keyInput ?? true;
+  let ethernetLink = options.ethernetLink !== false;
+  const wifiStreams = options.wifiStreams ?? "supported";
+  const encodingOf = (stream: string, link: string): string => {
+    if (stream === "audio") return link === "wifi" ? "rice" : "pcm";
+    return link === "wifi" ? "context" : "raw";
+  };
+  const runningStreams = new Map<string, Record<"stream" | "interface" | "source_ip" | "ip" | "encoding", string>>();
+  if (options.wifiStreamsHeldBy) {
+    for (const [stream, port] of Object.entries({ video: 11000, audio: 11001 })) {
+      const ip = `${options.wifiStreamsHeldBy}:${port}`;
+      runningStreams.set(`${stream}/wifi`, {
+        stream,
+        interface: "wifi",
+        source_ip: "127.0.0.1",
+        ip,
+        encoding: encodingOf(stream, "wifi"),
+      });
+    }
+  }
   let latencyMs: number | null = null;
   let timingMode: MockTimingMode = options.timingMode ?? "fast";
   let responseQueue = Promise.resolve();
@@ -452,6 +484,15 @@ export async function createMockC64Server(
         res.setHeader("Content-Type", "application/json");
         Object.entries(corsHeaders).forEach(([key, value]) => res.setHeader(key, value));
         res.end(JSON.stringify(body));
+      });
+    };
+
+    const sendPng = (body: Buffer) => {
+      respond(() => {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "image/png");
+        Object.entries(corsHeaders).forEach(([key, value]) => res.setHeader(key, value));
+        res.end(body);
       });
     };
 
@@ -837,8 +878,45 @@ export async function createMockC64Server(
       }
     }
 
-    const streamMatch = parsed.pathname.match(/^\/v1\/streams\/([^/]+):(start|stop)$/);
-    if (method === "PUT" && streamMatch) {
+    if (method === "GET" && parsed.pathname === "/v1/streams" && wifiStreams !== "missing") {
+      return sendJson(200, { streams: [...runningStreams.values()], errors: [] });
+    }
+
+    if (method === "GET" && parsed.pathname === "/v1/machine:screenshot" && options.screenshot !== false) {
+      return sendPng(solidPng(384, 272));
+    }
+
+    const streamMatch = parsed.pathname.match(/^\/v1\/streams\/([^/]+):(start|stop)(_wifi)?$/);
+    if (method === "PUT" && streamMatch && !(streamMatch[3] && wifiStreams === "missing")) {
+      const [, stream, action, wifi] = streamMatch;
+      const link = wifi ? "wifi" : "ethernet";
+      if (action === "stop") {
+        runningStreams.delete(`${stream}/${link}`);
+        return sendJson(200, { errors: [] });
+      }
+      if (wifi && wifiStreams === "unsupported") {
+        return sendJson(501, { errors: ["The FPGA has no WiFi stream block"] });
+      }
+      if (!wifi && !ethernetLink) {
+        return sendJson(503, { errors: ["Wired Ethernet link is down or has no IP address"] });
+      }
+      const ip = parsed.searchParams.get("ip");
+      if (!ip) return sendJson(400, { errors: ["Function requires parameter ip"] });
+      if (wifi && options.wifiStartFails) {
+        runningStreams.delete(`${stream}/wifi`);
+        return sendJson(500, { errors: ["Internal Error"] });
+      }
+      // Over Ethernet the C64 sends either the picture or the debug stream.
+      if (link === "ethernet" && stream !== "audio") {
+        runningStreams.delete(`${stream === "video" ? "debug" : "video"}/ethernet`);
+      }
+      runningStreams.set(`${stream}/${link}`, {
+        stream,
+        interface: link,
+        source_ip: "127.0.0.1",
+        ip,
+        encoding: encodingOf(stream, link),
+      });
       return sendJson(200, { errors: [] });
     }
 
@@ -912,6 +990,11 @@ export async function createMockC64Server(
         },
         setReachable: (next) => {
           reachable = next;
+        },
+        setEthernetLink: (up) => {
+          ethernetLink = up;
+          if (up) return;
+          for (const [key, stream] of runningStreams) if (stream.interface === "ethernet") runningStreams.delete(key);
         },
         setFaultMode: (mode) => {
           faultMode = mode;

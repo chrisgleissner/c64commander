@@ -67,6 +67,8 @@ export interface NativeAudioStats {
   senders?: string[];
   /** Packets the native sender filter refused because they came from another address. */
   rejectedPackets?: number;
+  /** The number of a Wi-Fi sound format that this app cannot decode, while the C64 sends it. */
+  unknownSoundFormat?: number;
 }
 
 /** Minimal plugin surface the sink needs — injectable so the sink is unit-testable without Capacitor. */

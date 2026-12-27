@@ -33,11 +33,11 @@ In the tables, **E** is a device's Ethernet address and **W** its Wi-Fi address.
 | FTP control (21) | yes | yes | the address the request reached | Banner: `IP = <address connected to>. Hello <client address>:<port>`. |
 | FTP passive data | yes | yes | the address the control connection reached | `PASV` (227) advertises the control connection's own address. `EPSV` returns `502 Command not implemented`. |
 | Telnet (23) | yes | yes | the address the request reached | |
-| A/V streams (audio, video) | — | — | **always E** | See below. |
+| A/V streams (audio, video) | — | — | E with `start`, W with `start_wifi` | See below. |
 | Syslog | — | — | W on the bench | Routed per packet; see below. |
 | Ident (UDP 64) | yes | yes | **W on all three devices**, also for a request sent to E; see below | A `json` request is answered with product, hostname and `unique_id`, without the password. A broadcast gets one reply per interface. |
 
-### A/V streams leave from Ethernet only
+### Streams started with `start` leave from Ethernet only
 
 `PUT /v1/streams/{audio|video}:start?ip=<destination>` was sent to each address with a multicast
 destination and with a unicast destination on the host. For both the C64 Ultimate and the Ultimate 64
@@ -58,8 +58,8 @@ The firmware explains this. `DataStreamer::S_startStream` (`software/io/network/
 always takes `NetworkInterface::getInterface(0)` (line 95), which is the Ethernet interface, and
 caches its IP and MAC address for the life of the stream (lines 115–117). If that interface has no
 link or no address, the start fails with `SSRET_NO_NETWORK`, which the REST API returns as
-`500 No Operational Network Interface`, even when Wi-Fi is connected (line 119). Live View therefore
-needs the Ethernet cable.
+`500 No Operational Network Interface`, even when Wi-Fi is connected (line 119). Firmware with Wi-Fi
+streams answers `503 Wired Ethernet link is down or has no IP address`.
 
 For a unicast destination outside interface 0's subnet, the firmware resolves the MAC address of
 interface 0's gateway instead of the destination's (lines 176–179), so unicast streams are routed. A
@@ -85,12 +85,13 @@ its source address, which is why clients see no difference, but on a shared subn
 through the Wi-Fi interface. This follows from the source and was not measured: capturing which
 interface sent a frame needs root on the bench host.
 
-### There is no Wi-Fi stream route
+### Wi-Fi streams have calls of their own
 
-`wifi=true` on stream start is rejected with
-`400 "Function start does not have parameter wifi"` on both devices. The start route in
-`software/api/route_streams.cc` declares only `ip`. A pull request that added a `wifi` parameter
-(GideonZ/1541ultimate #732) was closed without being merged.
+`PUT /v1/streams/{audio|video}:start_wifi` sends a stream from **W** to one host, in a packed format
+([c64u-stream-spec.md](c64u-stream-spec.md#streams-over-wi-fi)). It needs firmware that has the call
+(404 otherwise) and an FPGA with the stream block (501 otherwise). It runs beside the stream of the
+same name on Ethernet, and `stop` does not end it: `stop_wifi` does. `GET /v1/streams` lists both with
+their `source_ip`. `start` itself has no `wifi` parameter.
 
 ## Consequences for a client
 
@@ -103,8 +104,8 @@ interface sent a frame needs root on the bench host.
 3. **Per-device state keyed by address splits in two.** Anything a client remembers per device (disk
    registries, mounted-disk names, cached drive state) is lost or duplicated when the address
    changes, which happens whenever DNS or DHCP hands out the other interface.
-4. **Either address can disappear.** Unplugging the cable removes E and stops streams; Wi-Fi dropping
-   removes W. A client that knows both can fall back from one to the other for REST, FTP and Telnet.
+4. **Either address can disappear.** Unplugging the cable removes E and stops its streams; Wi-Fi dropping
+   removes W and its streams. A client that knows both can fall back from one to the other for REST, FTP and Telnet.
 5. **UDP replies can come from the other address.** A UDP client must use an unconnected socket and
    identify the device from the reply's content, not its source address.
 6. **FTP passive mode stays on the connected address**, so passive transfers work over either
@@ -136,10 +137,9 @@ interface sent a frame needs root on the bench host.
 - The native filter resolves a new target in the background and installs it
   only if no newer target was set in the meantime, so a slow host-name lookup cannot undo an
   adoption.
-- A stream start that fails with HTTP 500 means the Ethernet port has no link. The card says so
-  (`streams/streamStartFailure.ts`) instead of the general "Could not tell the device to start
-  streaming".
-- The app no longer offers a Wi-Fi stream route and never sends `wifi=true`.
+- When the Ethernet port has no link, Live View uses the Wi-Fi stream, unless the user has chosen
+  Ethernet. [live-view-transport.md](../internals/live-view-transport.md) describes the choice. If
+  neither works, the card says why (`streams/streamStartFailure.ts`).
 
 ### FTP and Telnet
 
@@ -189,7 +189,8 @@ interface sent a frame needs root on the bench host.
   the Wi-Fi one, multicast from the Ethernet port does not reach the phone. The app asks for a
   unicast stream to the phone's own address, which the firmware sends through the Ethernet gateway
   when the phone is on another subnet, so Live View can work there; this has not been tried.
-- **No Ethernet cable.** Live View cannot work at all; the app now says why.
+- **No Ethernet cable and no Wi-Fi streams.** With firmware or hardware that cannot stream over
+  Wi-Fi, Live View needs the cable; the app says so.
 - **Duplicate identities.** Two devices given the same custom `unique_id` and the same hostname are
   treated as one machine by the identity checks above.
 - **Unidentifiable sender.** When ident does not answer and the sender requires a password, the app

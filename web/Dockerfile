@@ -44,6 +44,9 @@ ENV WEB_DIST_DIR=/app/dist
 ENV WEB_STREAM_BRIDGE=1
 ENV WEB_STREAM_VIDEO_PORT=11000
 ENV WEB_STREAM_AUDIO_PORT=11001
+# The streams over Wi-Fi use the ports 10 above these.
+# A stream over Wi-Fi goes to one address. With host networking the server finds its own; behind a
+# container network, set WEB_STREAM_ADDRESS to the address of the host.
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --chown=node:node --from=build /app/dist ./dist
@@ -53,6 +56,8 @@ USER node
 EXPOSE 8064
 EXPOSE 11000/udp
 EXPOSE 11001/udp
+EXPOSE 11010/udp
+EXPOSE 11011/udp
 VOLUME ["/config"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD node -e "const http=require('node:http');const req=http.get('http://127.0.0.1:'+(process.env.PORT||8064)+'/healthz',res=>process.exit(res.statusCode===200?0:1));req.on('error',()=>process.exit(1));"
 CMD ["node", "web/server/dist/index.js"]

@@ -23,6 +23,7 @@ import {
   createStreamReceiver,
   type WebSocketLike,
 } from "@/lib/streams/streamReceiver";
+import { ethernetSoundPacket } from "./wifiStreamTestData";
 
 class FakeReceiver implements StreamReceiver {
   datagram: ((data: Uint8Array, arrivalMs: number) => void) | null = null;
@@ -61,12 +62,7 @@ const fakePlayer = (ok = true) => {
   } as unknown as AudioMirrorPlayer;
 };
 
-const audioPacket = (seq: number) => {
-  const p = new Uint8Array(2 + 4);
-  p[0] = seq & 0xff;
-  p[1] = (seq >> 8) & 0xff;
-  return p;
-};
+const audioPacket = (seq: number) => ethernetSoundPacket(seq);
 
 const fakeNativeSink = (opens = true, arrival?: { lostPackets: number }) => {
   let closed = false;
@@ -281,7 +277,7 @@ describe("AudioMirrorController", () => {
       controller.reportStreamingElsewhere();
       expect(controller.getSnapshot().error).not.toBeNull();
 
-      receiver.emit(audioPacket(1));
+      for (const number of [1, 2, 3]) receiver.emit(audioPacket(number));
 
       expect(controller.getSnapshot().state).toBe("live");
       expect(controller.getSnapshot().error).toBeNull();
@@ -576,6 +572,34 @@ describe("AudioMirrorController", () => {
     expect(controller.getSnapshot().chunks).toBe(1);
   });
 
+  it("lets no gap be filled from sound that was left out or came too late", async () => {
+    const receiver = Object.assign(new FakeReceiver(), { forgetSound: vi.fn() });
+    const player = fakePlayer(true);
+    const controller = new AudioMirrorController({
+      createReceiver: () => receiver,
+      createPlayer: () => player,
+      startStream: vi.fn(async () => ({ errors: [] })),
+      stopStream: vi.fn(async () => ({ errors: [] })),
+      onChange: () => undefined,
+      networkBufferMs: 0,
+    });
+    await controller.start();
+    receiver.emitState("open");
+    vi.mocked(player.playChunk).mockReturnValue(true);
+    for (let i = 0; i < 8; i += 1) receiver.emit(audioPacket(i));
+    expect(receiver.forgetSound).not.toHaveBeenCalled();
+    let state = 1;
+    const noise = Array.from(
+      { length: 384 },
+      () => ((state = (Math.imul(state, 48271) + 11) & 0x7fffffff) % 60_000) - 30_000,
+    );
+    receiver.emit(ethernetSoundPacket(8, noise));
+    expect(receiver.forgetSound).toHaveBeenCalledTimes(1);
+    vi.mocked(player.playChunk).mockReturnValue(false);
+    for (let i = 9; i < 17; i += 1) receiver.emit(audioPacket(i));
+    expect(receiver.forgetSound).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the native sink (not WebAudio) when one is offered and opens; JS drives no playback", async () => {
     const receiver = new FakeReceiver();
     const native = fakeNativeSink(true);
@@ -643,9 +667,8 @@ describe("AudioMirrorController", () => {
     });
     await controller.start();
     receiver.emitState("open");
-    receiver.emit(audioPacket(0));
-    receiver.emit(audioPacket(1));
-    receiver.emit(audioPacket(4)); // gap: 2 and 3 lost
+    for (const number of [0, 1, 2]) receiver.emit(audioPacket(number));
+    receiver.emit(audioPacket(5)); // gap: 3 and 4 lost
     expect(controller.getSignals().audioLostPackets).toBe(2);
     await controller.stop();
   });
@@ -747,7 +770,7 @@ class MockSocket implements WebSocketLike {
 }
 
 describe("streamReceiver", () => {
-  it("WebSocketStreamReceiver forwards datagrams and connection state", () => {
+  it("WebSocketStreamReceiver forwards datagrams and connection state", async () => {
     let socket: MockSocket | null = null;
     const receiver = new WebSocketStreamReceiver({
       name: "audio",
@@ -765,8 +788,10 @@ describe("streamReceiver", () => {
     receiver.onDatagram((bytes) => received.push(bytes));
     socket!.onopen?.();
     expect(states).toContain("open");
-    socket!.onmessage?.({ data: new Uint8Array([1, 2, 3]).buffer });
-    expect(Array.from(received[0])).toEqual([1, 2, 3]);
+    await receiver.setLink("ethernet");
+    const packet = ethernetSoundPacket(1, [-20000, 3]);
+    socket!.onmessage?.({ data: packet.slice().buffer });
+    expect(received).toEqual([packet]);
     socket!.onerror?.();
     expect(states).toContain("error");
 

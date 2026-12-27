@@ -19,12 +19,13 @@ import { describeSenderMismatch, detectSenderMismatch, type SenderMismatch } fro
 import { describeForeignSenders, foreignSenders } from "./foreignSenderGuard";
 import { recordStreamStartResult, recordStreamStopped } from "@/lib/connection/connectionHelpState";
 import { describeReceiverOpenFailure, describeStreamStartFailure } from "./streamStartFailure";
-import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, parseAudioPacket } from "./audioStream";
+import { AUDIO_SAMPLE_RATE, AudioBatcher, bytesToInt16LE, type ParsedAudioPacket } from "./audioStream";
 import { loadStreamNetworkBufferMs } from "@/lib/config/appSettings";
-import { AudioPlaybackBuffer } from "./audioPlaybackBuffer";
-import { AudioMirrorPlayer } from "./audioPlayer";
+import type { AudioPlaybackBuffer } from "./audioPlaybackBuffer";
+import type { AudioMirrorPlayer } from "./audioPlayer";
 import { NativeAudioSink } from "./audioNativeSink";
 import { createStreamReceiver, type StreamReceiver, type StreamReceiverOptions } from "./streamReceiver";
+import { SoundGate } from "./soundGate";
 import { StreamArrivalWatchdog } from "./streamArrivalWatchdog";
 
 export type AudioMirrorState = "off" | "connecting" | "live" | "error";
@@ -86,6 +87,8 @@ export interface AudioMirrorSignals {
    * `streams/senderMismatch`.
    */
   audioRejectedPackets: number;
+  /** The number of a Wi-Fi sound format that this app cannot decode, while the C64 sends it. */
+  unknownSoundFormat?: number | null;
 }
 
 export interface AudioMirrorDeps {
@@ -105,8 +108,8 @@ export interface AudioMirrorDeps {
   /** Whether a sender is proven to be another machine; the selected device on another address is not. */
   isForeignSender?: (host: string) => Promise<boolean>;
   onChange: (snapshot: AudioMirrorSnapshot) => void;
-  /** The stream went silent after being live for `liveForMs`. True when a restart is scheduled. */
-  onStreamLost?: (liveForMs: number) => boolean;
+  /** The stream went silent `liveForMs` after its start; `arrived` tells whether any packet came. True when a restart is scheduled. */
+  onStreamLost?: (liveForMs: number, arrived: boolean) => boolean;
   /** This phone's packets arrived again after the stream was left to another client, so the device still sends here. */
   onStreamReclaimed?: () => void;
   /** Broadcast each decoded audio batch (interleaved Int16) — the ~32 ms player cadence. */
@@ -183,6 +186,7 @@ export class AudioMirrorController {
     // wrong, because every packet arrives in order from each sender. Catch it by origin IP.
     void this.noteForeignSenders();
     const nativeStats = this.nativeSink?.getStats();
+    const unpacked = this.receiver?.soundStats;
     return {
       audioBufferMs: nativeStats?.bufferedMs ?? this.player?.bufferedMs ?? 0,
       // Only the native sink reports a nominal depth; WebAudio leaves it undefined (default thresholds).
@@ -196,11 +200,12 @@ export class AudioMirrorController {
       // streaming, because the two multicast streams share the air.
       audioConcealed: this.nativeSink
         ? Math.round(nativeStats?.concealedMs ?? 0)
-        : (this.playbackBuffer?.stats.concealed ?? 0),
+        : (this.playbackBuffer?.stats.concealed ?? 0) + (unpacked?.filledPackets ?? 0),
       audioLostPackets: this.nativeSink
         ? (nativeStats?.arrival?.lostPackets ?? this.nativeLostPackets)
-        : (this.playbackBuffer?.stats.packetsLost ?? 0),
+        : (this.playbackBuffer?.stats.packetsLost ?? 0) + (unpacked?.lostPackets ?? 0),
       audioRejectedPackets: nativeStats?.rejectedPackets ?? 0,
+      unknownSoundFormat: nativeStats?.unknownSoundFormat ?? unpacked?.unknownFormat ?? null,
     };
   }
 
@@ -256,18 +261,27 @@ export class AudioMirrorController {
     if (useNative) {
       this.nativeSink = sink;
     } else {
+      // Loaded when it is needed, because the native app plays the sound itself.
+      const [{ AudioPlaybackBuffer }, { AudioMirrorPlayer }] = await Promise.all([
+        import("./audioPlaybackBuffer"),
+        import("./audioPlayer"),
+      ]);
       // The jitter/network buffer reorders + delays for the player, and conceals losses so a dropped
       // packet fades instead of clicking (see AudioPlaybackBuffer). Its timeline is the source of
       // truth for the dropped-packet health counter (WebAudio path only).
+      const forgetSound = () => {
+        this.receiver?.forgetSound?.();
+        buffer.forgetSound();
+      };
       const buffer = new AudioPlaybackBuffer({
         delayMs: this.deps.networkBufferMs ?? loadStreamNetworkBufferMs(),
         emit: (body) => {
           const batch = this.batcher.pushBody(body);
           if (batch) {
-            this.player?.playChunk(batch);
+            if (this.player?.playChunk(batch) === false) forgetSound();
             this.update({
               chunks: this.player?.scheduledChunks ?? this.snapshot.chunks + 1,
-              droppedPackets: buffer.stats.packetsLost,
+              droppedPackets: buffer.stats.packetsLost + (this.receiver?.soundStats?.lostPackets ?? 0),
             });
           }
         },
@@ -301,9 +315,9 @@ export class AudioMirrorController {
       }
     });
 
-    receiver.onDatagram((bytes, arrivalMs) => {
-      const parsed = parseAudioPacket(bytes);
-      if (!parsed) return;
+    const gate = new SoundGate(() => receiver.forgetSound?.());
+    // Everything that plays, analyses or records received sound gets it from here, behind the gate.
+    const take = (parsed: ParsedAudioPacket, arrivalMs: number) => {
       this.arrivalWatchdog.noteArrival();
       this.reclaimStreamIfLeftToOtherClient();
       // Analyzer feed: RAW per-packet stream (fine-grained, wire-stamped) — measurement integrity.
@@ -323,11 +337,16 @@ export class AudioMirrorController {
       this.deps.renderAudio?.(samples);
       // Player feed: reorder + delay + loss-conceal, then batch → play.
       this.playbackBuffer?.push(parsed.seq, parsed.body, arrivalMs);
+    };
+    receiver.onDatagram((bytes, arrivalMs) => {
+      for (const packet of gate.admit(bytes, arrivalMs)) take(packet, packet.arrivalMs);
     });
 
     let socketOpen = false;
     try {
       await receiver.ready?.(); // native binds a UDP socket first, learning its destination
+      // Without one, the start would only take the stream from whoever has it.
+      if (!receiver.destination) throw new Error("This device cannot receive a stream");
       socketOpen = true;
       // Owned before the reply: a start that timed out may still have reached the device.
       this.deviceStreamOwned = true;
@@ -338,10 +357,13 @@ export class AudioMirrorController {
       addLog("warn", socketOpen ? "Audio Mirror: device stream start failed" : "Audio Mirror: receive socket failed", {
         error: (error as Error)?.message ?? String(error),
       });
+      const reason = socketOpen
+        ? await describeStreamStartFailure(error, "audio")
+        : describeReceiverOpenFailure("audio");
       await this.stop();
       this.update({
         state: "error",
-        error: socketOpen ? describeStreamStartFailure(error, "audio") : describeReceiverOpenFailure("audio"),
+        error: reason,
       });
     }
   }
@@ -411,7 +433,8 @@ export class AudioMirrorController {
     addLog("warn", "Audio Mirror: no audio arrived for long enough to call the stream lost", {
       silentMs: Math.round(silentMs),
     });
-    const reconnecting = this.deps.onStreamLost?.(Math.round(performance.now() - this.liveSinceMs)) === true;
+    const liveForMs = Math.round(performance.now() - this.liveSinceMs);
+    const reconnecting = this.deps.onStreamLost?.(liveForMs, this.arrivalWatchdog.arrived) === true;
     this.update({
       state: "error",
       error: reconnecting ? AUDIO_RECONNECTING_MESSAGE : AUDIO_STOPPED_ARRIVING_MESSAGE,
@@ -454,6 +477,7 @@ export class AudioMirrorController {
     this.liveSinceMs = performance.now();
     this.update({ state: "live", error: null, reconnecting: false });
     this.arrivalWatchdog.start();
+    this.arrivalWatchdog.noteArrival();
     this.deps.onStreamReclaimed?.();
   }
 

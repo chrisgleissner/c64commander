@@ -42,6 +42,20 @@ describe("AudioMirrorPlayer — governor signals", () => {
     expect(player.bufferedMs).toBeCloseTo(80, 0);
   });
 
+  it.each([
+    ["on time", 0.1, true],
+    ["10 ms after its start", 0.19, false],
+    ["after its end", 0.5, false],
+  ])("tells whether a chunk is heard whole when it comes %s", async (_when, at, isWhole) => {
+    const ctx = new FakeCtx();
+    const player = new AudioMirrorPlayer(() => ctx, 0.08, 48000);
+    expect(player.playChunk(chunk(48))).toBe(false);
+    await player.start();
+    expect(player.playChunk(chunk(4800))).toBe(true);
+    ctx.currentTime = at;
+    expect(player.playChunk(chunk(4800))).toBe(isWhole);
+  });
+
   it("counts an underrun when the previous chunk has fully drained before the next is scheduled", async () => {
     const ctx = new FakeCtx();
     const player = new AudioMirrorPlayer(() => ctx, 0.08, 48000);

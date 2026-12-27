@@ -80,13 +80,15 @@ interface Harness {
   httpPort: number;
   udp: { video: number; audio: number };
   openClient: (name: "video" | "audio") => Promise<Client>;
-  sendUdp: (port: number, packet: Buffer) => Promise<void>;
+  sendUdp: (port: number, packet: Buffer, from?: string) => Promise<void>;
   close: () => Promise<void>;
 }
 
 interface Client {
   ws: WebSocket;
   messages: Uint8Array[];
+  /** What the bridge answers and tells, in the order of the packets around it. */
+  texts: { text: unknown; after: number }[];
   waitForMessages: (n: number) => Promise<void>;
 }
 
@@ -109,7 +111,11 @@ const startHarness = async (): Promise<Harness> => {
     const ws = new WebSocket(`ws://127.0.0.1:${httpPort}/streams/${name}`);
     ws.binaryType = "arraybuffer";
     const messages: Uint8Array[] = [];
-    ws.onmessage = (event) => messages.push(new Uint8Array(event.data as ArrayBuffer));
+    const texts: Client["texts"] = [];
+    ws.onmessage = (event) => {
+      if (typeof event.data === "string") texts.push({ text: JSON.parse(event.data), after: messages.length });
+      else messages.push(new Uint8Array(event.data as ArrayBuffer));
+    };
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
       ws.onerror = () => reject(new Error("ws error"));
@@ -119,17 +125,18 @@ const startHarness = async (): Promise<Harness> => {
     const client: Client = {
       ws,
       messages,
+      texts,
       waitForMessages: (n) => waitFor(() => messages.length >= n),
     };
     clients.push(client);
     return client;
   };
 
-  const sendUdp = (port: number, packet: Buffer): Promise<void> =>
+  const sendUdp = (port: number, packet: Buffer, from = "127.0.0.1"): Promise<void> =>
     new Promise((resolve, reject) => {
       const sender = dgram.createSocket("udp4");
       udpSenders.push(sender);
-      sender.send(packet, port, "127.0.0.1", (err) => (err ? reject(err) : resolve()));
+      sender.bind(0, from, () => sender.send(packet, port, "127.0.0.1", (err) => (err ? reject(err) : resolve())));
     });
 
   return {
@@ -223,6 +230,75 @@ describe("A/V mirror stream bridge (UDP → WebSocket)", () => {
     await a.waitForMessages(1);
     await b.waitForMessages(1);
     expect(a.messages[0][0]).toBe(b.messages[0][0]);
+  });
+
+  describe("with a sender that the client has named", () => {
+    const setUp = async () => {
+      harness = await startHarness();
+      const client = await harness.openClient("audio");
+      const other = await harness.openClient("audio");
+      let sent = 0;
+      const send = async (from: string) => {
+        sent += 1;
+        await harness!.sendUdp(harness!.udp.audio, makeAudioPacket(sent, 0), from);
+        await other.waitForMessages(sent);
+      };
+      const choose = async (request: object) => {
+        const answers = client.texts.length;
+        client.ws.send(JSON.stringify(request));
+        await waitFor(() => client.texts.length > answers);
+      };
+      const seqs = () => client.messages.map((message) => message[0]);
+      return { client, send, choose, seqs };
+    };
+
+    it("answers the request, and lets only the packets of that sender through from then on", async () => {
+      const { client, send, choose, seqs } = await setUp();
+      await send("127.0.0.3");
+      await client.waitForMessages(1);
+      await choose({ source: "127.0.0.2" });
+      expect(client.texts).toEqual([{ text: { source: "127.0.0.2" }, after: 1 }]);
+      await send("127.0.0.2");
+      await send("127.0.0.3");
+      await send("127.0.0.2");
+      await client.waitForMessages(3);
+      expect(seqs()).toEqual([1, 2, 4]);
+
+      // What is not an address changes nothing, and gets no answer.
+      for (const text of ["no json", "null", "7", '{"source":7}', '{"source":"a.b"}']) client.ws.send(text);
+      await choose({ source: "127.0.0.2" });
+      expect(client.texts).toHaveLength(2);
+      await choose({ source: null });
+      await send("127.0.0.3");
+      await client.waitForMessages(4);
+      expect(seqs()).toEqual([1, 2, 4, 5]);
+    });
+
+    it("sends the packets of the chosen link only, each of which has a port", async () => {
+      const { client, choose, seqs } = await setUp();
+      const ports = { ethernet: harness!.udp.audio, wifi: harness!.bridge.boundPorts("wifi").audio };
+      let seq = 0;
+      for (const link of ["wifi", "ethernet", "wifi"] as const) {
+        await choose({ source: "127.0.0.2", link });
+        // The same address sends over both, and the packets of the other link come first.
+        for (const to of link === "wifi" ? (["ethernet", "wifi"] as const) : (["wifi", "ethernet"] as const)) {
+          await harness!.sendUdp(ports[to], makeAudioPacket(++seq, 0), "127.0.0.2");
+        }
+        await waitFor(() => seqs().includes(seq));
+      }
+      expect(seqs()).toEqual([2, 4, 6]);
+    });
+
+    it("tells the client of a sender that it keeps refusing", async () => {
+      const { client, send, choose } = await setUp();
+      await choose({ source: "127.0.0.2" });
+      for (let count = 0; count < 100; count++) await send("127.0.0.3");
+      await waitFor(() => client.texts.length === 2);
+      expect(client.texts[1].text).toEqual({ refused: "127.0.0.3", packets: 100 });
+      expect(client.messages).toHaveLength(0);
+      await send("127.0.0.2");
+      await client.waitForMessages(1);
+    });
   });
 
   it("drops a client from the count once its socket closes", async () => {

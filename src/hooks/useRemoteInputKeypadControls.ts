@@ -38,7 +38,7 @@ export interface RemoteInputKeypadControlsOptions {
   /** Whether a live frame is on screen to save, which is stricter than a view that can be adjusted. */
   screenshotAvailable: boolean;
   onAdjustView: () => void;
-  onSaveScreenshot: () => void;
+  onScreenshot: () => void;
   onBasicCommand: (command: BasicCommand) => void;
   onOutputModeChange: (mode: RemoteInputOutputMode) => void;
   onOpenOptions: () => void;
@@ -134,7 +134,7 @@ export const useRemoteInputKeypadControls = (options: RemoteInputKeypadControlsO
     items.push({ id: "adjust-view", label: "Adjust view", onSelect: options.onAdjustView });
   }
   if (screenshotAvailable) {
-    items.push({ id: "screenshot", label: "Save screenshot", onSelect: options.onSaveScreenshot });
+    items.push({ id: "screenshot", label: "Screenshot", onSelect: options.onScreenshot });
   }
   if (outputMode === "type" && !inGameMode) {
     for (const command of BASIC_COMMANDS) {

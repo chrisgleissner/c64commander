@@ -11,11 +11,15 @@
  *
  * The C64 Ultimate streams raw VIC video / audio as UDP datagrams to a destination
  * host:port (see the c64stream sibling project). A browser cannot receive UDP, so on
- * the web/Docker build this bridge is that destination: it binds the two UDP ports and
+ * the web/Docker build this bridge is that destination: it binds two UDP ports for each stream and
  * forwards every datagram, unchanged, to any WebSocket client subscribed to the
  * matching stream (`/streams/video` or `/streams/audio`). The in-app
  * `WebSocketStreamReceiver` consumes it; the payload stays byte-identical so the app's
  * existing VIC/audio decoders assemble frames exactly as they would from the device.
+ *
+ * A client can name the C64 whose packets it wants and the link that they come over with a text message
+ * such as `{"source":"192.0.2.64","link":"wifi"}`. Then the packets of the other link, which has a port of its own, and
+ * those of other senders are left out for it.
  *
  * Deliberately dependency-free: a minimal RFC 6455 server (handshake + unmasked binary
  * frames out, close/ping handling in) over Node's own `http` upgrade + `dgram`, so the
@@ -26,6 +30,7 @@ import type http from "node:http";
 import type { Duplex } from "node:stream";
 import dgram from "node:dgram";
 import crypto from "node:crypto";
+import { isIPv4 } from "node:net";
 
 export const DEFAULT_STREAM_VIDEO_PORT = 11000;
 export const DEFAULT_STREAM_AUDIO_PORT = 11001;
@@ -35,6 +40,7 @@ export const DEFAULT_STREAM_VIDEO_GROUP = "239.0.1.64";
 export const DEFAULT_STREAM_AUDIO_GROUP = "239.0.1.65";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const OPCODE_TEXT = 0x1;
 const OPCODE_CLOSE = 0x8;
 const OPCODE_PING = 0x9;
 const OPCODE_PONG = 0xa;
@@ -60,28 +66,53 @@ export interface StreamBridgeOptions {
   maxBufferedBytes?: number;
 }
 
+/** The link of the C64 over which a stream comes. */
+type StreamLink = "ethernet" | "wifi";
+
+/**
+ * How far the port for the stream over Wi-Fi is above the one for Ethernet. The app adds the same number
+ * (`wifiStreamDestination.ts`).
+ * The two formats cannot be told apart by their content, and both links of a C64 can have the same address.
+ */
+const WIFI_PORT_STEP = 10;
+
+/** The sender that a client wants, or null for any. */
+interface WantedSender {
+  link: StreamLink;
+  address: string | null;
+  /** Packets of other senders since the client named the wanted one. */
+  refused: number;
+}
+
+/** Fewer refused packets than this can be the rest of an earlier stream, so the client is not told. */
+const REFUSED_STREAM_PACKETS = 100;
+
 interface StreamChannel {
   name: StreamName;
-  socket: dgram.Socket;
-  clients: Set<Duplex>;
-  port: number;
+  sockets: Record<StreamLink, dgram.Socket>;
+  clients: Map<Duplex, WantedSender>;
+  ports: Record<StreamLink, number>;
   group: string;
 }
 
 /** Encode a server→client binary WebSocket frame (unmasked, single FIN frame). */
-export const encodeBinaryFrame = (payload: Buffer): Buffer => {
+export const encodeBinaryFrame = (payload: Buffer): Buffer => encodeFrame(0x82, payload);
+
+const encodeTextFrame = (text: string): Buffer => encodeFrame(0x81, Buffer.from(text));
+
+const encodeFrame = (start: number, payload: Buffer): Buffer => {
   const len = payload.length;
   let header: Buffer;
   if (len < 126) {
-    header = Buffer.from([0x82, len]);
+    header = Buffer.from([start, len]);
   } else if (len < 0x10000) {
     header = Buffer.alloc(4);
-    header[0] = 0x82;
+    header[0] = start;
     header[1] = 126;
     header.writeUInt16BE(len, 2);
   } else {
     header = Buffer.alloc(10);
-    header[0] = 0x82;
+    header[0] = start;
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(len), 2);
   }
@@ -131,42 +162,58 @@ export class StreamBridge {
   }
 
   private makeChannel(name: StreamName, port: number, group: string): StreamChannel {
-    const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
-    const channel: StreamChannel = { name, socket, clients: new Set(), port, group };
-    socket.on("message", (msg: Buffer) => this.broadcast(channel, msg));
-    socket.on("error", (error) => this.log("warn", `Stream bridge ${name} UDP error`, { error: String(error) }));
+    const makeSocket = (link: StreamLink) => {
+      const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+      socket.on("message", (msg: Buffer, sender: dgram.RemoteInfo) =>
+        this.broadcast(channel, link, msg, sender.address),
+      );
+      socket.on("error", (error) =>
+        this.log("warn", `Stream bridge ${name} UDP error`, { link, error: String(error) }),
+      );
+      return socket;
+    };
+    const channel: StreamChannel = {
+      name,
+      sockets: { ethernet: makeSocket("ethernet"), wifi: makeSocket("wifi") },
+      clients: new Map(),
+      ports: { ethernet: port, wifi: port && port + WIFI_PORT_STEP },
+      group,
+    };
     return channel;
   }
 
-  /** Bind both UDP sockets. Resolves once listening (ports are known via boundPorts). */
+  private bind(channel: StreamChannel, link: StreamLink): Promise<void> {
+    const socket = channel.sockets[link];
+    return new Promise<void>((resolve, reject) => {
+      socket.once("error", reject);
+      socket.bind(channel.ports[link], this.bindHost, () => {
+        socket.off("error", reject);
+        channel.ports[link] = socket.address().port;
+        resolve();
+      });
+    });
+  }
+
+  /** Bind the UDP sockets. Resolves once listening (ports are known via boundPorts). */
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
     await Promise.all(
-      Object.values(this.channels).map(
-        (channel) =>
-          new Promise<void>((resolve, reject) => {
-            channel.socket.once("error", reject);
-            channel.socket.bind(channel.port, this.bindHost, () => {
-              channel.socket.off("error", reject);
-              channel.port = channel.socket.address().port;
-              if (channel.group) {
-                try {
-                  channel.socket.addMembership(channel.group);
-                } catch (error) {
-                  this.log("warn", `Stream bridge ${channel.name} multicast join failed`, { error: String(error) });
-                }
-              }
-              resolve();
-            });
-          }),
-      ),
+      Object.values(this.channels).map(async (channel) => {
+        await Promise.all([this.bind(channel, "ethernet"), this.bind(channel, "wifi")]);
+        if (!channel.group) return;
+        try {
+          channel.sockets.ethernet.addMembership(channel.group);
+        } catch (error) {
+          this.log("warn", `Stream bridge ${channel.name} multicast join failed`, { error: String(error) });
+        }
+      }),
     );
     this.log("info", "A/V mirror stream bridge listening", this.boundPorts() as unknown as Record<string, unknown>);
   }
 
-  boundPorts(): { video: number; audio: number } {
-    return { video: this.channels.video.port, audio: this.channels.audio.port };
+  boundPorts(link: StreamLink = "ethernet"): { video: number; audio: number } {
+    return { video: this.channels.video.ports[link], audio: this.channels.audio.ports[link] };
   }
 
   clientCount(name: StreamName): number {
@@ -223,7 +270,8 @@ export class StreamBridge {
     (socket as unknown as { setNoDelay?: (value: boolean) => void }).setNoDelay?.(true);
 
     const channel = this.channels[name];
-    channel.clients.add(socket);
+    const wanted: WantedSender = { link: "ethernet", address: null, refused: 0 };
+    channel.clients.set(socket, wanted);
     this.log("debug", `A/V mirror ${name} client connected`, { clients: channel.clients.size });
 
     const drop = () => {
@@ -233,7 +281,7 @@ export class StreamBridge {
       socket.destroy();
     };
 
-    this.readClientFrames(socket, drop);
+    this.readClientFrames(socket, drop, (text) => this.chooseSender(socket, wanted, text));
     socket.on("close", () => channel.clients.delete(socket));
     socket.on("error", drop);
     return true;
@@ -241,9 +289,9 @@ export class StreamBridge {
 
   /**
    * Minimal inbound frame reader: the browser never sends stream data, so we only
-   * honour Close (reply Close, drop) and Ping (reply Pong); other frames are ignored.
+   * honour Close (reply Close, drop), Ping (reply Pong) and short text messages; other frames are ignored.
    */
-  private readClientFrames(socket: Duplex, drop: () => void): void {
+  private readClientFrames(socket: Duplex, drop: () => void, onText: (text: string) => void): void {
     let buffer: Buffer = Buffer.alloc(0);
     socket.on("data", (chunk: Buffer) => {
       buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
@@ -264,6 +312,8 @@ export class StreamBridge {
         }
         if (masked) offset += 4;
         if (buffer.length < offset + len) return; // wait for the rest
+        const payload = Buffer.from(buffer.subarray(offset, offset + len));
+        if (masked) for (let i = 0; i < len; i++) payload[i] ^= buffer[offset - 4 + (i % 4)];
         buffer = buffer.subarray(offset + len);
 
         if (opcode === OPCODE_CLOSE) {
@@ -272,14 +322,47 @@ export class StreamBridge {
           return;
         }
         if (opcode === OPCODE_PING) socket.write(controlFrame(OPCODE_PONG));
+        if (opcode === OPCODE_TEXT) onText(payload.toString("utf8"));
       }
     });
   }
 
-  private broadcast(channel: StreamChannel, payload: Buffer): void {
+  /** The answer tells the client from where on it gets packets of this link and sender only. */
+  private chooseSender(socket: Duplex, wanted: WantedSender, text: string): void {
+    let request: { source?: unknown; link?: unknown } | null;
+    try {
+      request = JSON.parse(text) as typeof request;
+    } catch (error) {
+      this.log("debug", "Stream bridge ignored a message that is not JSON", { error: String(error) });
+      return;
+    }
+    const source = request?.source;
+    if (source !== null && (typeof source !== "string" || !isIPv4(source))) return;
+    wanted.address = source;
+    wanted.link = request?.link === "wifi" ? "wifi" : "ethernet";
+    wanted.refused = 0;
+    socket.write(encodeTextFrame(JSON.stringify({ source })));
+  }
+
+  /** Whether a packet of `sender` is for this client, which hears of a sender that keeps being refused. */
+  private wants(socket: Duplex, wanted: WantedSender, sender: string): boolean {
+    if (wanted.address === null) return true;
+    if (sender === wanted.address) {
+      wanted.refused = 0;
+      return true;
+    }
+    wanted.refused += 1;
+    if (wanted.refused === REFUSED_STREAM_PACKETS) {
+      socket.write(encodeTextFrame(JSON.stringify({ refused: sender, packets: wanted.refused })));
+    }
+    return false;
+  }
+
+  private broadcast(channel: StreamChannel, link: StreamLink, payload: Buffer, sender: string): void {
     if (channel.clients.size === 0) return;
     const frame = encodeBinaryFrame(payload);
-    for (const socket of channel.clients) {
+    for (const [socket, wanted] of channel.clients) {
+      if (wanted.link !== link || !this.wants(socket, wanted, sender)) continue;
       // Realtime: if a slow client backs up, drop this frame rather than buffer without bound.
       if (socket.writableLength > this.maxBufferedBytes) continue;
       socket.write(frame);
@@ -288,9 +371,11 @@ export class StreamBridge {
 
   async close(): Promise<void> {
     for (const channel of Object.values(this.channels)) {
-      for (const socket of channel.clients) socket.destroy();
+      for (const socket of channel.clients.keys()) socket.destroy();
       channel.clients.clear();
-      await new Promise<void>((resolve) => channel.socket.close(() => resolve()));
+      for (const socket of Object.values(channel.sockets)) {
+        await new Promise<void>((resolve) => socket.close(() => resolve()));
+      }
     }
   }
 }

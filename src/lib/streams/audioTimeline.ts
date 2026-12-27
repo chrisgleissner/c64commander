@@ -31,14 +31,14 @@
 export const AUDIO_TIMELINE_FRAMES_PER_PACKET = 192;
 /** Bytes per packet body (192 stereo frames × 4 bytes), no seq header. */
 export const AUDIO_TIMELINE_PACKET_BYTES = 768;
-/** Max packets synthesized per gap for the playback path (~100 ms). */
-export const AUDIO_CONCEAL_MAX_PACKETS = 25;
+/** The packets of a gap in which the held value fades to silence (~100 ms). */
+const AUDIO_CONCEAL_FADE_PACKETS = 25;
 /** Max gap (packets, ~5 s) still concealed rather than treated as a discontinuity. */
 export const AUDIO_WAV_FILL_MAX_PACKETS = 1250;
 /** Backward seq jump (packets, ~1 s) treated as a stream restart. */
 export const AUDIO_RESYNC_THRESHOLD = 250;
 /** The held value fades linearly to 0 over this many samples (~100 ms). */
-export const AUDIO_CONCEAL_FADE_SAMPLES = AUDIO_CONCEAL_MAX_PACKETS * AUDIO_TIMELINE_FRAMES_PER_PACKET;
+export const AUDIO_CONCEAL_FADE_SAMPLES = AUDIO_CONCEAL_FADE_PACKETS * AUDIO_TIMELINE_FRAMES_PER_PACKET;
 /** Final samples of the fill ramp linearly to the first real sample after the gap (~2.7 ms). */
 export const AUDIO_CONCEAL_RAMP_SAMPLES = 128;
 

@@ -1406,7 +1406,7 @@ describe("HomePage SID status", () => {
     const machineControls = screen.getByTestId("home-machine-controls");
     /*
      * Watch, listen, operate, careful. Live View leads with Game and Input — all three are ways to
-     * use the machine from here — then the music trio, then the operational tiles, then the ones
+     * use the machine from here — then Photo, then the music trio, then the operational tiles, then the ones
      * that interrupt the machine. Radio stands immediately before Last and Recent, which is
      * what makes those two readable without a longer label.
      *
@@ -1419,6 +1419,7 @@ describe("HomePage SID status", () => {
         .map((button) => button.textContent),
     ).toEqual([
       "LiveLive View is turned off in Settings",
+      "Photo",
       "Radio",
       "Last",
       "Recent",

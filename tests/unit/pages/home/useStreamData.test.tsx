@@ -3,11 +3,15 @@ import { renderHook, act } from "@testing-library/react";
 
 const mockStartStream = vi.fn();
 const mockStopStream = vi.fn();
+const mockListStreams = vi.fn();
+const selected = { host: "192.0.2.64" };
 
 vi.mock("@/lib/c64api", () => ({
   getC64API: () => ({
     startStream: mockStartStream,
     stopStream: mockStopStream,
+    listStreams: mockListStreams,
+    getDeviceHost: () => selected.host,
   }),
 }));
 
@@ -38,10 +42,19 @@ vi.mock("@/lib/uiErrors", () => ({
 }));
 
 import { useC64ConfigItems } from "@/hooks/useC64Connection";
+import { StreamInUseError } from "@/lib/streams/streamLinkErrors";
 import { useStreamData } from "@/pages/home/hooks/useStreamData";
 import type { StreamKey } from "@/lib/config/homeStreams";
 
 const mockedUseC64ConfigItems = vi.mocked(useC64ConfigItems);
+
+const wiredStream = (stream: string, ip: string) => ({
+  stream,
+  interface: "ethernet",
+  source_ip: "192.0.2.64",
+  ip,
+  encoding: stream === "audio" ? "pcm" : "raw",
+});
 
 const defaultProps = {
   isConnected: true,
@@ -63,6 +76,11 @@ const withStreamConfig = (ip = "192.0.2.10", port = "11000") => {
 describe("useStreamData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockListStreams.mockReset().mockResolvedValue([]);
+    mockStartStream.mockReset().mockImplementation(async (stream: string, ip: string) => {
+      mockListStreams.mockResolvedValue([wiredStream(stream, ip)]);
+    });
+    selected.host = "192.0.2.64";
     mockedUseC64ConfigItems.mockReturnValue({ data: undefined } as never);
     defaultProps.updateConfigValue = vi.fn().mockResolvedValue(undefined);
   });
@@ -168,7 +186,6 @@ describe("useStreamData", () => {
   // 5. handleStreamStart with valid endpoint calls api.startStream
   it("handleStreamStart with valid endpoint calls api.startStream", async () => {
     withStreamConfig("192.0.2.10", "11000");
-    mockStartStream.mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
     );
@@ -178,7 +195,7 @@ describe("useStreamData", () => {
     });
 
     expect(mockStartStream).toHaveBeenCalledWith("video", "192.0.2.10:11000");
-    expect(mockToast).toHaveBeenCalledWith({ title: "VIC start command sent" });
+    expect(mockToast).toHaveBeenCalledWith({ title: "VIC start command sent", description: "Over Ethernet" });
   });
 
   // 6. handleStreamStart with invalid host shows error
@@ -229,6 +246,7 @@ describe("useStreamData", () => {
   // 8. handleStreamStop calls api.stopStream
   it("handleStreamStop calls api.stopStream", async () => {
     withStreamConfig();
+    mockListStreams.mockResolvedValue([wiredStream("video", "192.0.2.10:11000")]);
     mockStopStream.mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
@@ -238,13 +256,14 @@ describe("useStreamData", () => {
       await result.current.handleStreamStop("vic");
     });
 
-    expect(mockStopStream).toHaveBeenCalledWith("video");
+    expect(mockStopStream).toHaveBeenCalledWith("video", {});
     expect(mockToast).toHaveBeenCalledWith({ title: "VIC stop command sent" });
   });
 
   // 9. handleStreamStop error path reports user error
   it("handleStreamStop error path reports user error", async () => {
     withStreamConfig();
+    mockListStreams.mockResolvedValue([wiredStream("video", "192.0.2.10:11000")]);
     mockStopStream.mockRejectedValue(new Error("network failure"));
     const { result } = renderHook(() =>
       useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
@@ -282,6 +301,48 @@ describe("useStreamData", () => {
     );
   });
 
+  it("says who has the Wi-Fi stream and how to take it over", async () => {
+    withStreamConfig("192.0.2.10", "11000");
+    mockStartStream.mockRejectedValueOnce(new StreamInUseError("video", "192.0.2.77"));
+    const { result } = renderHook(() =>
+      useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
+    );
+
+    await act(async () => {
+      await result.current.handleStreamStart("vic");
+    });
+
+    expect(mockReportUserError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringMatching(/192\.0\.2\.77.*Press Stop and then Start to take it over\.$/),
+      }),
+    );
+  });
+
+  it("ends the Wi-Fi stream of another receiver only with a second Stop, on the same C64", async () => {
+    withStreamConfig("192.0.2.10", "11000");
+    mockStopStream.mockReset().mockResolvedValue(undefined);
+    mockListStreams.mockResolvedValue([
+      { stream: "video", interface: "wifi", source_ip: "192.0.2.65", ip: "192.0.2.77:11000" },
+    ]);
+    const { result } = renderHook(() =>
+      useStreamData(defaultProps.isConnected, defaultProps.configWritePending, defaultProps.updateConfigValue),
+    );
+    const stop = () => act(async () => result.current.handleStreamStop("vic"));
+
+    await stop();
+    expect(mockReportUserError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringMatching(/192\.0\.2\.77.*Press Stop again to end that stream\.$/),
+      }),
+    );
+    selected.host = "192.0.2.70";
+    await stop();
+    expect(mockStopStream).not.toHaveBeenCalledWith("video", { link: "wifi" });
+    await stop();
+    expect(mockStopStream).toHaveBeenLastCalledWith("video", { link: "wifi" });
+  });
+
   // HARD12-016: when startStream throws because the firmware returned a
   // 200-with-`errors[]`, the handler must NOT toast success. The shared
   // assertActionAccepted helper surfaces the firmware rejection as a thrown
@@ -297,7 +358,7 @@ describe("useStreamData", () => {
       await result.current.handleStreamStart("vic");
     });
 
-    expect(mockToast).not.toHaveBeenCalledWith({ title: "VIC start command sent" });
+    expect(mockToast).not.toHaveBeenCalled();
     expect(mockReportUserError).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "STREAM_START", title: "Stream start failed" }),
     );

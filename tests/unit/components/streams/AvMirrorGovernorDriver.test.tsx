@@ -14,6 +14,12 @@ const { fakeSession } = vi.hoisted(() => ({
   fakeSession: {
     audioLive: false,
     videoLive: false,
+    get audioWatched(): boolean {
+      return this.audioLive;
+    },
+    get videoWatched(): boolean {
+      return this.videoLive;
+    },
     tick: vi.fn(),
     getStatsSnapshot: vi.fn(() => ({})),
     stopAll: vi.fn(async () => {}),

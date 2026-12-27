@@ -58,7 +58,7 @@ export const isMachineControlPath = (path: string) => {
   return (
     normalizedPath.startsWith("/v1/machine:") ||
     normalizedPath.startsWith("/v1/runners:") ||
-    /\/v1\/streams\/.+:(start|stop)$/.test(normalizedPath)
+    /\/v1\/streams\/.+:(start|stop)(_wifi)?$/.test(normalizedPath)
   );
 };
 

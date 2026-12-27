@@ -158,6 +158,7 @@ Example for `/v1/configs/drive%20a*/*bus*`:
 | PUT    | `/v1/machine:resume`      | –                     | Releases the DMA line so the CPU resumes execution.                                                                                                        |
 | PUT    | `/v1/machine:poweroff`    | –                     | Powers off the machine. Responses are not guaranteed.                                                                                                      |
 | PUT    | `/v1/machine:menu_button` | –                     | Toggles the Ultimate menu just like the physical button.                                                                                                   |
+| GET    | `/v1/machine:screenshot`  | `[format]`            | Returns the picture on the screen, 384 pixels wide and 272 (PAL) or 240 (NTSC) high, as `png` (default) or `raw`. Needs firmware that has the call.        |
 | PUT    | `/v1/machine:writemem`    | `address`, `data`     | Writes data to C64 memory through DMA using the currently selected memory map. Writing to 6510 I/O registers is not possible. Up to 128 bytes are written. |
 | POST   | `/v1/machine:writemem`    | `address`             | Writes attached binary data starting at the supplied address. The data must not wrap beyond `$FFFF`.                                                       |
 | GET    | `/v1/machine:readmem`     | `address`, `[length]` | Performs a DMA read and returns binary data. The default length is 256 bytes.                                                                              |
@@ -233,10 +234,16 @@ Example for `/v1/drives`:
 
 ### Data Streams (Ultimate 64)
 
-| Method | Path                         | Parameters | Action                                                                                                                                                                                                       |
-| ------ | ---------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PUT    | `/v1/streams/{stream}:start` | `ip`       | Starts the selected stream (`video`, `audio`, or `debug`). Supply an IP address and optional port (defaults: `video` 11000, `audio` 11001, `debug` 11002). Starting the video stream stops the debug stream. |
-| PUT    | `/v1/streams/{stream}:stop`  | –          | Stops the selected stream (`video`, `audio`, or `debug`).                                                                                                                                                    |
+| Method | Path                             | Parameters                              | Action                                                                                                                                                                                                       |
+| ------ | -------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PUT    | `/v1/streams/{stream}:start`     | `ip`                                    | Starts the selected stream (`video`, `audio`, or `debug`). Supply an IP address and optional port (defaults: `video` 11000, `audio` 11001, `debug` 11002). Starting the video stream stops the debug stream. |
+| PUT    | `/v1/streams/{stream}:stop`      | –                                       | Stops the selected stream (`video`, `audio`, or `debug`).                                                                                                                                                    |
+| GET    | `/v1/streams`                    | –                                       | Lists the running streams. Each entry has `stream`, `interface` (`ethernet` or `wifi`), `source_ip` the receiver as `ip` (address and port), and for picture and sound the format as `encoding` (`raw` or `context`, `pcm` or `rice`).                                                             |
+| PUT    | `/v1/streams/video:start_wifi`   | `ip`, `[frame_interval]`, `[palette]`   | Starts the picture over Wi-Fi to one host. `frame_interval` is 1 to 255 (default 1, every picture). `palette=1` also sends the colors.                                                                       |
+| PUT    | `/v1/streams/audio:start_wifi`   | `ip`, `[channel_mode]`, `[sample_rate]` | Starts the sound over Wi-Fi to one host. `channel_mode` is `auto` (default), `stereo` or `mono`; `sample_rate` is `48000` (default) or `24000`.                                                              |
+| PUT    | `/v1/streams/{stream}:stop_wifi` | –                                       | Stops the `video` or `audio` stream over Wi-Fi. The stream of the same name over Ethernet goes on.                                                                                                           |
+
+The list and the Wi-Fi calls need firmware with Wi-Fi streams; older firmware answers 404. A start over Ethernet answers 503 when the wired port has no link or no address (500 on older firmware). A start over Wi-Fi answers 400 for a wrong option or a multicast address, 404 when the receiver cannot be found, 501 when the FPGA has no Wi-Fi stream block, and 503 when Wi-Fi has no link or no address. Starting a stream again applies new options. [c64u-stream-spec.md](c64u-stream-spec.md) describes the packets.
 
 ### File Manipulation
 
