@@ -401,7 +401,7 @@ tune's bytes are read and the route is known, so it costs one MD5 of the file as
   such a song itself, so it needs no such check.
 
 **The embedded files** live in `src/lib/romDependency/data/`. The HVSC #86 list from sidflow-data
-release `1.1.0` is 19,272 bytes and lists 674 files and 1,518 subtunes. Of those, 1,470 grade below
+release `1.2.1` is 19,250 bytes and lists 673 files and 1,517 subtunes. Of those, 1,469 grade below
 the threshold of 128 in at least one lane. At load the manifest is checked against
 `PINNED_MANIFEST_SHA256`, the binary against the manifest, and the binary against every rule of
 the specification (§13.1). If validation fails or the audit is incomplete, the app logs an error

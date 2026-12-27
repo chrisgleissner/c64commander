@@ -303,7 +303,7 @@ export class StationQueueProvider {
    *
    * The exclude set holds track ordinals. Retiring sibling ordinals keeps the station
    * from playing multiple subsongs of the same file. The HVSC 86 bundle averages
-   * 1.44 subsongs per file across 61,721 files.
+   * 1.44 subsongs per file across 61,722 files.
    */
   private consume(candidate: StationCandidate): void {
     this.excluded.add(candidate.trackOrdinal);

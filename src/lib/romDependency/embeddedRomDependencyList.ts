@@ -9,8 +9,8 @@
 /**
  * The SID ROM dependency list that ships inside the app, loaded and checked once.
  *
- * The files in `./data/` are the HVSC #86 list from sidflow-data release `1.1.0`.
- * The binary is 19,272 bytes and lists 674 files and 1,518 subtunes. The files
+ * The files in `./data/` are the HVSC #86 list from sidflow-data release `1.2.1`.
+ * The binary is 19,250 bytes and lists 673 files and 1,517 subtunes. The files
  * retain their release bytes for checksum verification. The format is documented
  * in `doc/rom-dependency-list.md` in https://github.com/chrisgleissner/sidflow.
  *
@@ -28,7 +28,7 @@ import { sha256Hex } from "./digest";
 import { decodeRomDependencyList, type RomDependencyList } from "./romDependencyList";
 
 /** SHA-256 of `./data/hvsc86-sidromdep-1.manifest.json` (spec §10.2 item 5, §13.3). */
-export const PINNED_MANIFEST_SHA256 = "ee5aabeed85dfb0b747d76004ae3bbc58ccb3a131fb013769471e525bac00405";
+export const PINNED_MANIFEST_SHA256 = "0cb2e90b8ffe737c6dadbdb6def3a4912215b487ee1b8b50c16e6c2eb6778042";
 
 export interface ReferenceRomHashes {
   kernal: string;

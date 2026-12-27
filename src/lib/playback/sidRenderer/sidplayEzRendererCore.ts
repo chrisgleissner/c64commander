@@ -10,6 +10,7 @@ import { addLog } from "@/lib/logging";
 import { SidAudio, type SidAudioPlugin, type SidAudioPrerenderEvent } from "@/lib/native/sidAudio";
 import { bytesToBase64 } from "@/lib/encoding/base64";
 import type { NativePcmRef } from "./pcmPayload";
+import { withReachableStart } from "./reachableStart";
 import {
   basicRefusal,
   MISSING_BASIC_MESSAGE,
@@ -75,7 +76,7 @@ export class SidplayEzRendererCore implements SidRendererCore {
   private tuneRequest(renderer: number, request: SidRendererOpenRequest) {
     return {
       renderer,
-      sid: base64Of(request.sidBytes),
+      sid: bytesToBase64(withReachableStart(new Uint8Array(request.sidBytes))),
       songIndex: request.songIndex,
       sampleRate: request.sampleRate,
       kernal: request.roms ? base64Of(request.roms.kernal) : undefined,
