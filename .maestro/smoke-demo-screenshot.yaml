@@ -5,10 +5,11 @@ tags:
   - ci-critical
 ---
 - runFlow: subflows/launch-clean-demo.yaml
-- scrollUntilVisible:
-    element:
+# The tile is near the top of Home but appears only once the device's capabilities are read. Scrolling to
+# find it moves past it before then.
+- extendedWaitUntil:
+    visible:
       id: "home-machine-inline-screenshot"
-    direction: DOWN
     timeout: ${TIMEOUT}
 - tapOn:
     id: "home-machine-inline-screenshot"
