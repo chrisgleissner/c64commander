@@ -301,10 +301,9 @@ export class StationQueueProvider {
   /**
    * Take a candidate out of circulation, along with every other subsong of its file.
    *
-   * The exclude set holds track ordinals, so without this a station happily played subsong 1, 2 and 3
-   * of the same `.sid` back to back — three ordinals, one tune as far as a listener is concerned. The
-   * corpus averages 1.44 subsongs per file over 61,157 files, so retiring the siblings outright costs
-   * the station almost nothing and needs no rule the UI would have to explain.
+   * The exclude set holds track ordinals. Retiring sibling ordinals keeps the station
+   * from playing multiple subsongs of the same file. The HVSC 86 bundle averages
+   * 1.44 subsongs per file across 61,721 files.
    */
   private consume(candidate: StationCandidate): void {
     this.excluded.add(candidate.trackOrdinal);

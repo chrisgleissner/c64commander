@@ -1,28 +1,28 @@
 {
   "binary": {
-    "bytes": 19228,
+    "bytes": 19272,
     "decisionRecordBytes": 5,
-    "file": "hvsc85-sidromdep-1.bin",
+    "file": "hvsc86-sidromdep-1.bin",
     "fileRecordBytes": 17,
     "headerBytes": 224,
-    "payloadSha256": "2697e18bedbffe7b4cf43385d96e61f1e92303abc85d19f163e4124b8da55cbc",
+    "payloadSha256": "bd219b8854a570c50ef21a82b636b61c740d064ce038dc59815c92e58f0f7740",
     "sections": {
       "decision": {
-        "bytes": 7580,
-        "offset": 11648
+        "bytes": 7590,
+        "offset": 11682
       },
       "file": {
-        "bytes": 11424,
+        "bytes": 11458,
         "offset": 224
       }
     },
-    "sha256": "c1923e490825ebbdfcd2d5c83f837e129c629d1eb222df1029c063afa19f1be6"
+    "sha256": "b1fa8604d7afc7b12cd028abf5adbd8bd8a1ec1fb61aa69e8e599151ec311877"
   },
   "complete": true,
   "counts": {
     "excludedUnmeasuredSubtunes": 0,
-    "listedFiles": 672,
-    "listedSubtunes": 1516,
+    "listedFiles": 674,
+    "listedSubtunes": 1518,
     "perLane": {
       "residfpKernalBasic": {
         "bands": {
@@ -36,13 +36,13 @@
       },
       "residfpNone": {
         "bands": {
-          "0": 1432,
+          "0": 1433,
           "1-63": 23,
           "128-191": 40,
           "192-253": 10,
-          "64-127": 11
+          "64-127": 12
         },
-        "belowRecommended": 1466
+        "belowRecommended": 1468
       },
       "sidliteKernalBasic": {
         "bands": {
@@ -59,15 +59,15 @@
           "0": 1437,
           "1-63": 19,
           "128-191": 46,
-          "192-253": 2,
-          "64-127": 11
+          "192-253": 3,
+          "64-127": 12
         },
-        "belowRecommended": 1467
+        "belowRecommended": 1468
       }
     },
-    "sourceFiles": 61157,
-    "sourceSubtunes": 87868,
-    "subtunesBelowRecommended": 1468
+    "sourceFiles": 61722,
+    "sourceSubtunes": 88856,
+    "subtunesBelowRecommended": 1470
   },
   "format": {
     "id": "sidromdep-1",
@@ -75,10 +75,10 @@
     "version": 1
   },
   "humanReadable": {
-    "file": "hvsc85-sidromdep-1.json",
-    "sha256": "7a5a065482827373dc1c9e7dea1acfff323942c54ba4c561b1a61b6b83dcbf87"
+    "file": "hvsc86-sidromdep-1.json",
+    "sha256": "a0d0ea2cd046c899f13574cc36c427412a1d25e594482ae8d26d598f820adc7d"
   },
-  "hvscRelease": 85,
+  "hvscRelease": 86,
   "lanes": [
     "sidliteNone",
     "sidliteKernalBasic",
@@ -109,8 +109,20 @@
     "songlengthsFileVerified": true,
     "sourceProfile": {
       "binaries": {
-        "residfp": "a17689d98bb2ad0a17bf69e7f2631253c89b24d697a162cb9c87c68e46544e47",
-        "sidlite": "114751fe5aafcfa1048629caf8acc2ba2f2acddf4c1628e1c0c25598b142fa04"
+        "residfp": "9c9992d91d3526acb8069313808fc5653d0bf3d97c493db09e370ed9f3abf843",
+        "sidlite": "3ba8f8009769309514bdc443d074547bb99d33d0a81f8cae3515f8d41bfc4c2c"
+      },
+      "carriedOver": [
+        {
+          "hvscRelease": 85,
+          "methodologyId": "f256dd987eb81af427731400b505c4470e6c423aa0f583198f5f99171a3b4d83",
+          "subtunes": 87509
+        }
+      ],
+      "compared": {
+        "engine": "libsidplayfp-wasm 1.3.0",
+        "methodologyId": "f5e71ac63df9baafadef39b8d8ba622ba23d585d1f8429194405360de4515327",
+        "subtunes": 80
       },
       "engines": [
         "sidlite",
@@ -168,7 +180,7 @@
         "tempoDriftMs": 10,
         "toleranceMs": 2
       },
-      "gradedSubtunes": 87868,
+      "gradedSubtunes": 88856,
       "lanes": [
         "none",
         "kernal+basic"
@@ -183,10 +195,10 @@
     }
   },
   "provenance": {
-    "corpusId": "4b66fe03e72e18155ee4e14a0a7fd3f2c4de2ed1a467296156d5642e716f132e",
-    "gradingMethodologySha256": "f256dd987eb81af427731400b505c4470e6c423aa0f583198f5f99171a3b4d83",
-    "songlengthsSha256": "3f2bb5c14e3396fb20979cb017421386dc9e32162999974ad1e4f0a230dc397e",
-    "sourceSha256": "83e84a015c73a6c7720b5d18029ed55b0a050825519d6ba2cc5b3471133fa33e"
+    "corpusId": "9dfa11ddf5b01628e56bf2821e3cb8c914af3494cad741d8200884c48de76297",
+    "gradingMethodologySha256": "c940cd0c4d55d6a5b8b857ba1033216e71097b89378206a6f5e93a39b2dd2cf6",
+    "songlengthsSha256": "3e95934bdc42250059243d503ca1ed54c3642a50d59fa0e3af54bd733208a98e",
+    "sourceSha256": "28fe33edac4c73a5b28b091aa99ca8aaaa9dee3947fa95385a40665ae90821fe"
   },
   "recommendedMinGrade": 128,
   "releasable": true,

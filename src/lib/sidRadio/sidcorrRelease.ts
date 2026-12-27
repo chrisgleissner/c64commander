@@ -9,31 +9,21 @@
 /**
  * Pinned SID Radio similarity bundle (sidcorr-tiny-1) release coordinates.
  *
- * The Tiny similarity export ships as a bundled web asset, fetched at build
- * time by `scripts/fetch-sidcorr.mjs` (never committed to git — see .gitignore).
- * These constants are the single app-facing source of truth for the pin; the
- * build script keeps its own `SIDCORR_RELEASE` copy and a test asserts the two
- * never drift (`tests/unit/scripts/fetchSidcorr.test.ts`).
+ * The HVSC 86 similarity export ships as a bundled web asset. The build script
+ * `scripts/fetch-sidcorr.mjs` downloads it into a git-ignored path and verifies
+ * the checksum. `tests/unit/scripts/fetchSidcorr.test.ts` checks that the build
+ * pin agrees with these constants.
  *
- * Refresh cadence is decoupled from HVSC updates (spec D4/D9): re-pin only when
- * a newer `sidflow-data` release is adopted, updating the tag + sha256 here.
- *
- * **0.8.2 changed what a neighbour edge means.** Through 0.8.0 the exported edges formed a
- * directed acyclic graph, every target a lower track ordinal. 0.8.2 replaces that with a
- * Vamana (DiskANN) searchable index: every slot carries a real edge, cycles are permitted and
- * present, and the largest undirected component covers 99.995% of the corpus. Slot order is
- * still descending similarity, so the `NEIGHBORS_PER_TRACK - slot` weighting in
- * `stationEngine` is unaffected. Nothing else in the bundle changed — the STYLE_TABLE,
- * FILE_IDENTITY_TABLE, FILE_TRACK_COUNT_TABLE, STYLE_MASK_TABLE and packed ratings are
- * byte-identical to 0.8.0, so every track ordinal resolves to the same identity and a station
- * descriptor persisted under 0.8.0 stays valid.
+ * The neighbour graph is a Vamana (DiskANN) index. Every slot holds an edge,
+ * cycles are allowed, and the slot order is descending similarity. Track
+ * ordinals belong to this bundle. File identities are MD5 prefixes.
  */
 
 /** GitHub repo hosting the published similarity exports. */
 export const SIDCORR_REPO = "chrisgleissner/sidflow-data";
 
 /** Release tag the bundle is pinned to. */
-export const SIDCORR_RELEASE_TAG = "0.8.2";
+export const SIDCORR_RELEASE_TAG = "1.1.0";
 
 /** Release asset name for the Tiny bundle. */
 export const SIDCORR_BUNDLE_ASSET = "sidcorr-hvsc-full-sidcorr-tiny-1.sidcorr";
@@ -45,7 +35,7 @@ export const SIDCORR_MANIFEST_ASSET = "sidcorr-hvsc-full-sidcorr-tiny-1.manifest
  * Committed sha256 of the pinned bundle. A build fails loudly if the fetched
  * asset drifts from this pin (spec §3).
  */
-export const SIDCORR_BUNDLE_SHA256 = "10db2838831bb2386f6dd19041a7ae8525878c401afa6eaf932d9b1610c1c0bc";
+export const SIDCORR_BUNDLE_SHA256 = "c78d610a628dcc3cc7c3f7fd960871d18fc4b7f72809ff45082854090c782e4e";
 
 /**
  * Path under `public/` where the fetched bundle lands. Vite copies `public/`
@@ -68,8 +58,8 @@ export const SIDCORR_BINARY_FORMAT_VERSION = 2;
  * golden test to assert the parser round-trips the real bundle (spec §7 M0).
  */
 export const SIDCORR_EXPECTED = {
-  fileCount: 61157,
-  trackCount: 87868,
+  fileCount: 61721,
+  trackCount: 88855,
   neighborsPerTrack: 3,
   styleCount: 9,
 } as const;
@@ -77,10 +67,7 @@ export const SIDCORR_EXPECTED = {
 /**
  * `graph_flags` the pinned bundle is expected to carry (header offset 30).
  *
- * `0x0006` is the two legacy reserved bits and nothing else. Bit 0 (acyclic) and bit 3
- * (flow successor) are both clear, and the golden test asserts that — not because the app
- * needs either property, but because their absence is what makes the corpus safe to traverse
- * only with a bounded walk and a played-set, which is what `computeStation` and
- * `StationQueueProvider` do. 0.8.0 carried `0x0007`.
+ * `0x0006` sets the two legacy reserved bits. Bit 0 (acyclic) and bit 3
+ * (flow successor) are clear. The station walk is bounded and keeps a played set.
  */
 export const SIDCORR_EXPECTED_GRAPH_FLAGS = 0x0006;

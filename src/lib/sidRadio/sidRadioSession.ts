@@ -7,6 +7,7 @@
  */
 
 import { addErrorLog } from "@/lib/logging";
+import { SIDCORR_RELEASE_TAG } from "@/lib/sidRadio/sidcorrRelease";
 import type { StationSeed } from "@/lib/sidRadio/stationEngine";
 
 /**
@@ -47,7 +48,7 @@ const SESSION_KEY = "c64u_sid_radio_session";
 export const saveSidRadioSession = (descriptor: SidRadioSessionDescriptor): void => {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(descriptor));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ ...descriptor, bundleTag: SIDCORR_RELEASE_TAG }));
   } catch (error) {
     addErrorLog("Failed to persist SID Radio session", { error: (error as Error).message });
   }
@@ -58,11 +59,12 @@ export const loadSidRadioSession = (): SidRadioSessionDescriptor | null => {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as SidRadioSessionDescriptor;
-    if (!parsed || typeof parsed !== "object" || !parsed.seed || !Array.isArray(parsed.excludeOrdinals)) {
+    const { bundleTag, ...parsed } = JSON.parse(raw) as SidRadioSessionDescriptor & { bundleTag?: string };
+    if (!parsed.seed || !Array.isArray(parsed.excludeOrdinals)) {
       return null;
     }
-    return parsed;
+    // An ordinal names a track of one bundle only. The seed is an MD5 and stays valid.
+    return bundleTag === SIDCORR_RELEASE_TAG ? parsed : { ...parsed, excludeOrdinals: [], recentOrdinals: [] };
   } catch (error) {
     addErrorLog("Failed to read SID Radio session", { error: (error as Error).message });
     return null;

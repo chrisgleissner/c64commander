@@ -46,6 +46,11 @@ describe("the line under the now-playing title", () => {
     expect(build({ sidModels: ["mos8580", "mos8580", "mos6581"] })).toContain("8580 / 8580 / 6581");
   });
 
+  it("names a model once when more than three chips share it", () => {
+    expect(build({ sidModels: Array(10).fill("mos8580") })).toContain(" · 8580 · ");
+    expect(build({ sidModels: ["mos8580", "mos8580", "mos8580", "mos6581"] })).toContain("8580 / 8580 / 8580 / 6581");
+  });
+
   it("says so when the header declares a tune works on either chip", () => {
     // Not the same as the header declining to say, and worth knowing, so it is spelled out rather
     // than folded into one of the two models.

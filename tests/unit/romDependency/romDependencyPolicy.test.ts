@@ -14,6 +14,7 @@ import {
   setRomDependencyAssetsForTests,
   validateRomDependencyAssets,
 } from "@/lib/romDependency/embeddedRomDependencyList";
+import manifest from "@/lib/romDependency/data/hvsc86-sidromdep-1.manifest.json";
 import { decodeRomDependencyList } from "@/lib/romDependency/romDependencyList";
 import { assessRomDependency, resolveActiveRomLane } from "@/lib/romDependency/romDependencyPolicy";
 import {
@@ -387,12 +388,16 @@ describe("loading and failure degradation", () => {
     });
   });
 
-  it("loads the shipped HVSC #85 list through the embedded asset imports and validates it against its pin", async () => {
+  it("loads the shipped HVSC #86 list through the embedded asset imports and validates it against its pin", async () => {
     setRomDependencyAssetsForTests(null, PINNED_MANIFEST_SHA256);
     const loaded = await loadEmbeddedRomDependencyList();
     expect(vi.mocked(addErrorLog).mock.calls).toEqual([]);
     expect(loaded).not.toBeNull();
-    expect(loaded?.list.header).toMatchObject({ hvscRelease: 85, fileCount: 672, decisionCount: 1516 });
+    expect(loaded?.list.header).toMatchObject({
+      hvscRelease: manifest.hvscRelease,
+      fileCount: manifest.counts.listedFiles,
+      decisionCount: manifest.counts.listedSubtunes,
+    });
     expect(addErrorLog).not.toHaveBeenCalled();
   });
 });

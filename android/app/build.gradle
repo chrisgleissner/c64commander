@@ -31,9 +31,9 @@ def upstream7zipWorkDirForVariant = { String variantName ->
 
 // libSidplayEZ: the native SID renderer, pinned to one upstream commit and verified by SHA-256.
 // See android/scripts/build-libsidplayez.sh and docs/internals/sid-playback-architecture.md.
-def libsidplayezRevision = "4c8664c80df8d363049e1a3eadf59cd9e52afd1f"
+def libsidplayezRevision = "1833fff961769895839d2a7de7b14845e4101458"
 def libsidplayezSourceUrl = "https://github.com/Toddler-Boy/libSidplayEZ/archive/${libsidplayezRevision}.tar.gz"
-def libsidplayezSourceSha256 = "b74103101f95e1635a064147d9b83c54a6f128a28e2ded043e70779513075590"
+def libsidplayezSourceSha256 = "092d6167dc0a43bb2642697028aeac4dac3392a9ec812a8ba6c6fcf6c8a17409"
 def libsidplayezBuildScript = rootProject.file("scripts/build-libsidplayez.sh")
 def libsidplayezWrapperDir = file("src/main/cpp/sidplayez")
 def libsidplayezGeneratedJniLibsBaseDir = new File(buildDir, "generated/jniLibs/libsidplayez")

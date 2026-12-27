@@ -284,12 +284,17 @@ void testTwoSidsAreBlendedLikeResidfp() {
 void testStereoPlacementFollowsReSidfp() {
   using c64commander::StereoPlacement;
   using c64commander::chooseStereoPlacement;
-  CHECK(chooseStereoPlacement(1, false) == StereoPlacement::AsRendered);
-  CHECK(chooseStereoPlacement(2, false) == StereoPlacement::BlendTwo);
-  CHECK(chooseStereoPlacement(3, false) == StereoPlacement::CentreThree);
-  CHECK(chooseStereoPlacement(4, false) == StereoPlacement::AsRendered);
-  CHECK(chooseStereoPlacement(2, true) == StereoPlacement::AsRendered);
-  CHECK(chooseStereoPlacement(3, true) == StereoPlacement::AsRendered);
+  CHECK(chooseStereoPlacement(1, false, false) == StereoPlacement::AsRendered);
+  CHECK(chooseStereoPlacement(2, false, false) == StereoPlacement::BlendTwo);
+  CHECK(chooseStereoPlacement(3, false, false) == StereoPlacement::CentreThree);
+  CHECK(chooseStereoPlacement(4, false, false) == StereoPlacement::Balanced);
+  CHECK(chooseStereoPlacement(2, true, false) == StereoPlacement::Balanced);
+  CHECK(chooseStereoPlacement(3, true, false) == StereoPlacement::Balanced);
+  CHECK(chooseStereoPlacement(1, false, true) == StereoPlacement::Balanced);
+  CHECK(c64commander::balancedGain({1, 0}) == 1.0f);
+  CHECK(c64commander::balancedGain({4, 0}) == 0.5f);
+  CHECK(c64commander::balancedGain({3, 2}) == 0.5f);
+  CHECK(c64commander::balancedGain({0, 0}) == 0.0f);
   float mono[] = {0.8f, -0.4f};
   float right[] = {0.0f, 0.0f};
   c64commander::centreThreeChipMix(mono, right, 2);
@@ -310,6 +315,55 @@ void testThreeSidsAreCentred() {
   bool identical = true;
   for (size_t i = 0; i + 1 < pcm.size() && identical; i += 2) identical = pcm[i] == pcm[i + 1];
   CHECK(identical);
+}
+
+void testVersion5TunesPlayAllTheirChips() {
+  auto tune = makePsid(1, Model::M8580);
+  put16(tune, 4, 5);
+  tune[0x7a] = 0x0a;  // ten chips, $20 apart
+  EzSession session(kRate);
+  std::string error;
+  CHECK(session.load(tune.data(), tune.size(), 0, EzSidModel::Mos8580, error));
+  CHECK(session.chips() == 10);
+  CHECK(peakToPeak(renderSeconds(session, 0.25), 0) > 500);
+
+  // Bit 11 of the flags asks for the FM chip beside the one SID.
+  auto fm = makePsid(1, Model::M8580);
+  put16(fm, 4, 5);
+  fm[0x7a] = 0x01;
+  fm[0x76] |= 0x08;
+  CHECK(session.load(fm.data(), fm.size(), 0, EzSidModel::Mos8580, error));
+  CHECK(session.chips() == 1);
+  CHECK(peakToPeak(renderSeconds(session, 0.25), 0) > 500);
+}
+
+/** A held sine of the FM chip and silent SIDs, as loud as libsidplayfp plays it. */
+void testFmChipIsAsLoudAsInLibsidplayfp() {
+  auto tune = makePsid(1, Model::M8580);
+  tune.resize(0x7c);
+  put16(tune, 4, 5);
+  tune[0x76] |= 0x08;
+  put16(tune, 10, 0x1000);
+  put16(tune, 12, 0x1003);
+  const std::pair<uint8_t, uint8_t> registers[] = {{0x20, 0x21}, {0x40, 0x3f}, {0x60, 0xf0}, {0x80, 0x00}, {0x23, 0x21},
+                                                   {0x43, 0x00}, {0x63, 0xf0}, {0x83, 0x00}, {0xa0, 0x98}, {0xb0, 0x31}};
+  // jmp init; rts; init writes each register number to $DF40 and its value to $DF50.
+  std::vector<uint8_t> code = {0x00, 0x10, 0x4c, 0x04, 0x10, 0x60};
+  for (const auto& [number, value] : registers) {
+    for (uint8_t byte : {uint8_t{0xa9}, number, uint8_t{0x8d}, uint8_t{0x40}, uint8_t{0xdf}, uint8_t{0xa9}, value, uint8_t{0x8d},
+                         uint8_t{0x50}, uint8_t{0xdf}}) {
+      code.push_back(byte);
+    }
+  }
+  code.push_back(0x60);
+  tune.insert(tune.end(), code.begin(), code.end());
+  EzSession session(kRate);
+  std::string error;
+  CHECK(session.load(tune.data(), tune.size(), 0, EzSidModel::Mos8580, error));
+  renderSeconds(session, 0.5);
+  const int swing = peakToPeak(renderSeconds(session, 0.25), 0);
+  // libsidplayfp 3.3.0 renders this tune with a swing of 2910.
+  CHECK(std::abs(swing - 2910) < 150);
 }
 
 void testOneSidIsLeftAlone() {
@@ -574,6 +628,8 @@ int main(int argc, char** argv) {
   testTwoSids();
   testTwoChipStereoBlend();
   testTwoSidsAreBlendedLikeResidfp();
+  testVersion5TunesPlayAllTheirChips();
+  testFmChipIsAsLoudAsInLibsidplayfp();
   testOneSidIsLeftAlone();
   testStereoPlacementFollowsReSidfp();
   testThreeSidsAreCentred();

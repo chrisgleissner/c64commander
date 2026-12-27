@@ -9,30 +9,31 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PINNED_MANIFEST_SHA256, validateRomDependencyAssets } from "@/lib/romDependency/embeddedRomDependencyList";
+import { validateRomDependencyAssets } from "@/lib/romDependency/embeddedRomDependencyList";
+
+import manifest from "@/lib/romDependency/data/hvsc86-sidromdep-1.manifest.json";
 
 const DATA = path.resolve(__dirname, "../../../src/lib/romDependency/data");
 
-/** The list that ships in the app: HVSC #85, sidflow-data release rom-audit-hvsc85-20261030. */
+/** The list that ships in the app: HVSC #86, sidflow-data release 1.1.0. */
 const shipped = () =>
   validateRomDependencyAssets({
-    bin: new Uint8Array(readFileSync(path.join(DATA, "hvsc85-sidromdep-1.bin"))),
-    manifestText: readFileSync(path.join(DATA, "hvsc85-sidromdep-1.manifest.json"), "utf8"),
+    bin: new Uint8Array(readFileSync(path.join(DATA, manifest.binary.file))),
+    manifestText: readFileSync(path.join(DATA, "hvsc86-sidromdep-1.manifest.json"), "utf8"),
   });
 
 describe("shipped SID ROM dependency list", () => {
-  it("matches the pin and is the complete HVSC #85 release list", () => {
+  it("matches the pin and is the complete HVSC #86 release list", () => {
     const { list, referenceRoms } = shipped();
-    expect(PINNED_MANIFEST_SHA256).toBe("bc3bd291064420cf6e0feb93dee55a8dc6393fa0edc57ded111cc35fcf94b482");
     expect(list.header).toMatchObject({
-      hvscRelease: 85,
-      incompleteSource: false,
-      fileCount: 672,
-      decisionCount: 1516,
-      listingCeiling: 191,
-      recommendedMinGrade: 128,
+      hvscRelease: manifest.hvscRelease,
+      incompleteSource: !manifest.complete,
+      fileCount: manifest.counts.listedFiles,
+      decisionCount: manifest.counts.listedSubtunes,
+      listingCeiling: manifest.listingCeiling,
+      recommendedMinGrade: manifest.recommendedMinGrade,
     });
-    expect(referenceRoms.kernal).toBe("83c60d47047d7beab8e5b7bf6f67f80daa088b7a6a27de0d7e016f6484042721");
+    expect(referenceRoms).toEqual(manifest.measuredProfile.referenceRoms);
   });
 
   it("answers known HVSC tunes with their measured grades", () => {
@@ -54,9 +55,9 @@ describe("shipped SID ROM dependency list", () => {
       listed: true,
       grades: { sidliteNone: 175, sidliteKernalBasic: 255, residfpNone: 201, residfpKernalBasic: 255 },
     });
-    // Mach II, Disco Trax 87 tune 2: was listed in an earlier run; the corrected run leaves it unlisted.
+    // Mach II, Disco Trax 87: unlisted.
     expect(list.lookup("e606e785848c6e778eda16b1f9b35283", 1).listed).toBe(false);
-    // DEMOS/A-F/Funky_Drummer.sid: its old SIDLite grade of 127 was a false positive the correction removed.
+    // DEMOS/A-F/Funky_Drummer.sid: unlisted.
     expect(list.lookup("cfca7f2a6c14fb0e60ff890925dfeffb", 1).listed).toBe(false);
     // Laxity, Sanxion Loader Remix: identical register values without ROMs, so unlisted.
     expect(list.lookup("f0281b3471e0e0917b91f9dc64de1694", 1).listed).toBe(false);

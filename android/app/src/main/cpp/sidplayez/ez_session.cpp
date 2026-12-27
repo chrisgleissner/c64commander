@@ -22,6 +22,8 @@
 namespace c64commander {
 
 namespace {
+constexpr float kFmLevelDb = -6.02f;
+
 
 // The threshold libSidplayEZ applies with every combined-waveform strength.
 constexpr float kCombinedWaveformThreshold = 1.0f;
@@ -189,7 +191,35 @@ bool EzSession::reload(std::string& error) {
     tune_.reset();
     return false;
   }
-  stereoPlacement_ = chooseStereoPlacement(player_->getNumChips(), info && info->hasSidChannels());
+  const int chips = player_->getNumChips();
+  const bool usesFm = info && info->usesOpl();
+  stereoPlacement_ = chooseStereoPlacement(chips, info && info->hasSidChannels(), usesFm);
+  // libsidplayfp plays the FM chip at half its output against the SIDs.
+  if (usesFm) player_->setFmLevel(kFmLevelDb);
+  if (stereoPlacement_ == StereoPlacement::Balanced) {
+    SideLoad left, right;
+    for (int chip = 0; chip < chips; ++chip) {
+      const auto channel = info->sidChannel(static_cast<unsigned>(chip));
+      if (chips == 1) {
+        ++left.full;
+        ++right.full;
+      } else if (channel == SidTuneInfo::CHANNEL_LEFT) {
+        ++left.full;
+      } else if (channel == SidTuneInfo::CHANNEL_RIGHT) {
+        ++right.full;
+      } else {
+        ++left.centred;
+        ++right.centred;
+      }
+    }
+    if (usesFm) {
+      // The FM chip plays at unity beside a lone SID and at -3 dB beside several.
+      ++(chips == 1 ? left.full : left.centred);
+      ++(chips == 1 ? right.full : right.centred);
+    }
+    leftGain_ = balancedGain(left);
+    rightGain_ = balancedGain(right);
+  }
   ready_ = true;
   return true;
 }
@@ -219,11 +249,16 @@ void applyProfileToChip(libsidplayfp::sidemu& chip, const AnalogueProfile& profi
   chip.filter8580ExternalInput(static_cast<int16_t>(std::clamp(profile.externalInput8580, -32768, 32767)));
 }
 
-StereoPlacement chooseStereoPlacement(int chips, bool tunePlacesChips) {
-  if (tunePlacesChips) return StereoPlacement::AsRendered;
+StereoPlacement chooseStereoPlacement(int chips, bool tunePlacesChips, bool usesFm) {
+  if (tunePlacesChips || usesFm || chips > 3) return StereoPlacement::Balanced;
   if (chips == 2) return StereoPlacement::BlendTwo;
   if (chips == 3) return StereoPlacement::CentreThree;
   return StereoPlacement::AsRendered;
+}
+
+float balancedGain(const SideLoad& load) {
+  const float power = static_cast<float>(load.full) + 0.5f * static_cast<float>(load.centred);
+  return power > 0.0f ? 1.0f / std::sqrt(power) : 0.0f;
 }
 
 void blendTwoChipStereo(float* left, float* right, int frames) {
@@ -257,6 +292,12 @@ int EzSession::render(int16_t* out, int frames) {
   const int count = std::clamp(produced, 0, frames);
   if (stereoPlacement_ == StereoPlacement::BlendTwo) blendTwoChipStereo(left_.data(), right_.data(), count);
   if (mono) centreThreeChipMix(left_.data(), right_.data(), count);
+  if (stereoPlacement_ == StereoPlacement::Balanced) {
+    for (int i = 0; i < count; ++i) {
+      left_[i] *= leftGain_;
+      right_[i] *= rightGain_;
+    }
+  }
   for (int i = 0; i < count; ++i) {
     out[i * 2] = floatToS16(left_[i]);
     out[i * 2 + 1] = floatToS16(right_[i]);

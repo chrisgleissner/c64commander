@@ -52,13 +52,8 @@ export type SidRadioMainToWorker = SidRadioLoadMessage | SidRadioComputeMessage;
 /**
  * Export style key (`fast_paced`, `theme_hunter`, …) → how many tracks carry it.
  *
- * A style with no members is a station that can never play anything: the release
- * preceding 0.8.0 shipped `theme_hunter` at 0 tracks and `composer_focus` at 673
- * of 87,868, and the launcher offered both as ordinary tiles. The launcher
- * therefore needs the populations before the user picks, not the `empty` reason
- * afterwards. 0.8.0 and the pinned 0.8.2 both ship all nine at 17,574 — 0.8.2
- * leaves the style masks byte-identical — so these counts now size the tiles and
- * the guard behind them waits on the next re-pin.
+ * The HVSC 86 bundle has 17,771 tracks in each of nine styles. The launcher uses
+ * the actual populations to offer only styles that have members.
  */
 export type SidRadioStylePopulations = Readonly<Record<string, number>>;
 
