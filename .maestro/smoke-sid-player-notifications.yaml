@@ -8,9 +8,10 @@ tags:
     clearState: true
     permissions:
       all: unset
+# A cold start on a CI emulator can take most of a minute.
 - extendedWaitUntil:
     visible: "Welcome to .*"
-    timeout: ${TIMEOUT}
+    timeout: 60000
 - tapOn: "Next"
 - tapOn: "Play C64 music.*"
 - extendedWaitUntil:

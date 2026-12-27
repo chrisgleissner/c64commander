@@ -9,7 +9,6 @@ tags:
     element:
       id: "home-machine-inline-screenshot"
     direction: DOWN
-    centerElement: true
     timeout: ${TIMEOUT}
 - tapOn:
     id: "home-machine-inline-screenshot"
