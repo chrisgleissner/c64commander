@@ -6,6 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -14,20 +15,16 @@ import { describe, expect, it } from "vitest";
 const read = (relative: string) => readFileSync(path.resolve(process.cwd(), relative), "utf8");
 const buildGradle = read("android/app/build.gradle");
 const buildScript = read("android/scripts/build-libsidplayez.sh");
+const gitlinkCommit = (submodule: string) =>
+  execFileSync("git", ["ls-files", "-s", submodule], { encoding: "utf8" }).split(" ")[1];
 
 /**
- * How libSidplayEZ gets into the APK: from one pinned upstream commit whose archive is checked by
- * SHA-256, for exactly the ABIs the 7-Zip library ships for, with 16 KB pages.
+ * How libSidplayEZ gets into the APK: from one pinned upstream commit, for exactly the ABIs the 7-Zip library ships for, with 16 KB pages.
  */
 describe("android libSidplayEZ packaging", () => {
-  it("pins one upstream commit and the checksum of its source archive", () => {
+  it("pins the commit that the submodule is checked out at", () => {
     const revision = /def libsidplayezRevision = "([0-9a-f]{40})"/.exec(buildGradle)?.[1];
-    expect(revision).toBeDefined();
-    expect(buildGradle).toContain(
-      'def libsidplayezSourceUrl = "https://github.com/Toddler-Boy/libSidplayEZ/archive/${libsidplayezRevision}.tar.gz"',
-    );
-    expect(buildGradle).toMatch(/def libsidplayezSourceSha256 = "[0-9a-f]{64}"/);
-    expect(buildScript).toContain('if [[ "$actual" != "$sha" ]]; then');
+    expect(gitlinkCommit("third_party/libSidplayEZ")).toBe(revision);
   });
 
   it("builds the same ABIs the 7-Zip library is built for, in every variant", () => {
@@ -74,7 +71,7 @@ describe("android libSidplayEZ packaging", () => {
   it("fails the build when an upstream license file no longer matches the packaged copy", () => {
     expect(buildScript).toContain('if ! cmp -s "$SRC_DIR/${pair%%:*}" "$copies/${pair##*:}"; then');
     expect(read("android/scripts/build-upstream-7zip.sh")).toContain(
-      'if ! cmp -s "$EXTRACT_DIR/DOC/$license" "$LICENSE_COPIES/$license"; then',
+      'if ! diff -q --strip-trailing-cr "$EXTRACT_DIR/DOC/$license" "$LICENSE_COPIES/$license" >/dev/null; then',
     );
   });
 });

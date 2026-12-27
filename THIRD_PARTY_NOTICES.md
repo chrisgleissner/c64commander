@@ -817,12 +817,12 @@ The restriction attaches to the files implementing RAR support. The full text sh
 
 ## Native components (Android)
 
-The Android build compiles these from pinned, checksum-verified source archives and packages the resulting libraries into the app. Their license texts are packaged too, under `licenses/` in the app's web assets. They are not part of the web or iOS builds.
+The Android build compiles these from pinned git submodules and packages the resulting libraries into the app. Their license texts are packaged too, under `licenses/` in the app's web assets. They are not part of the web or iOS builds.
 
-| Component | Version | Source (SHA-256 of the archive) | License |
+| Component | Version | Source | License |
 | --- | --- | --- | --- |
-| libSidplayEZ (`libc64sidplayez.so`), the "Fast & accurate" SID renderer | commit 1833fff96176 | [https://github.com/Toddler-Boy/libSidplayEZ/archive/1833fff961769895839d2a7de7b14845e4101458.tar.gz](https://github.com/Toddler-Boy/libSidplayEZ/archive/1833fff961769895839d2a7de7b14845e4101458.tar.gz) (`092d6167dc0a43bb2642697028aeac4dac3392a9ec812a8ba6c6fcf6c8a17409`) | [GPL-2.0-or-later](https://spdx.org/licenses/GPL-2.0-or-later.html) |
-| 7-Zip (`lib7zz.so`), used to unpack the HVSC archive | 26.00 | [https://github.com/ip7z/7zip/releases/download/26.00/7z2600-src.tar.xz](https://github.com/ip7z/7zip/releases/download/26.00/7z2600-src.tar.xz) (`3e596155744af055a77fc433c703d54e3ea9212246287b5b1436a6beac060f16`) | [LGPL-2.1-or-later](https://spdx.org/licenses/LGPL-2.1-or-later.html), with BSD-3-Clause and BSD-2-Clause parts |
+| libSidplayEZ (`libc64sidplayez.so`), the "Fast & accurate" SID renderer | commit 1833fff96176 | [https://github.com/Toddler-Boy/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458](https://github.com/Toddler-Boy/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458) | [GPL-2.0-or-later](https://spdx.org/licenses/GPL-2.0-or-later.html) |
+| 7-Zip (`lib7zz.so`), used to unpack the HVSC archive | 26.00 | [https://github.com/ip7z/7zip/tree/839151eaaad24771892afaae6bac690e31e58384](https://github.com/ip7z/7zip/tree/839151eaaad24771892afaae6bac690e31e58384) | [LGPL-2.1-or-later](https://spdx.org/licenses/LGPL-2.1-or-later.html), with BSD-3-Clause and BSD-2-Clause parts |
 | LLVM libc++ and libc++abi, linked statically into both libraries by the Android NDK | NDK r27 | [https://github.com/llvm/llvm-project](https://github.com/llvm/llvm-project) | [Apache-2.0 WITH LLVM-exception](https://spdx.org/licenses/LLVM-exception.html) |
 
 ### libSidplayEZ
@@ -833,7 +833,7 @@ The compiled files carry these copyright notices: Copyright 2000-2001 Simon Whit
 
 What this application changes. The build compiles every file under `src/` except `src/EZ/*.cpp`, the ultraSID application layer (chip profiles selected by file path, SID player identification, digi selection), which this application does not use. On 2026-10-11 Christian Gleissner modified four upstream files, `src/player.h`, `src/player.cpp`, `src/sidemu.h` and `src/sidplayfp/residfp/SID.h`, with the patch `android/app/src/main/cpp/sidplayez/patches/0001-match-residfp-output.patch`; each modified file carries a notice saying so. The patch adds `Player::set8580ExternalInput` (with `sidemu::filter8580ExternalInput` and `SID::set8580ExternalInput`), which drives the 8580's EXT IN pin as libsidplayfp's digiBoost option does; `Player::setStartupDeclick` (with `sidemu::disarmStartupDeclick` and `SID::disarmStartupDeclick`), a switch for libSidplayEZ's start-up declick whose default is unchanged; and `Player::setChipSetup`, a hook that `sidCreate` runs on each new chip before the power-on warm-up. It changes one behaviour: `Player::initialise` waited up to about 935 emulated seconds for a PSID's init routine to return and then failed the load; it now waits about 9.4 emulated seconds, close to the 10 its comment states, and then lets the tune play on from that point, with its play routine started if init returns later. libsidplayfp does not wait for init at all, so for such a tune it also plays the first 9.4 seconds. The application drives `libsidplayfp::Player` through its own JNI wrapper (`android/app/src/main/cpp/sidplayez/`, GPL-3.0-or-later), which chooses the fallback SID model from the application's setting, sets the analogue model so that the output matches reSIDfp's, places a tune's chips in stereo and sets the level of the FM chip as libsidplayfp does, and converts the engine's float output to 16-bit samples.
 
-Corresponding source: the archive above, of upstream commit `1833fff961769895839d2a7de7b14845e4101458` (also at [https://github.com/chrisgleissner/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458](https://github.com/chrisgleissner/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458)), together with this application's source at the matching release tag, which contains the patch; `android/scripts/build-libsidplayez.sh` applies it and rebuilds the library.
+Corresponding source: upstream commit `1833fff961769895839d2a7de7b14845e4101458` (also at [https://github.com/chrisgleissner/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458](https://github.com/chrisgleissner/libSidplayEZ/tree/1833fff961769895839d2a7de7b14845e4101458)), together with this application's source at the matching release tag, which contains the patch; `android/scripts/build-libsidplayez.sh` applies it and rebuilds the library.
 
 The MD5 implementation in libSidplayEZ (`src/MD5/`) was derived by Michael Schwendt from code by L. Peter Deutsch, under this notice:
 
@@ -851,7 +851,7 @@ The MD5 implementation in libSidplayEZ (`src/MD5/`) was derived by Michael Schwe
 
 ### 7-Zip
 
-7-Zip Copyright (C) 1999-2026 Igor Pavlov, licensed under the GNU LGPL 2.1 or later. The library is built with `DISABLE_RAR=1`, so the RAR code and its unRAR license restriction are not part of it. The build script removes `-Werror` from 7-Zip's `7zip_gcc.mak`; no source file is changed. Corresponding source: the archive above, rebuilt by `android/scripts/build-upstream-7zip.sh`.
+7-Zip Copyright (C) 1999-2026 Igor Pavlov, licensed under the GNU LGPL 2.1 or later. The library is built with `DISABLE_RAR=1`, so the RAR code and its unRAR license restriction are not part of it. The build script removes `-Werror` from 7-Zip's `7zip_gcc.mak`; no source file is changed. Corresponding source: the commit above, rebuilt by `android/scripts/build-upstream-7zip.sh`.
 
 Its LZFSE decoder (derived from Apple's LZFSE library; Copyright (c) 2015-2016, Apple Inc. All rights reserved.) and Zstandard decoder (developed with reference to Facebook's zstd decoder; Copyright (c) Facebook, Inc. All rights reserved.), Copyright (c) 2023-2026 Igor Pavlov, are under the BSD 3-Clause License:
 
