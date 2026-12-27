@@ -32,8 +32,9 @@ describe("HvscPreparationSheet", () => {
     expect(screen.getByText("Preparing HVSC library")).toBeVisible();
     expect(screen.getByTestId("hvsc-preparation-progress-download")).toHaveAttribute("data-status", "active");
     expect(screen.getByTestId("hvsc-preparation-progress-detail")).toHaveTextContent("25%");
-    expect(screen.getByTestId("hvsc-preparation-phase")).toHaveTextContent("Downloading");
-    expect(screen.getByTestId("hvsc-preparation-throughput")).toHaveTextContent("8.4 MB/s");
+    expect(screen.getByTestId("hvsc-preparation-progress-detail")).toHaveTextContent("8.4 MB/s");
+    expect(screen.getAllByText("Downloading")).toHaveLength(1);
+    expect(screen.getAllByText(/8\.4 MB\/s/)).toHaveLength(1);
     expect(screen.getByTestId("hvsc-preparation-cancel")).toBeVisible();
     expect(screen.queryByTestId("hvsc-preparation-browse")).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();

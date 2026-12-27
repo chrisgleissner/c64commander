@@ -164,13 +164,6 @@ export const HvscPreparationSheet = ({
               </p>
             ) : null}
 
-            {!isSuccess ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span data-testid="hvsc-preparation-phase">{statusLabel}</span>
-                {throughputLabel ? <span data-testid="hvsc-preparation-throughput">{throughputLabel}</span> : null}
-              </div>
-            ) : null}
-
             {isError && errorReason ? (
               <p className="text-sm text-destructive" data-testid="hvsc-preparation-error">
                 {errorReason}
