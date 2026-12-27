@@ -31,6 +31,24 @@ describe("withReachableStart", () => {
     expect(withReachableStart(psid(0x9ffe, 0x9ffe, [0x4c, 0x00, 0xb0], 0x1000)).length).toBe(0x7c + 0x1003);
   });
 
+  test("follows instructions of every length", () => {
+    // Every operand is $60, the opcode of RTS: a wrong length would end the walk before $A000.
+    const code = [0x20, 0x60, 0x60, 0xa2, 0x60, 0xad, 0x60, 0x60, 0x91, 0x60, 0x09, 0x60, 0x0b, 0x60, 0x08, 0x02, 0xea];
+    const start = 0xa000 - code.length;
+    expect(withReachableStart(psid(start, start, code, 0x1000)).length).toBe(0x7c + 0x1003);
+    for (const end of [0x00, 0x40, 0x60]) {
+      const sid = psid(start, start, [...code.slice(0, -1), end], 0x1000);
+      expect(withReachableStart(sid)).toBe(sid);
+    }
+  });
+
+  test("reads the load address from the data, and starts there when the header names no start", () => {
+    const sid = psid(0, 0, [0xff, 0x9f, 0xaa], 0x1002);
+    const cured = withReachableStart(sid);
+    expect([...cured.subarray(10, 12)]).toEqual([0xaf, 0xff]);
+    expect([...cured.subarray(-3)]).toEqual([0x4c, 0xff, 0x9f]);
+  });
+
   test("returns every other file as it is", () => {
     const leavesBefore = psid(0x9ffa, 0x9ffa, [0xa9, 0x00, 0x4c, 0x00, 0xb0], 0x1000);
     const startsAbove = psid(0xa000, 0xa000, [0xaa], 0x1000);
