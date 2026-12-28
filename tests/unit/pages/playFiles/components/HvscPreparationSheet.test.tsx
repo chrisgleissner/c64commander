@@ -61,7 +61,7 @@ describe("HvscPreparationSheet", () => {
           stagePercent: null,
           stageDone: 6_000,
           stageTotal: 60_000,
-          throughputLabel: "600 songs/s · about 2 min left",
+          throughputLabel: "600 files/s · about 2 min left",
           readySongCount: 60_000,
         })}
       />,
@@ -69,7 +69,7 @@ describe("HvscPreparationSheet", () => {
 
     expect(screen.getByTestId("hvsc-preparation-progress-analyze")).toHaveAttribute("data-status", "active");
     expect(screen.getByTestId("hvsc-preparation-progress-details")).toHaveAttribute("data-status", "done");
-    expect(screen.getByText("Analyzing songs")).toBeVisible();
+    expect(screen.getByText("Analyzing files")).toBeVisible();
     expect(screen.getByTestId("hvsc-preparation-progress-detail")).toHaveTextContent("6,000 / 60,000");
     expect(screen.getByTestId("hvsc-preparation-browse")).toBeVisible();
   });
@@ -96,7 +96,7 @@ describe("HvscPreparationSheet", () => {
     for (const step of ["download", "unpack", "scan", "details", "analyze"]) {
       expect(screen.getByTestId(`hvsc-preparation-progress-${step}`)).toHaveAttribute("data-status", "done");
     }
-    expect(screen.getByTestId("hvsc-preparation-success-count")).toHaveTextContent("65,890 songs ready");
+    expect(screen.getByTestId("hvsc-preparation-success-count")).toHaveTextContent("65,890 files ready");
 
     fireEvent.click(screen.getByTestId("hvsc-preparation-browse"));
 

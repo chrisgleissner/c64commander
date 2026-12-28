@@ -220,11 +220,11 @@ export const HvscControls = ({
             </>
           ) : null}
           {isError ? <p className="text-sm font-medium">{HVSC_FAILED_HEADING}</p> : null}
-          {isDownloaded ? <p>The download is complete. Choose Install to add the songs.</p> : null}
+          {isDownloaded ? <p>The download is complete. Choose Install to add the music.</p> : null}
           {isPreparing && !preparationSheetOpen ? (
             <div className="space-y-2" data-testid="hvsc-progress">
               <div className="flex items-center justify-between gap-2">
-                <span>{analyzing ? "Analyzing songs" : `Status: ${statusLabel}`}</span>
+                <span>{analyzing ? "Analyzing files" : `Status: ${statusLabel}`}</span>
               </div>
               <HvscStageSteps
                 state={analyzing ? "INGESTING" : hvscPreparationState}

@@ -42,9 +42,9 @@ export const formatRemaining = (remainingMs: number): string => {
 const RATE_UNIT: Record<HvscStageId, string> = {
   download: "MB/s",
   unpack: "files/s",
-  scan: "songs/s",
-  details: "songs/s",
-  analyze: "songs/s",
+  scan: "files/s",
+  details: "files/s",
+  analyze: "files/s",
 };
 
 const formatRate = (stage: HvscStageId, perSecond: number) => {

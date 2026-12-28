@@ -73,7 +73,7 @@ describe("hvscStageMetrics", () => {
     ]);
 
     expect(stageRemainingMs(m.analyze, 10_000)).toBe(90_000);
-    expect(stageDetailLabel("analyze", m.analyze, 10_000)).toBe("600 songs/s · about 2 min left");
+    expect(stageDetailLabel("analyze", m.analyze, 10_000)).toBe("600 files/s · about 2 min left");
   });
 
   it("gives no estimate in the first seconds of a step", () => {
@@ -83,7 +83,7 @@ describe("hvscStageMetrics", () => {
     ]);
 
     expect(stageRemainingMs(m.analyze, 2_000)).toBeNull();
-    expect(stageDetailLabel("analyze", m.analyze, 2_000)).toBe("50 songs/s");
+    expect(stageDetailLabel("analyze", m.analyze, 2_000)).toBe("50 files/s");
   });
 
   it("reports the download in megabytes per second", () => {

@@ -371,7 +371,7 @@ describe("useHvscLibrary preparation state coverage", () => {
     await waitFor(() => expect(result.current.hvscPreparationState).toBe("INGESTING"));
   });
 
-  it("computes songs/s throughput label from the analysis step's own measurement", async () => {
+  it("computes files/s throughput label from the analysis step's own measurement", async () => {
     mocks.loadHvscStatusSummaryMock.mockImplementation(() =>
       createSummary({
         metadata: {
@@ -390,7 +390,7 @@ describe("useHvscLibrary preparation state coverage", () => {
 
     await waitFor(() => expect(result.current.hvscPreparationState).toBe("INGESTING"));
     const label = result.current.hvscPreparationThroughputLabel;
-    expect(label).toMatch(/^\d+ songs\/s · about \d+ s left$/);
+    expect(label).toMatch(/^\d+ files\/s · about \d+ s left$/);
   });
 
   it("computes files/s throughput label from the unpack step's own measurement", async () => {

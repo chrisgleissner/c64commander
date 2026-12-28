@@ -44,8 +44,8 @@ export interface HvscStageStep {
 export const HVSC_STAGE_LABELS: Record<HvscStageId, string> = {
   download: "Fetch",
   unpack: "Unpack",
-  scan: "Find songs",
-  details: "Song details",
+  scan: "Find files",
+  details: "File details",
   analyze: "Analyze",
 };
 
@@ -63,10 +63,10 @@ export const HVSC_STAGE_LABELS: Record<HvscStageId, string> = {
  */
 export const HVSC_STAGE_DESCRIPTIONS: Record<HvscStageId, string> = {
   download: "Fetching the archive from the High Voltage SID Collection.",
-  unpack: "Decompressing the archive and writing the tunes to this device.",
-  scan: "Listing every tune in the collection and where it lives.",
-  details: "Loading song lengths and reading the tune headers in the archive.",
-  analyze: "Reading every tune again for its name, composer and year.",
+  unpack: "Decompressing the archive and writing the SID files to this device.",
+  scan: "Listing every file in the collection and where it lives.",
+  details: "Loading song lengths and reading the file headers in the archive.",
+  analyze: "Reading every file again for its name, composer and year.",
 };
 
 export interface HvscStageInput {

@@ -33,7 +33,7 @@ export const hydrationProgressReporter =
     emitProgress({
       stage: "sid_metadata_hydration",
       statusToken: processed >= total ? "done" : processed === 0 ? "queued" : "running",
-      message: `Reading song details ${processed.toLocaleString()}/${total.toLocaleString()}`,
+      message: `Reading file details ${processed.toLocaleString()}/${total.toLocaleString()}`,
       archiveName,
       processedCount: processed,
       totalCount: total,

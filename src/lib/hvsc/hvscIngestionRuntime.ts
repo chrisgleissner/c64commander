@@ -16,12 +16,8 @@ import type {
   HvscStatus,
   HvscUpdateStatus,
 } from "./hvscTypes";
-import {
-  buildHvscBaselineUrl,
-  buildHvscUpdateUrl,
-  fetchLatestHvscVersions,
-  type HvscReleaseStatus,
-} from "./hvscReleaseService";
+import { buildHvscBaselineUrl, buildHvscUpdateUrl, fetchLatestHvscVersions } from "./hvscReleaseService";
+import { recordReleaseListing } from "./hvscReleaseRecord";
 import { ensureRoomForHvscInstall } from "./hvscStorageBudget";
 import {
   listHvscFolder,
@@ -259,12 +255,6 @@ export const getHvscStatus = async (): Promise<HvscStatus> => loadHvscState();
 
 export const getHvscCacheStatus = async (): Promise<HvscCacheStatus> => getCacheStatusInternal();
 
-const recordReleaseListing = ({ baselineDates, updateDates }: HvscReleaseStatus) =>
-  updateHvscState({
-    lastUpdateCheckUtcMs: Date.now(),
-    releaseDates: { ...loadHvscState().releaseDates, ...baselineDates, ...updateDates },
-  });
-
 export const checkForHvscUpdates = async (): Promise<HvscUpdateStatus> => {
   const release = await fetchLatestHvscVersions();
   return resolveHvscUpdateStatus(recordReleaseListing(release), release);
@@ -278,7 +268,7 @@ export const checkForHvscUpdates = async (): Promise<HvscUpdateStatus> => {
  * are identical at the facade boundary.
  */
 export const buildIngestionFailureMessage = (failedSongs: number, totalSongs: number, failedPaths: string[]) => {
-  const base = `HVSC ingestion failed: ${failedSongs} of ${totalSongs} songs could not be ingested`;
+  const base = `HVSC ingestion failed: ${failedSongs} of ${totalSongs} files could not be ingested`;
   if (!failedPaths.length) {
     return `${base} (no paths reported)`;
   }
