@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type CSSProperties,
 } from "react";
 import { ChevronDown, ChevronRight, Filter, MoreHorizontal, Share2, Trash2 } from "lucide-react";
 import { DeviceLessChoices } from "@/components/appMode/DeviceLessChoices";
@@ -1705,11 +1706,11 @@ export function DiagnosticsDialog({
     >
       {profile === "compact" ? (
         <div
-          className="fixed inset-x-4 top-[5.25rem] z-[220] max-h-[min(16rem,calc(100dvh-7rem))] scroll-pb-[9.5rem] overflow-y-auto overscroll-contain rounded-lg border border-border bg-background py-1 shadow-elev-2"
+          className="fixed inset-x-4 top-[5.25rem] z-[220] max-h-[min(16rem,calc(100dvh-var(--overflow-panel-inset,7rem)))] scroll-pb-[9.5rem] overflow-y-auto overscroll-contain rounded-lg border border-border bg-background py-1 shadow-elev-2"
           style={
             overflowPanelTop === null
               ? undefined
-              : { top: overflowPanelTop, maxHeight: `min(16rem, calc(100dvh - ${overflowPanelTop + 16}px))` }
+              : ({ top: overflowPanelTop, "--overflow-panel-inset": `${overflowPanelTop + 16}px` } as CSSProperties)
           }
           data-testid="diagnostics-overflow-panel"
         >

@@ -43,7 +43,7 @@ describe("small-screen layout — compact 480x640 panel + narrow fallbacks", () 
     expect(compact.pageMaxWidth).toBe("100%");
     expect(compact.readingMaxWidth).toBe("100%");
     // Dialogs span the viewport width (with inset), never a fixed width wider than it.
-    expect(compact.modalMaxWidth).toBe("100dvw");
+    expect(compact.modalMaxWidth).toBe("100vw");
     // Avoid dense multi-column action grids on tiny screens.
     expect(compact.actionGridColumns).toBeLessThanOrEqual(2);
     // Content keeps gutters rather than sitting flush to the edges.
@@ -58,7 +58,7 @@ describe("small-screen layout — compact 480x640 panel + narrow fallbacks", () 
     expect(compact.pageMaxWidth).toBe("100%");
     expect(compact.readingMaxWidth).toBe("100%");
     expect(compact.actionGridMinWidth).toBe("0px");
-    expect(compact.modalMaxWidth).toBe("100dvw");
+    expect(compact.modalMaxWidth).toBe("100vw");
   });
 
   it("keeps every profile's dialog inset and page gutters defined", () => {

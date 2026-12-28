@@ -56,8 +56,9 @@ describe("page-shell bounded viewport contract", () => {
     expect(block).toMatch(/padding-bottom:\s*var\(--display-profile-page-padding-y\)\s*;/);
     // The tab-bar reservation lives in the swipe viewport — the one correct place. So does the
     // toast strip's, which is 0px while no toast is showing.
-    expect(swipeNavSource).toContain(
-      'height: "calc(100dvh - var(--app-tab-bar-reserved-height) - var(--app-toast-reserved-height, 0px))"',
+    expect(swipeNavSource).toContain("app-swipe-runway");
+    expect(css).toMatch(
+      /\.app-swipe-runway\s*\{\s*height:\s*calc\(100dvh - var\(--app-tab-bar-reserved-height\) - var\(--app-toast-reserved-height, 0px\)\);/,
     );
   });
 
