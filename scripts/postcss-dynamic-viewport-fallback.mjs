@@ -32,7 +32,8 @@ export default function dynamicViewportFallback() {
         if (isHandledOrExempt(rule)) return;
         const dynamic = rule.nodes.filter((node) => node.type === "decl" && node.value.match(DYNAMIC_UNIT));
         if (!dynamic.length) return;
-        const modern = rule.clone({ nodes: dynamic.map((decl) => decl.clone()) });
+        // Keep later overrides (including shorthands) in their original cascade order.
+        const modern = rule.clone();
         for (const decl of dynamic) decl.value = decl.value.replace(DYNAMIC_UNIT, "$1$2");
         rule.after(new AtRule({ name: "supports", params: SUPPORTS, nodes: [modern] }));
       });

@@ -30,10 +30,50 @@ describe("dynamic viewport fallback", () => {
 
     expect(output).toEqual([
       ".a{height:calc(100vh-var(--bar));color:red}",
-      "@supports(height:100dvh){.a{height:calc(100dvh-var(--bar))}}",
+      "@supports(height:100dvh){.a{height:calc(100dvh-var(--bar));color:red}}",
       ".b{left:50vw}",
       "@supports(height:100dvh){.b{left:50dvw}}",
     ]);
+  });
+
+  it("preserves later longhand and shorthand overrides in modern browsers", () => {
+    const root = postcss.parse(run(".a{height:100dvh;height:auto;margin-top:10dvh;margin:0}"));
+    const modern = root.nodes[1];
+
+    expect(modern.toString().replace(/\s+/g, "")).toBe(
+      "@supports(height:100dvh){.a{height:100dvh;height:auto;margin-top:10dvh;margin:0}}",
+    );
+  });
+
+  it("guards every dynamic declaration produced by the real Tailwind pipeline and supplies a fallback", async () => {
+    const result = await postcss(postcssConfig.plugins).process(readFileSync("src/index.css", "utf8"), {
+      from: "src/index.css",
+    });
+    let checked = 0;
+    postcss.parse(result.css).walkDecls((decl) => {
+      if (!/\d[dsl]v(?:h|w|min|max)\b/.test(decl.value)) return;
+      const rule = decl.parent!;
+      const supports = rule.parent!;
+      expect(supports.type).toBe("atrule");
+      expect(supports).toHaveProperty("name", "supports");
+      expect(supports).toHaveProperty("params", "(height: 100dvh)");
+      const fallback = supports.prev();
+      expect(fallback?.type).toBe("rule");
+      expect(fallback).toHaveProperty("selector", (rule as postcss.Rule).selector);
+      const value = decl.value.replace(/(\d*\.?\d+)[dsl](vh|vw|vmin|vmax)\b/g, "$1$2");
+      expect(
+        (fallback as postcss.Rule).nodes.some(
+          (node) =>
+            node.type === "decl" &&
+            node.prop === decl.prop &&
+            node.value === value &&
+            !!node.important === !!decl.important,
+        ),
+        `${(rule as postcss.Rule).selector}: ${decl.prop}: ${value}`,
+      ).toBe(true);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(20);
   });
 
   it("handles custom properties, nested at-rules and importance", () => {
