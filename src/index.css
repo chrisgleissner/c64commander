@@ -1790,3 +1790,8 @@ html body[data-scroll-locked] {
     visibility: hidden;
   }
 }
+
+/* The page area between the app bar's top edge and the tab bar; a class so the viewport fallback applies. */
+.app-swipe-runway {
+  height: calc(100dvh - var(--app-tab-bar-reserved-height) - var(--app-toast-reserved-height, 0px));
+}

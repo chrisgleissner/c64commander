@@ -504,9 +504,7 @@ describe("SwipeNavigationLayer", () => {
     renderLayer("/");
 
     const container = await screen.findByTestId("swipe-navigation-container");
-    expect(container.getAttribute("style")).toContain(
-      "height: calc(100dvh - var(--app-tab-bar-reserved-height) - var(--app-toast-reserved-height, 0px))",
-    );
+    expect(container).toHaveClass("app-swipe-runway");
   });
 
   it("resets accidental horizontal runway scroll drift", async () => {
