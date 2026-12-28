@@ -517,6 +517,10 @@ or nothing plays and the row is already first]`
 - HVSC: Download / Ingest / Reindex / Reset — button — R✅ I✅ _(flag `hvsc_enabled`)_
   - Reset HVSC confirmation — alert dialog — `hvsc-reset-dialog` — Cancel (`hvsc-reset-cancel`, takes focus
     when the dialog opens) and Reset (`hvsc-reset-confirm`); Reset removes the installed library
+- HVSC: Download / Check for updates — button — `hvsc-download` — R✅ I✅
+- HVSC: Install / Reinstall — button — `hvsc-ingest` — R✅ I✅ `[visible once something is downloaded or installed, or after a failure]`
+- HVSC: Reindex — button — `hvsc-reindex` — R✅ I✅ `[same visibility]`
+- HVSC: Reset — button — `hvsc-reset` — R✅ I✅ `[same visibility]` — opens the confirmation above
 - HVSC: Stop — button — `hvsc-stop` — R✅ I✅ `[visible only while an install, ingest or reindex is running]` — cancels the operation in progress
 - **HVSC preparation sheet** — the progress surface those long operations open. Its footer holds one set of actions per outcome, so at most two are on screen at a time: Browse HVSC (`hvsc-preparation-browse`, on success), Cancel and Retry (`hvsc-preparation-cancel`, `hvsc-preparation-retry`, on failure), and Cancel alone while it is still running. In SID Player a closed-collection download first asks: Download
   (`hvsc-consent-download`) and Not now (`hvsc-consent-not-now`) with the size, the free space needed and "Wi-Fi recommended"

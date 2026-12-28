@@ -218,7 +218,7 @@ const waitForHvscDownloadComplete = async (page: Page) => {
         const installStillRunning = await stopButton.isVisible().catch(() => false);
         if (installStillRunning || /Status: (Downloading|Extracting|Indexing)/i.test(text)) return "";
         if (/Installed version|Status: Ready/i.test(text)) return "ready";
-        if (/HVSC ready|Run Ingest HVSC|HVSC archives are cached|Files extracted:/i.test(text)) return "cached";
+        if (/HVSC ready|Run Ingest HVSC|HVSC archives are cached/i.test(text)) return "cached";
         return "";
       },
       { timeout: 600_000 },
@@ -379,7 +379,7 @@ test.describe("HVSC perf scenarios S1-S11", () => {
     if (
       stopVisible ||
       controlsText.match(/Status: (Downloading|Extracting|Indexing)/i) ||
-      !controlsText.match(/Installed version|Status: Ready|Run Ingest HVSC|HVSC archives are cached/i)
+      !controlsText.match(/Installed version|HVSC #\d|HVSC ready|Run Ingest HVSC|HVSC archives are cached/i)
     ) {
       const downloadButton = page.locator("#hvsc-download");
       await expect(downloadButton).toBeVisible();

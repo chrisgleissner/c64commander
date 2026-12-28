@@ -26,7 +26,6 @@ export function HvscManager({
   preparationSheetOpen = false,
   onOpenPreparation,
 }: HvscManagerProps) {
-  const { formatHvscDuration, formatHvscTimestamp } = hvsc;
   const sidPlayer = useAppMode() === "sid-player";
   const canceled =
     hvsc.hvscPreparationState === "ERROR" && hvsc.hvscPreparationErrorReason === HVSC_CANCELED_STATUS_REASON;
@@ -57,14 +56,8 @@ export function HvscManager({
       hvscPreparationErrorReason={hvsc.hvscPreparationErrorReason}
       hvscPreparationFailedPhase={hvsc.hvscPreparationFailedPhase}
       hvscReadySongCount={hvsc.hvscReadySongCount}
-      hvscSummaryFilesExtracted={hvsc.hvscSummaryFilesExtracted}
-      hvscSummaryDurationMs={hvsc.hvscSummaryDurationMs}
       hvscSummaryUpdatedAt={hvsc.hvscSummaryUpdatedAt}
-      hvscMetadataProgressLabel={hvsc.hvscMetadataProgressLabel}
-      hvscMetadataUpdatedAt={hvsc.hvscMetadataUpdatedAt}
       hvscSonglengthSyntaxErrors={hvsc.hvscSonglengthSyntaxErrors}
-      formatHvscDuration={formatHvscDuration}
-      formatHvscTimestamp={formatHvscTimestamp}
       onInstall={() => (asksFirst ? onOpenPreparation() : void hvsc.handleHvscInstall())}
       onIngest={() => void hvsc.handleHvscIngest()}
       onCancel={() => void hvsc.handleHvscCancel()}

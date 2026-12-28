@@ -24,8 +24,6 @@ const build = (state: string, errorReason: string | null = null) => {
     hvscPreparationState: state,
     hvscPreparationErrorReason: errorReason,
     hvscPreparationStatusLabel: "Not downloaded",
-    formatHvscDuration: () => "",
-    formatHvscTimestamp: () => "",
     handleHvscInstall,
     handleHvscIngest: vi.fn(),
     handleHvscCancel: vi.fn(),
@@ -77,7 +75,9 @@ describe("the HVSC panel's Download button", () => {
     render(<HvscManager hvscControlsEnabled hvsc={hvsc} onOpenPreparation={onOpenPreparation} />);
     open();
 
-    expect(screen.getByText(/prepared automatically/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Download the free C64 music collection, or choose Add items -> HVSC."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Download HVSC" }));
 
     expect(handleHvscInstall).toHaveBeenCalledTimes(1);

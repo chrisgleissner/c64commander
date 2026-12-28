@@ -66,7 +66,7 @@ export const HVSC_STAGE_DESCRIPTIONS: Record<HvscStageId, string> = {
   unpack: "Decompressing the archive and writing the tunes to this device.",
   scan: "Listing every tune in the collection and where it lives.",
   details: "Loading song lengths and reading the tune headers in the archive.",
-  analyze: "Reading every tune again for its name, composer and year. This is the long one.",
+  analyze: "Reading every tune again for its name, composer and year.",
 };
 
 export interface HvscStageInput {

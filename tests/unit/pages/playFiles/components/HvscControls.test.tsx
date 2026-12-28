@@ -27,14 +27,8 @@ const buildProps = (overrides: Partial<HvscControlsProps> = {}): HvscControlsPro
   hvscPreparationThroughputLabel: null,
   hvscPreparationErrorReason: null,
   hvscReadySongCount: 0,
-  hvscSummaryFilesExtracted: null,
-  hvscSummaryDurationMs: null,
   hvscSummaryUpdatedAt: null,
-  hvscMetadataProgressLabel: null,
-  hvscMetadataUpdatedAt: null,
   hvscSonglengthSyntaxErrors: 0,
-  formatHvscDuration: () => "0:00",
-  formatHvscTimestamp: () => "never",
   onInstall: vi.fn(),
   onIngest: vi.fn(),
   onCancel: vi.fn(),
@@ -120,14 +114,12 @@ describe("HvscControls", () => {
         hvscStage: "sid_metadata_hydration",
         hvscStageDone: 6_000,
         hvscStageTotal: 60_000,
-        hvscMetadataProgressLabel: "6,000 songs indexed",
         preparationSheetOpen: true,
       }),
     );
 
     expect(screen.queryByText("Status: Indexing")).toBeNull();
     expect(screen.queryByTestId("hvsc-progress")).toBeNull();
-    expect(screen.queryByText("6,000 songs indexed")).toBeNull();
   });
 
   it("holds the finished steps on screen once the library is reachable", async () => {
@@ -180,7 +172,7 @@ describe("HvscControls", () => {
     // The action ids below are the part of this contract anything external actually uses.
     expect(screen.getByTestId("hvsc-controls")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download HVSC" }).getAttribute("id")).toBe("hvsc-download");
-    expect(screen.getByRole("button", { name: "Ingest HVSC" }).getAttribute("id")).toBe("hvsc-ingest");
+    expect(screen.getByRole("button", { name: "Install HVSC" }).getAttribute("id")).toBe("hvsc-ingest");
     expect(screen.getByRole("button", { name: "Reindex HVSC" }).getAttribute("id")).toBe("hvsc-reindex");
     expect(screen.getByRole("button", { name: "Reset HVSC" }).getAttribute("id")).toBe("hvsc-reset");
   });
@@ -198,7 +190,7 @@ describe("HvscControls", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Download HVSC" }));
-    fireEvent.click(screen.getByRole("button", { name: "Ingest HVSC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Install HVSC" }));
 
     expect(onInstall).toHaveBeenCalledTimes(1);
     expect(onIngest).toHaveBeenCalledTimes(1);
@@ -212,24 +204,41 @@ describe("HvscControls", () => {
         hvscPreparationState: "READY",
         hvscPreparationStatusLabel: "Ready",
         hvscReadySongCount: 118,
-        hvscSummaryFilesExtracted: 12,
-        hvscSummaryDurationMs: 5400,
         hvscSummaryUpdatedAt: "2026-03-29T18:00:00Z",
         hvscSonglengthSyntaxErrors: 2,
-        formatHvscDuration: (value?: number | null) => `${value ?? 0}ms`,
-        formatHvscTimestamp: (value?: string | null) => `at ${value}`,
       }),
     );
 
-    expect(screen.getByText("Installed version 84")).toBeTruthy();
-    expect(screen.getByText("Status: Ready")).toBeTruthy();
+    expect(screen.getAllByText("Installed version 84")).not.toHaveLength(0);
     expect(screen.getByText("HVSC ready")).toBeTruthy();
-    expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent("Ready to use: Add items -> HVSC.");
-    expect(screen.getByText("118 songs indexed.")).toBeTruthy();
+    expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent(
+      "118 songs. Find them under Add items -> HVSC.",
+    );
     expect(screen.getByText("2 songlength entries had syntax errors and were ignored.")).toBeTruthy();
-    expect(screen.getByText("Files extracted: 12")).toBeTruthy();
-    expect(screen.getByText("Duration: 5400ms")).toBeTruthy();
-    expect(screen.getByText("Last updated: at 2026-03-29T18:00:00Z")).toBeTruthy();
+    expect(screen.getByText(`Updated ${new Date("2026-03-29T18:00:00Z").toLocaleDateString()}`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check for HVSC updates" })).toBeEnabled();
+    expect(screen.getByTestId("hvsc-summary")).not.toHaveTextContent(/Status|Files extracted|Duration|indexed/);
+  });
+
+  it("shows the installed release and its date on the ready card", () => {
+    renderOpen(
+      buildProps({
+        hvscInstalledVersion: 86,
+        hvscPreparationState: "READY",
+        hvscArchiveRelease: { type: "update", version: 86, date: "2025-12-24" },
+      }),
+    );
+
+    expect(screen.getByTestId("hvsc-summary")).toHaveTextContent("HVSC #86, released December 24, 2025");
+  });
+
+  it("shows only the download action before anything is downloaded", () => {
+    renderOpen(buildProps());
+
+    expect(screen.getByRole("button", { name: "Download HVSC" })).toBeEnabled();
+    expect(screen.queryByTestId("hvsc-summary")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset HVSC" })).toBeNull();
+    expect(screen.queryByText(/^Status:/)).toBeNull();
   });
 
   it("renders preparation progress with throughput while indexing is active", () => {
@@ -247,14 +256,13 @@ describe("HvscControls", () => {
 
     expect(screen.getByTestId("hvsc-progress")).toBeTruthy();
     expect(screen.getByText("Status: Indexing")).toBeTruthy();
-    expect(screen.getByText("HVSC summary")).toBeTruthy();
     // The named stage, and that stage's own figure. There is no install-wide percentage to assert:
     // two attempts at one both failed on hardware, so what is shown is which step is running.
     expect(screen.getByTestId("hvsc-stage-steps-details")).toHaveAttribute("data-status", "active");
     expect(screen.getByTestId("hvsc-stage-steps-download")).toHaveAttribute("data-status", "done");
     expect(screen.getByTestId("hvsc-stage-steps-detail")).toHaveTextContent("67% · 42 items/s");
     expect(screen.getByRole("button", { name: "Download HVSC" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Ingest HVSC" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Install HVSC" })).toBeDisabled();
     expect(screen.getByTestId("hvsc-stop")).toBeVisible();
     expect(screen.getByRole("button", { name: "Reindex HVSC" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reset HVSC" })).toBeDisabled();
@@ -270,9 +278,7 @@ describe("HvscControls", () => {
     );
 
     expect(screen.getByText("Status: Downloaded")).toBeTruthy();
-    expect(
-      screen.getByText("The archive download is complete. Advanced reindex uses the cached archive."),
-    ).toBeTruthy();
+    expect(screen.getByText("The download is complete. Choose Install to add the songs.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reindex HVSC" })).toBeEnabled();
   });
 
@@ -301,7 +307,7 @@ describe("HvscControls", () => {
     expect(screen.getByText("metadata parse failed")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Download HVSC" }));
-    fireEvent.click(screen.getByRole("button", { name: "Ingest HVSC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Install HVSC" }));
     fireEvent.click(screen.getByRole("button", { name: "Reindex HVSC" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset HVSC" }));
     expect(onReset).not.toHaveBeenCalled();
@@ -317,7 +323,7 @@ describe("HvscControls", () => {
 
   it("closes the Reset confirmation, and cannot reset, once an HVSC operation starts", () => {
     const onReset = vi.fn();
-    const props = buildProps({ onReset });
+    const props = buildProps({ onReset, hvscInstalledVersion: 86 });
     const view = renderOpen(props);
     fireEvent.click(screen.getByRole("button", { name: "Reset HVSC" }));
     expect(screen.getByTestId("hvsc-reset-dialog")).toBeInTheDocument();
@@ -333,7 +339,7 @@ describe("HvscControls", () => {
 
     renderOpen(buildProps({ hvscAvailable: false }));
 
-    expect(screen.getByText("Status: Not installed")).toBeTruthy();
+    expect(screen.getByText("Not installed yet")).toBeTruthy();
     expect(
       screen.getByText("HVSC is not available in web browsers. Install the Android or iOS app to use HVSC."),
     ).toBeTruthy();
@@ -344,7 +350,7 @@ describe("HvscControls", () => {
 
     renderOpen(buildProps({ hvscAvailable: false }));
 
-    expect(screen.getByText("Status: Not installed")).toBeTruthy();
+    expect(screen.getByText("Not installed yet")).toBeTruthy();
     expect(
       screen.getByText("HVSC controls are available on native builds or when a mock bridge is enabled."),
     ).toBeTruthy();
