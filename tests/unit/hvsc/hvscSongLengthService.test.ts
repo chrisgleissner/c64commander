@@ -588,7 +588,7 @@ describe("hvscSongLengthService", () => {
 });
 
 describe("getHvscSubtuneCount", () => {
-  it("counts every song in every tune", () => {
+  it("counts every tune in every SID file", () => {
     backendMock.exportSnapshot.mockReturnValueOnce({
       pathToSeconds: new Map([
         ["/DEMOS/one.sid", [10]],

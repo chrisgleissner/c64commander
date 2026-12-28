@@ -42,7 +42,7 @@ export type HvscIngestionSummary = {
   failedPaths: string[];
   completedAt: string;
   archiveName?: string;
-  /** Songs across all tunes; a tune is one SID file and may hold several. */
+  /** Tunes across all SID files; one file may hold several. */
   totalSubtunes?: number;
 };
 

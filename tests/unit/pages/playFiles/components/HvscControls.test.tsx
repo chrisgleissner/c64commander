@@ -210,14 +210,14 @@ describe("HvscControls", () => {
     expect(screen.getAllByText("HVSC #84")).not.toHaveLength(0);
     expect(screen.getByText("HVSC ready")).toBeTruthy();
     expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent(
-      "118 tunes. Find them under Add items -> HVSC.",
+      "118 files. Find them under Add items -> HVSC.",
     );
     expect(screen.getByText("2 songlength entries had syntax errors and were ignored.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check for HVSC updates" })).toBeEnabled();
     expect(screen.getByTestId("hvsc-summary")).not.toHaveTextContent(/Status|Files extracted|Duration|indexed/);
   });
 
-  it("shows the installed version, its publication date and the tune and song counts", () => {
+  it("shows the installed version, its publication date and the file and tune counts", () => {
     renderOpen(
       buildProps({
         hvscInstalledVersion: 86,
@@ -229,7 +229,7 @@ describe("HvscControls", () => {
     );
 
     const card = screen.getByTestId("hvsc-summary");
-    expect(card).toHaveTextContent("61,722 tunes with 85,000 songs.");
+    expect(card).toHaveTextContent("61,722 files with 85,000 tunes.");
     expect(card).toHaveTextContent("HVSC #86, released December 24, 2025");
   });
 
