@@ -53,7 +53,7 @@ type HvscPreparationSheetProps = {
 /** After a download the person asked for, the ready sheet shows its result for a moment and closes itself. */
 export const READY_CLOSE_DELAY_MS = 2500;
 
-const formatReadyCount = (count: number) => `${count.toLocaleString()} files ready`;
+const formatReadyCount = (count: number) => (count > 0 ? `${count.toLocaleString()} files ready` : "HVSC ready");
 
 export const HvscPreparationSheet = ({
   archiveRelease,

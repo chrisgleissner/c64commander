@@ -9,6 +9,8 @@
 import { isSidPlayerActive } from "@/lib/appMode/appModeStore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/hooks/use-toast";
+import { useHvscReadyCounts } from "./useHvscReadyCounts";
+import type { HvscCachedIngestionOptions } from "@/lib/hvsc/hvscCachedArchivePlan";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { markHvscUpdateCheckAt, shouldCheckForHvscUpdates } from "@/lib/hvsc/hvscReleaseService";
 import { dismissHvscDownloadFailure, reportHvscDownloadFailure } from "@/lib/hvsc/hvscNetworkLoss";
@@ -85,6 +87,7 @@ export type HvscLibraryState = {
   /** The library is ready to use while the pass that reads every tune again is still running. */
   hvscAnalyzing: boolean;
   hvscReadySongCount: number;
+  hvscReadySubtuneCount?: number;
   hvscStatusSummary: HvscStatusSummary;
   hvscRoot: ReturnType<typeof loadHvscRoot>;
   hvscAvailable: boolean;
@@ -98,7 +101,7 @@ export type HvscLibraryState = {
   setHvscFolderFilter: (value: string) => void;
   loadHvscFolder: (path: string, options?: { background?: boolean }) => Promise<void>;
   handleHvscInstall: () => Promise<void>;
-  handleHvscIngest: () => Promise<void>;
+  handleHvscIngest: (options?: HvscCachedIngestionOptions) => Promise<void>;
   handleHvscCancel: () => Promise<void>;
   handleHvscReset: () => Promise<void>;
   handleHvscReindex: () => Promise<void>;
@@ -692,7 +695,9 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
 
     void checkForHvscUpdates()
       .then((updateStatus) => {
-        if (cancelled || !updateStatus.requiredUpdates.length) return;
+        if (cancelled) return;
+        refreshHvscStatus();
+        if (!updateStatus.requiredUpdates.length) return;
 
         addLog("info", "HVSC updates available", {
           installedVersion: updateStatus.installedVersion,
@@ -717,7 +722,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     return () => {
       cancelled = true;
     };
-  }, [hvscStatus?.ingestionState, hvscStatus?.installedVersion, pageActive]);
+  }, [hvscStatus?.ingestionState, hvscStatus?.installedVersion, pageActive, refreshHvscStatus]);
 
   const handleHvscInstall = useCallback(
     () =>
@@ -895,7 +900,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     Boolean(hvscCacheBaseline) || hvscCacheUpdates.length > 0 || hvscStatusSummary.extraction.status === "success";
 
   const handleHvscIngest = useCallback(
-    () =>
+    (options?: HvscCachedIngestionOptions) =>
       runHvscAction("HvscLibrary.handleHvscIngest", async () => {
         if (!isHvscIngestionBridgeAvailable()) return;
         if (!hvscHasCache) {
@@ -932,7 +937,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
             },
             lastUpdatedAt: startedAt,
           }));
-          await ingestCachedHvsc("hvsc-ingest");
+          await ingestCachedHvsc("hvsc-ingest", options);
           const status = await getHvscStatus();
           setHvscStatus(status);
           const finishedAt = new Date().toISOString();
@@ -1280,7 +1285,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
       : hvscStage && HVSC_EXTRACTION_STAGES.has(hvscStage)
         ? hvscProgress
         : null;
-  const hvscReadySongCount = hvscIngestionIngestedSongs || hvscIngestionTotalSongs;
+  const hvscReadyCounts = useHvscReadyCounts(hvscEnabled ? hvscStatus : null);
   const hvscPreparationSnapshot: HvscPreparationSnapshot = useMemo(
     () =>
       resolveHvscPreparationSnapshot({
@@ -1418,7 +1423,8 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     hvscPreparationFailedPhase: hvscPreparationSnapshot.failedPhase,
     hvscPreparationThroughputLabel,
     hvscAnalyzing,
-    hvscReadySongCount,
+    hvscReadySongCount: hvscReadyCounts?.files ?? 0,
+    hvscReadySubtuneCount: hvscReadyCounts?.tunes,
     hvscStatusSummary,
     hvscRoot,
     hvscAvailable,

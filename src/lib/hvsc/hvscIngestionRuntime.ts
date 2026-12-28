@@ -17,6 +17,7 @@ import type {
   HvscUpdateStatus,
 } from "./hvscTypes";
 import { buildHvscBaselineUrl, buildHvscUpdateUrl, fetchLatestHvscVersions } from "./hvscReleaseService";
+import { planCachedHvscArchives, type HvscCachedIngestionOptions } from "./hvscCachedArchivePlan";
 import { recordReleaseListing } from "./hvscReleaseRecord";
 import { ensureRoomForHvscInstall } from "./hvscStorageBudget";
 import {
@@ -1183,7 +1184,10 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
 
 // ── Ingest cached (from previously downloaded archives) ──────────
 
-export const ingestCachedHvsc = async (cancelToken: string): Promise<HvscStatus> => {
+export const ingestCachedHvsc = async (
+  cancelToken: string,
+  options: HvscCachedIngestionOptions = {},
+): Promise<HvscStatus> => {
   if (runtimeState.activeIngestionRunning) {
     const error = new Error("HVSC ingestion already running");
     addErrorLog("HVSC cached ingestion blocked", { error: error.message });
@@ -1208,35 +1212,15 @@ export const ingestCachedHvsc = async (cancelToken: string): Promise<HvscStatus>
     const cache = await getCacheStatusInternal();
     const current = loadHvscState();
     baselineInstalled = current.installedBaselineVersion ?? null;
-    const plans: Array<{ type: "baseline" | "update"; version: number }> = [];
-    if (!current.installedVersion) {
-      if (!cache.baselineVersion) {
-        throw new Error("No cached HVSC archives available.");
-      }
-      plans.push({ type: "baseline", version: cache.baselineVersion });
-    }
-    const startVersion = current.installedVersion || cache.baselineVersion || 0;
-    const updates = cache.updateVersions.filter((version) => version > startVersion);
-    updates.forEach((version) => plans.push({ type: "update", version }));
-
+    const plans = planCachedHvscArchives(cache, current, options);
     if (!plans.length) {
-      if (!cache.baselineVersion) {
-        throw new Error("No cached HVSC archives available.");
-      }
-      const installedBaselineVersion = current.installedBaselineVersion ?? 0;
-      if (cache.baselineVersion <= installedBaselineVersion) {
-        emitProgress({
-          stage: "archive_discovery",
-          message: "No new HVSC archives to ingest",
-          processedCount: 0,
-          totalCount: 0,
-        });
-        return current;
-      }
-      plans.push({ type: "baseline", version: cache.baselineVersion });
-      cache.updateVersions
-        .filter((version) => version > cache.baselineVersion!)
-        .forEach((version) => plans.push({ type: "update", version }));
+      emitProgress({
+        stage: "archive_discovery",
+        message: "No new HVSC archives to ingest",
+        processedCount: 0,
+        totalCount: 0,
+      });
+      return current;
     }
 
     emitProgress({
@@ -1249,7 +1233,7 @@ export const ingestCachedHvsc = async (cancelToken: string): Promise<HvscStatus>
     for (let index = 0; index < plans.length; index += 1) {
       const plan = plans[index];
       beginPlannedArchive(isLastArchiveToApply(plans, index));
-      if (plan.type === "update" && isUpdateApplied(plan.version)) {
+      if (plan.type === "update" && !options.reinstall && isUpdateApplied(plan.version)) {
         emitProgress({
           stage: "archive_discovery",
           message: `Update ${plan.version} already applied`,

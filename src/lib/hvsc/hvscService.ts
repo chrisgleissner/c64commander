@@ -47,6 +47,7 @@ import {
   isIngestionRuntimeActive as isRuntimeIngestionActive,
   resetHvscLibraryData as resetRuntimeLibraryData,
 } from "./hvscIngestionRuntime";
+import type { HvscCachedIngestionOptions } from "./hvscCachedArchivePlan";
 import { ensureHvscSonglengthsReadyOnColdStart, resolveHvscSonglengthDuration } from "./hvscSongLengthService";
 import { hydrateHvscMetadata } from "./hvscMetadataHydrator";
 import { getHvscHydrationGeneration } from "./hvscHydrationControl";
@@ -224,12 +225,15 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
   }
 };
 
-export const ingestCachedHvsc = async (cancelToken: string): Promise<HvscStatus> => {
+export const ingestCachedHvsc = async (
+  cancelToken: string,
+  options?: HvscCachedIngestionOptions,
+): Promise<HvscStatus> => {
   const mock = getMockBridge();
   try {
     const status = mock?.ingestCachedHvsc
-      ? await mock.ingestCachedHvsc({ cancelToken })
-      : await ingestRuntimeCached(cancelToken);
+      ? await mock.ingestCachedHvsc({ cancelToken, ...options })
+      : await ingestRuntimeCached(cancelToken, options);
     forgetCachedBrowseIndex();
     return status;
   } finally {
