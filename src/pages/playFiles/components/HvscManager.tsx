@@ -56,11 +56,11 @@ export function HvscManager({
       hvscPreparationErrorReason={hvsc.hvscPreparationErrorReason}
       hvscPreparationFailedPhase={hvsc.hvscPreparationFailedPhase}
       hvscReadySongCount={hvsc.hvscReadySongCount}
-      hvscReadySubtuneCount={hvsc.hvscStatus?.ingestionSummary?.totalSubtunes}
+      hvscReadySubtuneCount={hvsc.hvscReadySubtuneCount}
       hvscInstalledReleaseDate={hvsc.hvscStatus?.releaseDates?.[hvsc.hvscStatus.installedVersion]}
       hvscSonglengthSyntaxErrors={hvsc.hvscSonglengthSyntaxErrors}
       onInstall={() => (asksFirst ? onOpenPreparation() : void hvsc.handleHvscInstall())}
-      onIngest={() => void hvsc.handleHvscIngest()}
+      onIngest={() => void hvsc.handleHvscIngest({ reinstall: Boolean(hvsc.hvscStatus?.installedVersion) })}
       onCancel={() => void hvsc.handleHvscCancel()}
       onReindex={() => void hvsc.handleHvscReindex()}
       onReset={() => void hvsc.handleHvscReset()}

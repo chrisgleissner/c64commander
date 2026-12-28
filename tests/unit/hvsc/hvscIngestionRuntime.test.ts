@@ -269,6 +269,18 @@ describe("hvscIngestionRuntime", () => {
     expect(events.some((event) => event.message === "No new HVSC archives to ingest")).toBe(true);
   });
 
+  it("re-extracts the installed baseline from cache when explicitly reinstalling", async () => {
+    vi.mocked(extractArchiveEntries).mockImplementation(async ({ onEntry }) => {
+      await onEntry?.("HVSC/C64Music/Demo/demo.sid", new Uint8Array([1, 2, 3]));
+    });
+
+    await ingestCachedHvsc("token-reinstall", { reinstall: true });
+
+    expect(extractArchiveEntries).toHaveBeenCalledOnce();
+    expect(writeStagingFile).toHaveBeenCalled();
+    expect(promoteLibraryStagingDir).toHaveBeenCalled();
+  });
+
   it("summarizes cached archive versions", async () => {
     vi.mocked(Filesystem.readdir).mockResolvedValue({
       files: [

@@ -213,9 +213,10 @@ export const HvscControls = ({
             <>
               <p className="text-sm font-medium">{HVSC_READY_HEADING}</p>
               <p className="text-sm text-foreground" data-testid="hvsc-ready-source-hint">
-                {hvscReadySongCount.toLocaleString()} files
-                {hvscReadySubtuneCount ? ` with ${hvscReadySubtuneCount.toLocaleString()} tunes` : ""}. Find them under
-                Add items -&gt; HVSC.
+                {hvscReadySongCount > 0
+                  ? `${hvscReadySongCount.toLocaleString()} files${hvscReadySubtuneCount ? ` with ${hvscReadySubtuneCount.toLocaleString()} tunes` : ""}. `
+                  : ""}
+                Find them under Add items -&gt; HVSC.
               </p>
             </>
           ) : null}

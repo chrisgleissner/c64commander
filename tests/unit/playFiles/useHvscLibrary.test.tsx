@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { ScreenActivityProvider } from "@/hooks/useScreenActivity";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { HvscManager } from "@/pages/playFiles/components/HvscManager";
 import { useHvscLibrary } from "@/pages/playFiles/hooks/useHvscLibrary";
 import { createHvscDemoLibraryCleanup } from "@/lib/hvsc/hvscDemoLibraryCleanup";
 import type { HvscState } from "@/lib/hvsc/hvscStateStore";
@@ -9,6 +10,7 @@ import { createHvscCancellationError } from "@/lib/hvsc/hvscCancellation";
 
 const mocks = vi.hoisted(() => ({
   toastMock: vi.fn(),
+  songlengthPathsMock: vi.fn(),
   addErrorLogMock: vi.fn(),
   addLogMock: vi.fn(),
   reportUserErrorMock: vi.fn(),
@@ -38,6 +40,24 @@ const mocks = vi.hoisted(() => ({
   markHvscUpdateCheckAtMock: vi.fn(),
   shouldCheckForHvscUpdatesMock: vi.fn(),
 }));
+
+vi.mock("@/lib/hvsc/hvscSongLengthService", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/hvsc/hvscSongLengthService")>()),
+  exportHvscSonglengthsSnapshot: async () => ({
+    pathToSeconds: mocks.songlengthPathsMock(),
+    md5ToSeconds: new Map(),
+  }),
+}));
+
+function InstalledHvscCard() {
+  const hvsc = useHvscLibrary(true);
+  return <HvscManager hvscControlsEnabled hvsc={hvsc} />;
+}
+
+const openHvscCard = () => {
+  const toggle = screen.getByTestId("play-section-toggle-hvsc");
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+};
 
 vi.mock("@/hooks/use-toast", () => ({
   toast: (...args: unknown[]) => mocks.toastMock(...args),
@@ -182,6 +202,12 @@ describe("useHvscLibrary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     progressListener = null;
+    mocks.songlengthPathsMock.mockReturnValue(
+      new Map([
+        ["/one.sid", [30, 40]],
+        ["/two.sid", [60]],
+      ]),
+    );
     mocks.addHvscProgressListenerMock.mockImplementation((listener: (event: Record<string, unknown>) => void) => {
       progressListener = listener;
       return Promise.resolve({ remove: vi.fn().mockResolvedValue(undefined) });
@@ -325,6 +351,90 @@ describe("useHvscLibrary", () => {
     expect(result.current.hvscSongs).toHaveLength(1);
     expect(result.current.hvscLibraryAvailable).toBe(true);
     expect(result.current.hvscInstalled).toBe(true);
+  });
+
+  it("shows whole-library file and tune totals after an incremental HVSC ingestion", async () => {
+    const baseline = createStatus({ installedVersion: 42, ingestionState: "ready" });
+    const updated = {
+      ...baseline,
+      installedVersion: 43,
+      ingestionSummary: {
+        totalSongs: 1,
+        ingestedSongs: 1,
+        failedSongs: 0,
+        songlengthSyntaxErrors: 0,
+        totalSubtunes: 3,
+      },
+    };
+    const fullLibrary = mocks.songlengthPathsMock();
+    mocks.songlengthPathsMock.mockReturnValue(new Map([["/one.sid", [30, 40]]]));
+    mocks.getHvscStatusMock.mockResolvedValue(baseline);
+    mocks.checkForHvscUpdatesMock.mockResolvedValue({ latestVersion: 43, installedVersion: 42, requiredUpdates: [43] });
+    mocks.installOrUpdateHvscMock.mockImplementationOnce(async () => {
+      mocks.getHvscStatusMock.mockResolvedValue(updated);
+      mocks.songlengthPathsMock.mockReturnValue(fullLibrary);
+    });
+
+    render(<InstalledHvscCard />);
+    openHvscCard();
+    const checkUpdates = await screen.findByRole("button", { name: "Check for HVSC updates" });
+    await waitFor(() => expect(mocks.songlengthPathsMock).toHaveBeenCalled());
+    fireEvent.click(checkUpdates);
+
+    expect(await screen.findByText("HVSC #43", { selector: "p" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent("2 files with 3 tunes"));
+  });
+
+  it("shows tune totals for a 1.3.2 install without re-ingesting", async () => {
+    mocks.getHvscStatusMock.mockResolvedValue(
+      createStatus({
+        installedVersion: 42,
+        ingestionState: "ready",
+        ingestionSummary: { totalSongs: 2, ingestedSongs: 2, failedSongs: 0, songlengthSyntaxErrors: 0 },
+      }),
+    );
+
+    render(<InstalledHvscCard />);
+    openHvscCard();
+
+    await waitFor(() => expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent("2 files with 3 tunes"));
+    expect(mocks.ingestCachedHvscMock).not.toHaveBeenCalled();
+    expect(mocks.installOrUpdateHvscMock).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the open card's release date after an automatic check with no updates", async () => {
+    const status = createStatus({ installedVersion: 42, ingestionState: "ready" });
+    mocks.getHvscStatusMock.mockResolvedValue(status);
+    mocks.shouldCheckForHvscUpdatesMock.mockReturnValue(true);
+    let finishCheck: () => void = () => undefined;
+    mocks.checkForHvscUpdatesMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCheck = () => {
+            mocks.getHvscStatusMock.mockResolvedValue({ ...status, releaseDates: { 42: "2025-06-01" } });
+            resolve({ latestVersion: 42, installedVersion: 42, requiredUpdates: [] });
+          };
+        }),
+    );
+
+    render(<InstalledHvscCard />);
+    openHvscCard();
+    await waitFor(() => expect(mocks.checkForHvscUpdatesMock).toHaveBeenCalled());
+    expect(screen.getByText("HVSC #42", { selector: "p" })).toBeInTheDocument();
+    await act(async () => finishCheck());
+
+    await waitFor(() => expect(screen.getByTestId("hvsc-summary")).toHaveTextContent(/HVSC #42, released/));
+  });
+
+  it("requests a cached reinstall from the Reinstall button for an installed library", async () => {
+    mocks.getHvscStatusMock.mockResolvedValue(createStatus({ installedVersion: 42, ingestionState: "ready" }));
+    mocks.getHvscCacheStatusMock.mockResolvedValue({ baselineVersion: 42, updateVersions: [] });
+    render(<InstalledHvscCard />);
+    openHvscCard();
+    const reinstall = await screen.findByRole("button", { name: "Reinstall HVSC" });
+    await waitFor(() => expect(reinstall).toBeEnabled());
+    await act(async () => fireEvent.click(reinstall));
+    expect(mocks.ingestCachedHvscMock).toHaveBeenCalledWith("hvsc-ingest", { reinstall: true });
   });
 
   it("automatically checks for HVSC updates once the installed library is ready and the cadence allows it", async () => {
@@ -578,7 +688,7 @@ describe("useHvscLibrary", () => {
       await result.current.handleHvscIngest();
     });
 
-    expect(mocks.ingestCachedHvscMock).toHaveBeenCalledWith("hvsc-ingest");
+    expect(mocks.ingestCachedHvscMock).toHaveBeenCalledWith("hvsc-ingest", undefined);
     expect(mocks.toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ title: "HVSC ready", description: "Ready to use: Add items -> HVSC." }),
     );
@@ -629,7 +739,7 @@ describe("useHvscLibrary", () => {
       await result.current.retryHvscPreparation();
     });
 
-    expect(mocks.ingestCachedHvscMock).toHaveBeenCalledWith("hvsc-ingest");
+    expect(mocks.ingestCachedHvscMock).toHaveBeenCalledWith("hvsc-ingest", undefined);
     expect(mocks.installOrUpdateHvscMock).not.toHaveBeenCalled();
   });
 
