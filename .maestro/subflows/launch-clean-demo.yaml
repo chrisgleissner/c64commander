@@ -4,8 +4,8 @@ env:
 tags:
   - subflow
 ---
+- runFlow: clear-app-state.yaml
 - launchApp:
-    clearState: true
     permissions:
       all: unset
       notifications: allow
