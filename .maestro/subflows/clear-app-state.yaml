@@ -1,0 +1,11 @@
+appId: uk.gleissner.c64commander
+tags:
+  - subflow
+---
+- clearState
+# Android removes the cleared app's task about a second later, and kills a process started in the meantime
+# ("Destroy timeout of remove-task" in logcat). Nothing matches, so this waits out the whole time.
+- extendedWaitUntil:
+    visible: "Nothing shows this text"
+    timeout: 3000
+    optional: true

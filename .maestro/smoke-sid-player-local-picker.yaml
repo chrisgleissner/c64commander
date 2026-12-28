@@ -4,8 +4,8 @@ tags:
 env:
   TIMEOUT: ${TIMEOUT || "15000"}
 ---
+- runFlow: subflows/clear-app-state.yaml
 - launchApp:
-    clearState: true
     permissions:
       all: unset
       notifications: allow

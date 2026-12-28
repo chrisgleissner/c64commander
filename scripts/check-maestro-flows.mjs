@@ -27,6 +27,10 @@ const benchmarkFlows = [
 const optionalDismissals = {
   // A bounded wait for the image to be saved. run-maestro-gating.sh fails the run when the gallery has none.
   "smoke-demo-screenshot.yaml": [{ extendedWaitUntil: { visible: "Saved.*", timeout: 30000, optional: true } }],
+  // A fixed pause between clearing the app and starting it. It asserts nothing.
+  "subflows/clear-app-state.yaml": [
+    { extendedWaitUntil: { visible: "Nothing shows this text", timeout: 3000, optional: true } },
+  ],
   "subflows/dismiss-tour.yaml": [
     { extendedWaitUntil: { visible: { text: "Skip tour" }, timeout: 2500, optional: true } },
     { tapOn: { text: "Skip tour", optional: true } },

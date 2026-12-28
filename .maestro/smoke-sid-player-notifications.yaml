@@ -4,8 +4,8 @@ env:
 tags:
   - ci-critical
 ---
+- runFlow: subflows/clear-app-state.yaml
 - launchApp:
-    clearState: true
     permissions:
       all: unset
 # A cold start on a CI emulator can take most of a minute.
