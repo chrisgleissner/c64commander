@@ -53,7 +53,7 @@ type HvscPreparationSheetProps = {
 /** After a download the person asked for, the ready sheet shows its result for a moment and closes itself. */
 export const READY_CLOSE_DELAY_MS = 2500;
 
-const formatReadyCount = (count: number) => `${count.toLocaleString()} songs ready`;
+const formatReadyCount = (count: number) => `${count.toLocaleString()} files ready`;
 
 export const HvscPreparationSheet = ({
   archiveRelease,
@@ -89,7 +89,7 @@ export const HvscPreparationSheet = ({
   const description = awaitingConsent
     ? "Download the free C64 music collection to this phone."
     : analyzing
-      ? "The HVSC library is ready to browse. Reading every tune again continues in the background."
+      ? "The HVSC library is ready to browse. Reading every file again continues in the background."
       : isSuccess
         ? "The HVSC library is indexed and ready."
         : isError
@@ -144,7 +144,7 @@ export const HvscPreparationSheet = ({
           <div hidden={awaitingConsent} className="rounded-panel border border-border bg-muted/30 px-2 py-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-foreground">{analyzing ? "Analyzing songs" : statusLabel}</p>
+                <p className="text-sm font-medium text-foreground">{analyzing ? "Analyzing files" : statusLabel}</p>
                 {showRelease && !awaitingConsent ? (
                   <p className="text-sm font-medium text-foreground" data-testid="hvsc-release">
                     {formatHvscRelease(release)}

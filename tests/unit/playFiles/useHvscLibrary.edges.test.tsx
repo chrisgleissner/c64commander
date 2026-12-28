@@ -199,28 +199,6 @@ describe("useHvscLibrary edge cases", () => {
     vi.useRealTimers();
   });
 
-  it("formatHvscDuration converts milliseconds to mm:ss string", () => {
-    const { result } = renderHook(() => useHvscLibrary(true));
-
-    expect(result.current.formatHvscDuration(90000)).toBe("1:30");
-    expect(result.current.formatHvscDuration(0)).toBe("0:00");
-    expect(result.current.formatHvscDuration(3661000)).toBe("61:01");
-  });
-
-  it("formatHvscTimestamp returns localized string for a valid ISO date", () => {
-    const { result } = renderHook(() => useHvscLibrary(true));
-
-    const ts = result.current.formatHvscTimestamp("2024-06-15T10:30:00Z");
-    expect(ts).not.toBe("—");
-    expect(typeof ts).toBe("string");
-  });
-
-  it("formatHvscTimestamp returns dash for an invalid date string", () => {
-    const { result } = renderHook(() => useHvscLibrary(true));
-
-    expect(result.current.formatHvscTimestamp("not-a-date")).toBe("—");
-  });
-
   it("buildHvscLocalPlayFile arrayBuffer fetches song via getHvscSong and decodes base64", async () => {
     const testData = "hello sid";
     mocks.getHvscSongMock.mockResolvedValue({ dataBase64: btoa(testData) });

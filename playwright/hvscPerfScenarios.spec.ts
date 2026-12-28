@@ -217,8 +217,10 @@ const waitForHvscDownloadComplete = async (page: Page) => {
         const text = (await controls.textContent()) ?? "";
         const installStillRunning = await stopButton.isVisible().catch(() => false);
         if (installStillRunning || /Status: (Downloading|Extracting|Indexing)/i.test(text)) return "";
-        if (/Installed version|Status: Ready/i.test(text)) return "ready";
-        if (/HVSC ready|Run Ingest HVSC|HVSC archives are cached|Files extracted:/i.test(text)) return "cached";
+        if (/Installed version|HVSC #\d|HVSC ready|Status: Ready/i.test(text)) return "ready";
+        if (/HVSC ready|Run Ingest HVSC|HVSC archives are cached/i.test(text)) return "cached";
+        // The web build has no ingestion bridge, so Download leaves the card as it was.
+        if (/Not installed yet/.test(text)) return "unavailable";
         return "";
       },
       { timeout: 600_000 },
@@ -228,9 +230,12 @@ const waitForHvscDownloadComplete = async (page: Page) => {
 };
 
 const waitForHvscReady = async (page: Page) => {
-  await expect(page.getByTestId("hvsc-controls")).toContainText(/Installed version|Status: Ready/i, {
-    timeout: 600_000,
-  });
+  await expect(page.getByTestId("hvsc-controls")).toContainText(
+    /Installed version|HVSC #\d|HVSC ready|Status: Ready/i,
+    {
+      timeout: 600_000,
+    },
+  );
 };
 
 const findTiming = (timings: HvscPerfTiming[], scope: string, predicate?: (timing: HvscPerfTiming) => boolean) =>
@@ -251,7 +256,7 @@ const setupReadyHvscPage = async (
   await seedBaseConfig(page, c64Server.baseUrl, `${hvscServer.baseUrl}/hvsc`);
   await installReadyHvscMock(page, { baseline: hvscServer.baseline, update: hvscServer.update });
   await page.goto("/play");
-  await expect(page.getByTestId("hvsc-controls")).toContainText("Installed version");
+  await expect(page.getByTestId("hvsc-controls")).toContainText(/HVSC #\d|Installed version/);
   await page.waitForFunction(() => Boolean((window as Window & { __c64uTracing?: unknown }).__c64uTracing));
   await openHvscCard(page);
 };
@@ -379,7 +384,7 @@ test.describe("HVSC perf scenarios S1-S11", () => {
     if (
       stopVisible ||
       controlsText.match(/Status: (Downloading|Extracting|Indexing)/i) ||
-      !controlsText.match(/Installed version|Status: Ready|Run Ingest HVSC|HVSC archives are cached/i)
+      !controlsText.match(/Installed version|HVSC #\d|HVSC ready|Run Ingest HVSC|HVSC archives are cached/i)
     ) {
       const downloadButton = page.locator("#hvsc-download");
       await expect(downloadButton).toBeVisible();

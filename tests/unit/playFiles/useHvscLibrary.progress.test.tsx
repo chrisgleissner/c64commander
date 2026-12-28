@@ -399,7 +399,6 @@ describe("useHvscLibrary progress coverage", () => {
     });
 
     await waitFor(() => expect(result.current.hvscPhase).toBe("index"));
-    expect(result.current.hvscMetadataProgressLabel).toBe("HVSC META 12/60 running");
   });
 
   it("keeps a stage reporting its own 100% from being read as the install finishing", async () => {

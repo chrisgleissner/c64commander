@@ -794,7 +794,7 @@ test.describe("HVSC Play page", () => {
     await waitForHvscReady(page);
     await expectActionTraceSequence(page, testInfo, "HvscLibrary.handleHvscInstall");
 
-    await page.getByRole("button", { name: "Ingest HVSC" }).click();
+    await page.getByRole("button", { name: "Reinstall HVSC" }).click();
     await waitForHvscReady(page);
     await expectActionTraceSequence(page, testInfo, "HvscLibrary.handleHvscIngest");
 
@@ -946,7 +946,7 @@ test.describe("HVSC Play page", () => {
     await expect(page.getByText(/Simulated extraction failure/i).first()).toBeVisible();
     await snap(page, testInfo, "extract-failed");
 
-    const ingestButton = page.getByRole("button", { name: "Ingest HVSC", exact: true });
+    const ingestButton = page.getByRole("button", { name: "Install HVSC", exact: true });
     await expect(ingestButton).toBeEnabled({ timeout: 10000 });
     await ingestButton.click();
     await expect(page.getByTestId("hvsc-summary")).toContainText("HVSC ready");
@@ -1002,7 +1002,7 @@ test.describe("HVSC Play page", () => {
 
     await openHvscCard(page);
     await snap(page, testInfo, "play-open");
-    await page.getByRole("button", { name: "Download HVSC" }).click();
+    await page.getByRole("button", { name: "Check for HVSC updates" }).click();
     const hvscDialog = await openHvscSourceBrowser(page);
     await expect(hvscDialog.getByTestId("source-entry-row").first()).toBeVisible();
     await hvscDialog.getByRole("button", { name: "Cancel" }).click();

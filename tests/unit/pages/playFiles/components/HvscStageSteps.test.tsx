@@ -17,7 +17,7 @@ describe("HvscStageSteps", () => {
   it("names all four stages so the user can see what is left", () => {
     render(<HvscStageSteps state="DOWNLOADING" stage="download" />);
 
-    for (const label of ["Fetch", "Unpack", "Find songs", "Song details", "Analyze"]) {
+    for (const label of ["Fetch", "Unpack", "Find files", "File details", "Analyze"]) {
       expect(screen.getByText(label)).toBeVisible();
     }
   });
@@ -93,14 +93,14 @@ describe("HvscStageSteps explanations", () => {
     // here for minutes. This is the line that does.
     render(<HvscStageSteps state="INGESTING" stage="sid_metadata_hydration" />);
     expect(screen.getByTestId("hvsc-stage-steps-explains")).toHaveTextContent(
-      "Reading every tune again for its name, composer and year.",
+      "Reading every file again for its name, composer and year.",
     );
   });
 
   it("explains the archive step that precedes the final analysis separately", () => {
     render(<HvscStageSteps state="INGESTING" stage="sid_metadata_parsing" />);
     expect(screen.getByTestId("hvsc-stage-steps-explains")).toHaveTextContent(
-      "Loading song lengths and reading the tune headers in the archive.",
+      "Loading song lengths and reading the file headers in the archive.",
     );
   });
 

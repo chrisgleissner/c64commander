@@ -33,7 +33,7 @@ describe("installing HVSC as five named steps", () => {
     // It read "meta" on the device, next to a number that meant nothing to anyone who had not read
     // the ingestion runtime.
     const labels = hvscStageSteps({ state: "NOT_PRESENT" }).map((step) => step.label);
-    expect(labels).toEqual(["Fetch", "Unpack", "Find songs", "Song details", "Analyze"]);
+    expect(labels).toEqual(["Fetch", "Unpack", "Find files", "File details", "Analyze"]);
   });
 
   it("marks exactly one step active at a time while working", () => {

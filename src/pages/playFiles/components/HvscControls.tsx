@@ -48,14 +48,9 @@ export type HvscControlsProps = {
   hvscAnalyzing?: boolean;
   hvscPreparationErrorReason: string | null;
   hvscReadySongCount: number;
-  hvscSummaryFilesExtracted?: number | null;
-  hvscSummaryDurationMs?: number | null;
-  hvscSummaryUpdatedAt?: string | null;
-  hvscMetadataProgressLabel?: string | null;
-  hvscMetadataUpdatedAt?: string | null;
+  hvscReadySubtuneCount?: number | null;
+  hvscInstalledReleaseDate?: string | null;
   hvscSonglengthSyntaxErrors: number;
-  formatHvscDuration: (durationMs?: number | null) => string;
-  formatHvscTimestamp: (value?: string | null) => string;
   onInstall: () => void;
   onIngest: () => void;
   onCancel: () => void;
@@ -83,14 +78,9 @@ export const HvscControls = ({
   hvscAnalyzing = false,
   hvscPreparationErrorReason,
   hvscReadySongCount,
-  hvscSummaryFilesExtracted,
-  hvscSummaryDurationMs,
-  hvscSummaryUpdatedAt,
-  hvscMetadataProgressLabel,
-  hvscMetadataUpdatedAt,
+  hvscReadySubtuneCount,
+  hvscInstalledReleaseDate,
   hvscSonglengthSyntaxErrors,
-  formatHvscDuration,
-  formatHvscTimestamp,
   onInstall,
   onIngest,
   onCancel,
@@ -98,7 +88,6 @@ export const HvscControls = ({
   onReset,
 }: HvscControlsProps) => {
   const sidPlayer = useAppMode() === "sid-player";
-  const readyToUseLabel = "Ready to use: Add items -> HVSC.";
   const isReady = hvscPreparationState === "READY";
   // In SID Player a download the person stopped is back to where it started, not a failure.
   const canceled =
@@ -142,6 +131,17 @@ export const HvscControls = ({
   const canDownload = hvscAvailable && !hvscUpdating;
   const canIngest = hvscAvailable && hvscCanIngest && !hvscUpdating;
 
+  const notInstalled = !hvscInstalledVersion && !hvscCanIngest;
+  const showStatus = !isReady && hvscPreparationState !== "NOT_PRESENT" && !preparationSheetOpen && !isPreparing;
+  const showSummary = isReady || isError || isDownloaded || isPreparing || hvscPreparationErrorReason !== null;
+  const releaseLabel = hvscInstalledVersion
+    ? formatHvscRelease({
+        type: "baseline",
+        version: Number(hvscInstalledVersion),
+        date: hvscInstalledReleaseDate ?? undefined,
+      })
+    : null;
+
   return (
     <CollapsibleSection
       scope="play"
@@ -153,9 +153,7 @@ export const HvscControls = ({
       summary={
         isPreparing && hvscArchiveRelease
           ? formatHvscRelease(hvscArchiveRelease)
-          : hvscInstalledVersion
-            ? `Installed version ${hvscInstalledVersion}`
-            : "Not installed yet"
+          : (releaseLabel ?? "Not installed yet")
       }
       icon={Library}
       testId="hvsc-controls"
@@ -169,48 +167,34 @@ export const HvscControls = ({
           left to give: at Large it was squeezed to 36px and `overflow-wrap: anywhere` split
           "Status:" after "Stat". With a floor the buttons drop to their own line instead. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* The installed version is the card's summary line, so it is not repeated here. */}
-        <div className="min-w-[10rem] flex-1">
-          {hvscInstalledVersion || isPreparing ? null : (
-            <p className="text-xs text-muted-foreground">
-              {sidPlayer
-                ? "Choose Download to get the free C64 music collection."
-                : "HVSC will be prepared automatically the first time you choose Add items -> HVSC."}
-            </p>
-          )}
-          {!preparationSheetOpen && !isPreparing ? (
-            <p className="text-xs text-muted-foreground">Status: {statusLabel}</p>
-          ) : null}
-        </div>
+        {(notInstalled && !isPreparing) || showStatus ? (
+          <div className="min-w-[10rem] flex-1">
+            {notInstalled && !isPreparing ? (
+              <p className="text-xs text-muted-foreground">
+                {sidPlayer
+                  ? "Choose Download to get the free C64 music collection."
+                  : "Download the free C64 music collection, or choose Add items -> HVSC."}
+              </p>
+            ) : null}
+            {showStatus ? <p className="text-xs text-muted-foreground">Status: {statusLabel}</p> : null}
+          </div>
+        ) : null}
 
         {/* Not `shrink-0`: at the largest Text size the three labels grow with the root, and a
             group that cannot narrow ran past the right edge of the card. It may wrap internally
             and, with the row above wrapping too, take a line of its own. */}
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          {/* "Download" and "Ingest", not "Download HVSC" and "Ingest HVSC". The heading two
-              lines above says HVSC and nothing else in this block does anything else, so the
-              repeat bought nothing and cost the width: on a 320px screen "Download HVSC" ran
-              past the edge of its button. The accessible names keep the noun, because a
-              screen reader reaching the button by name has no heading for context. */}
+          {/* "Download", not "Download HVSC": the heading above says HVSC, and the longer label ran past
+              the edge of its button on a 320px screen. The accessible name keeps the noun. */}
           <Button
             id="hvsc-download"
-            variant="default"
+            variant={isReady ? "outline" : "default"}
             size="sm"
             onClick={onInstall}
             disabled={!canDownload}
-            aria-label="Download HVSC"
+            aria-label={isReady ? "Check for HVSC updates" : "Download HVSC"}
           >
-            Download
-          </Button>
-          <Button
-            id="hvsc-ingest"
-            variant="outline"
-            size="sm"
-            onClick={onIngest}
-            disabled={!canIngest}
-            aria-label="Ingest HVSC"
-          >
-            Ingest
+            {isReady ? "Check for updates" : "Download"}
           </Button>
           {isRunning ? (
             <Button id="hvsc-stop" variant="outline" size="sm" onClick={onCancel} data-testid="hvsc-stop">
@@ -220,57 +204,52 @@ export const HvscControls = ({
         </div>
       </div>
 
-      <div
-        className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-xs space-y-2"
-        data-testid="hvsc-summary"
-      >
-        {isReady ? <p className="text-sm font-medium">{HVSC_READY_HEADING}</p> : null}
-        {isError ? <p className="text-sm font-medium">{HVSC_FAILED_HEADING}</p> : null}
-        {!isReady && !isError ? <p className="text-sm font-medium">HVSC summary</p> : null}
-
-        {isReady ? (
-          <>
-            <p className="text-sm font-medium text-foreground" data-testid="hvsc-ready-source-hint">
-              {readyToUseLabel}
-            </p>
-            <p>{hvscReadySongCount.toLocaleString()} songs indexed.</p>
-          </>
-        ) : null}
-
-        {isDownloaded ? <p>The archive download is complete. Advanced reindex uses the cached archive.</p> : null}
-
-        {isPreparing && !preparationSheetOpen ? (
-          <div className="space-y-2" data-testid="hvsc-progress">
-            <div className="flex items-center justify-between gap-2">
-              <span>{analyzing ? "Analyzing songs" : `Status: ${statusLabel}`}</span>
+      {showSummary ? (
+        <div
+          className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-xs space-y-2"
+          data-testid="hvsc-summary"
+        >
+          {isReady ? (
+            <>
+              <p className="text-sm font-medium">{HVSC_READY_HEADING}</p>
+              <p className="text-sm text-foreground" data-testid="hvsc-ready-source-hint">
+                {hvscReadySongCount.toLocaleString()} files
+                {hvscReadySubtuneCount ? ` with ${hvscReadySubtuneCount.toLocaleString()} tunes` : ""}. Find them under
+                Add items -&gt; HVSC.
+              </p>
+            </>
+          ) : null}
+          {isError ? <p className="text-sm font-medium">{HVSC_FAILED_HEADING}</p> : null}
+          {isDownloaded ? <p>The download is complete. Choose Install to add the music.</p> : null}
+          {isPreparing && !preparationSheetOpen ? (
+            <div className="space-y-2" data-testid="hvsc-progress">
+              <div className="flex items-center justify-between gap-2">
+                <span>{analyzing ? "Analyzing files" : `Status: ${statusLabel}`}</span>
+              </div>
+              <HvscStageSteps
+                state={analyzing ? "INGESTING" : hvscPreparationState}
+                stage={hvscStage}
+                step={analyzing ? "analyze" : hvscStageStep}
+                failedPhase={hvscPreparationFailedPhase}
+                stagePercent={hvscStagePercent}
+                stageDone={hvscStageDone}
+                stageTotal={hvscStageTotal}
+                detailLabel={hvscPreparationThroughputLabel}
+              />
             </div>
-            <HvscStageSteps
-              state={analyzing ? "INGESTING" : hvscPreparationState}
-              stage={hvscStage}
-              step={analyzing ? "analyze" : hvscStageStep}
-              failedPhase={hvscPreparationFailedPhase}
-              stagePercent={hvscStagePercent}
-              stageDone={hvscStageDone}
-              stageTotal={hvscStageTotal}
-              detailLabel={hvscPreparationThroughputLabel}
-            />
-          </div>
-        ) : null}
+          ) : null}
 
-        {hvscPreparationErrorReason && !canceled ? (
-          <p className="text-destructive">{hvscPreparationErrorReason}</p>
-        ) : null}
-        {hvscSonglengthSyntaxErrors > 0 ? (
-          <p className="text-warning">
-            {hvscSonglengthSyntaxErrors} songlength entries had syntax errors and were ignored.
-          </p>
-        ) : null}
-        <p>Files extracted: {hvscSummaryFilesExtracted ?? "—"}</p>
-        {hvscMetadataProgressLabel && !preparationSheetOpen ? <p>{hvscMetadataProgressLabel}</p> : null}
-        <p>Duration: {formatHvscDuration(hvscSummaryDurationMs)}</p>
-        <p>Last updated: {formatHvscTimestamp(hvscSummaryUpdatedAt)}</p>
-        {hvscMetadataUpdatedAt ? <p>Song details updated: {formatHvscTimestamp(hvscMetadataUpdatedAt)}</p> : null}
-      </div>
+          {hvscPreparationErrorReason && !canceled ? (
+            <p className="text-destructive">{hvscPreparationErrorReason}</p>
+          ) : null}
+          {hvscSonglengthSyntaxErrors > 0 ? (
+            <p className="text-warning">
+              {hvscSonglengthSyntaxErrors} songlength entries had syntax errors and were ignored.
+            </p>
+          ) : null}
+          {isReady && releaseLabel ? <p className="text-muted-foreground">{releaseLabel}</p> : null}
+        </div>
+      ) : null}
 
       {!hvscAvailable && (
         <p className="text-xs text-muted-foreground">
@@ -280,22 +259,29 @@ export const HvscControls = ({
         </p>
       )}
 
-      {hvscAvailable && !hvscInstalledVersion && !hvscUpdating && !hvscCanIngest ? (
-        <p className="text-xs text-muted-foreground">Download HVSC to cache the archive set before ingesting it.</p>
-      ) : null}
-
-      {hvscAvailable ? (
+      {hvscAvailable && (!notInstalled || isError) ? (
         <div className="rounded-lg border border-dashed border-border p-3 space-y-2">
           <p className="text-xs font-medium text-foreground">Advanced</p>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              id="hvsc-ingest"
+              variant="outline"
+              size="sm"
+              onClick={onIngest}
+              disabled={!canIngest}
+              aria-label={hvscInstalledVersion ? "Reinstall HVSC" : "Install HVSC"}
+            >
+              {hvscInstalledVersion ? "Reinstall" : "Install"}
+            </Button>
             <Button
               id="hvsc-reindex"
               variant="outline"
               size="sm"
               onClick={onReindex}
               disabled={hvscUpdating || !hvscCanIngest}
+              aria-label="Reindex HVSC"
             >
-              Reindex HVSC
+              Reindex
             </Button>
             <Button
               id="hvsc-reset"
@@ -303,8 +289,9 @@ export const HvscControls = ({
               size="sm"
               onClick={() => setResetConfirmOpen(true)}
               disabled={hvscUpdating}
+              aria-label="Reset HVSC"
             >
-              Reset HVSC
+              Reset
             </Button>
           </div>
           <ConfirmDestructiveDialog

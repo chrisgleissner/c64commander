@@ -307,7 +307,7 @@ test.describe("UI coverage", () => {
     await expect(page.getByRole("heading", { name: "Play", exact: true })).toBeVisible();
     // The HVSC card is closed on a first visit; its controls live in the body.
     await openAllCards(page);
-    await expect(page.getByRole("button", { name: "Download HVSC" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Download HVSC|Check for HVSC updates/ })).toBeVisible();
     await snap(page, testInfo, "play-hvsc");
   });
 

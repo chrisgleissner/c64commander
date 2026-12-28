@@ -65,6 +65,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
         librarySource: "real",
       });
@@ -82,6 +83,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
         librarySource: "real",
       });
@@ -99,6 +101,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
         librarySource: "real",
       });
@@ -124,6 +127,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
         librarySource: "real",
       });
@@ -137,6 +141,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: 1700000000000,
         ingestionError: null,
         ingestionSummary: { total: 100 },
+        releaseDates: { 42: "2025-12-24" },
         updates: { 1: { version: 1, status: "success" as const } },
         librarySource: "demo" as const,
       };
@@ -208,6 +213,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
       };
 
@@ -226,6 +232,8 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
+        releaseDates: { 42: "2025-12-24" },
         updates: { 1: { version: 1, status: "success" as const } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -244,6 +252,8 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
+        releaseDates: { 42: "2025-12-24" },
         updates: { 1: { version: 1, status: "success" as const } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -261,6 +271,8 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
+        releaseDates: { 42: "2025-12-24" },
         updates: { 1: { version: 1, status: "success" as const } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -283,6 +295,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -304,6 +317,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -325,6 +339,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: { 1: { version: 1, status: "success" as const, error: null } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(currentState));
@@ -353,6 +368,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: { 1: { version: 1, status: "success" as const, error: null } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(state));
@@ -368,6 +384,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {
           1: { version: 1, status: "failed" as const, error: "error" },
         },
@@ -385,6 +402,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: {},
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(state));
@@ -400,6 +418,7 @@ describe("hvscStateStore", () => {
         lastUpdateCheckUtcMs: null,
         ingestionError: null,
         ingestionSummary: null,
+        releaseDates: {},
         updates: { 1: { version: 1, status: "unknown" as const, error: null } },
       };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(state));

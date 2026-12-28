@@ -161,6 +161,7 @@ vi.mock("@/lib/hvsc/hvscArchiveExtraction", () => ({
 
 vi.mock("@/lib/hvsc/hvscSongLengthService", () => ({
   reloadHvscSonglengthsOnConfigChange: vi.fn(async () => undefined),
+  getHvscSubtuneCount: vi.fn(() => 0),
   getHvscSonglengthsStats: vi.fn(() => ({
     backendStats: { rejectedLines: 0 },
   })),
@@ -1292,6 +1293,23 @@ describe("hvscIngestionRuntime", () => {
     const first = ingestCachedHvsc("token-cached-concurrent-1");
     await expect(ingestCachedHvsc("token-cached-concurrent-2")).rejects.toThrow("already running");
     await first;
+  });
+
+  it("keeps each listed release date so the installed one can be shown", async () => {
+    vi.mocked(fetchLatestHvscVersions).mockResolvedValue({
+      baselineVersion: 5,
+      updateVersion: 6,
+      baseUrl: "https://example.invalid/",
+      baselineDates: { 5: "2025-06-28" },
+      updateDates: { 6: "2025-12-24" },
+    } as any);
+    vi.mocked(updateHvscState).mockReturnValue({ installedVersion: 6 } as any);
+
+    await checkForHvscUpdates();
+
+    expect(updateHvscState).toHaveBeenCalledWith(
+      expect.objectContaining({ releaseDates: expect.objectContaining({ 5: "2025-06-28", 6: "2025-12-24" }) }),
+    );
   });
 
   it("checkForHvscUpdates returns empty updates when already up to date", async () => {

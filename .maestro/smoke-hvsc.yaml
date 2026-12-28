@@ -49,6 +49,4 @@ env:
 - takeScreenshot: hvsc-controls
 - assertVisible:
     id: hvsc-download
-- assertVisible:
-    id: hvsc-ingest
 - takeScreenshot: hvsc-actions

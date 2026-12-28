@@ -17,6 +17,7 @@ import type {
   HvscUpdateStatus,
 } from "./hvscTypes";
 import { buildHvscBaselineUrl, buildHvscUpdateUrl, fetchLatestHvscVersions } from "./hvscReleaseService";
+import { recordReleaseListing } from "./hvscReleaseRecord";
 import { ensureRoomForHvscInstall } from "./hvscStorageBudget";
 import {
   listHvscFolder,
@@ -39,7 +40,11 @@ import { decideHvscReleaseUse, resolveHvscUpdateStatus } from "./hvscLibrarySour
 import { resetMd548PathIndex } from "@/lib/sidRadio/md5PathIndex";
 import { invalidateHvscHydration } from "./hvscHydrationControl";
 import { getDefaultHvscStatusSummary, saveHvscStatusSummary } from "./hvscStatusStore";
-import { getHvscSonglengthsStats, reloadHvscSonglengthsOnConfigChange } from "./hvscSongLengthService";
+import {
+  getHvscSonglengthsStats,
+  getHvscSubtuneCount,
+  reloadHvscSonglengthsOnConfigChange,
+} from "./hvscSongLengthService";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { classifyError } from "@/lib/tracing/failureTaxonomy";
 import { buildSidTrackSubsongs, parseSidHeaderMetadata } from "@/lib/sid/sidUtils";
@@ -252,7 +257,7 @@ export const getHvscCacheStatus = async (): Promise<HvscCacheStatus> => getCache
 
 export const checkForHvscUpdates = async (): Promise<HvscUpdateStatus> => {
   const release = await fetchLatestHvscVersions();
-  return resolveHvscUpdateStatus(updateHvscState({ lastUpdateCheckUtcMs: Date.now() }), release);
+  return resolveHvscUpdateStatus(recordReleaseListing(release), release);
 };
 
 // ── Shared ingestion core ─────────────────────────────────────────
@@ -263,7 +268,7 @@ export const checkForHvscUpdates = async (): Promise<HvscUpdateStatus> => {
  * are identical at the facade boundary.
  */
 export const buildIngestionFailureMessage = (failedSongs: number, totalSongs: number, failedPaths: string[]) => {
-  const base = `HVSC ingestion failed: ${failedSongs} of ${totalSongs} songs could not be ingested`;
+  const base = `HVSC ingestion failed: ${failedSongs} of ${totalSongs} files could not be ingested`;
   if (!failedPaths.length) {
     return `${base} (no paths reported)`;
   }
@@ -316,6 +321,7 @@ export const applyIngestionSuccess = ({
       failedPaths,
       completedAt: new Date().toISOString(),
       archiveName,
+      totalSubtunes: getHvscSubtuneCount(),
     },
     // A fresh baseline invalidates "update already applied" records layered on the OLD baseline;
     // keeping them leaves a direct reinstall permanently skipping updates, as in HARD9-014.
@@ -927,7 +933,7 @@ export const installOrUpdateHvsc = async (cancelToken: string): Promise<HvscStat
   try {
     const release = await fetchLatestHvscVersions();
     const { baselineVersion, updateVersion, baseUrl, simulated } = release;
-    updateHvscState({ lastUpdateCheckUtcMs: Date.now() });
+    recordReleaseListing(release);
     const releaseUse = decideHvscReleaseUse(loadHvscState(), simulated);
     if (releaseUse === "keep-real-library") {
       addLog("info", "HVSC install skipped: Demo Mode never replaces a real library", {

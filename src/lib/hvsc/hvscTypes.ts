@@ -42,6 +42,8 @@ export type HvscIngestionSummary = {
   failedPaths: string[];
   completedAt: string;
   archiveName?: string;
+  /** Tunes across all SID files; one file may hold several. */
+  totalSubtunes?: number;
 };
 
 export type HvscStatus = {
@@ -51,6 +53,8 @@ export type HvscStatus = {
   lastUpdateCheckUtcMs?: number | null;
   ingestionError?: string | null;
   ingestionSummary?: HvscIngestionSummary | null;
+  /** Publication date of each listed release, by version number. */
+  releaseDates?: Readonly<Record<number, string>>;
 };
 
 export type HvscUpdateStatus = {

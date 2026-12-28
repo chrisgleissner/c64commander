@@ -42,6 +42,7 @@ const defaultState = (): HvscState => ({
   lastUpdateCheckUtcMs: null,
   ingestionError: null,
   ingestionSummary: null,
+  releaseDates: {},
   updates: {},
   librarySource: "real",
 });
@@ -82,6 +83,7 @@ export const loadHvscState = (): HvscState => {
       lastUpdateCheckUtcMs: parsed.lastUpdateCheckUtcMs ?? null,
       ingestionError: parsed.ingestionError ?? null,
       ingestionSummary: parsed.ingestionSummary ?? null,
+      releaseDates: parsed.releaseDates ?? {},
       updates: parsed.updates ?? {},
       librarySource: resolveLibrarySource(parsed),
     };

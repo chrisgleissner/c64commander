@@ -105,19 +105,13 @@ export type HvscLibraryState = {
   runHvscPreparation: () => Promise<void>;
   retryHvscPreparation: () => Promise<void>;
   buildHvscLocalPlayFile: (path: string, name: string) => LocalPlayFile;
-  formatHvscDuration: (durationMs?: number | null) => string;
-  formatHvscTimestamp: (value?: string | null) => string;
   hvscInstalled: boolean;
   hvscInProgress: boolean;
   hvscUpdating: boolean;
   hvscInlineError: string | null;
   hvscSummaryState: "idle" | "success" | "failure";
   hvscSummaryFilesExtracted: number | null | undefined;
-  hvscSummaryDurationMs: number | null | undefined;
-  hvscSummaryUpdatedAt: string | null | undefined;
   hvscSummaryFailureLabel: string;
-  hvscMetadataProgressLabel: string | null;
-  hvscMetadataUpdatedAt: string | null | undefined;
   hvscIngestionTotalSongs: number;
   hvscIngestionIngestedSongs: number;
   hvscIngestionFailedSongs: number;
@@ -250,20 +244,6 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     },
     [],
   );
-
-  const formatHvscDuration = (durationMs?: number | null) => {
-    if (!durationMs && durationMs !== 0) return "—";
-    const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-  };
-
-  const formatHvscTimestamp = (value?: string | null) => {
-    if (!value) return "—";
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString();
-  };
 
   const buildHvscLocalPlayFile = useCallback(
     (path: string, name: string): LocalPlayFile =>
@@ -1231,16 +1211,6 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
         return "Download error";
     }
   }, [hvscSummaryFailureCategory]);
-  const hvscSummaryDurationMs = hvscStatusSummary.extraction.durationMs ?? hvscStatusSummary.download.durationMs;
-  const hvscSummaryUpdatedAt = hvscStatusSummary.lastUpdatedAt;
-  const hvscMetadataProgressLabel = (() => {
-    const processedSongs = hvscStatusSummary.metadata.processedSongs ?? 0;
-    const totalSongs = hvscStatusSummary.metadata.totalSongs ?? 0;
-    const stateToken = hvscStatusSummary.metadata.stateToken;
-    if (!totalSongs && stateToken !== "done") return null;
-    return `HVSC META ${processedSongs.toLocaleString()}/${totalSongs.toLocaleString()} ${stateToken ?? "queued"}`;
-  })();
-  const hvscMetadataUpdatedAt = hvscStatusSummary.metadata.finishedAt ?? hvscStatusSummary.metadata.startedAt;
   const hvscIngestionTotalSongs = hvscStatus?.ingestionSummary?.totalSongs ?? 0;
   const hvscIngestionIngestedSongs = hvscStatus?.ingestionSummary?.ingestedSongs ?? 0;
   const hvscIngestionFailedSongs = hvscStatus?.ingestionSummary?.failedSongs ?? 0;
@@ -1469,19 +1439,13 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     runHvscPreparation,
     retryHvscPreparation,
     buildHvscLocalPlayFile,
-    formatHvscDuration,
-    formatHvscTimestamp,
     hvscInstalled,
     hvscInProgress,
     hvscUpdating,
     hvscInlineError,
     hvscSummaryState,
     hvscSummaryFilesExtracted,
-    hvscSummaryDurationMs,
-    hvscSummaryUpdatedAt,
     hvscSummaryFailureLabel,
-    hvscMetadataProgressLabel,
-    hvscMetadataUpdatedAt,
     hvscIngestionTotalSongs,
     hvscIngestionIngestedSongs,
     hvscIngestionFailedSongs,
