@@ -204,9 +204,12 @@ export const runPhases = async ({ plan, selected, wantPreflight, hooks }) => {
       const phone = plan[phase.phone];
       await hooks.bind(phone);
       await hooks.prepare(phone);
-      if (wantPreflight && !(await hooks.preflight(phone))) return { aborted: phone.kind };
-      for (const name of phase.stages) await hooks.runStage(name, phone);
-      await hooks.restore(phone);
+      try {
+        if (wantPreflight && !(await hooks.preflight(phone))) return { aborted: phone.kind };
+        for (const name of phase.stages) await hooks.runStage(name, phone);
+      } finally {
+        await hooks.restore(phone);
+      }
     }
   } finally {
     await hooks.bind(null);

@@ -92,6 +92,7 @@ import {
 } from "./gate_target.mjs";
 import { joystickSwapperClient, withJoystickPortsUnswapped } from "./joystick_swapper.mjs";
 import { percentile } from "./percentile.mjs";
+import { createGateCards } from "./gate_cards.mjs";
 import { createGateEvidence } from "./gate_evidence.mjs";
 import { PICK_OUTPUT } from "./pick_output.mjs";
 import { createTuneStartDetector } from "./tune_start.mjs";
@@ -237,32 +238,23 @@ const js = async (expression) => {
   }
 };
 
-/**
- * Put Listen and Watch where a stage needs them.
- *
- * The audible stages grade what comes out of the speaker, so they need Listen on — and the
- * clarity stage needs Watch on too, because contention with the video multicast is the condition
- * it exists to catch. A fresh install starts with both off, so a gate that assumed the mirror was
- * already live graded silence and reported it as a parse failure.
- */
-/**
- * Read Listen and Watch without changing them, so the run can put them back.
- *
- * The card has to be OPENED first, the same way setMirror already does it: Live View is a
- * collapsible card, its toggles are not in the tree while it is closed, and Home now also draws
- * every device card closed while nothing is connected. A card left closed reported the toggles as
- * missing, which reads as a broken build rather than as a rig that is not talking to its machine.
- */
-const readMirror = async () => {
-  const state = await js(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
+const cards = createGateCards(js);
+
+const openLiveView = async (closeRemoteInput = false) => {
+  await js(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
 const q=(id)=>document.querySelector('[data-testid="'+id+'"]');
-q("tab-home")?.click();await wait(1800);
-const card=q("live-view-card"); if(!card) return JSON.stringify({error:"the Live View card is not on Home"});
-card.scrollIntoView({block:"center"});await wait(300);
-if(card.getAttribute("data-force-closed")==="true")
-  return JSON.stringify({error:"Home is in its offline arrangement, so the Live View card cannot open - the rig is not connected to its C64"});
-const toggle=card.querySelector('button[aria-expanded="false"][aria-controls]');
-if(toggle){toggle.click();await wait(800);card.scrollIntoView({block:"center"});await wait(400);}
+if(${closeRemoteInput}){
+  q("remote-input-restore-chrome")?.click();await wait(300);
+  q("remote-input-close")?.click();await wait(800);
+}
+q("tab-home")?.click();await wait(2000);return 1;})()`);
+  await cards.openLiveView();
+};
+
+/** Read Listen and Watch so the run can put them back. */
+const readMirror = async () => {
+  await openLiveView();
+  const state = await js(`(()=>{const q=(id)=>document.querySelector('[data-testid="'+id+'"]');
 const audio=q("av-audio-toggle"), video=q("av-video-toggle");
 if(!audio||!video) return JSON.stringify({error:"the mirror toggles are not on the Live View card"});
 return JSON.stringify({audio:audio.getAttribute("aria-pressed")==="true",
@@ -299,20 +291,9 @@ const withMulticastTransport = async (body) => {
 };
 
 const setMirror = async ({ video, audio }) => {
+  await openLiveView(true);
   const state = await js(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
 const q=(id)=>document.querySelector('[data-testid="'+id+'"]');
-q("remote-input-restore-chrome")?.click();await wait(300);
-q("remote-input-close")?.click();await wait(800);
-q("tab-home")?.click();await wait(2000);
-const card=q("live-view-card");
-if(!card) return JSON.stringify({error:"the Live View card is not on Home"});
-card.scrollIntoView({block:"center"});await wait(400);
-if(card.getAttribute("data-force-closed")==="true")
-  return JSON.stringify({error:"Home is in its offline arrangement, so the Live View card cannot open - the rig is not connected to its C64"});
-// Live View is a collapsible card and is closed on a first visit, so the mirror toggles are not
-// in the tree until it is opened. The toggle is a button that says it is not expanded.
-const toggle=card.querySelector('button[aria-expanded="false"][aria-controls]');
-if(toggle){toggle.click();await wait(800);card.scrollIntoView({block:"center"});await wait(400);}
 for(const [id,want] of [["av-audio-toggle",${audio}],["av-video-toggle",${video}]]){
   const b=q(id); if(!b) return JSON.stringify({error:id+" is not on the card"});
   if((b.getAttribute("aria-pressed")==="true")!==want){
@@ -704,9 +685,11 @@ const recordMic = async (path, seconds) => {
  * are not. Returns the playlist titles so a stage can index into them.
  */
 const readPlaylist = async () => {
+  await js(`(async()=>{document.querySelector('[data-testid="tab-play"]')?.click();
+await new Promise(r=>setTimeout(r,2500));return 1;})()`);
+  await cards.openPlayback();
   const state = await js(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
 const q=(id)=>document.querySelector('[data-testid="'+id+'"]');
-q("tab-play")?.click();await wait(2500);
 // After a relaunch the playlist hydrates from storage, which can outlast a fixed wait.
 for(let i=0;i<50&&!document.querySelector('[data-testid="playlist-item"]');i++)await wait(250);
 return JSON.stringify({titles:[...document.querySelectorAll('[data-testid="playlist-item"]')]
@@ -905,6 +888,7 @@ const gradeCrossfade = async () => {
   const titles = await readPlaylist();
   const index = titles.indexOf(TONE_TUNES[0].title);
   if (titles[index + 1] !== TONE_TUNES[1].title) throw new Error("Tone-High must immediately follow Tone-Low");
+  await cards.openPlaybackSettings();
   const { duration } = await readDefaultDuration();
   if (!duration) throw new Error("the Default duration field is not on the Play page");
   await setDefaultDuration(`0:${CROSSFADE_FIXTURE_SECONDS}`);
@@ -1181,12 +1165,14 @@ export const restoreFoundState = async (steps, warn = console.error) => {
  * next to it, and a mirror left running keeps the Ultimate pushing two multicast streams into the
  * room's Wi-Fi — which is exactly the traffic the next measurement is trying to characterise.
  */
-const restoreRig = () =>
-  restoreFoundState([
+const restoreRig = async () => {
+  await restoreFoundState([
     ["the phone volume", initialVolume, setVolume],
     ["the mirror toggles", initialMirror, setMirror],
     ["the Ultimate master volume", initialMasterVolume, setMasterVolume],
   ]);
+  await restoreFoundState(cards.takeRestoreSteps());
+};
 
 /** The stage bodies, registered in run order by `main` and run per phone by {@link runPlan}. */
 const stageBodies = new Map([["preflight", { audible: false, body: () => preflight() }]]);
@@ -1232,7 +1218,11 @@ const runPlan = async () => {
   const wantPreflight = !ONLY.length || ONLY.includes("preflight");
   if (ONLY.length && ONLY.every((name) => DROIDCTL_FREE_STAGES.includes(name))) {
     // These stages only ever needed the page and the network; they keep running without droidctl.
-    for (const name of selected) await runStage(name);
+    try {
+      for (const name of selected) await runStage(name);
+    } finally {
+      await restoreRig();
+    }
     return;
   }
   const { targets, transportErrors } = await listDroidTargetReport();
