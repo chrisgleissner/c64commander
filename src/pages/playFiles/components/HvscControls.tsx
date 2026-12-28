@@ -23,12 +23,7 @@ import { ConfirmDestructiveDialog } from "@/components/ConfirmDestructiveDialog"
 /** How long the finished steps stay on screen, so the completion is actually seen. */
 const COMPLETION_HOLD_MS = 4000;
 
-/**
- * The card's two terminal headings. Exported because `edge-hvsc-ingest-lifecycle` waits for the
- * ready heading and `maestroFlowContracts` checks the flow's wait text against these constants,
- * so a reworded heading fails that test rather than leaving the flow waiting for text that is no
- * longer rendered.
- */
+/** The card’s two terminal headings. */
 export const HVSC_READY_HEADING = "HVSC ready";
 export const HVSC_FAILED_HEADING = "HVSC preparation failed";
 

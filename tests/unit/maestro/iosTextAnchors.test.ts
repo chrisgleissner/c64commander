@@ -588,6 +588,8 @@ const dialogTitle = (relativePath: string, title: string): string => {
 /** Each steering anchor, with the production value it has to match. */
 const anchorDerivations = (): { selector: string; name: string }[] => [
   { selector: "Home", name: tabLabel("/") },
+  { selector: "Close", name: elementText("src/components/ui/modal-close-button.tsx", "Close") },
+  { selector: "Not now", name: elementText("src/components/DeviceDiscoveryInterstitial.tsx", "Not now") },
   { selector: "Settings", name: tabLabel("/settings") },
   { selector: "Play", name: tabLabel("/play") },
   { selector: CONNECTION_ANCHOR, name: settingsSectionName("connection") },

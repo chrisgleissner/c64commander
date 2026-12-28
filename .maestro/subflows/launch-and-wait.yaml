@@ -18,48 +18,24 @@ tags:
           when:
             visible: "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)"
           file: continue-demo.yaml
-      - tapOn:
-          text: "Continue in Demo Mode"
-          optional: true
       # Startup device discovery. On a run where no device host has been configured -
       # a fresh install with no smoke-mode config file - the app scans the subnet and
       # shows DeviceDiscoveryInterstitial. That dialog is modal, so until it is
       # dismissed every tap on the tab bar is swallowed by its backdrop. Runs that
       # configure a host beforehand never see it, and the tap is optional, so it costs
       # them a warning and nothing else.
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       # The first-run tour. On a fresh install nothing has been recorded, so it opens over
       # Home as a full-screen overlay and swallows every tap beneath it. Optional, so a run
       # on a device that has already seen it costs a warning and nothing else.
       - runFlow: dismiss-tour.yaml
       - tapOn:
-          text: "Retry connection"
-          optional: true
-      - tapOn:
-          text: "Save & retry"
-          optional: true
-      - tapOn:
-          text: "Done"
-          optional: true
-      - tapOn:
           text: "Got it"
-          optional: true
-      - tapOn:
-          text: "Wait"
-          optional: true
-      - tapOn:
-          text: "Close app"
-          optional: true
-      - tapOn:
-          text: "Allow access"
-          optional: true
-      - tapOn:
-          text: "Allow all the time"
-          optional: true
-      - tapOn:
-          text: "Allow only while using the app"
           optional: true
       - tapOn:
           text: "Don't show again"
@@ -132,29 +108,20 @@ tags:
 - retry:
     maxRetries: 3
     commands:
-      - tapOn:
-          text: "Not now"
-          optional: true
+      - runFlow:
+          when:
+            visible: "Not now"
+          commands:
+            - tapOn:
+                text: "Not now"
       - waitForAnimationToEnd
       # The first-run tour can open after Home has rendered, later than the startup
       # dialog pass above. Dismiss it inside this readiness retry before checking the
       # Home control beneath its modal overlay.
+      # On a slow runner the welcome can also appear only after the startup pass above has finished.
+      - runFlow:
+          when:
+            visible: "(Continue in Demo Mode|Welcome to .*|How do you want to start[?]|This is a simulated C64)"
+          file: continue-demo.yaml
       - runFlow: dismiss-tour.yaml
       - assertVisible: "Search the app"
-
-# The search field is the first thing Home renders, so reaching it says the page has
-# started rather than finished. The anchor this replaced - a quick action further down
-# the page - was slower to appear and had been standing in for a readiness wait that was
-# never written down: three iOS flows that had passed for months began failing on their
-# own next assertion the moment the anchor moved up the page, on a screen where the change
-# was not even needed. Waiting for the quick actions restores it explicitly.
-#
-# Optional, and that is the point: on the 320x426 screen this application is built for the
-# quick actions are below the fold, so this waits for them where they are on screen and
-# costs nothing where they are not.
-- extendedWaitUntil:
-    visible: "Reboot"
-    timeout: 20000
-    optional: true
-- waitForAnimationToEnd
-- runFlow: dismiss-tour.yaml

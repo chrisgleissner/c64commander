@@ -1,0 +1,28 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - subflow
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: unset
+      notifications: allow
+# A cold start on a CI emulator can take most of a minute.
+- extendedWaitUntil:
+    visible: "Welcome to .*"
+    timeout: 60000
+- tapOn: "Next"
+- tapOn: "Try Demo Mode.*"
+- extendedWaitUntil:
+    visible: "This is a simulated C64"
+    timeout: ${TIMEOUT}
+- tapOn: "Next"
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow: dismiss-tour.yaml
+      - extendedWaitUntil:
+          visible: "Search the app"
+          timeout: ${TIMEOUT}

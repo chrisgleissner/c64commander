@@ -1,0 +1,31 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - ci-critical
+---
+- runFlow: subflows/launch-clean-demo.yaml
+- tapOn:
+    id: "tab-settings"
+- assertVisible:
+    id: "page-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-section-toggle-diagnostics"
+    direction: DOWN
+    centerElement: true
+    timeout: ${TIMEOUT}
+- tapOn:
+    id: "settings-section-toggle-diagnostics"
+- scrollUntilVisible:
+    element:
+      text: "Import settings"
+    direction: DOWN
+    centerElement: true
+    timeout: ${TIMEOUT}
+- tapOn: "Import settings"
+- extendedWaitUntil:
+    visible:
+      id: "(com[.]google[.]android|com[.]android)[.]documentsui:id/toolbar"
+    timeout: ${TIMEOUT}
+- back

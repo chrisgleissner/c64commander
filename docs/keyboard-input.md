@@ -277,9 +277,6 @@ answer the panel exists to give.
   and captures a `uiautomator` dump + screenshot of where focus landed. It cannot
   flip the localStorage flag, so the highlight only renders when the flag is
   already on.
-- **Maestro:** `.maestro/keypad-input-smoke.yaml` (tags `device`, `keypad`) toggles
-  the flag and proves touch still works; it does not inject D-pad/Star (use the
-  adb harness for that). **CI does not gate this flow.**
 - **CI proof:** `playwright/keypadInput.spec.ts` (run by `npm run test:e2e`) is the
   authoritative, CI-enforced functional proof of all four Prime-Directive states,
   both hazards (slider Left/Right vs Up/Down; dropdown option-nav vs the ring),

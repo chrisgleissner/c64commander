@@ -1,4 +1,3 @@
-# iOS equivalent of Android edge-config-persistence.
 # Navigates to Settings, verifies the HVSC feature flag is enabled by default
 # on native builds, restarts the app, and confirms the flag persisted.
 # Uses text selector for the checkbox label because id: selectors do not

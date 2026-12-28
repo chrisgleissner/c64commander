@@ -120,6 +120,7 @@ import {
 import { isNetworkKnownOffline } from "@/lib/connection/networkStatusWatch";
 import { isAwayFromKnownDevice, noteDemoOfferShown } from "@/lib/connection/demoOfferMemory";
 import { isWelcomeActive, welcomeChoiceWithholdsDemoOffer } from "@/lib/welcome/welcomeSession";
+import { Capacitor } from "@capacitor/core";
 import { isNativePlatform } from "@/lib/native/platform";
 import { onRoutedNetwork, probeOnRoutedNetwork } from "@/lib/connection/routedProbe";
 import { clearProbeFailureLog } from "@/lib/connection/probeFailureLog";
@@ -920,7 +921,9 @@ const transitionToDemoActive = async (
     Boolean((window as Window & { __c64uMockServerBaseUrl?: string }).__c64uMockServerBaseUrl);
   const transitionsAtEntry = connectionTransitionCount;
   await waitForDemoServerStop();
-  const shouldStartDemoServer = !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride);
+  // The real platform, not the one a web test pretends to be. On the web a test-probe build talks to the mock server its test provides. An Android or iOS build has its own.
+  const shouldStartDemoServer =
+    !isDemoServerStarted() && (!isTestProbeEnabled() || hasMockServerOverride || Capacitor.isNativePlatform());
   let startedMock: Awaited<ReturnType<typeof startMockServer>> | null = null;
   if (shouldStartDemoServer) {
     try {

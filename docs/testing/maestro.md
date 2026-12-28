@@ -13,79 +13,32 @@ Source: <https://docs.maestro.dev/api-reference/commands>
 
 ## Rules
 
-## Platform Comparison Matrix
+### CI flow lists
 
-| Platform                           | CI runner                                                        | Flows executed in CI                                                     | High-level description                                                                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Android                            | `scripts/run-maestro-gating.sh` with `CI=true`                   | `.maestro/smoke-launch.yaml`, `.maestro/smoke-hvsc.yaml`                 | `smoke-launch` validates app launch and primary shell availability. `smoke-hvsc` validates core HVSC browsing/import path on device.                                                                |
-| iPhone (iOS simulator)             | `.github/workflows/ios.yaml` single-lane `ios-maestro-tests` job | `ios-ci-smoke`, `ios-secure-storage-persist`, `ios-config-persistence`   | Covers one end-to-end iOS smoke path plus the two persistence behaviors that are materially iOS-specific: secure storage across relaunch and settings persistence across restart.                   |
-| Web (Docker route via Android app) | `./build --test-maestro-docker`                                  | `.maestro/smoke-launch.yaml`, `.maestro/smoke-hvsc.yaml` (CI-tag subset) | Builds/starts Docker web server and runs Android Maestro CI flows with app target set to `real` and host default `10.0.2.2:<docker-port>`, exercising the web route through the native client path. |
+- Android runs the explicit `CI_FLOW_FILES` list in `scripts/run-maestro-gating.sh`.
+  `REQUIRED_FLOWS` requires evidence of each run. The list covers launch/navigation,
+  Demo Mode HVSC preparation, the SID Player folder picker, and the five
+  [clean-install handoffs](clean-install-walkthrough.md).
+- iOS runs `IOS_MAESTRO_FLOWS` in `.github/workflows/ios.yaml`.
+- `scripts/check-maestro-flows.mjs` checks both lists in lint and in Android's web-unit job.
+  CI flows and their subflows use required actions and assertions. The checker allows
+  optional steps only for specific popup dismissals.
 
-## Build helper Maestro modes
+The standalone health probe is called by `scripts/smoke-android-emulator.sh`.
+The three iOS shared-subflow probes are called by `scripts/ci/validate-ios-maestro-shared-subflows.sh`.
+The HVSC performance flows are selected by tag by `scripts/run-hvsc-android-benchmark.sh`.
 
-- `./build --test-maestro-ci`: Runs Android Maestro CI-critical subset against configured C64U target (`mock` by default).
-- `./build --test-maestro-all`: Runs all Android Maestro flows (ignores `excludeTags`).
-- `./build --test-maestro-tags <tags>`: Runs Android Maestro flows with include/exclude tag filters.
-- `./build --test-maestro-docker`: Builds and starts Docker web runtime, then runs Android Maestro CI-critical subset against Docker web endpoint (default host `10.0.2.2:<docker-port>`).
+### Local runs
 
-### Android flow details (CI)
+- `npm run test:e2e:native` runs the Android gate.
+- `./build --test-maestro-ci` runs the Android `ci-critical` subset.
+- `./build --test-maestro-tags "+hvsc-perf"` selects tags. Use `--test-apk-path`
+  or `--test-device-id` to override the APK or device.
+- `scripts/run-maestro.sh --flow .maestro/<name>.yaml` runs a single flow.
+- `./build --test-maestro-docker` starts the Docker runtime and runs Android smoke flows.
 
-- `smoke-launch`: Boots app and verifies baseline UI responsiveness on emulator/device.
-- `smoke-hvsc`: Verifies HVSC integration smoke path (browse/import surface) on Android.
-
-### Android flow details (manual edge coverage)
-
-- `edge-home-cpu-speed-latency`: Sweeps the Home CPU Speed slider twice against a real device, verifies the local value sticks, re-enters Home to confirm the authoritative device value matches, and records exact release/completion timing in logcat via `C64U_HOME_CPU_SPEED_SLIDER_*`.
-
-### iPhone flow details (CI)
-
-- `ios-ci-smoke`: Launches the app, proves Settings and Play are reachable on iOS, and verifies the source chooser exposes the expected Local and C64U options.
-- `ios-secure-storage-persist`: Ensures secure-storage-backed source affordances persist across relaunch.
-- `ios-config-persistence`: Verifies the HVSC downloads setting remains enabled after restart on native iOS builds.
-
-Non-retained iOS flows remain available for manual diagnostics and local investigation, but they are not part of the default GitHub Actions gate.
-
-### Tag tests for CI optimization
-
-Use tags to control which tests run on CI versus locally:
-
-- **`ci-critical`**: Tests that verify critical native Android components (e.g., file picker integration). These run on CI to keep build times under 6 minutes. Exclude `slow` tag from ci-critical tests.
-- **`device`**: Tests that require a real Android device/emulator. These run locally by default via `--include-tags=device`.
-- **`slow`**: Tests that take significant time (>30s). Excluded by default in `.maestro/config.yaml`.
-- **`edge`**: Edge case tests. Excluded by default.
-- **`hvsc`**: HVSC-specific integration tests. Excluded by default.
-- **`file-picker`**: Tests using the native Android file picker. Subset of `device` tests.
-
-The script `run-maestro-gating.sh` automatically uses `ci-critical` filter when `CI=true`.
-
-For iOS, the reduced CI lane keeps `ci-critical-ios` scoped to the retained suite only. Additional iOS flows should stay off that tag unless they cover behavior that is both iOS-specific and gating-critical.
-
-### Build helper flags
-
-Use the repo build helper to run Maestro flows locally with consistent filtering:
-
-- `./build --test-maestro-ci` runs flows tagged `ci-critical` (CI parity).
-- `./build --test-maestro-all` runs all flows, ignoring `excludeTags`.
-- `./build --test-maestro-tags "+device,+file-picker,-slow"` runs with tag filters.
-- `--test-apk-path <path>` overrides the APK used for Maestro runs.
-- `--test-device-id <id>` targets a specific adb device.
-- Maestro runs started via `./build --test-maestro-*` automatically start the Android emulator if none is running, and will prefer the emulator unless `--test-device-id` is provided.
-
-Tag filters are comma-separated. Prefix `+` to include and `-` to exclude. Unprefixed tags are treated as includes.
-
-When calling `scripts/run-maestro.sh` directly, `--mode tags` with explicit include tags or `--flow <path>` strips the default `.maestro/config.yaml` slow/edge exclusions so intentionally selected slow flows can run. For the Android local binary playback proof, use `--skip-app-reset` when preserving app state is required:
-
-```bash
-scripts/run-maestro.sh --mode tags --tags +android-regression-proof --flow .maestro/local-binary-playback-proof.yaml --skip-app-reset --device-id <serial>
-```
-
-### HVSC fixtures + SAF permissions
-
-- The synthetic update archive lives at android/app/src/test/fixtures/HVSC_Update_mock.7z.
-- Regenerate it with scripts/make-hvsc-7z-fixture.sh (keeps codec structure compatible with the real update).
-- Unit/integration tests download HVSC_Update_84.7z once per machine via $HVSC_UPDATE_84_CACHE or ~/.cache/c64commander/hvsc.
-- scripts/run-maestro.sh pre-grants storage/SAF permissions (including MANAGE_EXTERNAL_STORAGE via appops) to reduce picker dialogs.
-- For `.maestro/local-binary-playback-proof.yaml`, scripts/run-maestro.sh stages deterministic local fixtures under `/sdcard/Download/C64LocalSource`, clears DocumentsUI state only, and writes smoke config with `localSourceInitialUri` pointing at that fixture folder plus `resetLocalSourcePermissions: true`. The app releases previously persisted local-source SAF grants before opening DocumentsUI so no-reset runs do not inherit an older folder.
+The synthetic HVSC update fixture is `android/app/src/test/fixtures/HVSC_Update_mock.7z`.
+Regenerate it with `scripts/make-hvsc-7z-fixture.sh`.
 
 ### Timeouts
 

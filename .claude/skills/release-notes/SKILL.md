@@ -19,6 +19,12 @@ release on their own once every file is attached. Notes can still be corrected a
 The reader owns a C64 Ultimate and uses the app. They are not a developer. They want to know what
 is better for them and whether they need to do anything.
 
+## Before tagging
+
+Complete the [clean-install release walkthrough](../../../docs/testing/clean-install-walkthrough.md)
+on the release candidate and record the flow and manual results in the release evidence.
+Tag the release after all checks pass.
+
 ## Collect the changes
 
 1. `git log --oneline <previous stable tag>..<tag> --no-merges`, where the previous stable tag is

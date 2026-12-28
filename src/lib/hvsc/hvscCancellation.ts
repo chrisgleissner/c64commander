@@ -41,8 +41,5 @@ export const isHvscCancellationError = (error: unknown) => {
 
 /**
  * What the HVSC card shows as the reason after the user stops a running install.
- * `edge-hvsc-repeat-cancel-resume` waits for this exact string, and `maestroFlowContracts` checks
- * the flow's wait text against it, so a rename fails that test instead of leaving the flow
- * waiting for text nothing renders.
  */
 export const HVSC_CANCELED_STATUS_REASON = "Canceled";

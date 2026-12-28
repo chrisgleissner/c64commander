@@ -6,9 +6,13 @@ env:
 ---
 - launchApp:
     clearState: true
+    permissions:
+      all: unset
+      notifications: allow
+# A cold start on a CI emulator can take most of a minute.
 - extendedWaitUntil:
     visible: "Welcome to .*"
-    timeout: ${TIMEOUT}
+    timeout: 60000
 - tapOn: "Next"
 - tapOn: "Play C64 music.*"
 - extendedWaitUntil:
@@ -28,6 +32,13 @@ env:
     visible:
       id: com.google.android.documentsui:id/toolbar
     timeout: ${TIMEOUT}
-- back
-- assertVisible:
-    id: "import-option-local"
+# run-maestro-gating.sh puts one SID file into Download/sid-walkthrough.
+- tapOn: "Download"
+- tapOn: "sid-walkthrough"
+- tapOn: "(?i)use this folder"
+- tapOn: "(?i)allow"
+- scrollUntilVisible:
+    element:
+      text: "Playlist 1 item.*"
+    direction: DOWN
+    timeout: ${TIMEOUT}

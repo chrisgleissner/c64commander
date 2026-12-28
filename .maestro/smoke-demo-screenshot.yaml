@@ -1,0 +1,21 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - ci-critical
+---
+- runFlow: subflows/launch-clean-demo.yaml
+# The tile is near the top of Home but appears only once the device's capabilities are read. Scrolling to
+# find it moves past it before then.
+- extendedWaitUntil:
+    visible:
+      id: "home-machine-inline-screenshot"
+    timeout: ${TIMEOUT}
+- tapOn:
+    id: "home-machine-inline-screenshot"
+# Keeps the app running until the image is saved; the next flow clears it. The "Saved" notice can close before
+# Maestro reads it, so this waits without failing, and run-maestro-gating.sh checks the gallery.
+- extendedWaitUntil:
+    visible: "Saved.*"
+    timeout: 30000
+    optional: true

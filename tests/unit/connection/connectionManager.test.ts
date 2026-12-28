@@ -2153,6 +2153,22 @@ describe("connectionManager", () => {
     await expect(probeOnce({ timeoutMs: 0, signal: outerAbort.signal })).resolves.toBe(true);
   });
 
+  it("starts the simulated device in an instrumented native build, which has no override", async () => {
+    const { initializeConnectionManager, pinDemoModeByUserChoice } =
+      await import("../../../src/lib/connection/connectionManager");
+    const { Capacitor } = await import("@capacitor/core");
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const probeWindow = window as Window & { __c64uTestProbeEnabled?: boolean };
+    probeWindow.__c64uTestProbeEnabled = true;
+
+    await initializeConnectionManager();
+    await pinDemoModeByUserChoice();
+
+    expect(startMockServer).toHaveBeenCalled();
+    delete probeWindow.__c64uTestProbeEnabled;
+    platform.mockRestore();
+  });
+
   it("test-probe mode avoids starting the demo server when no mock override is present", async () => {
     const { discoverConnection, getConnectionSnapshot, initializeConnectionManager, isRealDeviceStickyLockEnabled } =
       await import("../../../src/lib/connection/connectionManager");

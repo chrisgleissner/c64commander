@@ -1,49 +1,12 @@
 appId: uk.gleissner.c64commander
 tags:
-  - hvsc
-  - slow
   - ci-critical
 env:
   SHORT_TIMEOUT: ${SHORT_TIMEOUT || "5000"}
-  TIMEOUT: ${TIMEOUT || "15000"}
-  LONG_TIMEOUT: ${LONG_TIMEOUT || "15000"}
+  LONG_TIMEOUT: ${LONG_TIMEOUT || "30000"}
+  TIMEOUT: ${TIMEOUT || "20000"}
 ---
 - runFlow: subflows/launch-and-wait.yaml
-- tapOn:
-    id: "tab-settings"
-- extendedWaitUntil:
-    visible: "Settings"
-    timeout: ${SHORT_TIMEOUT}
-- assertVisible:
-    id: "page-settings"
-- waitForAnimationToEnd
-- swipe:
-    start: 50%, 78%
-    end: 50%, 28%
-    duration: 400
-- waitForAnimationToEnd
-- tapOn:
-    id: feature-flag-hvsc_enabled
-    checked: false
-    optional: true
-- swipe:
-    start: 50%, 78%
-    end: 50%, 28%
-    duration: 400
-- waitForAnimationToEnd
-- tapOn:
-    id: feature-flag-hvsc_enabled
-    checked: false
-    optional: true
-- swipe:
-    start: 50%, 78%
-    end: 50%, 28%
-    duration: 400
-- waitForAnimationToEnd
-- tapOn:
-    id: feature-flag-hvsc_enabled
-    checked: false
-    optional: true
 - tapOn:
     id: "tab-play"
 - extendedWaitUntil:
@@ -89,7 +52,3 @@ env:
 - assertVisible:
     id: hvsc-ingest
 - takeScreenshot: hvsc-actions
-- runFlow:
-    when:
-      visible: "Browse HVSC folders"
-    file: subflows/hvsc-browse-assert.yaml

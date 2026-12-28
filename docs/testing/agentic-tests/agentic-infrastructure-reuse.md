@@ -27,14 +27,11 @@ This file maps existing repo test assets to reusable evidence and expectation pa
 
 | Flows | Reuse value | Limits |
 | --- | --- | --- |
-| `.maestro/smoke-launch.yaml`, `.maestro/ios-smoke-launch.yaml` | Navigation shell and launch smoke path | Thin smoke only |
-| `.maestro/smoke-playback.yaml`, `.maestro/ios-playback-basics.yaml` | Native playback affordances and baseline transport UI | Limited oracle depth |
-| `.maestro/smoke-hvsc.yaml`, `.maestro/edge-hvsc-ingest-lifecycle.yaml`, `.maestro/ios-hvsc-browse.yaml` | HVSC native flow sequence, progress checkpoints, cancel/retry path seeds | Not full artifact correlation |
-| `.maestro/smoke-background-execution.yaml`, `.maestro/edge-auto-advance-lock.yaml` | Android background and lock-screen flow knowledge | Needs richer logs and verdict rules |
-| `.maestro/edge-playlist-manipulation.yaml` | Native add-items and playlist edit flow shape | No physical A/V proof |
-| `.maestro/edge-config-persistence.yaml`, `.maestro/ios-config-persistence.yaml` | Settings/config persistence expectations across relaunch | Platform-specific selectors may differ |
-| `.maestro/probe-health.yaml` | Lab bring-up and deterministic probe-health steps | Probe-only, not product coverage |
-| iOS flows under `.maestro/ios-*.yaml` | Future controller-neutral parity targets for route and affordance coverage | iOS execution is out of scope now |
+| `.maestro/smoke-launch.yaml`, `.maestro/ios-ci-smoke.yaml` | App launch and navigation | UI smoke coverage |
+| `.maestro/smoke-hvsc.yaml` | Native preparation of the simulated HVSC library | Demo Mode |
+| [Clean-install handoffs](../clean-install-walkthrough.md) | Android notification, share, gallery save and picker assertions | System handoff and save result |
+| `.maestro/ios-config-persistence.yaml` | Settings state across relaunch | iOS selectors |
+| `.maestro/probe-health.yaml` | Lab bring-up and health probe | Startup readiness |
 
 ## Android JVM Reuse
 

@@ -556,51 +556,47 @@ log "Configuring app smoke mode (${C64U_TARGET})"
 BUILD_PAYLOAD=$(node -e "const target=process.argv[1];const host=process.argv[2];const payload={target,readOnly:target==='real',debugLogging:true,featureFlags:{hvsc_enabled:true}};if(target==='real'&&host){payload.host=host;}process.stdout.write(JSON.stringify(payload));" "$C64U_TARGET" "$C64U_HOST")
 adb -s "$DEVICE_ID" shell "run-as $APP_ID sh -c 'mkdir -p files && cat > files/c64u-smoke.json'" <<<"$BUILD_PAYLOAD" || true
 
+# The SID Player flow adds this file through the system folder picker.
+adb -s "$DEVICE_ID" shell mkdir -p /sdcard/Download/sid-walkthrough
+adb -s "$DEVICE_ID" push "$ROOT_DIR/android/app/src/main/assets/ftp-root/Usb0/Music/Commander March.sid" \
+  /sdcard/Download/sid-walkthrough/
+
+count_saved_c64_screenshots() {
+  adb -s "$DEVICE_ID" shell content query --uri content://media/external/images/media --projection _display_name |
+    grep -c 'c64-screen-' || true
+}
+screenshots_before=$(count_saved_c64_screenshots)
+
 log "Running Maestro gating flows"
 maestro_start_time=$(date +%s)
 set +e
 MAESTRO_EXIT_CODE=0
-# Local default: run device-tagged flows.
-# CI: run required critical flow files explicitly to avoid config-level excludeTags
-# (e.g., probe/slow/hvsc) from silently filtering required gates.
-if [[ "${CI:-false}" == "true" ]]; then
-  # smoke-background-execution excluded: Android WebView suspends setInterval
-  # during screen-off, making the heartbeat assertion unreliable on emulators.
-  CI_FLOW_FILES=(
-    "$ROOT_DIR/.maestro/smoke-launch.yaml"
-    "$ROOT_DIR/.maestro/smoke-hvsc.yaml"
-  )
-  if [[ "${CI_RUN_LOWRAM_FLOW:-false}" == "true" ]]; then
-    CI_FLOW_FILES+=("$ROOT_DIR/.maestro/smoke-hvsc-lowram.yaml")
-  fi
-  # Run last because the SID Player flow clears app data to enter through first-run welcome.
-  CI_FLOW_FILES+=("$ROOT_DIR/.maestro/smoke-sid-player-local-picker.yaml")
-  CI_MAESTRO_ENV_ARGS=(
-    -e "HVSC_INGEST_TIMEOUT=1500000"
-    -e "LONG_TIMEOUT=30000"
-    -e "TIMEOUT=20000"
-    -e "SHORT_TIMEOUT=7000"
-  )
-  if ! run_with_timeout "$MAESTRO_TIMEOUT_SECS" maestro test "${CI_FLOW_FILES[@]}" "${CI_MAESTRO_ENV_ARGS[@]}" --udid "$DEVICE_ID" --format JUNIT --output "$RAW_OUTPUT_DIR/maestro-report.xml" --test-output-dir "$RAW_OUTPUT_DIR" --debug-output "$RAW_OUTPUT_DIR/debug"; then
-    MAESTRO_EXIT_CODE=$?
-  fi
-else
-  if ! run_with_timeout "$MAESTRO_TIMEOUT_SECS" maestro test "$ROOT_DIR/.maestro" --include-tags="device" --udid "$DEVICE_ID" --format JUNIT --output "$RAW_OUTPUT_DIR/maestro-report.xml" --test-output-dir "$RAW_OUTPUT_DIR" --debug-output "$RAW_OUTPUT_DIR/debug"; then
-    MAESTRO_EXIT_CODE=$?
-  fi
-fi
+# Run explicit files so config-level exclusions cannot silently filter the gate.
+# Run launch smoke coverage before the clean-install flows clear the smoke config.
+CI_FLOW_FILES=(
+  "$ROOT_DIR/.maestro/smoke-launch.yaml"
+  "$ROOT_DIR/.maestro/smoke-hvsc.yaml"
+  "$ROOT_DIR/.maestro/smoke-sid-player-local-picker.yaml"
+  "$ROOT_DIR/.maestro/smoke-sid-player-notifications.yaml"
+  "$ROOT_DIR/.maestro/smoke-settings-share.yaml"
+  "$ROOT_DIR/.maestro/smoke-demo-screenshot.yaml"
+  "$ROOT_DIR/.maestro/smoke-settings-import-picker.yaml"
+  "$ROOT_DIR/.maestro/smoke-full-app-local-picker.yaml"
+)
+CI_MAESTRO_ENV_ARGS=(
+  -e "LONG_TIMEOUT=30000"
+  -e "TIMEOUT=20000"
+  -e "SHORT_TIMEOUT=7000"
+)
+run_with_timeout "$MAESTRO_TIMEOUT_SECS" maestro test "${CI_FLOW_FILES[@]}" "${CI_MAESTRO_ENV_ARGS[@]}" --udid "$DEVICE_ID" --format JUNIT --output "$RAW_OUTPUT_DIR/maestro-report.xml" --test-output-dir "$RAW_OUTPUT_DIR" --debug-output "$RAW_OUTPUT_DIR/debug"
+MAESTRO_EXIT_CODE=$?
 set -e
 maestro_end_time=$(date +%s)
 maestro_duration=$((maestro_end_time - maestro_start_time))
 log "Maestro execution duration: ${maestro_duration}s"
 write_timing "maestro_seconds" "$maestro_duration"
 
-# Every required flow name has siblings that start with it - smoke-launch has
-# smoke-launch-resume and smoke-launch-sequence, smoke-hvsc has smoke-hvsc-lowram and
-# smoke-hvsc-mounted. A bare substring search is therefore satisfied by a sibling, so the
-# check could report that smoke-launch ran when only smoke-launch-resume did. The flow name
-# has to be followed by something that cannot continue it: the closing quote of a
-# name="..." attribute, a file extension, or whitespace.
+# Match complete flow names so a longer name cannot satisfy a required flow.
 assert_required_flows_present() {
   local report="$1"
   shift
@@ -622,17 +618,26 @@ if [[ -f "$RAW_OUTPUT_DIR/maestro-report.xml" ]]; then
   fi
 
   # Assert critical flows actually executed (ci-critical gate integrity)
-  REQUIRED_FLOWS=("smoke-hvsc" "smoke-launch" "smoke-sid-player-local-picker")
-  if [[ "${CI_RUN_LOWRAM_FLOW:-false}" == "true" ]]; then
-    REQUIRED_FLOWS+=("smoke-hvsc-lowram")
-  fi
-  if [[ "${CI:-false}" == "true" ]]; then
-    if ! assert_required_flows_present "$RAW_OUTPUT_DIR/maestro-report.xml" "${REQUIRED_FLOWS[@]}"; then
-      MAESTRO_EXIT_CODE=1
-    fi
+  REQUIRED_FLOWS=(
+    "smoke-launch"
+    "smoke-hvsc"
+    "smoke-sid-player-local-picker"
+    "smoke-sid-player-notifications"
+    "smoke-settings-share"
+    "smoke-demo-screenshot"
+    "smoke-settings-import-picker"
+    "smoke-full-app-local-picker"
+  )
+  if ! assert_required_flows_present "$RAW_OUTPUT_DIR/maestro-report.xml" "${REQUIRED_FLOWS[@]}"; then
+    MAESTRO_EXIT_CODE=1
   fi
 else
   log "Maestro report missing at $RAW_OUTPUT_DIR/maestro-report.xml"
+  MAESTRO_EXIT_CODE=1
+fi
+
+if [[ "${CI:-false}" == "true" ]] && (($(count_saved_c64_screenshots) <= screenshots_before)); then
+  log "GATE VIOLATION: the screenshot flow left no new C64 screenshot in the gallery"
   MAESTRO_EXIT_CODE=1
 fi
 

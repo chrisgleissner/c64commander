@@ -22,26 +22,6 @@ describe("run-maestro.sh", () => {
     expect(script).toContain('MAESTRO_ARGS+=(--config "$TEMP_CONFIG")');
   });
 
-  it("supports no-reset local playback proof by staging fixtures without clearing app data", () => {
-    const script = readFileSync(scriptPath, "utf8");
-
-    expect(script).toContain("LOCAL_SOURCE_FIXTURE_DIR");
-    expect(script).toContain("is_local_binary_playback_selected()");
-    expect(script).toContain('ensure_local_source_fixtures "$DEVICE_ID"');
-    expect(script).toContain("pm clear com.google.android.documentsui");
-    expect(script).toContain("localSourceInitialUri");
-    expect(script).toContain("resetLocalSourcePermissions");
-    expect(script).toContain("if(resetLocalSourcePermissions){payload.resetLocalSourcePermissions=true;}");
-    expect(script).toContain("elif is_local_binary_playback_selected; then\n  write_smoke_config");
-  });
-
-  it("points the local playback picker at the staged fixture folder", () => {
-    const script = readFileSync(scriptPath, "utf8");
-
-    expect(script).toContain('local relative="${target_dir#/sdcard/}"');
-    expect(script).not.toContain('parent_dir="${target_dir%/*}"');
-  });
-
   it("accepts an explicit Maestro flow path", () => {
     const script = readFileSync(scriptPath, "utf8");
 

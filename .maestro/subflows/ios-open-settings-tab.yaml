@@ -19,15 +19,7 @@ tags:
     commands:
       # The first-run tour covers the tab bar until it is dismissed.
       - runFlow: dismiss-tour.yaml
-      - tapOn:
-          id: "tab-settings"
-          optional: true
-      - tapOn:
-          text: "Settings"
-          optional: true
-      - tapOn:
-          point: "75%,95%"
-          optional: true
+      - tapOn: "Settings"
       - waitForAnimationToEnd
       - extendedWaitUntil:
           visible: "Connection.*"

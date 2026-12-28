@@ -1,0 +1,28 @@
+appId: uk.gleissner.c64commander
+env:
+  TIMEOUT: ${TIMEOUT || "20000"}
+tags:
+  - ci-critical
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: unset
+# A cold start on a CI emulator can take most of a minute.
+- extendedWaitUntil:
+    visible: "Welcome to .*"
+    timeout: 60000
+- tapOn: "Next"
+- tapOn: "Play C64 music.*"
+- extendedWaitUntil:
+    visible: "Play music on this .*"
+    timeout: ${TIMEOUT}
+- tapOn: "Next"
+- runFlow: subflows/dismiss-tour.yaml
+- extendedWaitUntil:
+    visible:
+      id: "(com[.]google[.]android|com[.]android)[.]permissioncontroller:id/permission_message"
+      text: ".*send you notifications.*"
+    timeout: ${TIMEOUT}
+- tapOn:
+    id: "(com[.]google[.]android|com[.]android)[.]permissioncontroller:id/permission_allow_button"
