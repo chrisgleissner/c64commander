@@ -9,6 +9,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recordNetworkStatus, resetNetworkStatusWatchForTests } from "@/lib/connection/networkStatusWatch";
 
+const mocks = vi.hoisted(() => ({
+  clearToastForSuccessfulOperation: vi.fn(),
+  reportUserError: vi.fn(),
+  toast: vi.fn(),
+}));
+vi.mock("@/lib/uiErrors", () => ({
+  clearToastForSuccessfulOperation: (...args: unknown[]) => mocks.clearToastForSuccessfulOperation(...args),
+  reportUserError: (...args: unknown[]) => mocks.reportUserError(...args),
+}));
+vi.mock("@/hooks/use-toast", () => ({ toast: (...args: unknown[]) => mocks.toast(...args) }));
+
 const platform = vi.hoisted(() => ({ online: true }));
 vi.mock("@/lib/connection/offlineStartup", async () => {
   const watch = await import("@/lib/connection/networkStatusWatch");
@@ -21,10 +32,16 @@ vi.mock("@/lib/connection/offlineStartup", async () => {
   };
 });
 
-import { explainHvscDownloadFailure, isHvscNoNetworkError } from "@/lib/hvsc/hvscNetworkLoss";
+import {
+  dismissHvscDownloadFailure,
+  explainHvscDownloadFailure,
+  isHvscNoNetworkError,
+  reportHvscDownloadFailure,
+} from "@/lib/hvsc/hvscNetworkLoss";
 
 describe("explaining an HVSC download failure", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     resetNetworkStatusWatchForTests();
     recordNetworkStatus({ online: true, supported: true });
     platform.online = true;
@@ -43,5 +60,16 @@ describe("explaining an HVSC download failure", () => {
     const error = new Error("HTTP 503");
 
     expect(await explainHvscDownloadFailure(error)).toBe(error);
+  });
+
+  it("dismisses the HVSC download failure toast when requested", () => {
+    reportHvscDownloadFailure(new Error("socket closed"));
+
+    dismissHvscDownloadFailure();
+
+    expect(mocks.reportUserError).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "HVSC_DOWNLOAD", description: "socket closed" }),
+    );
+    expect(mocks.clearToastForSuccessfulOperation).toHaveBeenCalledWith("HVSC_DOWNLOAD");
   });
 });

@@ -46,6 +46,7 @@ export function HvscManager({
       hvscPreparationState={hvsc.hvscPreparationState}
       preparationSheetOpen={preparationSheetOpen}
       hvscPreparationStatusLabel={hvsc.hvscPreparationStatusLabel}
+      hvscArchiveRelease={hvsc.hvscArchiveRelease}
       hvscStage={hvsc.hvscStage}
       hvscStageStep={hvsc.hvscStageStep}
       hvscStagePercent={hvsc.hvscStagePercent}

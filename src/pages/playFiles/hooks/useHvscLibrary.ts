@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/hooks/use-toast";
 import { addErrorLog, addLog } from "@/lib/logging";
 import { markHvscUpdateCheckAt, shouldCheckForHvscUpdates } from "@/lib/hvsc/hvscReleaseService";
-import { reportHvscDownloadFailure } from "@/lib/hvsc/hvscNetworkLoss";
+import { dismissHvscDownloadFailure, reportHvscDownloadFailure } from "@/lib/hvsc/hvscNetworkLoss";
 import { recordSmokeBenchmarkSnapshot } from "@/lib/smoke/smokeMode";
 import { reportUserError } from "@/lib/uiErrors";
 import { base64ToUint8 } from "@/lib/sid/sidUtils";
@@ -54,7 +54,11 @@ import {
   type HvscReportedPercent,
   type HvscStageId,
 } from "@/lib/hvsc/hvscStageModel";
-import { applyHvscStageEvent } from "@/lib/hvsc/hvscStageMetrics";
+import {
+  applyHvscProgressToStageSummary,
+  shouldApplyHvscProgressToStageSummary,
+  shouldUpdateHvscProgressSummary,
+} from "@/lib/hvsc/hvscArchiveProgress";
 import { stageDetailLabel } from "@/lib/hvsc/hvscStageDetail";
 import { logHvscPreparationTransition } from "@/lib/hvsc/hvscPreparationTransitionLog";
 import { usePageActivity } from "@/hooks/usePageActivity";
@@ -70,6 +74,7 @@ export type HvscSong = {
 };
 
 export type HvscLibraryState = {
+  hvscArchiveRelease?: HvscStatusSummary["archiveRelease"];
   hvscStatus: HvscStatus | null;
   hvscPreparationState: HvscPreparationState;
   hvscPreparationPhase: HvscPreparationPhase;
@@ -446,12 +451,6 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
         event.stage === "error" ||
         event.stage !== lastStage ||
         nowMs - hvscProgressThrottleRef.current >= 120;
-      const shouldUpdateSummary =
-        shouldUpdate ||
-        typeof event.downloadedBytes === "number" ||
-        typeof event.totalBytes === "number" ||
-        typeof event.processedCount === "number" ||
-        typeof event.totalCount === "number";
       if (shouldUpdate) {
         hvscProgressThrottleRef.current = nowMs;
         if (event.message) setHvscActionLabel(event.message);
@@ -460,8 +459,9 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
         if (event.currentFile) setHvscCurrentFile(event.currentFile);
       }
       if (event.errorCause) setHvscErrorMessage(event.errorCause);
-      if (shouldUpdateSummary || event.statusToken === "done" || event.statusToken === "error") {
-        updateHvscSummary((prev) => ({ ...prev, stages: applyHvscStageEvent(prev.stages, event, nowMs) }));
+      const shouldUpdateSummary = shouldUpdateHvscProgressSummary(event, shouldUpdate);
+      if (shouldApplyHvscProgressToStageSummary(event, shouldUpdateSummary)) {
+        updateHvscSummary((prev) => applyHvscProgressToStageSummary(prev, event, nowMs));
       }
       // Archive discovery counts archives, not files: a download that failed showed "Files extracted: 1".
       const countsFiles = HVSC_EXTRACTION_STAGES.has(event.stage ?? "");
@@ -747,6 +747,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
           const startedAt = new Date().toISOString();
           hvscIgnoreProgressRef.current = false;
           clearPendingHvscProgress();
+          dismissHvscDownloadFailure();
           setHvscActiveToken("hvsc-install");
           setHvscLoading(true);
           setHvscReportedPercent(null);
@@ -758,6 +759,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
           setHvscExtractionTotal(null);
           updateHvscSummary((prev) => ({
             ...prev,
+            archiveRelease: null,
             download: {
               ...prev.download,
               status: "in-progress",
@@ -927,6 +929,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
           const startedAt = new Date().toISOString();
           hvscIgnoreProgressRef.current = false;
           clearPendingHvscProgress();
+          dismissHvscDownloadFailure();
           setHvscActiveToken("hvsc-ingest");
           setHvscLoading(true);
           setHvscReportedPercent(null);
@@ -1494,6 +1497,7 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     hvscExtractionStatus: hvscStatusSummary.extraction.status,
     hvscCurrentFile,
     hvscActionLabel,
+    hvscArchiveRelease: hvscStatusSummary.archiveRelease,
     hvscStage,
     hvscStageStep,
     hvscStagePercent: hvscProgress,

@@ -8,7 +8,11 @@
 
 package uk.gleissner.c64commander
 
+import android.content.res.Configuration
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -17,6 +21,7 @@ import com.getcapacitor.BridgeActivity
 import com.getcapacitor.JSObject
 import com.getcapacitor.PluginCall
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,12 +30,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowLooper
 import java.lang.reflect.Field
 
 @RunWith(RobolectricTestRunner::class)
@@ -318,6 +329,55 @@ class MainActivityTest {
     )
   }
 
+  @Test
+  @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+  fun `a density change shrinks the WebView by one pixel until the relayout delay expires`() {
+    val activity = Robolectric.buildActivity(InjectedBridgeActivity::class.java).get()
+    val config = Configuration(activity.resources.configuration)
+    activity.onConfigurationChanged(config)
+    val webView = mock(WebView::class.java)
+    val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 480)
+    val handler = Handler(Looper.getMainLooper())
+    `when`(webView.width).thenReturn(320)
+    `when`(webView.layoutParams).thenReturn(params)
+    `when`(webView.post(any(Runnable::class.java))).thenAnswer {
+      handler.post(it.getArgument(0))
+    }
+    `when`(webView.postDelayed(any(Runnable::class.java), anyLong())).thenAnswer {
+      handler.postDelayed(it.getArgument(0), it.getArgument(1))
+    }
+    activity.attachWebView(webView)
+    val looper = ShadowLooper.shadowMainLooper()
+
+    config.densityDpi += 40
+    activity.onConfigurationChanged(config)
+    looper.idle()
+    assertEquals(319, params.width)
+    verify(webView).setLayoutParams(params)
+
+    looper.idleFor(299, TimeUnit.MILLISECONDS)
+    assertEquals(319, params.width)
+
+    looper.idleFor(1, TimeUnit.MILLISECONDS)
+    assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width)
+    verify(webView, times(2)).setLayoutParams(params)
+  }
+
+  @Test
+  @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+  fun unchangedDensityPreservesLayoutParams() {
+    val activity = Robolectric.buildActivity(InjectedBridgeActivity::class.java).get()
+    val config = Configuration(activity.resources.configuration)
+    activity.onConfigurationChanged(config)
+    val webView = mock(WebView::class.java)
+    activity.attachWebView(webView)
+
+    activity.onConfigurationChanged(Configuration(config).apply { fontScale = 1.25f })
+    ShadowLooper.shadowMainLooper().idleFor(300, TimeUnit.MILLISECONDS)
+
+    verifyNoInteractions(webView)
+  }
+
   private val rendererCrashed =
     object : RenderProcessGoneDetail() {
       override fun didCrash() = true
@@ -366,6 +426,14 @@ class MainActivityTest {
     assertTrue(handled)
     assertNull(deadWebView.parent)
     assertFalse("The dead WebView must not be used again", resumed)
+  }
+}
+
+class InjectedBridgeActivity : MainActivity() {
+  fun attachWebView(webView: WebView) {
+    val mockBridge = mock(Bridge::class.java)
+    `when`(mockBridge.webView).thenReturn(webView)
+    bridge = mockBridge
   }
 }
 

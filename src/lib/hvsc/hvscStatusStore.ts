@@ -6,7 +6,7 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import type { HvscProgressEvent } from "./hvscTypes";
+import type { HvscArchiveRelease, HvscProgressEvent } from "./hvscTypes";
 import { applyHvscStageEvent, type HvscStageMeasurements } from "./hvscStageMetrics";
 import { addLog } from "@/lib/logging";
 
@@ -62,6 +62,7 @@ export type HvscMetadataHydrationStatus = {
 };
 
 export type HvscStatusSummary = {
+  archiveRelease?: HvscArchiveRelease | null;
   download: HvscDownloadStatus;
   extraction: HvscExtractionStatus;
   metadata: HvscMetadataHydrationStatus;
@@ -150,6 +151,7 @@ export const applyHvscProgressEventToSummary = (
   lastStage?: string | null,
 ): HvscStatusSummary => ({
   ...applyEventToStepStatuses(summary, event, lastStage),
+  archiveRelease: event.stage === "start" ? null : (event.archiveRelease ?? summary.archiveRelease),
   stages: applyHvscStageEvent(summary.stages, event, Date.now()),
 });
 

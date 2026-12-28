@@ -109,6 +109,8 @@ test.describe("Live View full screen and screenshots @layout", () => {
       const thumbnail = page.getByTestId("screenshot-thumbnail");
       await expect(thumbnail).toContainText("Saved");
       await within(page, "screenshot-thumbnail");
+      const notice = (await thumbnail.boundingBox())!;
+      expect(Math.abs(notice.x + notice.width / 2 - layout.viewport.width / 2)).toBeLessThanOrEqual(2);
       await shoot(page, `saved-${layout.name}`);
       // Second tap: the share sheet gets the PNG itself, enlarged four times.
       await page.getByTestId("screenshot-thumbnail-share").click();

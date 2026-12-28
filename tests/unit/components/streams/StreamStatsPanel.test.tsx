@@ -6,11 +6,21 @@
  * See <https://www.gnu.org/licenses/> for details.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Capacitor } from "@capacitor/core";
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StreamStatsPanel } from "@/components/streams/StreamStatsPanel";
+import * as logging from "@/lib/logging";
 import type { AvMirrorSession, AvStatsSnapshot } from "@/lib/streams/avMirrorSession";
 import { guidanceLabelFor } from "@/lib/input/guidance";
+
+vi.mock("@capacitor/filesystem", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@capacitor/filesystem")>()),
+  Filesystem: { writeFile: vi.fn(), getUri: vi.fn() },
+}));
+vi.mock("@capacitor/share", () => ({ Share: { share: vi.fn() } }));
 
 const snapshot = (
   over: Partial<AvStatsSnapshot["governor"]> = {},
@@ -196,5 +206,78 @@ describe("StreamStatsPanel", () => {
     fireEvent.click(screen.getByTestId("stream-stats-export"));
     expect(session.exportDiagnostics).toHaveBeenCalled();
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+  });
+
+  it("writes the native diagnostic export to cache and shares its URI", async () => {
+    const uri = "file:///cache/live-view-stats.json";
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const writeFile = vi.spyOn(Filesystem, "writeFile").mockResolvedValue({ uri });
+    const getUri = vi.spyOn(Filesystem, "getUri").mockResolvedValue({ uri });
+    const share = vi.spyOn(Share, "share").mockResolvedValue({});
+    try {
+      render(<StreamStatsPanel session={makeFakeSession(snapshot())} />);
+      fireEvent.click(screen.getByTestId("stream-stats-toggle"));
+      fireEvent.click(screen.getByTestId("stream-stats-export"));
+
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ title: "Live View stats", files: [uri] }));
+      expect(writeFile).toHaveBeenCalledWith({
+        path: expect.stringMatching(/^live-view-stats-\d+\.json$/),
+        data: expect.stringContaining('"ok": true'),
+        directory: Directory.Cache,
+        encoding: Encoding.UTF8,
+      });
+      expect(getUri).toHaveBeenCalledWith({ path: writeFile.mock.calls[0][0].path, directory: Directory.Cache });
+    } finally {
+      platform.mockRestore();
+      writeFile.mockRestore();
+      getUri.mockRestore();
+      share.mockRestore();
+    }
+  });
+
+  it("logs a diagnostic export that cannot be shared, with its stack", async () => {
+    const warn = vi.spyOn(logging, "addLog").mockImplementation(() => undefined);
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const writeFile = vi.spyOn(Filesystem, "writeFile").mockRejectedValue(new Error("cache full"));
+    try {
+      render(<StreamStatsPanel session={makeFakeSession(snapshot())} />);
+      fireEvent.click(screen.getByTestId("stream-stats-toggle"));
+      fireEvent.click(screen.getByTestId("stream-stats-export"));
+
+      await waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "warn",
+          "Stats: diagnostic export failed",
+          expect.objectContaining({ error: expect.stringContaining("cache full"), stack: expect.any(String) }),
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+      platform.mockRestore();
+      writeFile.mockRestore();
+    }
+  });
+
+  it("logs a diagnostic export that cannot be shared, even when the failure is not an Error", async () => {
+    const warn = vi.spyOn(logging, "addLog").mockImplementation(() => undefined);
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const writeFile = vi.spyOn(Filesystem, "writeFile").mockRejectedValue("cache gone");
+    try {
+      render(<StreamStatsPanel session={makeFakeSession(snapshot())} />);
+      fireEvent.click(screen.getByTestId("stream-stats-toggle"));
+      fireEvent.click(screen.getByTestId("stream-stats-export"));
+
+      await waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "warn",
+          "Stats: diagnostic export failed",
+          expect.objectContaining({ error: expect.stringContaining("cache gone") }),
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+      platform.mockRestore();
+      writeFile.mockRestore();
+    }
   });
 });

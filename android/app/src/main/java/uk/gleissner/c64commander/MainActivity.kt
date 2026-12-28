@@ -8,6 +8,7 @@
 
 package uk.gleissner.c64commander
 
+import android.content.res.Configuration
 import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.Color
@@ -139,6 +140,8 @@ open class MainActivity : BridgeActivity() {
     )
   }
 
+  private var lastDensityDpi = 0
+
   override fun onCreate(savedInstanceState: Bundle?) {
     useThemeTaskSnapshots()
     ensureCapacitorPluginAssetPath()
@@ -162,6 +165,7 @@ open class MainActivity : BridgeActivity() {
     registerPlugin(TelnetSocketPlugin::class.java)
     bridgeBuilder.addWebViewListener(renderProcessGoneRecovery)
     super.onCreate(savedInstanceState)
+    lastDensityDpi = resources.configuration.densityDpi
     acceptResumeRequest(intent, redeliverToWebView = false)
     applySystemFontScale()
     installLanCookieBypassIfNeeded()
@@ -373,6 +377,32 @@ open class MainActivity : BridgeActivity() {
    * about 2x the layout stops being usable on a small screen; the floor keeps a
    * shrunken system setting from making this app smaller than it was designed to be.
    */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    if (newConfig.densityDpi != lastDensityDpi) {
+      lastDensityDpi = newConfig.densityDpi
+      applyDisplayDensity()
+    }
+  }
+
+  /*
+   * The activity keeps running across a display size change, but an older WebView keeps the old layout
+   * width, which leaves the page wider than the screen. A one-pixel resize makes it lay out again.
+   */
+  private fun applyDisplayDensity() {
+    val webView = bridge?.webView ?: return
+    webView.post {
+      val params = webView.layoutParams
+      val width = params.width
+      params.width = webView.width - 1
+      webView.layoutParams = params
+      webView.postDelayed({
+        params.width = width
+        webView.layoutParams = params
+      }, DENSITY_RELAYOUT_DELAY_MS)
+    }
+  }
+
   private fun applySystemFontScale() {
     try {
       val scale = resources.configuration.fontScale
@@ -385,4 +415,7 @@ open class MainActivity : BridgeActivity() {
     }
   }
 
+  private companion object {
+    const val DENSITY_RELAYOUT_DELAY_MS = 300L
+  }
 }

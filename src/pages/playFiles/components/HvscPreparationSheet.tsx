@@ -13,11 +13,14 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import type { HvscPreparationPhase, HvscPreparationState } from "@/lib/hvsc";
 import type { HvscStageId } from "@/lib/hvsc/hvscStageModel";
+import { formatHvscRelease } from "@/lib/hvsc/hvscReleaseLabel";
+import type { HvscArchiveRelease } from "@/lib/hvsc/hvscTypes";
 import { HvscStageSteps } from "./HvscStageSteps";
 import { COLLECTION_CONSENT_COPY } from "@/lib/appMode/copy";
 import { describeHvscInstallRequirement } from "@/lib/hvsc/hvscStorageBudget";
 
 type HvscPreparationSheetProps = {
+  archiveRelease?: HvscArchiveRelease | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   state: HvscPreparationState;
@@ -53,6 +56,7 @@ export const READY_CLOSE_DELAY_MS = 2500;
 const formatReadyCount = (count: number) => `${count.toLocaleString()} songs ready`;
 
 export const HvscPreparationSheet = ({
+  archiveRelease,
   open,
   onOpenChange,
   state,
@@ -74,12 +78,23 @@ export const HvscPreparationSheet = ({
   awaitingConsent = false,
   onConsent,
 }: HvscPreparationSheetProps) => {
-  const archiveBytes = useHvscArchiveSize(open && awaitingConsent);
+  const { bytes: archiveBytes, release: consentRelease } = useHvscArchiveSize(open && awaitingConsent);
+  const release = awaitingConsent ? consentRelease : (archiveRelease ?? consentRelease);
   const requirement = describeHvscInstallRequirement(archiveBytes);
   const isInProgress = state === "DOWNLOADING" || state === "INGESTING" || state === "DOWNLOADED";
   const isSuccess = state === "READY";
   const isError = state === "ERROR";
   const analyzing = isSuccess && analyzingWhileReady;
+  const showRelease = release && (awaitingConsent || isInProgress || analyzing);
+  const description = awaitingConsent
+    ? "Download the free C64 music collection to this phone."
+    : analyzing
+      ? "The HVSC library is ready to browse. Reading every tune again continues in the background."
+      : isSuccess
+        ? "The HVSC library is indexed and ready."
+        : isError
+          ? "Preparation stopped before the HVSC library was ready."
+          : "Downloading the free HVSC music collection once, then indexing it on this device.";
   const consentedRef = useRef(false);
   if (awaitingConsent) consentedRef.current = true;
   if (!open) consentedRef.current = false;
@@ -103,22 +118,17 @@ export const HvscPreparationSheet = ({
       <AppSheetContent data-testid="hvsc-preparation-sheet" {...(isInProgress ? { [BACK_ACTION_ATTR]: "none" } : {})}>
         <AppSheetHeader hideClose={isInProgress}>
           <AppSheetTitle>{awaitingConsent ? COLLECTION_CONSENT_COPY.title : "Preparing HVSC library"}</AppSheetTitle>
-          <AppSheetDescription>
-            {awaitingConsent
-              ? "Download the free C64 music collection to this phone."
-              : isSuccess
-                ? analyzing
-                  ? "The HVSC library is ready to browse. Reading every tune again continues in the background."
-                  : "The HVSC library is indexed and ready."
-                : isError
-                  ? "Preparation stopped before the HVSC library was ready."
-                  : "Downloading the free HVSC music collection once, then indexing it on this device."}
-          </AppSheetDescription>
+          <AppSheetDescription>{description}</AppSheetDescription>
         </AppSheetHeader>
 
         <AppSheetBody className="space-y-4 px-4 py-4 sm:px-6" data-testid="hvsc-preparation-body">
           {awaitingConsent ? (
             <div className="space-y-2 text-sm" data-testid="hvsc-consent">
+              {showRelease ? (
+                <p className="text-sm font-medium text-foreground" data-testid="hvsc-release">
+                  {formatHvscRelease(release)}
+                </p>
+              ) : null}
               <p>{COLLECTION_CONSENT_COPY.intro}</p>
               <ul className="list-disc space-y-1 pl-5" data-testid="hvsc-consent-benefits">
                 {COLLECTION_CONSENT_COPY.whatYouGet.map((line) => (
@@ -131,10 +141,15 @@ export const HvscPreparationSheet = ({
               <p className="text-muted-foreground">{COLLECTION_CONSENT_COPY.afterwards}</p>
             </div>
           ) : null}
-          <div hidden={awaitingConsent} className="rounded-panel border border-border bg-muted/30 p-4 space-y-3">
+          <div hidden={awaitingConsent} className="rounded-panel border border-border bg-muted/30 px-2 py-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-foreground">{analyzing ? "Analyzing songs" : statusLabel}</p>
+                {showRelease && !awaitingConsent ? (
+                  <p className="text-sm font-medium text-foreground" data-testid="hvsc-release">
+                    {formatHvscRelease(release)}
+                  </p>
+                ) : null}
                 {isError ? (
                   <p className="text-xs text-muted-foreground">
                     Failure phase: {failedPhase === "ingest" ? "Indexing" : "Downloading"}
@@ -162,13 +177,6 @@ export const HvscPreparationSheet = ({
               <p className="text-sm font-medium text-foreground" data-testid="hvsc-preparation-success-count">
                 {formatReadyCount(readySongCount)}
               </p>
-            ) : null}
-
-            {!isSuccess ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span data-testid="hvsc-preparation-phase">{statusLabel}</span>
-                {throughputLabel ? <span data-testid="hvsc-preparation-throughput">{throughputLabel}</span> : null}
-              </div>
             ) : null}
 
             {isError && errorReason ? (

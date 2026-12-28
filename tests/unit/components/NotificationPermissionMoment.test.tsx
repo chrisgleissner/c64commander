@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   tourOfferPending: { current: false },
   playbackActive: { current: false },
   welcomeActive: { current: false },
+  appMode: { current: "device" as string },
 }));
 
 vi.mock("@/lib/native/backgroundExecution", () => ({
@@ -42,6 +43,7 @@ vi.mock("@/hooks/useConnectionState", () => ({
 vi.mock("@/components/ui/interstitial-state", () => ({
   useInterstitialActive: () => mocks.interstitialActive.current,
 }));
+vi.mock("@/lib/appMode/appModeStore", () => ({ useAppMode: () => mocks.appMode.current }));
 vi.mock("@/hooks/useTourActive", () => ({ useTourActive: () => mocks.tourActive.current }));
 vi.mock("@/hooks/useWelcomeActive", () => ({ useWelcomeActive: () => mocks.welcomeActive.current }));
 vi.mock("@/hooks/useActivePlayback", () => ({
@@ -88,6 +90,7 @@ describe("NotificationPermissionMoment", () => {
     mocks.tourOfferPending.current = false;
     mocks.playbackActive.current = false;
     mocks.welcomeActive.current = false;
+    mocks.appMode.current = "device";
   });
 
   afterEach(() => {
@@ -103,6 +106,16 @@ describe("NotificationPermissionMoment", () => {
 
     await advance(1);
     expect(mocks.requestPermissions).toHaveBeenCalledWith({ permissions: ["notifications"] });
+  });
+
+  it("asks in SID Player although no device ever connects", async () => {
+    mocks.appMode.current = "sid-player";
+    mocks.connectionState.current = "UNKNOWN";
+    const { settleMs } = await mountMoment();
+
+    await advance(settleMs);
+
+    expect(mocks.requestPermissions).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the first connection before asking", async () => {

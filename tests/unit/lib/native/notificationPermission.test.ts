@@ -149,6 +149,7 @@ describe("the planned notification permission request", () => {
 
   const settled = {
     connectionState: "REAL_CONNECTED",
+    sidPlayerActive: false,
     interstitialActive: false,
     tourActive: false,
     tourOfferPending: false,
@@ -160,6 +161,14 @@ describe("the planned notification permission request", () => {
 
     expect(isMoment(settled)).toBe(true);
     expect(isMoment({ ...settled, connectionState: "DEMO_ACTIVE" })).toBe(true);
+  });
+
+  it("is due in SID Player, which connects to no device", async () => {
+    const { isNotificationPermissionMoment: isMoment } = await loadFreshModule();
+    const player = { ...settled, connectionState: "UNKNOWN", sidPlayerActive: true } as const;
+
+    expect(isMoment(player)).toBe(true);
+    expect(isMoment({ ...player, interstitialActive: true })).toBe(false);
   });
 
   it.each([

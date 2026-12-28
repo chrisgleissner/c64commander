@@ -3603,7 +3603,7 @@ test.describe("App screenshots", () => {
       await firstInterstitial.getByTestId("import-option-hvsc").click();
       const preparingSheet = page.getByTestId("hvsc-preparation-sheet");
       await expect(preparingSheet).toBeVisible();
-      await expect(page.getByTestId("hvsc-preparation-phase")).toHaveText(/Downloading/i);
+      await expect(preparingSheet.getByText("Downloading", { exact: true })).toBeVisible();
       await captureScreenshot(page, testInfo, "play/import/06-hvsc-preparing.png", { skipFuzzyHeadRestore: true });
 
       await page.getByTestId("hvsc-preparation-cancel").click();

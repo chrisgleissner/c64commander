@@ -55,6 +55,7 @@ class GalleryPluginTest {
     var deleted = 0
     var refuseInsert = false
     var refuseWrite = false
+    var refusePublish = false
     lateinit var file: File
 
     override fun onCreate() = true
@@ -67,7 +68,7 @@ class GalleryPluginTest {
     }
     override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<String>?): Int {
       updated += ContentValues(values)
-      return 1
+      return if (refusePublish) 0 else 1
     }
     override fun delete(uri: Uri, s: String?, a: Array<String>?): Int = 1.also { deleted++ }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
@@ -136,6 +137,16 @@ class GalleryPluginTest {
     assertTrue(save.error()!!.contains("disk full"))
     assertEquals(1, gallery.deleted)
     assertTrue(gallery.updated.isEmpty())
+  }
+
+  @Test
+  fun `rejects the save and deletes the pending entry when publishing updates no rows`() {
+    gallery.refusePublish = true
+    val save = saveCall()
+    plugin.savePng(save.call)
+    save.await()
+    assertTrue(save.error()?.contains("did not publish") == true)
+    assertEquals(1, gallery.deleted)
   }
 
   @Test

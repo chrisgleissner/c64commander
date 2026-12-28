@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   cancelHvscInstallMock: vi.fn(),
   checkForHvscUpdatesMock: vi.fn(),
   clearHvscStatusSummaryMock: vi.fn(),
+  dismissHvscDownloadFailureMock: vi.fn(),
   getDefaultHvscStatusSummaryMock: vi.fn(),
   getHvscCacheStatusMock: vi.fn(),
   getHvscFolderListingMock: vi.fn(),
@@ -48,8 +49,17 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 vi.mock("@/lib/uiErrors", () => ({
+  clearToastForSuccessfulOperation: vi.fn(),
   reportUserError: (...args: unknown[]) => mocks.reportUserErrorMock(...args),
 }));
+
+vi.mock("@/lib/hvsc/hvscNetworkLoss", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/hvsc/hvscNetworkLoss")>("@/lib/hvsc/hvscNetworkLoss");
+  return {
+    ...actual,
+    dismissHvscDownloadFailure: (...args: unknown[]) => mocks.dismissHvscDownloadFailureMock(...args),
+  };
+});
 
 vi.mock("@/lib/tracing/actionTrace", () => ({
   createActionContext: (...args: unknown[]) => mocks.createActionContextMock(...args),
@@ -461,6 +471,7 @@ describe("useHvscLibrary", () => {
     });
 
     expect(mocks.installOrUpdateHvscMock).toHaveBeenCalledWith("hvsc-install");
+    expect(mocks.dismissHvscDownloadFailureMock).toHaveBeenCalledTimes(1);
     expect(mocks.toastMock).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "HVSC ready",

@@ -15,6 +15,8 @@ import type { HvscPreparationPhase, HvscPreparationState } from "@/lib/hvsc";
 import type { HvscStageId } from "@/lib/hvsc/hvscStageModel";
 import { HVSC_CANCELED_STATUS_REASON } from "@/lib/hvsc/hvscCancellation";
 import { useAppMode } from "@/lib/appMode/appModeStore";
+import { formatHvscRelease } from "@/lib/hvsc/hvscReleaseLabel";
+import type { HvscArchiveRelease } from "@/lib/hvsc/hvscTypes";
 import { HvscStageSteps } from "./HvscStageSteps";
 import { ConfirmDestructiveDialog } from "@/components/ConfirmDestructiveDialog";
 
@@ -31,6 +33,7 @@ export const HVSC_READY_HEADING = "HVSC ready";
 export const HVSC_FAILED_HEADING = "HVSC preparation failed";
 
 export type HvscControlsProps = {
+  hvscArchiveRelease?: HvscArchiveRelease | null;
   hvscInstalledVersion?: number | string | null;
   hvscAvailable: boolean;
   hvscUpdating: boolean;
@@ -66,6 +69,7 @@ export type HvscControlsProps = {
 };
 
 export const HvscControls = ({
+  hvscArchiveRelease,
   hvscInstalledVersion,
   hvscAvailable,
   hvscUpdating,
@@ -151,7 +155,13 @@ export const HvscControls = ({
       // Short, and deliberately not the "prepared automatically the first time you choose Add
       // items -> HVSC" sentence: the summary is rendered inside the toggle, so it becomes part of
       // the card's accessible name, and that sentence made the header answer to "Add items".
-      summary={hvscInstalledVersion ? `Installed version ${hvscInstalledVersion}` : "Not installed yet"}
+      summary={
+        isPreparing && hvscArchiveRelease
+          ? formatHvscRelease(hvscArchiveRelease)
+          : hvscInstalledVersion
+            ? `Installed version ${hvscInstalledVersion}`
+            : "Not installed yet"
+      }
       icon={Library}
       testId="hvsc-controls"
       // Closed on a first visit. The archive is prepared automatically the first time a listener
@@ -166,14 +176,16 @@ export const HvscControls = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* The installed version is the card's summary line, so it is not repeated here. */}
         <div className="min-w-[10rem] flex-1">
-          {hvscInstalledVersion ? null : (
+          {hvscInstalledVersion || isPreparing ? null : (
             <p className="text-xs text-muted-foreground">
               {sidPlayer
                 ? "Choose Download to get the free C64 music collection."
                 : "HVSC will be prepared automatically the first time you choose Add items -> HVSC."}
             </p>
           )}
-          {!preparationSheetOpen ? <p className="text-xs text-muted-foreground">Status: {statusLabel}</p> : null}
+          {!preparationSheetOpen && !isPreparing ? (
+            <p className="text-xs text-muted-foreground">Status: {statusLabel}</p>
+          ) : null}
         </div>
 
         {/* Not `shrink-0`: at the largest Text size the three labels grow with the root, and a
@@ -235,7 +247,7 @@ export const HvscControls = ({
         {isPreparing && !preparationSheetOpen ? (
           <div className="space-y-2" data-testid="hvsc-progress">
             <div className="flex items-center justify-between gap-2">
-              <span>{analyzing ? "Analyzing songs" : statusLabel}</span>
+              <span>{analyzing ? "Analyzing songs" : `Status: ${statusLabel}`}</span>
             </div>
             <HvscStageSteps
               state={analyzing ? "INGESTING" : hvscPreparationState}

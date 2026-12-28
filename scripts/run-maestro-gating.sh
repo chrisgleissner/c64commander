@@ -573,6 +573,8 @@ if [[ "${CI:-false}" == "true" ]]; then
   if [[ "${CI_RUN_LOWRAM_FLOW:-false}" == "true" ]]; then
     CI_FLOW_FILES+=("$ROOT_DIR/.maestro/smoke-hvsc-lowram.yaml")
   fi
+  # Run last because the SID Player flow clears app data to enter through first-run welcome.
+  CI_FLOW_FILES+=("$ROOT_DIR/.maestro/smoke-sid-player-local-picker.yaml")
   CI_MAESTRO_ENV_ARGS=(
     -e "HVSC_INGEST_TIMEOUT=1500000"
     -e "LONG_TIMEOUT=30000"
@@ -620,7 +622,7 @@ if [[ -f "$RAW_OUTPUT_DIR/maestro-report.xml" ]]; then
   fi
 
   # Assert critical flows actually executed (ci-critical gate integrity)
-  REQUIRED_FLOWS=("smoke-hvsc" "smoke-launch")
+  REQUIRED_FLOWS=("smoke-hvsc" "smoke-launch" "smoke-sid-player-local-picker")
   if [[ "${CI_RUN_LOWRAM_FLOW:-false}" == "true" ]]; then
     REQUIRED_FLOWS+=("smoke-hvsc-lowram")
   fi

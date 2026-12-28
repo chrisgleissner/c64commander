@@ -748,6 +748,16 @@ test.describe("Every surface is usable on a 320x427 panel", () => {
     // Words wider than an equal share ran into their neighbours: "Download" ended 2px before
     // "Unpack" began, and the row read as "DownloadUnpack". Five steps fit in one row at 320 px only
     // because no word is wider than "Analyze"; the first step is "Fetch" for that reason.
+    const labelsOutsideStepper = await preparation.getByTestId("hvsc-preparation-progress").evaluate((stepper) => {
+      const bounds = stepper.getBoundingClientRect();
+      return [...stepper.querySelectorAll("li > span")].filter((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const rect = range.getBoundingClientRect();
+        return rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5;
+      }).length;
+    });
+    expect(labelsOutsideStepper).toBe(0);
     const labelGaps = await page.evaluate(() => {
       const ranges = [...document.querySelectorAll("[data-testid^='hvsc-preparation-progress-'] > span")].map(
         (label) => {
@@ -756,9 +766,11 @@ test.describe("Every surface is usable on a 320x427 panel", () => {
           return range.getBoundingClientRect();
         },
       );
-      return ranges.slice(1).map((rect, index) => rect.left - ranges[index].right);
+      return ranges
+        .slice(1)
+        .flatMap((rect, index) => (rect.top === ranges[index].top ? [rect.left - ranges[index].right] : []));
     });
-    expect(labelGaps.length).toBe(4);
+    expect(labelGaps.length).toBeGreaterThanOrEqual(3);
     for (const gap of labelGaps) expect(gap, "space between two step labels").toBeGreaterThanOrEqual(5.9);
 
     audit.assertAllUsable();

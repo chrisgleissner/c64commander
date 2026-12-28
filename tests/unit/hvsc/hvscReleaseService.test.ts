@@ -72,8 +72,28 @@ describe("hvscReleaseService", () => {
       baseUrl: "https://example.com/hvsc/",
       simulated: false,
     });
+    expect(result.baselineDates).toBeUndefined();
+    expect(result.updateDates).toBeUndefined();
     expect(buildHvscBaselineUrl(84, result.baseUrl)).toBe("https://example.com/hvsc/HVSC_84-all-of-them.7z");
     expect(buildHvscUpdateUrl(85, result.baseUrl)).toBe("https://example.com/hvsc/HVSC_Update_85.7z");
+  });
+
+  it("reads valid dates from each archive row without borrowing a neighboring date", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(`
+      <a href="HVSC_86-all-of-them.7z">HVSC_86-all-of-them.7z   2026-12-24 19:46     82M
+      <a href="HVSC_Update_85.7z">HVSC_Update_85.7z</a> 2025-12-24 19:46 1M
+      <a href="HVSC_Update_86.7z">HVSC_Update_86.7z 2026-12-24 19:46 1M
+      <a href="HVSC_Update_87.7z">HVSC_Update_87.7z 2027-02-30 19:46 1M
+      <a href="HVSC_Update_88.7z">HVSC_Update_88.7z</a>
+      2027-12-24 unrelated row
+      <tr><td><a href="HVSC_Update_89.7z">HVSC_Update_89.7z</a></td><td align="right">2028-06-24 19:46  </td></tr>
+    `),
+    );
+    const release = await fetchLatestHvscVersions("https://example.com/hvsc/");
+    expect(release.baselineDates).toEqual({ 86: "2026-12-24" });
+    expect(release.updateDates).toEqual({ 85: "2025-12-24", 86: "2026-12-24", 89: "2028-06-24" });
+    expect(release.updateVersion).toBe(89);
   });
 
   it("defaults update version to baseline when none found", async () => {

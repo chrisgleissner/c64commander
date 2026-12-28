@@ -8,16 +8,22 @@
 
 import { useEffect, useState } from "react";
 import { addLog } from "@/lib/logging";
+import type { HvscArchiveRelease } from "@/lib/hvsc/hvscTypes";
 import { fetchContentLength } from "@/lib/hvsc/hvscDownload";
 import { buildHvscBaselineUrl, fetchLatestHvscVersions } from "@/lib/hvsc/hvscReleaseService";
 
 export const HVSC_SIZE_LOOKUP_TIMEOUT_MS = 5000;
 
 /** The size of the newest baseline archive from the HVSC host, or null when it cannot be read in time. */
-export const fetchHvscBaselineSizeBytes = async (): Promise<number | null> => {
+export const fetchHvscBaselineSizeBytes = async (
+  onRelease?: (release: HvscArchiveRelease) => void,
+): Promise<number | null> => {
+  let active = true;
   const lookup = (async () => {
-    const { baselineVersion } = await fetchLatestHvscVersions();
-    return baselineVersion > 0 ? await fetchContentLength(buildHvscBaselineUrl(baselineVersion)) : null;
+    const { baselineVersion, baselineDates, baseUrl } = await fetchLatestHvscVersions();
+    if (!active || baselineVersion <= 0) return null;
+    onRelease?.({ type: "baseline", version: baselineVersion, date: baselineDates?.[baselineVersion] });
+    return fetchContentLength(buildHvscBaselineUrl(baselineVersion, baseUrl));
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
@@ -32,22 +38,28 @@ export const fetchHvscBaselineSizeBytes = async (): Promise<number | null> => {
     });
     return null;
   } finally {
+    active = false;
     clearTimeout(timer);
   }
 };
 
 /** Asks the HVSC host for the archive size once, and only while `wanted`: after the person opened the consent. */
-export const useHvscArchiveSize = (wanted: boolean): number | null => {
+export const useHvscArchiveSize = (wanted: boolean) => {
+  const [release, setRelease] = useState<HvscArchiveRelease | null>(null);
   const [bytes, setBytes] = useState<number | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    void fetchHvscBaselineSizeBytes().then((value) => {
+    setRelease(null);
+    setBytes(null);
+    void fetchHvscBaselineSizeBytes((nextRelease) => {
+      if (current) setRelease(nextRelease);
+    }).then((value) => {
       if (current) setBytes(value);
     });
     return () => {
       current = false;
     };
   }, [wanted]);
-  return bytes;
+  return { bytes, release };
 };

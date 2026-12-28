@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDisplayProfile } from "@/hooks/useDisplayProfile";
 import { useStreamStats } from "@/hooks/useStreamStats";
+import { shareFile } from "@/lib/config/settingsExportShare";
 import { addLog } from "@/lib/logging";
 import type { AvMirrorSession } from "@/lib/streams/avMirrorSession";
 import type { StreamVideoFrameRateMode } from "@/lib/config/appSettings";
@@ -20,7 +21,7 @@ import type { TelemetryBucket } from "@/lib/streams/streamTelemetry";
 export interface StreamStatsPanelProps {
   session?: AvMirrorSession;
   className?: string;
-  /** Injectable diagnostic-export sink (default: download a JSON file). For tests. */
+  /** Injectable diagnostic-export sink (default: share or download a JSON file). For tests. */
   onExport?: (payload: Record<string, unknown>) => void;
 }
 
@@ -125,22 +126,24 @@ export function StreamStatsPanel({ session, className, onExport }: StreamStatsPa
   const concealSeries = buckets.map((b) => b.concealedPerSec);
   const rateSeries = buckets.map((b) => b.effectiveFraction * 100);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const payload = exportDiagnostics({ exportedAt: new Date().toISOString() });
     if (onExport) {
       onExport(payload);
       return;
     }
     try {
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `live-view-stats-${Date.now()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await shareFile({
+        filename: `live-view-stats-${Date.now()}.json`,
+        title: "Live View stats",
+        mimeType: "application/json",
+        content: JSON.stringify(payload, null, 2),
+      });
     } catch (error) {
-      addLog("warn", "Stats: diagnostic export failed", { error: (error as Error)?.message ?? String(error) });
+      addLog("warn", "Stats: diagnostic export failed", {
+        error: (error as Error)?.message ?? String(error),
+        stack: (error as Error)?.stack,
+      });
     }
   };
 

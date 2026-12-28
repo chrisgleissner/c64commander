@@ -1771,3 +1771,22 @@ html body[data-scroll-locked] {
   position: static !important;
   margin: 0 !important;
 }
+
+.hvsc-stage-steps {
+  container: hvsc-steps / inline-size;
+}
+
+.hvsc-stage-grid {
+  grid-template-columns: repeat(5, minmax(min-content, 1fr));
+}
+
+/* Five labels do not fit a 320px screen with wider system fonts, so the steps take two rows there. */
+@container hvsc-steps (max-width: 18rem) {
+  .hvsc-stage-grid {
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  }
+
+  .hvsc-stage-connector {
+    visibility: hidden;
+  }
+}

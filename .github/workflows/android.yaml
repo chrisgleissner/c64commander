@@ -1507,6 +1507,7 @@ jobs:
             # Non-fatal: Maestro will relaunch the app and monitor should capture then.
           fi
 
+      # The gating runner lists the required launch, HVSC, and SID Player picker flows.
       - name: Run Maestro gating flows
         env:
           CI: "true"
