@@ -351,6 +351,12 @@ export const resolveHvscSonglengthDuration = async (query: SongLengthResolveQuer
 
 export const getHvscSonglengthsStats = () => facade.stats();
 
+export const getHvscSubtuneCount = (): number => {
+  let count = 0;
+  for (const durations of exportSonglengthSnapshot().pathToSeconds.values()) count += durations.length;
+  return count;
+};
+
 export const exportHvscSonglengthsSnapshot = async () => {
   await ensureHvscSonglengthsReadyOnColdStart();
   return exportSonglengthSnapshot();

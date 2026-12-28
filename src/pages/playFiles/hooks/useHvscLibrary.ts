@@ -111,7 +111,6 @@ export type HvscLibraryState = {
   hvscInlineError: string | null;
   hvscSummaryState: "idle" | "success" | "failure";
   hvscSummaryFilesExtracted: number | null | undefined;
-  hvscSummaryUpdatedAt: string | null | undefined;
   hvscSummaryFailureLabel: string;
   hvscIngestionTotalSongs: number;
   hvscIngestionIngestedSongs: number;
@@ -1212,7 +1211,6 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
         return "Download error";
     }
   }, [hvscSummaryFailureCategory]);
-  const hvscSummaryUpdatedAt = hvscStatusSummary.lastUpdatedAt;
   const hvscIngestionTotalSongs = hvscStatus?.ingestionSummary?.totalSongs ?? 0;
   const hvscIngestionIngestedSongs = hvscStatus?.ingestionSummary?.ingestedSongs ?? 0;
   const hvscIngestionFailedSongs = hvscStatus?.ingestionSummary?.failedSongs ?? 0;
@@ -1447,7 +1445,6 @@ export const useHvscLibrary = (hvscEnabled: boolean): HvscLibraryState => {
     hvscInlineError,
     hvscSummaryState,
     hvscSummaryFilesExtracted,
-    hvscSummaryUpdatedAt,
     hvscSummaryFailureLabel,
     hvscIngestionTotalSongs,
     hvscIngestionIngestedSongs,

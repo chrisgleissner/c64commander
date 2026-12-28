@@ -212,7 +212,7 @@ test.describe("HVSC perf", () => {
     await seedBaseConfig(page, c64Server.baseUrl, `${hvscServer.baseUrl}/hvsc`);
     await installReadyHvscMock(page, { baseline: hvscServer.baseline, update: hvscServer.update });
     await page.goto("/play");
-    await expect(page.getByTestId("hvsc-controls")).toContainText("Installed version");
+    await expect(page.getByTestId("hvsc-controls")).toContainText(/HVSC #\d|Installed version/);
     await page.waitForFunction(() => Boolean((window as Window & { __c64uTracing?: unknown }).__c64uTracing));
 
     hvscServer.clearRequestLog();

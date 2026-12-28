@@ -56,7 +56,8 @@ export function HvscManager({
       hvscPreparationErrorReason={hvsc.hvscPreparationErrorReason}
       hvscPreparationFailedPhase={hvsc.hvscPreparationFailedPhase}
       hvscReadySongCount={hvsc.hvscReadySongCount}
-      hvscSummaryUpdatedAt={hvsc.hvscSummaryUpdatedAt}
+      hvscReadySubtuneCount={hvsc.hvscStatus?.ingestionSummary?.totalSubtunes}
+      hvscInstalledReleaseDate={hvsc.hvscStatus?.releaseDates?.[hvsc.hvscStatus.installedVersion]}
       hvscSonglengthSyntaxErrors={hvsc.hvscSonglengthSyntaxErrors}
       onInstall={() => (asksFirst ? onOpenPreparation() : void hvsc.handleHvscInstall())}
       onIngest={() => void hvsc.handleHvscIngest()}

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   extractArchiveEntries: vi.fn(),
   readCachedArchiveMarker: vi.fn(async () => ({ version: 5, type: "baseline" })),
   reloadHvscSonglengthsOnConfigChange: vi.fn(async () => undefined),
+  getHvscSubtuneCount: vi.fn(() => 0),
   getHvscSonglengthsStats: vi.fn(() => ({ backendStats: { rejectedLines: 0 } })),
   addErrorLog: vi.fn(),
   addLog: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock("@/lib/hvsc/hvscStatusStore", () => ({
 
 vi.mock("@/lib/hvsc/hvscSongLengthService", () => ({
   reloadHvscSonglengthsOnConfigChange: (...args: unknown[]) => mocks.reloadHvscSonglengthsOnConfigChange(...args),
+  getHvscSubtuneCount: () => 0,
   getHvscSonglengthsStats: (...args: unknown[]) => mocks.getHvscSonglengthsStats(...args),
 }));
 

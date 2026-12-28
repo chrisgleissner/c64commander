@@ -74,6 +74,7 @@ vi.mock("@/lib/hvsc/hvscArchiveExtraction", () => ({ extractArchiveEntries: vi.f
 
 vi.mock("@/lib/hvsc/hvscSongLengthService", () => ({
   reloadHvscSonglengthsOnConfigChange: vi.fn(async () => undefined),
+  getHvscSubtuneCount: vi.fn(() => 0),
   getHvscSonglengthsStats: vi.fn(() => ({ backendStats: { rejectedLines: 0 } })),
 }));
 

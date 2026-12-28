@@ -27,7 +27,6 @@ const buildProps = (overrides: Partial<HvscControlsProps> = {}): HvscControlsPro
   hvscPreparationThroughputLabel: null,
   hvscPreparationErrorReason: null,
   hvscReadySongCount: 0,
-  hvscSummaryUpdatedAt: null,
   hvscSonglengthSyntaxErrors: 0,
   onInstall: vi.fn(),
   onIngest: vi.fn(),
@@ -204,32 +203,34 @@ describe("HvscControls", () => {
         hvscPreparationState: "READY",
         hvscPreparationStatusLabel: "Ready",
         hvscReadySongCount: 118,
-        hvscSummaryUpdatedAt: "2026-03-29T18:00:00Z",
         hvscSonglengthSyntaxErrors: 2,
       }),
     );
 
-    expect(screen.getAllByText("Installed version 84")).not.toHaveLength(0);
+    expect(screen.getAllByText("HVSC #84")).not.toHaveLength(0);
     expect(screen.getByText("HVSC ready")).toBeTruthy();
     expect(screen.getByTestId("hvsc-ready-source-hint")).toHaveTextContent(
-      "118 songs. Find them under Add items -> HVSC.",
+      "118 tunes. Find them under Add items -> HVSC.",
     );
     expect(screen.getByText("2 songlength entries had syntax errors and were ignored.")).toBeTruthy();
-    expect(screen.getByText(`Updated ${new Date("2026-03-29T18:00:00Z").toLocaleDateString()}`)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check for HVSC updates" })).toBeEnabled();
     expect(screen.getByTestId("hvsc-summary")).not.toHaveTextContent(/Status|Files extracted|Duration|indexed/);
   });
 
-  it("shows the installed release and its date on the ready card", () => {
+  it("shows the installed version, its publication date and the tune and song counts", () => {
     renderOpen(
       buildProps({
         hvscInstalledVersion: 86,
+        hvscInstalledReleaseDate: "2025-12-24",
         hvscPreparationState: "READY",
-        hvscArchiveRelease: { type: "update", version: 86, date: "2025-12-24" },
+        hvscReadySongCount: 61_722,
+        hvscReadySubtuneCount: 85_000,
       }),
     );
 
-    expect(screen.getByTestId("hvsc-summary")).toHaveTextContent("HVSC #86, released December 24, 2025");
+    const card = screen.getByTestId("hvsc-summary");
+    expect(card).toHaveTextContent("61,722 tunes with 85,000 songs.");
+    expect(card).toHaveTextContent("HVSC #86, released December 24, 2025");
   });
 
   it("shows only the download action before anything is downloaded", () => {

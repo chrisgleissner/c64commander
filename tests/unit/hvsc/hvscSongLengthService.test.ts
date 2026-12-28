@@ -121,6 +121,7 @@ import {
   reloadHvscSonglengthsOnConfigChange,
   resolveHvscSonglengthDuration,
   getHvscSonglengthsStats,
+  getHvscSubtuneCount,
   resetHvscSonglengths,
   __test__,
 } from "@/lib/hvsc/hvscSongLengthService";
@@ -583,5 +584,19 @@ describe("hvscSongLengthService", () => {
         expect.objectContaining({ fileName: "test.sid", candidateCount: 2 }),
       );
     });
+  });
+});
+
+describe("getHvscSubtuneCount", () => {
+  it("counts every song in every tune", () => {
+    backendMock.exportSnapshot.mockReturnValueOnce({
+      pathToSeconds: new Map([
+        ["/DEMOS/one.sid", [10]],
+        ["/DEMOS/three.sid", [10, 20, 30]],
+      ]),
+      md5ToSeconds: new Map(),
+    });
+
+    expect(getHvscSubtuneCount()).toBe(4);
   });
 });

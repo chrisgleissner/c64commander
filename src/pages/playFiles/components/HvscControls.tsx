@@ -48,7 +48,8 @@ export type HvscControlsProps = {
   hvscAnalyzing?: boolean;
   hvscPreparationErrorReason: string | null;
   hvscReadySongCount: number;
-  hvscSummaryUpdatedAt?: string | null;
+  hvscReadySubtuneCount?: number | null;
+  hvscInstalledReleaseDate?: string | null;
   hvscSonglengthSyntaxErrors: number;
   onInstall: () => void;
   onIngest: () => void;
@@ -77,7 +78,8 @@ export const HvscControls = ({
   hvscAnalyzing = false,
   hvscPreparationErrorReason,
   hvscReadySongCount,
-  hvscSummaryUpdatedAt,
+  hvscReadySubtuneCount,
+  hvscInstalledReleaseDate,
   hvscSonglengthSyntaxErrors,
   onInstall,
   onIngest,
@@ -132,14 +134,13 @@ export const HvscControls = ({
   const notInstalled = !hvscInstalledVersion && !hvscCanIngest;
   const showStatus = !isReady && hvscPreparationState !== "NOT_PRESENT" && !preparationSheetOpen && !isPreparing;
   const showSummary = isReady || isError || isDownloaded || isPreparing || hvscPreparationErrorReason !== null;
-  const installedRelease =
-    hvscArchiveRelease && hvscArchiveRelease.version === Number(hvscInstalledVersion) ? hvscArchiveRelease : null;
-  const releaseLabel = installedRelease
-    ? formatHvscRelease({ ...installedRelease, type: "baseline" })
-    : hvscInstalledVersion
-      ? `Installed version ${hvscInstalledVersion}`
-      : null;
-  const updatedOn = hvscSummaryUpdatedAt ? new Date(hvscSummaryUpdatedAt).toLocaleDateString() : null;
+  const releaseLabel = hvscInstalledVersion
+    ? formatHvscRelease({
+        type: "baseline",
+        version: Number(hvscInstalledVersion),
+        date: hvscInstalledReleaseDate ?? undefined,
+      })
+    : null;
 
   return (
     <CollapsibleSection
@@ -212,7 +213,9 @@ export const HvscControls = ({
             <>
               <p className="text-sm font-medium">{HVSC_READY_HEADING}</p>
               <p className="text-sm text-foreground" data-testid="hvsc-ready-source-hint">
-                {hvscReadySongCount.toLocaleString()} songs. Find them under Add items -&gt; HVSC.
+                {hvscReadySongCount.toLocaleString()} tunes
+                {hvscReadySubtuneCount ? ` with ${hvscReadySubtuneCount.toLocaleString()} songs` : ""}. Find them under
+                Add items -&gt; HVSC.
               </p>
             </>
           ) : null}
@@ -245,7 +248,6 @@ export const HvscControls = ({
             </p>
           ) : null}
           {isReady && releaseLabel ? <p className="text-muted-foreground">{releaseLabel}</p> : null}
-          {isReady && updatedOn ? <p className="text-muted-foreground">Updated {updatedOn}</p> : null}
         </div>
       ) : null}
 
