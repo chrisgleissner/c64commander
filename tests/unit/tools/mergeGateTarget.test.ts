@@ -244,7 +244,7 @@ describe("runPhases", () => {
     ]);
   });
 
-  it("stops at a failed preflight and unbinds the phone", async () => {
+  it("restores the phone after a failed preflight before unbinding it", async () => {
     const { calls, hooks } = recorder({ preflightPasses: false });
     const outcome = await runPhases({
       plan: resolveGatePlan([pixel, handset]),
@@ -253,7 +253,7 @@ describe("runPhases", () => {
       hooks,
     });
     expect(outcome).toEqual({ aborted: "handset" });
-    expect(calls).toEqual(["bind handset", "prepare handset", "preflight handset", "bind none"]);
+    expect(calls).toEqual(["bind handset", "prepare handset", "preflight handset", "restore handset", "bind none"]);
   });
 
   it("still preflights every phone in the plan when preflight is the only stage asked for", async () => {
