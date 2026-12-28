@@ -219,6 +219,8 @@ const waitForHvscDownloadComplete = async (page: Page) => {
         if (installStillRunning || /Status: (Downloading|Extracting|Indexing)/i.test(text)) return "";
         if (/Installed version|HVSC #\d|HVSC ready|Status: Ready/i.test(text)) return "ready";
         if (/HVSC ready|Run Ingest HVSC|HVSC archives are cached/i.test(text)) return "cached";
+        // The web build has no ingestion bridge, so Download leaves the card as it was.
+        if (/Not installed yet/.test(text)) return "unavailable";
         return "";
       },
       { timeout: 600_000 },

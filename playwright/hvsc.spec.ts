@@ -1002,7 +1002,7 @@ test.describe("HVSC Play page", () => {
 
     await openHvscCard(page);
     await snap(page, testInfo, "play-open");
-    await page.getByRole("button", { name: "Download HVSC" }).click();
+    await page.getByRole("button", { name: "Check for HVSC updates" }).click();
     const hvscDialog = await openHvscSourceBrowser(page);
     await expect(hvscDialog.getByTestId("source-entry-row").first()).toBeVisible();
     await hvscDialog.getByRole("button", { name: "Cancel" }).click();

@@ -66,14 +66,14 @@ test.describe("Feature flags", () => {
     // itself before opening — straight after `goto` there is nothing to open yet.
     await expect(page.getByTestId("hvsc-controls")).toBeVisible();
     await openAllCards(page);
-    await expect(page.getByRole("button", { name: "Download HVSC" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Download HVSC|Check for HVSC updates/ })).toBeVisible();
     await snap(page, testInfo, "hvsc-visible");
 
     await page.goto("/settings");
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await page.goto("/play");
-    await expect(page.getByRole("button", { name: "Download HVSC" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Download HVSC|Check for HVSC updates/ })).toHaveCount(0);
     await snap(page, testInfo, "hvsc-hidden");
   });
 
