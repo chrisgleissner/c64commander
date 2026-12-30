@@ -721,7 +721,7 @@ Summary: 794 dependencies across NPM (775), Gradle (15), CocoaPods (4), SwiftPM 
 | NPM | tailwind-merge | 2.6.2 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-2.6.2.tgz](https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-2.6.2.tgz) |
 | NPM | tailwindcss | 3.4.19 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz](https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz) |
 | NPM | tailwindcss-animate | 1.0.7 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/tailwindcss-animate/-/tailwindcss-animate-1.0.7.tgz](https://registry.npmjs.org/tailwindcss-animate/-/tailwindcss-animate-1.0.7.tgz) |
-| NPM | tar | 8.1.8 | [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | [https://registry.npmjs.org/tar/-/tar-8.1.8.tgz](https://registry.npmjs.org/tar/-/tar-8.1.8.tgz) |
+| NPM | tar | 8.2.3 | [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | [https://registry.npmjs.org/tar/-/tar-8.2.3.tgz](https://registry.npmjs.org/tar/-/tar-8.2.3.tgz) |
 | NPM | test-exclude | 8.0.0 | [ISC](https://spdx.org/licenses/ISC.html) | [https://registry.npmjs.org/test-exclude/-/test-exclude-8.0.0.tgz](https://registry.npmjs.org/test-exclude/-/test-exclude-8.0.0.tgz) |
 | NPM | thenify | 3.3.1 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz](https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz) |
 | NPM | thenify-all | 1.6.0 | [MIT](https://spdx.org/licenses/MIT.html) | [https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz](https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz) |
